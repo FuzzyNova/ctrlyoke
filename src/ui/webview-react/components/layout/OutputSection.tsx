@@ -91,6 +91,7 @@ import {
   shouldLogScrollFrame,
 } from "@utils/performanceProfiler";
 import { WebviewLog } from "@utils/logger";
+import { firstHiddenRowKeyOf } from "@utils/outputRows";
 import {
   captureViewportRowAnchor,
   findRenderedRowElementByKey,
@@ -1470,6 +1471,47 @@ const OutputSectionInner: React.FC = () => {
     (rowKey: string) => toggleExpandedHiddenRun(outputFilterAddressKey, rowKey),
     [outputFilterAddressKey, toggleExpandedHiddenRun]
   );
+  const setHiddenSubagents = useUiStore((s) => s.setHiddenSubagents);
+  const hiddenSubagentKeys = useMemo(
+    () => new Set(hiddenOutputEntry?.hiddenSubagentKeys),
+    [hiddenOutputEntry?.hiddenSubagentKeys]
+  );
+  // Pins the line the click came from before the rows rebuild around it, so a
+  // Hide keeps that line where it was in the viewport. The row (or the stub it
+  // turns into: see `preserveTargetForRenderedRows`) is the anchor. A pane
+  // following the bottom keeps following it instead.
+  const handleSubagentHiddenChange = useCallback(
+    (groupKeys: readonly string[], hidden: boolean, rowKey: string) => {
+      const scrollElement = outputRef.current;
+      if (scrollElement && !autoscrollEnabled.current) {
+        // Showing from a stub removes the stub; its first row replaces it.
+        const anchorKey = hidden
+          ? rowKey
+          : (firstHiddenRowKeyOf(rowKey) ?? rowKey);
+        const clicked = findRenderedRowElementByKey(scrollElement, rowKey);
+        if (clicked) {
+          settleGlide();
+          setCurrentScrollTarget(
+            {
+              kind: "row",
+              rowKey: anchorKey,
+              viewportOffsetPx:
+                clicked.getBoundingClientRect().top -
+                scrollElement.getBoundingClientRect().top,
+            },
+            "subagent-visibility"
+          );
+        }
+      }
+      setHiddenSubagents(outputFilterAddressKey, groupKeys, hidden);
+    },
+    [
+      outputFilterAddressKey,
+      setCurrentScrollTarget,
+      setHiddenSubagents,
+      settleGlide,
+    ]
+  );
   const handleChildOutputToggle = useCallback(
     (childKey: string) =>
       toggleHiddenChildOutput(outputFilterAddressKey, childKey),
@@ -1833,6 +1875,8 @@ const OutputSectionInner: React.FC = () => {
               onScriptOutputExpansionChange={handleScriptOutputExpansionChange}
               onAttemptGroupToggle={handleAttemptGroupToggle}
               onFilteredRunToggle={handleFilteredRunToggle}
+              hiddenSubagentKeys={hiddenSubagentKeys}
+              onSubagentHiddenChange={handleSubagentHiddenChange}
               onChildOutputToggle={handleChildOutputToggle}
               onContextMenuOpen={openContextMenu}
               onDiffCollapsedChange={handleDiffCollapsedChange}

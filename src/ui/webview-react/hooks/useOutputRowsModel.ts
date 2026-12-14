@@ -42,7 +42,12 @@ import type {
 } from "@root/types/DashboardConstants";
 import { getOutputFilterEntry, useUiStore } from "@store/uiStore";
 import { useOutputEventKindFilter } from "@hooks/useOutputEventKindFilter";
-import { subagentGroupKey } from "@root/utils/SubagentAttribution";
+import type { CliEvent, ToolCall } from "@root/types/CliOutputTypes";
+import {
+  indexSubagentSpawns,
+  spawnGroupKeys,
+  subagentGroupKey,
+} from "@root/utils/SubagentAttribution";
 import { workflowViewAddressKey } from "@utils/viewAddress";
 import {
   BASH_OUTPUT_EXPANSION_SECTIONS,
@@ -105,14 +110,46 @@ interface UseOutputRowsModelInput {
   onDiffViewReset: () => void;
 }
 
-/** Group keys of every subagent an event in `messages` is attributed to. */
+/**
+ * Group keys of every subagent in `messages`: each one an event is attributed
+ * to, every ancestor of those (a subagent that only spawns children emits no
+ * row of its own, and hiding it hides them), and every group a spawn card
+ * launched (its Hide toggle works before the child has printed anything).
+ */
 function collectPresentSubagentKeys(
   messages: readonly OutputMessage[]
 ): ReadonlySet<string> {
-  const keys = new Set<string>();
+  const events: CliEvent[] = [];
   for (const message of messages) {
-    for (const event of messageEvents(message)) {
-      if (event.subagent) keys.add(subagentGroupKey(event.subagent));
+    for (const event of messageEvents(message)) events.push(event);
+  }
+  const spawnEvents = indexSubagentSpawns(events);
+  const firstGroupBySpawn = new Map<string, string>();
+  const keys = new Set<string>();
+  for (const event of events) {
+    for (
+      let attribution = event.subagent;
+      attribution;
+      attribution = spawnEvents.get(attribution.parentToolCallId)?.subagent
+    ) {
+      const key = subagentGroupKey(attribution);
+      // An ancestor already added carries its own ancestors.
+      if (keys.has(key)) break;
+      keys.add(key);
+      if (!firstGroupBySpawn.has(attribution.parentToolCallId)) {
+        firstGroupBySpawn.set(attribution.parentToolCallId, key);
+      }
+    }
+  }
+  for (const [spawnId, event] of spawnEvents) {
+    const spawn = (event.data as ToolCall).subagentSpawn;
+    if (!spawn) continue;
+    for (const key of spawnGroupKeys(
+      spawnId,
+      spawn,
+      firstGroupBySpawn.get(spawnId)
+    )) {
+      keys.add(key);
     }
   }
   return keys;

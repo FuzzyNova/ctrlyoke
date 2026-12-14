@@ -46,19 +46,76 @@ describe("FilteredRunRowView", () => {
     expect(container.firstElementChild).toHaveClass("h-7", "whitespace-nowrap");
   });
 
-  it("names a hidden subagent with its handle", () => {
+  it("shows the strip in the hidden state on a subagent stub, with Show subagent", () => {
+    const onSubagentHiddenChange = vi.fn();
+    const row = stub({
+      reason: OUTPUT_FILTERED_RUN_REASONS.SUBAGENT,
+      depth: 1,
+      subagent: { groupKey: '["spawn","a"]', label: "Alpha", ordinal: "3" },
+    });
+    const { container } = render(
+      <FilteredRunRowView
+        row={row}
+        onToggleExpanded={vi.fn()}
+        onSubagentHiddenChange={onSubagentHiddenChange}
+      />
+    );
+    expect(container.textContent).toContain("Subagent: Alpha");
+    expect(container.textContent).toContain("#3");
+    expect(container.textContent).toContain("· hidden");
+    expect(screen.getByText("12 events")).toBeInTheDocument();
+    // One fixed-height line.
+    expect(container.firstElementChild).toHaveClass("h-7", "whitespace-nowrap");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show subagent Alpha" })
+    );
+    expect(onSubagentHiddenChange).toHaveBeenCalledWith(
+      ['["spawn","a"]'],
+      false,
+      row.key
+    );
+  });
+
+  it("labels a single-group filter stub with the subagent strip and a Hide toggle", () => {
+    const onSubagentHiddenChange = vi.fn();
+    const row = stub({
+      subagent: { groupKey: '["spawn","a"]', label: "Alpha", ordinal: "3.1" },
+    });
+    const { container } = render(
+      <FilteredRunRowView
+        row={row}
+        onSubagentHiddenChange={onSubagentHiddenChange}
+      />
+    );
+    expect(container.textContent).toContain("Subagent: Alpha");
+    expect(container.textContent).toContain("#3.1");
+    expect(container.textContent).toContain("12 hidden");
+    expect(container.textContent).not.toContain("· hidden");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Hide output of subagent Alpha" })
+    );
+    expect(onSubagentHiddenChange).toHaveBeenCalledWith(
+      ['["spawn","a"]'],
+      true,
+      row.key
+    );
+  });
+
+  it("omits the strip buttons in a sticky copy", () => {
     render(
       <FilteredRunRowView
         row={stub({
           reason: OUTPUT_FILTERED_RUN_REASONS.SUBAGENT,
-          depth: 1,
-          subagent: { groupKey: '["spawn","a"]', label: "Alpha", ordinal: "3" },
+          subagent: { groupKey: "k", label: "Alpha", ordinal: "1" },
         })}
+        onSubagentHiddenChange={vi.fn()}
+        onToggleExpanded={vi.fn()}
+        isStickyCopy
       />
     );
-    expect(
-      screen.getByText("Subagent: Alpha #3 · hidden · 12 events")
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Subagent: Alpha/)).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("toggles expansion by row key, and reads as shown once expanded", () => {

@@ -16,6 +16,7 @@ import {
   OUTPUT_HISTORY_KINDS,
   OUTPUT_ROW_KINDS,
   STEP_STATUS,
+  SUBAGENT_SPAWN_STATES,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 import { subagentGroupKey } from "@root/utils/SubagentAttribution";
@@ -211,6 +212,65 @@ describe("useOutputRowsModel output filters", () => {
     expect(
       useUiStore.getState().outputFilters[address].hiddenSubagentKeys
     ).toEqual([present]);
+  });
+
+  const spawnCall = (
+    id: string,
+    children: Array<{ agentId: string; label: string }>,
+    subagent?: CliEvent["subagent"]
+  ): CliEvent => ({
+    type: CLI_EVENT_TYPES.TOOL_CALL,
+    data: {
+      id,
+      name: "task",
+      parameters: {},
+      subagentSpawn: {
+        description: id,
+        children,
+        state: SUBAGENT_SPAWN_STATES.RUNNING,
+      },
+    },
+    ...(subagent ? { subagent } : {}),
+  });
+
+  it("keeps a hide on a subagent that only spawns children", () => {
+    const address = workflowViewAddressKey(ADDRESS);
+    // "mid" prints nothing itself: its only trace is the spawn call it makes
+    // (attributed to it), and its grandchild's rows.
+    const mid = { parentToolCallId: "outer", agentId: "mid" };
+    const grandchild = { parentToolCallId: "inner", agentId: "leaf" };
+    const midKey = subagentGroupKey(mid);
+    const leafKey = subagentGroupKey(grandchild);
+    useUiStore.getState().toggleHiddenSubagent(address, midKey);
+    useUiStore.getState().toggleHiddenSubagent(address, leafKey);
+    useUiStore.getState().toggleHiddenSubagent(address, '["gone",null]');
+    render([
+      entry([
+        spawnCall("outer", [{ agentId: "mid", label: "Mid" }]),
+        spawnCall("inner", [{ agentId: "leaf", label: "Leaf" }], mid),
+        bash("ls", grandchild),
+      ]),
+    ]);
+
+    expect(
+      [
+        ...useUiStore.getState().outputFilters[address].hiddenSubagentKeys,
+      ].sort()
+    ).toEqual([leafKey, midKey].sort());
+  });
+
+  it("keeps a hide on a spawned child that has not printed yet", () => {
+    const address = workflowViewAddressKey(ADDRESS);
+    const pending = subagentGroupKey({
+      parentToolCallId: "outer",
+      agentId: "late",
+    });
+    useUiStore.getState().toggleHiddenSubagent(address, pending);
+    render([entry([spawnCall("outer", [{ agentId: "late", label: "Late" }])])]);
+
+    expect(
+      useUiStore.getState().outputFilters[address].hiddenSubagentKeys
+    ).toEqual([pending]);
   });
 
   it("keeps the kind filter and empties per-address filters on a switch", () => {

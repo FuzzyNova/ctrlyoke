@@ -490,6 +490,61 @@ describe("buildOutputRows output filters", () => {
     expect(estimateOutputRowHeight(stub)).toBe(FILTERED_RUN_ROW_HEIGHT);
   });
 
+  it("names the groups a spawn card launched, matching the keys its rows carry", () => {
+    const { rows } = build([cliMessage([spawn(), text("alpha", A)])]);
+    const card = rows.find(
+      (row): row is StructuredEventRow =>
+        row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
+        (row.event.data as { id?: string }).id === "spawn"
+    )!;
+    expect(card.spawnGroups).toEqual([
+      { groupKey: A_KEY, label: "Alpha" },
+      { groupKey: subagentGroupKey(B), label: "Beta" },
+    ]);
+    const alpha = rows.find(
+      (row): row is StructuredEventRow =>
+        row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
+        row.event.subagent === A
+    )!;
+    expect(alpha.subagent?.groupKey).toBe(A_KEY);
+  });
+
+  it("gives a spawn with no listed children the group its rows are attributed to", () => {
+    const journal = { parentToolCallId: "solo", agentId: "agent-1" };
+    const soloSpawn: CliEvent = {
+      type: CLI_EVENT_TYPES.TOOL_CALL,
+      data: {
+        id: "solo",
+        name: "task",
+        parameters: {},
+        subagentSpawn: {
+          description: "Solo",
+          state: SUBAGENT_SPAWN_STATES.RUNNING,
+        },
+      },
+    };
+    const withRows = build([
+      cliMessage([soloSpawn, text("work", journal)]),
+    ]).rows;
+    const withoutRows = build([cliMessage([soloSpawn])]).rows;
+    const groupsOf = (rows: readonly OutputRenderRow[]) =>
+      rows
+        .filter(
+          (row): row is StructuredEventRow =>
+            row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT
+        )
+        .find((row) => row.spawnGroups)?.spawnGroups;
+    expect(groupsOf(withRows)).toEqual([
+      { groupKey: subagentGroupKey(journal), label: "Solo" },
+    ]);
+    expect(groupsOf(withoutRows)).toEqual([
+      {
+        groupKey: subagentGroupKey({ parentToolCallId: "solo" }),
+        label: "Solo",
+      },
+    ]);
+  });
+
   it("builds identical rows when no filter is set", () => {
     const plain = build(mixedRun());
     const empty = build(mixedRun(), {

@@ -48,11 +48,11 @@ import {
   McpToolCallOutput,
   ParallelGroupHeaderRowView,
   SubagentSpawnOutput,
-  SUBAGENT_LABEL_PREFIX,
   StatusMessage,
   WebSearchOutput,
 } from ".";
 import { StepHeaderLayout } from "./StepHeaderLayout";
+import { SubagentStrip } from "./SubagentStrip";
 import {
   DEFAULT_BASH_OUTPUT_EXPANSION_STATE,
   type BashOutputExpansionSection,
@@ -201,8 +201,18 @@ export interface OutputRowFileUndoRequest {
   structuredPatch?: FileEditData["structuredPatch"];
 }
 
+/** Hides or shows subagents; `rowKey` is the row the click came from. */
+export type SubagentHiddenChangeHandler = (
+  groupKeys: readonly string[],
+  hidden: boolean,
+  rowKey: string
+) => void;
+
 interface StructuredEventContentProps {
   row: StructuredEventRow;
+  hiddenSubagentKeys?: ReadonlySet<string>;
+  onSubagentHiddenChange?: SubagentHiddenChangeHandler;
+  isStickyCopy?: boolean;
   atomicContextReferences?: boolean;
   priorContextStepCount?: number;
   findDecorations?: RowFindDecoration;
@@ -291,6 +301,10 @@ interface OutputRowProps {
   onAttemptGroupToggle?: (groupKey: string) => void;
   /** Shows or hides the rows a `FILTERED_RUN` stub stands for. */
   onFilteredRunToggle?: (rowKey: string) => void;
+  /** The subagents the user hid, for the strip and spawn-card toggles. */
+  hiddenSubagentKeys?: ReadonlySet<string>;
+  /** Hide/Show on a subagent strip, stub or spawn card. */
+  onSubagentHiddenChange?: SubagentHiddenChangeHandler;
   onToggleChildOutput?: (childKey: string) => void;
   hasHiddenActivity?: boolean;
   /**
@@ -667,6 +681,9 @@ const StructuredEventContent = memo<StructuredEventContentProps>(
     onToolCallExpansionChange,
     bashExpansion,
     onBashExpansionChange,
+    hiddenSubagentKeys,
+    onSubagentHiddenChange,
+    isStickyCopy,
   }) => {
     const appliedViewAddress = useUiStore((state) => state.appliedViewAddress);
     const inlineFrameMode = useUiStore((state) => topInlineFrameMode(state));
@@ -1319,6 +1336,15 @@ const StructuredEventContent = memo<StructuredEventContentProps>(
               onExpansionChange={(section, expanded) =>
                 onToolCallExpansionChange?.(row.key, section, expanded)
               }
+              groups={row.spawnGroups}
+              hiddenSubagentKeys={hiddenSubagentKeys}
+              onSubagentHiddenChange={
+                onSubagentHiddenChange
+                  ? (groupKeys, hidden) =>
+                      onSubagentHiddenChange(groupKeys, hidden, row.key)
+                  : undefined
+              }
+              isStickyCopy={isStickyCopy}
             />
           );
         }
@@ -1916,6 +1942,8 @@ function OutputRowComponent({
   onScriptOutputExpansionChange,
   onAttemptGroupToggle,
   onFilteredRunToggle,
+  hiddenSubagentKeys,
+  onSubagentHiddenChange,
   onToggleChildOutput,
   hasHiddenActivity,
   isStickyCopy,
@@ -2012,6 +2040,8 @@ function OutputRowComponent({
           row={row}
           onToggleExpanded={onFilteredRunToggle}
           isStickyCopy={isStickyCopy}
+          hiddenSubagentKeys={hiddenSubagentKeys}
+          onSubagentHiddenChange={onSubagentHiddenChange}
         />
       );
       break;
@@ -2172,6 +2202,9 @@ function OutputRowComponent({
           onToolCallExpansionChange={onToolCallExpansionChange}
           bashExpansion={bashExpansion}
           onBashExpansionChange={onBashExpansionChange}
+          hiddenSubagentKeys={hiddenSubagentKeys}
+          onSubagentHiddenChange={onSubagentHiddenChange}
+          isStickyCopy={isStickyCopy}
         />
       );
       if (row.diff) {
@@ -2296,10 +2329,22 @@ function OutputRowComponent({
         aria-label={`Subagent ${row.subagent.label}`}
       >
         {row.subagent.showLabel && (
-          <div className="text-xs text-description-fg" aria-hidden="true">
-            {SUBAGENT_LABEL_PREFIX}
-            {row.subagent.label}
-          </div>
+          <SubagentStrip
+            label={row.subagent.label}
+            ordinal={row.subagent.ordinal}
+            hidden={!!hiddenSubagentKeys?.has(row.subagent.groupKey)}
+            onHiddenChange={
+              onSubagentHiddenChange
+                ? (hidden) =>
+                    onSubagentHiddenChange(
+                      [row.subagent!.groupKey],
+                      hidden,
+                      row.key
+                    )
+                : undefined
+            }
+            isStickyCopy={isStickyCopy}
+          />
         )}
         {content}
       </div>

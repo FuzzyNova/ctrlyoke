@@ -27,7 +27,20 @@ interface SubagentSpawnOutputProps {
     section: ToolCallExpansionSection,
     expanded: boolean
   ) => void;
+  /** The groups this spawn launched, one per child (see `spawnGroupKeys`). */
+  groups?: ReadonlyArray<{ groupKey: string; label: string }>;
+  hiddenSubagentKeys?: ReadonlySet<string>;
+  /** Hides or shows those groups; the toggles are omitted without it. */
+  onSubagentHiddenChange?: (
+    groupKeys: readonly string[],
+    hidden: boolean
+  ) => void;
+  /** The pinned copy above the stream carries no buttons. */
+  isStickyCopy?: boolean;
 }
+
+const SPAWN_TOGGLE_CLASS =
+  "shrink-0 rounded-sm px-1 text-xs leading-4 text-link-fg hover:bg-toolbar-hover-bg hover:text-link-active-fg";
 
 /** Marks a spawn card and every row of its child activity as a subagent's. */
 export const SUBAGENT_LABEL_PREFIX = "Subagent: ";
@@ -92,11 +105,23 @@ export const SubagentSpawnOutput = memo<SubagentSpawnOutputProps>(
     resultFindMatches,
     expansion,
     onExpansionChange,
+    groups,
+    hiddenSubagentKeys,
+    onSubagentHiddenChange,
+    isStickyCopy = false,
   }) => {
     const [resolvedExpansion, updateExpansion] = useToolCallExpansion(
       expansion,
       onExpansionChange
     );
+    const canToggle =
+      !!onSubagentHiddenChange && !isStickyCopy && !!groups?.length;
+    const isGroupHidden = (groupKey: string) =>
+      !!hiddenSubagentKeys?.has(groupKey);
+    const allHidden =
+      !!groups?.length &&
+      groups.every((group) => isGroupHidden(group.groupKey));
+    const perChildToggles = canToggle && (groups?.length ?? 0) > 1;
     const label =
       spawn.children?.map((child) => child.label || child.agentId).join(", ") ||
       spawn.agentType ||
@@ -133,7 +158,31 @@ export const SubagentSpawnOutput = memo<SubagentSpawnOutputProps>(
               descriptionFindMatches ?? []
             )}
           </span>
-          {spawn.children?.length ? (
+          {perChildToggles && groups ? (
+            <span className="flex flex-wrap items-baseline gap-x-2 text-xs text-description-fg">
+              {groups.map((group) => {
+                const hidden = isGroupHidden(group.groupKey);
+                return (
+                  <span
+                    key={group.groupKey}
+                    className="flex items-baseline gap-1"
+                  >
+                    {group.label}
+                    <button
+                      type="button"
+                      className={SPAWN_TOGGLE_CLASS}
+                      aria-label={`${hidden ? "Show" : "Hide"} output of subagent ${group.label}`}
+                      onClick={() =>
+                        onSubagentHiddenChange?.([group.groupKey], !hidden)
+                      }
+                    >
+                      {hidden ? "Show" : "Hide"}
+                    </button>
+                  </span>
+                );
+              })}
+            </span>
+          ) : spawn.children?.length ? (
             <span className="text-xs text-description-fg">{label}</span>
           ) : null}
           {spawn.agentType && (
@@ -142,6 +191,23 @@ export const SubagentSpawnOutput = memo<SubagentSpawnOutputProps>(
             </span>
           )}
           <span className="text-xs text-description-fg">{stateLabel}</span>
+          {allHidden && (
+            <span className="text-xs text-description-fg">hidden</span>
+          )}
+          {canToggle && groups && (
+            <button
+              type="button"
+              className={SPAWN_TOGGLE_CLASS}
+              onClick={() =>
+                onSubagentHiddenChange?.(
+                  groups.map((group) => group.groupKey),
+                  !allHidden
+                )
+              }
+            >
+              {allHidden ? "Show output" : "Hide output"}
+            </button>
+          )}
         </header>
         {spawn.statusLine && (
           <div className="mt-1 text-description-fg">

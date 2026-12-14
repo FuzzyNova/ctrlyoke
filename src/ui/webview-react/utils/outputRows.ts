@@ -158,6 +158,7 @@ import {
   assignSubagentOrdinals,
   indexSubagentSpawns,
   resolveSubagentLabel,
+  spawnGroupKeys,
   subagentGroupKey,
 } from "@root/utils/SubagentAttribution";
 import type { SubagentAttribution } from "@root/types/CliOutputTypes";
@@ -207,7 +208,16 @@ export interface OutputRowBashExpansionState {
 const STEP_HIDDEN_ROW_HEIGHT = 40;
 /** The stub's key: its first hidden row's key, so it holds as the run grows. */
 export function filteredRunRowKey(firstHiddenRowKey: string): string {
-  return `${firstHiddenRowKey}:filtered`;
+  return `${firstHiddenRowKey}${FILTERED_RUN_KEY_SUFFIX}`;
+}
+
+const FILTERED_RUN_KEY_SUFFIX = ":filtered";
+
+/** The first hidden row's key a stub key was made from, if it is one. */
+export function firstHiddenRowKeyOf(stubKey: string): string | undefined {
+  return stubKey.endsWith(FILTERED_RUN_KEY_SUFFIX)
+    ? stubKey.slice(0, -FILTERED_RUN_KEY_SUFFIX.length)
+    : undefined;
 }
 
 /** `FilteredRunRowView`'s fixed `h-7` line. */
@@ -496,6 +506,11 @@ export interface StructuredEventRow extends OutputRowBase<
     ordinal?: string;
     showLabel: boolean;
   };
+  /**
+   * On a spawn card: the subagent groups it launched (one per child), so its
+   * Hide toggle names exactly the keys the child rows carry.
+   */
+  spawnGroups?: ReadonlyArray<{ groupKey: string; label: string }>;
   eventIndex: number;
   sequence?: number;
   rawTextOutput: boolean;
@@ -967,7 +982,7 @@ export const SUBAGENT_ROW_INDENT_PX = 12;
 /** `pl-3` padding plus the 1px left border of a subagent row. */
 const SUBAGENT_ROW_HORIZONTAL_CHROME = 12;
 /** The child label shown on a subagent group's first row. */
-const SUBAGENT_LABEL_HEIGHT = 18;
+export const SUBAGENT_LABEL_HEIGHT = 18;
 const THINKING_CONTENT_VERTICAL_CHROME = 14;
 const THINKING_OUTER_VERTICAL_CHROME = 6;
 const STATUS_ROW_VERTICAL_CHROME = 20;
@@ -2978,6 +2993,8 @@ interface SubagentResolver {
   ): StructuredEventRow["subagent"] | undefined;
   /** The attribution's group and every ancestor group, innermost first. */
   chain(attribution: SubagentAttribution): readonly SubagentChainLink[];
+  /** The groups a spawn card's call launched; undefined for any other event. */
+  spawnGroups(event: CliEvent): StructuredEventRow["spawnGroups"];
   identity(link: SubagentChainLink, targetKey: string): FilteredRunSubagent;
 }
 
@@ -3035,7 +3052,45 @@ function createSubagentResolver(
           ToolCall | undefined
       )?.subagentSpawn
     );
+  let firstGroupBySpawn: Map<string, string> | undefined;
+  const firstAttributedGroup = (spawnId: string): string | undefined => {
+    if (!firstGroupBySpawn) {
+      firstGroupBySpawn = new Map();
+      for (const message of getCliMessages()) {
+        for (const event of messageEvents(message)) {
+          const attribution = event.subagent;
+          if (
+            attribution &&
+            !firstGroupBySpawn.has(attribution.parentToolCallId)
+          ) {
+            firstGroupBySpawn.set(
+              attribution.parentToolCallId,
+              subagentGroupKey(attribution)
+            );
+          }
+        }
+      }
+    }
+    return firstGroupBySpawn.get(spawnId);
+  };
   return {
+    spawnGroups(event) {
+      if (event.type !== CLI_EVENT_TYPES.TOOL_CALL) return undefined;
+      const call = event.data as ToolCall;
+      if (!call.id || !call.subagentSpawn) return undefined;
+      const spawn = call.subagentSpawn;
+      const spawnId = call.id;
+      const children = spawn.children ?? [];
+      return spawnGroupKeys(spawnId, spawn, firstAttributedGroup(spawnId)).map(
+        (groupKey, index) => ({
+          groupKey,
+          label: resolveSubagentLabel(
+            { parentToolCallId: spawnId, agentId: children[index]?.agentId },
+            spawn
+          ),
+        })
+      );
+    },
     metadata(event, targetKey) {
       if (!event.subagent) return undefined;
       const links = chain(event.subagent);
@@ -4086,6 +4141,7 @@ export function buildOutputRows(
         target,
         event: visibleEvent.event,
         subagent,
+        spawnGroups: subagents.spawnGroups(visibleEvent.event),
         eventIndex: visibleEvent.originalIndex,
         sequence: message.sequence,
         rawTextOutput,

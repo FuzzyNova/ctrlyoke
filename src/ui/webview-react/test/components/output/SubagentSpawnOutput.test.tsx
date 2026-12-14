@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { SubagentSpawnOutput } from "@components/output/SubagentSpawnOutput";
 import {
@@ -101,6 +101,103 @@ describe("SubagentSpawnOutput", () => {
       [TOOL_CALL_EXPANSION_SECTIONS.SUBAGENT_PROMPT, false],
       [TOOL_CALL_EXPANSION_SECTIONS.ERROR, true],
     ]);
+  });
+
+  describe("hide toggles", () => {
+    const spawn = {
+      description: "Workers",
+      state: SUBAGENT_SPAWN_STATES.RUNNING,
+    };
+    const single = [{ groupKey: "g1", label: "Workers" }];
+    const multi = [
+      { groupKey: "ga", label: "Alpha" },
+      { groupKey: "gb", label: "Beta" },
+    ];
+
+    it("hides a single-child spawn from the header button and marks it hidden", () => {
+      const onChange = vi.fn();
+      const { rerender } = render(
+        <SubagentSpawnOutput
+          name="task"
+          spawn={spawn}
+          groups={single}
+          hiddenSubagentKeys={new Set()}
+          onSubagentHiddenChange={onChange}
+        />
+      );
+      expect(screen.queryByText("hidden")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Hide output" }));
+      expect(onChange).toHaveBeenCalledWith(["g1"], true);
+
+      rerender(
+        <SubagentSpawnOutput
+          name="task"
+          spawn={spawn}
+          groups={single}
+          hiddenSubagentKeys={new Set(["g1"])}
+          onSubagentHiddenChange={onChange}
+        />
+      );
+      expect(screen.getByText("hidden")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Show output" }));
+      expect(onChange).toHaveBeenLastCalledWith(["g1"], false);
+    });
+
+    it("gives a multi-child spawn one toggle per child plus a header button for all", () => {
+      const onChange = vi.fn();
+      const { rerender } = render(
+        <SubagentSpawnOutput
+          name="task"
+          spawn={spawn}
+          groups={multi}
+          hiddenSubagentKeys={new Set(["ga"])}
+          onSubagentHiddenChange={onChange}
+        />
+      );
+      // One child still visible: the header button hides everything.
+      fireEvent.click(screen.getByRole("button", { name: "Hide output" }));
+      expect(onChange).toHaveBeenLastCalledWith(["ga", "gb"], true);
+      expect(screen.queryByText("hidden")).toBeNull();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Hide output of subagent Beta" })
+      );
+      expect(onChange).toHaveBeenLastCalledWith(["gb"], true);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Show output of subagent Alpha" })
+      );
+      expect(onChange).toHaveBeenLastCalledWith(["ga"], false);
+
+      rerender(
+        <SubagentSpawnOutput
+          name="task"
+          spawn={spawn}
+          groups={multi}
+          hiddenSubagentKeys={new Set(["ga", "gb"])}
+          onSubagentHiddenChange={onChange}
+        />
+      );
+      expect(screen.getByText("hidden")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Show output" }));
+      expect(onChange).toHaveBeenLastCalledWith(["ga", "gb"], false);
+    });
+
+    it("has no toggles in a sticky copy or without a handler", () => {
+      const { rerender } = render(
+        <SubagentSpawnOutput
+          name="task"
+          spawn={spawn}
+          groups={multi}
+          onSubagentHiddenChange={vi.fn()}
+          isStickyCopy
+        />
+      );
+      expect(screen.queryByRole("button", { name: /output/ })).toBeNull();
+      rerender(
+        <SubagentSpawnOutput name="task" spawn={spawn} groups={multi} />
+      );
+      expect(screen.queryByRole("button", { name: /output/ })).toBeNull();
+    });
   });
 
   it("does not present a background launch acknowledgement as the result", () => {

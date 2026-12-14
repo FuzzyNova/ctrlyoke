@@ -66,6 +66,30 @@ export function resolveSubagentLabel(
 }
 
 /**
+ * The group keys one spawn call's rows are attributed to. A multi-child spawn
+ * has one group per child. A spawn with no listed children owns the first
+ * attributed group its rows used (Claude's workflow journal carries an
+ * `agentId`), else `[id, null]`. `assignSubagentOrdinals` and the spawn card's
+ * Hide toggle both read this, so they name the same keys the rows carry.
+ */
+export function spawnGroupKeys(
+  spawnId: string,
+  spawn: SubagentSpawn,
+  firstAttributedGroupKey?: string
+): string[] {
+  const children = spawn.children ?? [];
+  if (children.length === 0) {
+    return [
+      firstAttributedGroupKey ??
+        subagentGroupKey({ parentToolCallId: spawnId }),
+    ];
+  }
+  return children.map((child) =>
+    subagentGroupKey({ parentToolCallId: spawnId, agentId: child.agentId })
+  );
+}
+
+/**
  * Ordinals by `subagentGroupKey`: `"3"` for the third spawned group of a step
  * target, `"3.1"` for the first group spawned inside it. Every child of a
  * multi-child spawn is its own group and takes its own ordinal.
@@ -109,23 +133,12 @@ export function assignSubagentOrdinals(
     if (!spawn || seenSpawns.has(spawn.id)) continue;
     seenSpawns.add(spawn.id);
     const parentGroupKey = subagentGroupKey(event.subagent);
-    const children = spawn.spawn.children ?? [];
-    if (children.length === 0) {
-      assign(
-        firstAttributedGroup.get(spawn.id) ??
-          subagentGroupKey({ parentToolCallId: spawn.id }),
-        parentGroupKey
-      );
-      continue;
-    }
-    for (const child of children) {
-      assign(
-        subagentGroupKey({
-          parentToolCallId: spawn.id,
-          agentId: child.agentId,
-        }),
-        parentGroupKey
-      );
+    for (const groupKey of spawnGroupKeys(
+      spawn.id,
+      spawn.spawn,
+      firstAttributedGroup.get(spawn.id)
+    )) {
+      assign(groupKey, parentGroupKey);
     }
   }
   // Groups whose spawn call was never seen. Their parent is the group of the

@@ -9,6 +9,7 @@ import {
 import { OutputRow } from "@components/output/OutputRow";
 import { getStepIdentityBarStyle } from "@components/output/outputStyles";
 import {
+  SUBAGENT_LABEL_HEIGHT,
   estimateOutputRowHeight,
   type OutputRenderRow,
   type StructuredEventRow,
@@ -2549,5 +2550,143 @@ describe("child output label toggle", () => {
       />
     );
     expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("OutputRow subagent strip", () => {
+  const hiddenKey = '["spawn","a"]';
+  function subagentRow(
+    overrides: Partial<NonNullable<StructuredEventRow["subagent"]>> = {}
+  ): StructuredEventRow {
+    return {
+      ...buildBashRow("ls", "out", undefined),
+      key: "row-sub",
+      subagent: {
+        depth: 1,
+        label: "Alpha",
+        groupKey: hiddenKey,
+        ordinal: "3",
+        showLabel: true,
+        ...overrides,
+      },
+    };
+  }
+
+  it("renders the first row's label as a strip with a handle and a Hide toggle", () => {
+    const onSubagentHiddenChange = vi.fn();
+    const row = subagentRow();
+    const { container } = render(
+      <OutputRow
+        row={row}
+        isExecutionActive={false}
+        onSubagentHiddenChange={onSubagentHiddenChange}
+      />
+    );
+    const strip = container.querySelector("[data-subagent-strip]")!;
+    expect(strip.textContent).toContain("Subagent: Alpha");
+    expect(strip.textContent).toContain("#3");
+    // No longer aria-hidden: assistive tech reads it.
+    expect(strip.closest("[aria-hidden]")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Hide output of subagent Alpha" })
+    );
+    expect(onSubagentHiddenChange).toHaveBeenCalledWith(
+      [hiddenKey],
+      true,
+      "row-sub"
+    );
+  });
+
+  it("shows no strip on a later row, and no buttons in a sticky copy or without a handler", () => {
+    const { container, rerender } = render(
+      <OutputRow
+        row={subagentRow({ showLabel: false })}
+        isExecutionActive={false}
+        onSubagentHiddenChange={vi.fn()}
+      />
+    );
+    expect(container.querySelector("[data-subagent-strip]")).toBeNull();
+
+    rerender(
+      <OutputRow
+        row={subagentRow()}
+        isExecutionActive={false}
+        onSubagentHiddenChange={vi.fn()}
+        isStickyCopy
+      />
+    );
+    expect(container.querySelector("[data-subagent-strip]")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: /subagent/i })).toBeNull();
+
+    rerender(<OutputRow row={subagentRow()} isExecutionActive={false} />);
+    expect(screen.queryByRole("button", { name: /subagent/i })).toBeNull();
+  });
+
+  it("reads a hidden subagent from the threaded key set", () => {
+    render(
+      <OutputRow
+        row={subagentRow()}
+        isExecutionActive={false}
+        hiddenSubagentKeys={new Set([hiddenKey])}
+        onSubagentHiddenChange={vi.fn()}
+      />
+    );
+    expect(
+      screen.getByRole("button", { name: "Show subagent Alpha" })
+    ).toBeInTheDocument();
+  });
+
+  it("estimates the strip's height in step with the rendered strip", () => {
+    const withLabel = estimateOutputRowHeight(subagentRow());
+    const withoutLabel = estimateOutputRowHeight(
+      subagentRow({ showLabel: false })
+    );
+    expect(withLabel - withoutLabel).toBe(SUBAGENT_LABEL_HEIGHT);
+    const { container } = render(
+      <OutputRow row={subagentRow()} isExecutionActive={false} />
+    );
+    expect(container.querySelector("[data-subagent-strip]")).toHaveStyle({
+      height: `${SUBAGENT_LABEL_HEIGHT}px`,
+    });
+  });
+
+  it("threads the spawn card's toggles with the row key", () => {
+    const onSubagentHiddenChange = vi.fn();
+    const row: StructuredEventRow = {
+      key: "row-card",
+      target: TARGET,
+      estimateSize: 0,
+      rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+      event: {
+        type: CLI_EVENT_TYPES.TOOL_CALL,
+        data: {
+          id: "spawn",
+          name: "task",
+          parameters: {},
+          subagentSpawn: {
+            description: "Workers",
+            state: SUBAGENT_SPAWN_STATES.RUNNING,
+          },
+        },
+      },
+      spawnGroups: [{ groupKey: hiddenKey, label: "Workers" }],
+      eventIndex: 0,
+      rawTextOutput: false,
+      hideDiff: false,
+    };
+    render(
+      <OutputRow
+        row={row}
+        isExecutionActive={false}
+        onSubagentHiddenChange={onSubagentHiddenChange}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Hide output" }));
+    expect(onSubagentHiddenChange).toHaveBeenCalledWith(
+      [hiddenKey],
+      true,
+      "row-card"
+    );
   });
 });

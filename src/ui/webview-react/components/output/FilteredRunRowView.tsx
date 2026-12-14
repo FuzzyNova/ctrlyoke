@@ -1,13 +1,12 @@
 import React, { useCallback } from "react";
 import { OUTPUT_FILTERED_RUN_REASONS } from "@root/types/DashboardConstants";
 import type { HistoryEventKind } from "@root/types/WorkflowTimelineTypes";
-import { formatSubagentShortHandle } from "@root/utils/SubagentAttribution";
 import {
   EVENT_KIND_BADGES,
   EVENT_KIND_LABELS,
 } from "@utils/historyEventKindOptions";
 import { SUBAGENT_ROW_INDENT_PX, type FilteredRunRow } from "@utils/outputRows";
-import { SUBAGENT_LABEL_PREFIX } from "./SubagentSpawnOutput";
+import { SubagentStrip } from "./SubagentStrip";
 
 interface FilteredRunRowViewProps {
   row: FilteredRunRow;
@@ -15,6 +14,14 @@ interface FilteredRunRowViewProps {
   onToggleExpanded?: (rowKey: string) => void;
   /** The pinned copy above the stream carries no buttons. */
   isStickyCopy?: boolean;
+  /** Subagents the user hid, so a single-group stub's strip can read it. */
+  hiddenSubagentKeys?: ReadonlySet<string>;
+  /** Hides or shows subagents; `rowKey` names the row the click came from. */
+  onSubagentHiddenChange?: (
+    groupKeys: readonly string[],
+    hidden: boolean,
+    rowKey: string
+  ) => void;
 }
 
 function eventCountLabel(count: number): string {
@@ -39,30 +46,33 @@ export const FilteredRunRowView: React.FC<FilteredRunRowViewProps> = ({
   row,
   onToggleExpanded,
   isStickyCopy = false,
+  hiddenSubagentKeys,
+  onSubagentHiddenChange,
 }) => {
   const handleToggle = useCallback(
     () => onToggleExpanded?.(row.key),
     [onToggleExpanded, row.key]
   );
   const isSubagentStub = row.reason === OUTPUT_FILTERED_RUN_REASONS.SUBAGENT;
-  const handle =
-    row.subagent?.ordinal !== undefined
-      ? ` ${formatSubagentShortHandle(row.subagent.ordinal)}`
-      : "";
+  const subagent = row.subagent;
+  const subagentHidden =
+    !!subagent &&
+    (isSubagentStub || !!hiddenSubagentKeys?.has(subagent.groupKey));
+  const handleSubagentHiddenChange = useCallback(
+    (hidden: boolean) => {
+      if (subagent)
+        onSubagentHiddenChange?.([subagent.groupKey], hidden, row.key);
+    },
+    [onSubagentHiddenChange, row.key, subagent]
+  );
   const hiddenEvents = `${row.hiddenCount} hidden ${row.hiddenCount === 1 ? "event" : "events"}`;
   const toggleLabel = `${row.expanded ? "Hide" : "Show"} ${hiddenEvents}`;
 
   let summary: React.ReactNode;
   if (row.expanded) {
     summary = <span>{hiddenEvents} shown</span>;
-  } else if (isSubagentStub && row.subagent) {
-    summary = (
-      <span>
-        {SUBAGENT_LABEL_PREFIX}
-        {row.subagent.label}
-        {handle} · hidden · {eventCountLabel(row.hiddenCount)}
-      </span>
-    );
+  } else if (isSubagentStub) {
+    summary = <span>{eventCountLabel(row.hiddenCount)}</span>;
   } else {
     summary = (
       <>
@@ -93,6 +103,18 @@ export const FilteredRunRowView: React.FC<FilteredRunRowViewProps> = ({
       }
       data-filtered-run-reason={row.reason}
     >
+      {subagent && (
+        <SubagentStrip
+          label={subagent.label}
+          ordinal={subagent.ordinal}
+          hidden={subagentHidden}
+          onHiddenChange={
+            onSubagentHiddenChange ? handleSubagentHiddenChange : undefined
+          }
+          isStickyCopy={isStickyCopy}
+          className="max-w-[60%] shrink-0"
+        />
+      )}
       <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
         {summary}
       </span>
