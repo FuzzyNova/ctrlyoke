@@ -77,7 +77,7 @@ so nothing is reordered and virtualization is unchanged.
   `TERMINAL_OUTPUT`, `ASK_USER_QUESTION`, `FOLLOW_UP_RESUMED`, `BACKGROUND_WORK_HOLD` and
   `BACKGROUND_WORK_ABANDONED`. History search does not index them, and `history show --kind`
   cannot select them.
-- **Event-kind UI vocabulary.** `HistorySearchDrawer.tsx` holds
+- **Event-kind UI vocabulary.** `components/search/HistorySearchDrawer.tsx` holds
   `EVENT_KIND_LABELS`, `EVENT_KIND_BADGES` and the grouped `EVENT_KIND_OPTIONS`
   (File / Execution / Conversation / Script / Run), rendered with
   `MultiCheckboxDropdown`.
@@ -589,3 +589,43 @@ spawned two parallel subagents, a script step, and a sub-workflow step.
     filter kept. **Clear all** clears the kind filter too and writes `[]` to the setting.
 11. Narrow the dashboard. Expect the drawer at full pane width, the pill still visible, and stub
     breakdowns shortened to fit on one line.
+
+## Progress
+
+### Done
+
+- Nothing yet. Pass 1 (2026-12-14) checked the plan's citations against `2d284b3bd` and queued
+  round 1.
+
+### Next
+
+- **Round 1 (queued).** Three parallel lanes, then one sequential step:
+  - Lane A: implementation item 1, taxonomy half (kind maps to `src/utils/HistoryEventKinds.ts`,
+    UI option lists to `utils/historyEventKindOptions.ts`, the `STEER`, `QUESTION` and
+    `TERMINAL_OUTPUT` kinds, indexing, the every-event-type-is-classified test, history docs
+    and changelog for the new kinds).
+  - Lane B: implementation item 1, naming half (`resolveSubagentLabel`,
+    `assignSubagentOrdinals`, used by `buildOutputRows`, `CliEventStream` and
+    `CliTerminalFormatter`).
+  - Lane C: implementation item 2, state half (`outputFilters` rename, new fields and actions,
+    `OUTPUT_SUBAGENT_SCOPES`, pruning).
+  - Then: implementation item 2, setting half (`ui.outputHiddenEventKinds`, Settings page entry,
+    `useOutputEventKindFilter`). Needs lanes A and C merged.
+- **Round 2.** Implementation item 3 (row building), probably split into kind/scope/subagent
+  hiding plus `FILTERED_RUN` stubs, then child-output hiding and counts.
+- **Round 3.** Item 4 (inline controls) and item 5 (facets and drawer), as lanes if the files
+  stay disjoint.
+- **Round 4.** Item 6 (interactions), then item 7 (docs and changelog), then a whole-spec
+  review and the manual test script in the dev host.
+
+### Decisions
+
+- Item 1 is split into two lanes (taxonomy, naming) and item 2 into state and setting halves,
+  because the halves touch disjoint files. The setting half runs after the lanes because its
+  enum and Settings dropdown use lane A's kinds and option lists, and its clear action uses lane
+  C's store.
+- The history-search and `history show --kind` docs and the changelog entry for the three new
+  kinds land with lane A rather than waiting for item 7, because those kinds are user-visible
+  in the CLI as soon as they ship.
+- A test asserts that the setting's enum equals the `HISTORY_EVENT_KINDS` values, so the two
+  cannot drift (Decision 6's "the enum must follow `HISTORY_EVENT_KINDS`").
