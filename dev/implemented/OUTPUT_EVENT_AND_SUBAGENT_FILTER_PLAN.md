@@ -1,6 +1,6 @@
 # Output Pane Event-Type, Subagent and Sub-Workflow Filter Plan
 
-**Status:** Ready to implement (2026-12-14).
+**Status:** Implemented (2026-12-14). Every item below is built and reviewed; see Progress.
 
 Last reviewed against code: 2026-12-14 (`82534ba87`). Every cited symbol and file matches. Since the
 first draft (2026-10-23) sub-workflow steps shipped. They add four row kinds (`SUB_WORKFLOW_HEADER`,
@@ -705,12 +705,30 @@ spawned two parallel subagents, a script step, and a sub-workflow step.
     **Apply output filters** checkbox (default on, reset each open) filters both exporters.
     Docs and the changelog's **Added** entry updated.
 
+- **Round 7** (reviewed in pass 8, 2026-12-14). Whole-spec review. Full `npm test` green
+  (11,803 extension, 6,914 UI, packaging) before pass 8's fixes; the touched UI suites (66
+  files, 1,178 tests), typecheck and lint green after.
+  - The review step (no commit) found every requirement met, but it read only the test titles
+    for Decisions 4 and 8-10 and had no Playwright. Pass 8 re-audited the inline controls,
+    stubs, kind-setting hook, drawer and export by reading the code, and fixed four defects in
+    `15710031d`:
+    - `useOutputEventKindFilter` dropped an undo made before the first write echoed (it
+      compared the draft with the stored value, not the last value sent), so the setting kept
+      the undone kind. After the grace period it also gave way to any broadcast, not only one
+      that changed the value.
+    - An expanded subagent stub repeated its strip on the first row it showed. An expanded
+      single-group filter stub also got a strip at close, after its rows had their own.
+    - The drawer showed a child of a hidden subagent as ticked; it now reads unticked and
+      disabled ("Hidden with its parent subagent").
+    - A narrow pane clipped a stub's last badge mid-word; the breakdown now wraps into a
+      clipped second line, so whole trailing kinds drop.
+  - Manual test script: not driven. The dev host's hosted dashboard opened (with a context that
+    accepts its self-signed certificate) but its workspace has no run with output, subagents
+    or sub-workflows to filter. Worth a pass by hand before release.
+
 ### Next
 
-- **Round 7 (queued).** Whole-spec review against the code, requirement by requirement, fixing
-  small gaps and listing larger ones, plus the manual test script in the dev host where it can
-  be driven. Pass 8 then queues fixes for any gaps, or marks the spec complete and moves it to
-  `dev/implemented/`.
+Nothing. The spec is complete and moved to `dev/implemented/`.
 
 ### Decisions
 
@@ -779,4 +797,6 @@ spawned two parallel subagents, a script step, and a sub-workflow step.
 - **`Copy All (filtered)` replaces the `(N steps hidden)` suffix** when both apply.
 - **Stub lookup for history navigation uses rendered rows only.** In a paged run, a hit in a
   stub on an unloaded page falls back to the ordinary find path.
+- **The stub's Show button has no `·` before it.** Decision 5 writes `… · Show`; the button is
+  bordered, so the separator was left out. Kept.
 - No open questions for Nathan.

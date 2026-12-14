@@ -3,7 +3,7 @@
 **Status:** Implemented 2026-10-23 (see "Implementation order"). Collapsible
 subagent groups in the output pane were split out to
 `dev/rejected/SUBAGENT_COLLAPSIBLE_GROUPS_PLAN.md` and rejected in favour of
-`dev/backlog/OUTPUT_EVENT_AND_SUBAGENT_FILTER_PLAN.md`; whether OpenCode's
+`dev/implemented/OUTPUT_EVENT_AND_SUBAGENT_FILTER_PLAN.md`; whether OpenCode's
 `part.cost` includes child cost is still unverified.
 
 ## Problem
@@ -706,7 +706,7 @@ Each item is one session; tick it when it lands.
       rows, in time order (592b36ee8). Full collapsible groups moved to
       `dev/rejected/SUBAGENT_COLLAPSIBLE_GROUPS_PLAN.md` after two attempts
       showed they need a new virtual row kind, then rejected for a subagent
-      filter (`dev/backlog/OUTPUT_EVENT_AND_SUBAGENT_FILTER_PLAN.md`).
+      filter (`dev/implemented/OUTPUT_EVENT_AND_SUBAGENT_FILTER_PLAN.md`).
 - [x] 6a. Rebuild `SubagentSourceFollower` to the follower contract in
       section 2B and wire it into the shared headless and interactive
       pipelines.
