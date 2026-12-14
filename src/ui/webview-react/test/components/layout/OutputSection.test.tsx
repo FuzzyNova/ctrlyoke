@@ -86,6 +86,8 @@ vi.mock("@hooks/useOutputNavigation", () => ({
 vi.mock("@hooks/useOutputRowsModel", () => ({
   useOutputRowsModel: () => ({
     allMessages: [],
+    contentRowCount: 4,
+    visibleContentRowCount: 3,
     rows: outputRows,
     uniqueStepTargets: [],
     stepOutputsMap: new Map(),
@@ -235,15 +237,19 @@ vi.mock("@components/layout/output-section/ExportOutputModal", () => ({
 vi.mock("@components/layout/output-section/OutputSectionHeader", () => ({
   OutputSectionHeader: ({
     isFindOpen,
+    isFilterDrawerOpen,
     isFocusMode,
     onToggleFind,
+    onToggleFilterDrawer,
     onToggleCollapse,
     onToggleFocusMode,
     terminalExecutionRunLabel,
   }: {
     isFindOpen: boolean;
+    isFilterDrawerOpen: boolean;
     isFocusMode: boolean;
     onToggleFind: () => void;
+    onToggleFilterDrawer: () => void;
     onToggleCollapse: () => void;
     onToggleFocusMode: () => void;
     terminalExecutionRunLabel: string | null;
@@ -251,6 +257,14 @@ vi.mock("@components/layout/output-section/OutputSectionHeader", () => ({
     <>
       <button type="button" aria-pressed={isFindOpen} onClick={onToggleFind}>
         Toggle output find
+      </button>
+      <button
+        type="button"
+        aria-label="Filter output"
+        aria-pressed={isFilterDrawerOpen}
+        onClick={onToggleFilterDrawer}
+      >
+        Toggle output filters
       </button>
       <button type="button" onClick={onToggleCollapse}>
         Collapse output
@@ -269,6 +283,25 @@ vi.mock("@components/layout/output-section/OutputSectionHeader", () => ({
         </span>
       )}
     </>
+  ),
+}));
+
+vi.mock("@components/output/OutputFilterDrawer", () => ({
+  OutputFilterDrawer: ({
+    contentRowCount,
+    visibleContentRowCount,
+    onClose,
+  }: {
+    contentRowCount: number;
+    visibleContentRowCount: number;
+    onClose: () => void;
+  }) => (
+    <div data-testid="output-filter-drawer">
+      {visibleContentRowCount} of {contentRowCount}
+      <button type="button" onClick={onClose}>
+        Close drawer
+      </button>
+    </div>
   ),
 }));
 
@@ -346,6 +379,7 @@ vi.mock("@utils/outputProjection", () => ({
 vi.mock("@utils/performanceProfiler", () => ({
   getProfilerState: () => ({ enabled: false, slowThresholdMs: 50 }),
   logProfilerEvent: vi.fn(),
+  measurePhase: (_name: string, _meta: unknown, run: () => unknown) => run(),
   shouldLogScrollFrame: () => false,
   shouldLogScrollAttribution: () => false,
 }));
@@ -498,6 +532,25 @@ describe("OutputSection", () => {
     expect(openFindButton).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(openFindButton);
     expect(closeFindSpy).toHaveBeenCalledOnce();
+  });
+
+  it("opens and closes the filter drawer from the header Filter button", () => {
+    render(<OutputSection />);
+    const filterButton = screen.getByRole("button", { name: "Filter output" });
+    expect(screen.queryByTestId("output-filter-drawer")).toBeNull();
+
+    fireEvent.click(filterButton);
+    expect(screen.getByTestId("output-filter-drawer")).toHaveTextContent(
+      "3 of 4"
+    );
+    expect(filterButton).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(filterButton);
+    expect(screen.queryByTestId("output-filter-drawer")).toBeNull();
+
+    fireEvent.click(filterButton);
+    fireEvent.click(screen.getByRole("button", { name: "Close drawer" }));
+    expect(screen.queryByTestId("output-filter-drawer")).toBeNull();
   });
 
   it("routes Ctrl+F to output find while global settings are closed", () => {

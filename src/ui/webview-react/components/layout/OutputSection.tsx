@@ -67,6 +67,8 @@ import {
 } from "@root/types/DashboardConstants";
 import { type MinimapStep } from "../output/OutputMinimap";
 import { OutputFindBar } from "../output";
+import { OutputFilterDrawer } from "../output/OutputFilterDrawer";
+import { useOutputFilterFacets } from "@hooks/useOutputFilterFacets";
 import {
   isManagedWorktreeUndoUnavailable,
   type RunBannerData,
@@ -121,7 +123,10 @@ import {
   collapsibleOutputSectionSelector,
   getEnclosingCollapsibleOutputSection,
 } from "@components/output/CollapsibleOutputSection";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+import {
+  OUTPUT_ROW_KINDS,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
 import {
   isRunShown,
   topInlineFrameMode,
@@ -596,6 +601,8 @@ const OutputSectionInner: React.FC = () => {
     lastCliIndexPerStep,
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
+    contentRowCount,
+    visibleContentRowCount,
     anyDiffCollapsed,
     bashExpansionState,
     handleDiffCollapsedChange,
@@ -1556,8 +1563,37 @@ const OutputSectionInner: React.FC = () => {
   const handleToggleFilterDrawer = useCallback(() => {
     setIsFilterDrawerOpen((open) => !open);
   }, []);
-  // The next step mounts OutputFilterDrawer where `isFilterDrawerOpen` is true,
-  // fed by useOutputFilterFacets(allMessages, steps, childRunRows).
+  const childRunRows = useUiStore((s) => s.childRunRows);
+  const filterFacets = useOutputFilterFacets(allMessages, steps, childRunRows);
+  const handleCloseFilterDrawer = useCallback(() => {
+    setIsFilterDrawerOpen(false);
+  }, []);
+  const filterDrawerSteps = useMemo(
+    () =>
+      minimapSteps.map((step) => ({
+        key: step.key,
+        label: step.label,
+        hidden: step.hidden,
+      })),
+    [minimapSteps]
+  );
+  // A subagent's spawn card is the row whose `spawnGroups` names its group.
+  const handleScrollToSubagent = useCallback(
+    (groupKey: string) => {
+      const card = rows.find(
+        (row) =>
+          row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
+          row.spawnGroups?.some((group) => group.groupKey === groupKey)
+      );
+      if (!card) return;
+      settleGlide();
+      setCurrentScrollTarget(
+        { kind: "row", rowKey: card.key, viewportOffsetPx: 0 },
+        "subagent-visibility"
+      );
+    },
+    [rows, setCurrentScrollTarget, settleGlide]
+  );
 
   const { openContextMenu, outputContextMenuPortal } = useOutputContextMenu({
     anchorScrollFractions: stepScrollFractions,
@@ -1854,6 +1890,18 @@ const OutputSectionInner: React.FC = () => {
         >
           <TerminalView workflowId={terminalWorkflowId} />
         </div>
+        {isFilterDrawerOpen && !outputCollapsed && (
+          <OutputFilterDrawer
+            addressKey={outputFilterAddressKey}
+            facets={filterFacets}
+            steps={filterDrawerSteps}
+            contentRowCount={contentRowCount}
+            visibleContentRowCount={visibleContentRowCount}
+            isNarrow={isHeaderNarrow}
+            onClose={handleCloseFilterDrawer}
+            onScrollToSubagent={handleScrollToSubagent}
+          />
+        )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <OutputTogglePinContext.Provider value={pinOutputToggle}>
             <OutputPane
