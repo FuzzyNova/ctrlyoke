@@ -334,6 +334,30 @@ describe("buildOutputRows output filters", () => {
     });
   });
 
+  it("retains filtered file diffs on collapsed stubs and restores them when expanded", () => {
+    const messages = [
+      cliMessage([
+        {
+          type: CLI_EVENT_TYPES.FILE_EDIT,
+          data: { path: "src/a.ts", oldContent: "before", newContent: "after" },
+        },
+      ]),
+    ];
+    const filters = {
+      hiddenEventKinds: new Set([HISTORY_EVENT_KINDS.FILE_EDIT]),
+    };
+    const stub = build(messages, filters).rows.find(isStub)!;
+    expect(stub.hiddenDiffRows).toHaveLength(1);
+    const expanded = build(messages, {
+      ...filters,
+      expandedHiddenRunKeys: new Set([stub.key]),
+    }).rows;
+    expect(expanded.find(isStub)?.hiddenDiffRows).toBeUndefined();
+    expect(
+      expanded.some((row) => row.key === stub.hiddenDiffRows![0].key)
+    ).toBe(true);
+  });
+
   it("emits an expanded stub's rows after it with their unfiltered keys", () => {
     const unfiltered = build(subtreeRun()).rows;
     const collapsed = build(subtreeRun(), {

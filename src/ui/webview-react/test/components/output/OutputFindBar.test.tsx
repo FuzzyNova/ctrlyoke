@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OutputFindBar } from "@components/output";
 import type { OutputFindState } from "@hooks/useOutputFind";
@@ -107,6 +107,49 @@ describe("OutputFindBar", () => {
 
     expect(screen.getByText("0")).toBeInTheDocument();
     expect(screen.queryByText("No results")).not.toBeInTheDocument();
+  });
+
+  it("offers to clear filters only for an unsuccessful search", () => {
+    const clear = vi.fn();
+    const props = {
+      onQueryChange: vi.fn(),
+      onNavigate: vi.fn(),
+      onToggleCaseSensitive: vi.fn(),
+      onClose: vi.fn(),
+      onKeyDown: vi.fn(),
+      hasActiveFilters: true,
+      onClearFilters: clear,
+    };
+    const { rerender } = render(
+      <OutputFindBar
+        {...props}
+        state={createState({ isOpen: true, query: "missing" })}
+      />
+    );
+    expect(
+      screen.getByText(/Filtered: matches may be hidden/)
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(clear).toHaveBeenCalledOnce();
+    rerender(
+      <OutputFindBar
+        {...props}
+        state={createState({ isOpen: true, query: "found", matchCount: 1 })}
+      />
+    );
+    expect(
+      screen.queryByText(/Filtered: matches may be hidden/)
+    ).not.toBeInTheDocument();
+    rerender(
+      <OutputFindBar
+        {...props}
+        hasActiveFilters={false}
+        state={createState({ isOpen: true, query: "missing" })}
+      />
+    );
+    expect(
+      screen.queryByText(/Filtered: matches may be hidden/)
+    ).not.toBeInTheDocument();
   });
 
   it("switches to a compact match counter when narrow", () => {

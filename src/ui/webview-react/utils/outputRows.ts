@@ -412,6 +412,8 @@ export interface FilteredRunRow extends OutputRowBase<
   /** Hidden rows per history kind; rows with no kind (spawn cards) are uncounted. */
   kindCounts: Partial<Record<HistoryEventKind, number>>;
   expanded: boolean;
+  /** Diff rows represented by a collapsed stub, for the minimap. */
+  hiddenDiffRows?: StructuredEventRow[];
   /** The shallowest subagent depth among its rows; 0 for the main agent. */
   depth: number;
   /**
@@ -3355,6 +3357,13 @@ function applyOutputRowFilters(
     }
     stub.depth = Math.min(stub.depth, rowDepth);
     if (rowGroupKey !== run.groupKey) run.mixedGroups = true;
+    if (
+      !stub.expanded &&
+      row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
+      row.diff
+    ) {
+      (stub.hiddenDiffRows ??= []).push(row);
+    }
     if (stub.expanded) {
       emit(row, index);
       if (isContent) visibleContentRowCount += 1;

@@ -1766,6 +1766,8 @@ const OutputSectionInner: React.FC = () => {
   const findBar = (
     <OutputFindBar
       state={findState}
+      hasActiveFilters={activeFilterCount > 0}
+      onClearFilters={handleClearOutputFilters}
       onQueryChange={handleFindQueryChange}
       onNavigate={navigateFind}
       onToggleCaseSensitive={handleFindCaseSensitiveToggle}

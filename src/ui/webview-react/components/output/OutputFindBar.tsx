@@ -9,6 +9,8 @@ const EXIT_DURATION_MS = 180;
 
 interface OutputFindBarProps {
   state: OutputFindState;
+  hasActiveFilters?: boolean;
+  onClearFilters?: () => void;
   onQueryChange: (query: string) => void;
   onNavigate: (direction: 1 | -1) => void;
   onToggleCaseSensitive: () => void;
@@ -18,6 +20,8 @@ interface OutputFindBarProps {
 
 export function OutputFindBar({
   state,
+  hasActiveFilters,
+  onClearFilters,
   onQueryChange,
   onNavigate,
   onToggleCaseSensitive,
@@ -149,6 +153,18 @@ export function OutputFindBar({
       >
         <Icon name="case-sensitive" />
       </button>
+      {hasActiveFilters && state.query && state.matchCount === 0 && (
+        <span className="text-xs text-description-fg">
+          Filtered: matches may be hidden{" "}
+          <button
+            type="button"
+            className="text-link-fg underline"
+            onClick={onClearFilters}
+          >
+            Clear filters
+          </button>
+        </span>
+      )}
       <ExitButton
         className="shrink-0"
         onClick={onClose}
