@@ -166,6 +166,8 @@ function getBaseOutputRowSearchSegments(
     case OUTPUT_ROW_KINDS.STATS:
     case OUTPUT_ROW_KINDS.STEP_ANCHOR:
     case OUTPUT_ROW_KINDS.STEP_HIDDEN:
+    // A stub's counts are not output: find searches only what renders.
+    case OUTPUT_ROW_KINDS.FILTERED_RUN:
     case OUTPUT_ROW_KINDS.HEADLESS_APPROVAL:
     case OUTPUT_ROW_KINDS.FINAL_STEP_LABEL:
     case OUTPUT_ROW_KINDS.PARALLEL_GROUP_HEADER:

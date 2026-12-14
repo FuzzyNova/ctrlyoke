@@ -6274,6 +6274,17 @@ export const OUTPUT_SUBAGENT_SCOPES = {
 export type OutputSubagentScope =
   (typeof OUTPUT_SUBAGENT_SCOPES)[keyof typeof OUTPUT_SUBAGENT_SCOPES];
 
+/**
+ * Why an output stub hides its rows: a kind or scope filter, or a hidden
+ * subagent (grouped by its outermost hidden ancestor).
+ */
+export const OUTPUT_FILTERED_RUN_REASONS = {
+  FILTER: "filter",
+  SUBAGENT: "subagent",
+} as const;
+export type OutputFilteredRunReason =
+  (typeof OUTPUT_FILTERED_RUN_REASONS)[keyof typeof OUTPUT_FILTERED_RUN_REASONS];
+
 // ============================================================================
 // HISTORY SEARCH TAXONOMY - Independent event and matched-field dimensions
 // ============================================================================
@@ -7574,6 +7585,8 @@ export const OUTPUT_ROW_KINDS = {
   SUB_WORKFLOW_LIVE_WINDOW: "sub-workflow-live-window",
   STEP_ANCHOR: "step-anchor",
   STEP_HIDDEN: "step-hidden",
+  /** One line standing in for a run of rows the output filters hide. */
+  FILTERED_RUN: "filtered-run",
   FINAL_STEP_LABEL: "final-step-label",
   STATUS: "status",
   CLI_HEADER: "cli-header",

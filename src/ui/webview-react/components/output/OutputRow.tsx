@@ -59,6 +59,7 @@ import {
   type BashOutputExpansionState,
 } from "./BashOutput";
 import { ScriptVerdict } from "./ScriptVerdict";
+import { FilteredRunRowView } from "./FilteredRunRowView";
 import { BackgroundWorkHoldOutput } from "./BackgroundWorkHoldOutput";
 import { BackgroundWorkAbandonedOutput } from "./BackgroundWorkAbandonedOutput";
 import { resolveCtrlYokeToolView } from "./ctrlyoke-tools/registry";
@@ -288,6 +289,8 @@ interface OutputRowProps {
     expanded: boolean
   ) => void;
   onAttemptGroupToggle?: (groupKey: string) => void;
+  /** Shows or hides the rows a `FILTERED_RUN` stub stands for. */
+  onFilteredRunToggle?: (rowKey: string) => void;
   hasHiddenActivity?: boolean;
   /**
    * The pinned copy of a step header above the stream. It repeats a row that
@@ -1911,6 +1914,7 @@ function OutputRowComponent({
   onScriptVerdictExpansionChange,
   onScriptOutputExpansionChange,
   onAttemptGroupToggle,
+  onFilteredRunToggle,
   hasHiddenActivity,
   isStickyCopy,
 }: OutputRowProps) {
@@ -1982,6 +1986,15 @@ function OutputRowComponent({
     case OUTPUT_ROW_KINDS.STEP_HIDDEN:
       content = (
         <StepHiddenRowView row={row} hasHiddenActivity={hasHiddenActivity} />
+      );
+      break;
+    case OUTPUT_ROW_KINDS.FILTERED_RUN:
+      content = (
+        <FilteredRunRowView
+          row={row}
+          onToggleExpanded={onFilteredRunToggle}
+          isStickyCopy={isStickyCopy}
+        />
       );
       break;
     case OUTPUT_ROW_KINDS.FINAL_STEP_LABEL:
@@ -2215,6 +2228,8 @@ function OutputRowComponent({
     row.rowKind === OUTPUT_ROW_KINDS.PLAIN_RESPONSE ||
     row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_OUTPUT ||
     row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT ||
+    // Stands in for CLI-group rows, so it can close the attempt's block.
+    row.rowKind === OUTPUT_ROW_KINDS.FILTERED_RUN ||
     row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_VERDICT ||
     row.rowKind === OUTPUT_ROW_KINDS.STATS ||
     row.rowKind === OUTPUT_ROW_KINDS.ATTEMPT_GROUP_SUMMARY;

@@ -25,8 +25,10 @@ import type {
 import { findParallelGroupForStep } from "./parallelGroups";
 import { getBackgroundWorkAbandonedNotice } from "@root/utils/BackgroundWorkHoldText";
 import {
+  OUTPUT_FILTERED_RUN_REASONS,
   OUTPUT_ROW_KINDS,
   OUTPUT_MESSAGE_TYPES,
+  OUTPUT_SUBAGENT_SCOPES,
   PARALLEL_GROUP_HEADER_LABELS,
   OPERATION_STATUS,
   STATUS_MESSAGE_SEVERITY,
@@ -36,7 +38,10 @@ import {
   STEP_TYPES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   type HarnessId,
+  type OutputFilteredRunReason,
   type OutputRowKind,
+  type OutputSubagentScope,
+  type ScriptOutputSource,
   type StepType,
   type WorkflowTokenCoverage,
 } from "@root/types/DashboardConstants";
@@ -150,10 +155,19 @@ import {
   formatStepTargetLabel,
 } from "@root/utils/FinalStepLabels";
 import {
+  assignSubagentOrdinals,
   indexSubagentSpawns,
   resolveSubagentLabel,
   subagentGroupKey,
 } from "@root/utils/SubagentAttribution";
+import type { SubagentAttribution } from "@root/types/CliOutputTypes";
+import type { HistoryEventKind } from "@root/types/WorkflowTimelineTypes";
+import { STRUCTURAL_CLI_EVENT_TYPES } from "@root/utils/HistoryEventKinds";
+import {
+  indexToolCallKinds,
+  isSubagentSpawnRow,
+  outputRowEventKind,
+} from "./outputRowEventKind";
 import { getStepCopyLabels } from "./outputCopyMenuLabels";
 
 export interface OutputRowPromptUndoMeta {
@@ -191,6 +205,8 @@ export interface OutputRowBashExpansionState {
 }
 
 const STEP_HIDDEN_ROW_HEIGHT = 40;
+/** `FilteredRunRowView`'s fixed `h-7` line. */
+export const FILTERED_RUN_ROW_HEIGHT = 28;
 const HEADLESS_APPROVAL_ROW_HEIGHT = 280;
 
 export interface OutputRowBase<TRowKind extends OutputRowKind = OutputRowKind> {
@@ -354,6 +370,39 @@ export interface StepHiddenRow extends OutputRowBase<
   stepName?: string;
 }
 
+/** The subagent a stub stands for, or whose rows it holds. */
+export interface FilteredRunSubagent {
+  groupKey: string;
+  label: string;
+  /** `assignSubagentOrdinals` ordinal within the step (`3`, `3.1`). */
+  ordinal?: string;
+}
+
+/**
+ * One line standing in for a contiguous run of rows the output filters hide
+ * (Decision 5 of the output filter plan). Its key is its first hidden row's
+ * key plus `:filtered`, so it holds while the run grows at its tail. Expanded,
+ * it stays as the header of the rows it hid, which follow it with their usual
+ * keys.
+ */
+export interface FilteredRunRow extends OutputRowBase<
+  typeof OUTPUT_ROW_KINDS.FILTERED_RUN
+> {
+  target: OutputMessageTarget;
+  reason: OutputFilteredRunReason;
+  hiddenCount: number;
+  /** Hidden rows per history kind; rows with no kind (spawn cards) are uncounted. */
+  kindCounts: Partial<Record<HistoryEventKind, number>>;
+  expanded: boolean;
+  /** The shallowest subagent depth among its rows; 0 for the main agent. */
+  depth: number;
+  /**
+   * A subagent stub's hidden root, or the one subagent every row of a filter
+   * stub belongs to.
+   */
+  subagent?: FilteredRunSubagent;
+}
+
 export interface FinalStepLabelRow extends OutputRowBase<
   typeof OUTPUT_ROW_KINDS.FINAL_STEP_LABEL
 > {
@@ -415,7 +464,10 @@ export interface CliCommandRow extends CommandRowBase<
 
 export interface ScriptCommandRow extends CommandRowBase<
   typeof OUTPUT_ROW_KINDS.SCRIPT_COMMAND
-> {}
+> {
+  /** Picks the row's history kind (script, pre- or end-condition). */
+  scriptSource?: ScriptOutputSource;
+}
 
 export interface ErrorRow extends OutputRowBase<typeof OUTPUT_ROW_KINDS.ERROR> {
   target: OutputMessageTarget;
@@ -432,6 +484,8 @@ export interface StructuredEventRow extends OutputRowBase<
     depth: number;
     label: string;
     groupKey: string;
+    /** `assignSubagentOrdinals` ordinal within the step (`3`, `3.1`). */
+    ordinal?: string;
     showLabel: boolean;
   };
   eventIndex: number;
@@ -484,6 +538,8 @@ export interface ScriptOutputRow extends OutputRowBase<
 > {
   target: OutputMessageTarget;
   text: string;
+  /** Picks the row's history kind (script, pre- or end-condition). */
+  scriptSource?: ScriptOutputSource;
   /** Position within the emitted slices; only the ends carry block padding. */
   isFirstSegment: boolean;
   isLastSegment: boolean;
@@ -517,6 +573,8 @@ export interface ScriptVerdictRow extends OutputRowBase<
   target: OutputMessageTarget;
   verdict: ScriptVerdict;
   expanded: boolean;
+  /** Picks the row's history kind (script, pre- or end-condition). */
+  scriptSource?: ScriptOutputSource;
 }
 
 export type OutputRenderRow =
@@ -528,6 +586,7 @@ export type OutputRenderRow =
   | SubWorkflowLatestLabelRow
   | SubWorkflowLiveWindowRow
   | StepHiddenRow
+  | FilteredRunRow
   | FinalStepLabelRow
   | StatusRow
   | CliHeaderRow
@@ -592,6 +651,18 @@ export interface BuildOutputRowsInput {
   collapsedAttemptGroupKeys?: ReadonlySet<string>;
   /** Steps whose content is replaced by one StepHiddenRow. */
   hiddenTargetKeys?: ReadonlySet<string>;
+  /**
+   * The output filters (`ui.outputHiddenEventKinds` and the view address's
+   * `OutputFilterEntry`). Absent means unfiltered. Hidden content rows
+   * collapse into `FilteredRunRow` stubs; a child run's latest-output rows
+   * are never filtered by these.
+   */
+  hiddenEventKinds?: ReadonlySet<HistoryEventKind>;
+  subagentScope?: OutputSubagentScope;
+  /** `subagentGroupKey`s; hiding one hides its descendants too. */
+  hiddenSubagentKeys?: ReadonlySet<string>;
+  /** `FilteredRunRow` keys whose hidden rows are shown under the stub. */
+  expandedHiddenRunKeys?: ReadonlySet<string>;
   defaultDiffCollapsed: boolean;
   diffViewType?: "split" | "unified";
   outputFontSize?: number;
@@ -742,6 +813,13 @@ export interface BuildOutputRowsResult {
   lastCliIndexPerStep: Map<string, number>;
   firstRowIndexByTarget: Map<string, number>;
   anchorRowIndexByTarget: Map<string, number>;
+  /**
+   * Content rows built (events, responses, prompts, commands, script output,
+   * statuses and errors; not stubs, framing rows or a child's latest output),
+   * and how many of them render. Rows of a hidden step are never built.
+   */
+  contentRowCount: number;
+  visibleContentRowCount: number;
 }
 
 /** A step's trimmed authored name, or `fallback` when it has none. */
@@ -2304,6 +2382,8 @@ function estimateOutputRowContentHeight(
       return row.heightPx;
     case OUTPUT_ROW_KINDS.STEP_HIDDEN:
       return STEP_HIDDEN_ROW_HEIGHT;
+    case OUTPUT_ROW_KINDS.FILTERED_RUN:
+      return FILTERED_RUN_ROW_HEIGHT;
     case OUTPUT_ROW_KINDS.FINAL_STEP_LABEL:
       return SECTION_LABEL_ROW_HEIGHT;
     case OUTPUT_ROW_KINDS.STATUS:
@@ -2434,6 +2514,7 @@ interface ScriptOutputRowsRequest {
   baseKey: string;
   target: OutputMessageTarget;
   text: string;
+  scriptSource: ScriptOutputSource | undefined;
   expansionState?: ReadonlyMap<string, boolean>;
   /** The host cut this output to its tail (`ScriptOutputRow.outputCut`). */
   outputCutLine?: number;
@@ -2464,6 +2545,7 @@ function pushScriptOutputRows({
   baseKey,
   target,
   text,
+  scriptSource,
   expansionState,
   outputCutLine,
 }: ScriptOutputRowsRequest): void {
@@ -2521,6 +2603,7 @@ function pushScriptOutputRows({
       rowKind: OUTPUT_ROW_KINDS.SCRIPT_OUTPUT,
       target,
       text: segment,
+      scriptSource,
       isFirstSegment: index === 0,
       isLastSegment,
       // Above the earliest line kept, so not while lines are hidden.
@@ -2774,6 +2857,8 @@ function buildChildOutputRows(
   const prefix = childLatestKeyPrefix(childKey);
   const latest = child.latestOutput;
   const live = isExecutionBusy(child.executionState);
+  // No kind, scope or subagent filter reaches in here: the tail is a short
+  // summary, not the child's output, which has its own filters when opened.
   const builtRows = latest
     ? buildOutputRows({
         allMessages: mapOrderedHistoryEntriesToMessages(
@@ -2850,6 +2935,368 @@ function buildChildOutputRows(
     : [];
 }
 
+/** The structured events a message contributes (activity slice or aggregate). */
+function messageEvents(message: OutputMessage): readonly CliEvent[] {
+  return message.isActivity
+    ? (message.activityEvents ?? [])
+    : ((message.data as CliOutputType).structured?.events ?? []);
+}
+
+/** One subagent in a row's parent chain, innermost first. */
+interface SubagentChainLink {
+  groupKey: string;
+  attribution: SubagentAttribution;
+}
+
+interface SubagentResolver {
+  /** A structured event row's subagent metadata; `showLabel` is set later. */
+  metadata(
+    event: CliEvent,
+    targetKey: string
+  ): StructuredEventRow["subagent"] | undefined;
+  /** The attribution's group and every ancestor group, innermost first. */
+  chain(attribution: SubagentAttribution): readonly SubagentChainLink[];
+  identity(link: SubagentChainLink, targetKey: string): FilteredRunSubagent;
+}
+
+/**
+ * Names, depths, ordinals and ancestor chains of the subagents in one build.
+ * Chains are memoized per group and ordinals per step target, computed only
+ * for targets that render an attributed row, since this runs on every live
+ * append.
+ */
+function createSubagentResolver(
+  spawnEvents: ReadonlyMap<string, CliEvent>,
+  getCliMessages: () => readonly OutputMessage[]
+): SubagentResolver {
+  const chains = new Map<string, SubagentChainLink[]>();
+  const ordinalsByTarget = new Map<string, Map<string, string>>();
+  let eventsByTarget: Map<string, CliEvent[]> | undefined;
+  const ordinalsFor = (targetKey: string): Map<string, string> => {
+    const cached = ordinalsByTarget.get(targetKey);
+    if (cached) return cached;
+    if (!eventsByTarget) {
+      eventsByTarget = new Map();
+      for (const message of getCliMessages()) {
+        const key = getTargetKey(message.target);
+        const events = eventsByTarget.get(key) ?? [];
+        for (const event of messageEvents(message)) events.push(event);
+        eventsByTarget.set(key, events);
+      }
+    }
+    const ordinals = assignSubagentOrdinals(
+      eventsByTarget.get(targetKey) ?? []
+    );
+    ordinalsByTarget.set(targetKey, ordinals);
+    return ordinals;
+  };
+  const chain = (attribution: SubagentAttribution): SubagentChainLink[] => {
+    const groupKey = subagentGroupKey(attribution);
+    const cached = chains.get(groupKey);
+    if (cached) return cached;
+    const links: SubagentChainLink[] = [{ groupKey, attribution }];
+    const seen = new Set<string>([attribution.parentToolCallId]);
+    let parent = spawnEvents.get(attribution.parentToolCallId)?.subagent;
+    while (parent && !seen.has(parent.parentToolCallId)) {
+      seen.add(parent.parentToolCallId);
+      links.push({ groupKey: subagentGroupKey(parent), attribution: parent });
+      parent = spawnEvents.get(parent.parentToolCallId)?.subagent;
+    }
+    chains.set(groupKey, links);
+    return links;
+  };
+  const label = (attribution: SubagentAttribution): string =>
+    resolveSubagentLabel(
+      attribution,
+      (
+        spawnEvents.get(attribution.parentToolCallId)?.data as
+          ToolCall | undefined
+      )?.subagentSpawn
+    );
+  return {
+    metadata(event, targetKey) {
+      if (!event.subagent) return undefined;
+      const links = chain(event.subagent);
+      const groupKey = links[0].groupKey;
+      return {
+        depth: links.length,
+        label: label(event.subagent),
+        groupKey,
+        ordinal: ordinalsFor(targetKey).get(groupKey),
+        showLabel: false,
+      };
+    },
+    chain,
+    identity(link, targetKey) {
+      return {
+        groupKey: link.groupKey,
+        label: label(link.attribution),
+        ordinal: ordinalsFor(targetKey).get(link.groupKey),
+      };
+    },
+  };
+}
+
+/** Group key of rows the main agent produced (every non-event row too). */
+const MAIN_AGENT_GROUP_KEY = subagentGroupKey(undefined);
+/**
+ * Stands in for "the rows above were several groups" when a collapsed stub
+ * held more than one, so the next surviving row always shows its label.
+ */
+const MIXED_SUBAGENT_GROUPS = "\u0000mixed";
+
+const CONTENT_ROW_KINDS: ReadonlySet<OutputRowKind> = new Set([
+  OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+  OUTPUT_ROW_KINDS.PLAIN_RESPONSE,
+  OUTPUT_ROW_KINDS.PROMPT,
+  OUTPUT_ROW_KINDS.CLI_COMMAND,
+  OUTPUT_ROW_KINDS.SCRIPT_COMMAND,
+  OUTPUT_ROW_KINDS.SCRIPT_OUTPUT,
+  OUTPUT_ROW_KINDS.SCRIPT_VERDICT,
+  OUTPUT_ROW_KINDS.STATUS,
+  OUTPUT_ROW_KINDS.ERROR,
+]);
+
+function isContentRow(row: OutputRenderRow): boolean {
+  if (row.isChildLatestEvent || !CONTENT_ROW_KINDS.has(row.rowKind)) {
+    return false;
+  }
+  return (
+    row.rowKind !== OUTPUT_ROW_KINDS.STRUCTURED_EVENT ||
+    !STRUCTURAL_CLI_EVENT_TYPES.includes(row.event.type)
+  );
+}
+
+interface HideDecision {
+  reason: OutputFilteredRunReason;
+  /** The outermost hidden subagent, for a subagent-hidden row. */
+  root?: SubagentChainLink;
+  kind: HistoryEventKind | undefined;
+}
+
+interface OpenFilteredRun {
+  row: FilteredRunRow;
+  targetKey: string;
+  rootKey: string | undefined;
+  /** The group of its first row, and its subagent metadata if any. */
+  groupKey: string;
+  firstSubagent: StructuredEventRow["subagent"];
+  mixedGroups: boolean;
+}
+
+interface FilteredOutputRows {
+  rows: OutputRenderRow[];
+  /** Only filled when `rows` is a new array. */
+  newIndexByOldIndex: number[];
+  contentRowCount: number;
+  visibleContentRowCount: number;
+}
+
+/**
+ * Applies the kind, scope and subagent filters to built rows, collapsing each
+ * contiguous run of hidden rows into one `FilteredRunRow`, and settles each
+ * subagent row's `showLabel` over the rows that render. A post-pass rather
+ * than a check at every push, so visible rows are the very rows (and keys) an
+ * unfiltered build makes and the virtualizer's measured heights carry across a
+ * filter change.
+ *
+ * A run ends at any visible row (CLI headers and stats rows included, which
+ * bound an attempt), at the row ending an attempt (`groupEnd`), at a step
+ * change, at a row opening an activity slice, and where the reason changes.
+ * Filter-hidden rows merge across subagent groups; subagent-hidden rows group
+ * by their hidden root.
+ */
+function applyOutputRowFilters(
+  rows: OutputRenderRow[],
+  input: BuildOutputRowsInput,
+  subagents: SubagentResolver,
+  getToolCallKinds: () => ReadonlyMap<string, HistoryEventKind>
+): FilteredOutputRows {
+  const hiddenKinds = input.hiddenEventKinds?.size
+    ? input.hiddenEventKinds
+    : undefined;
+  const scope =
+    input.subagentScope && input.subagentScope !== OUTPUT_SUBAGENT_SCOPES.ALL
+      ? input.subagentScope
+      : undefined;
+  const hiddenSubagents = input.hiddenSubagentKeys?.size
+    ? input.hiddenSubagentKeys
+    : undefined;
+  const active = !!(hiddenKinds || scope || hiddenSubagents);
+
+  let toolCallKinds: ReadonlyMap<string, HistoryEventKind> | undefined;
+  const toolCallKind = (id: string) =>
+    (toolCallKinds ??= getToolCallKinds()).get(id);
+  const decide = (row: OutputRenderRow): HideDecision | undefined => {
+    if (row.isChildLatestEvent) return undefined;
+    const kind = outputRowEventKind(row, toolCallKind);
+    const isSpawnCard = isSubagentSpawnRow(row);
+    // Errors, approvals, unanswered questions and framing rows always show.
+    if (kind === undefined && !isSpawnCard) return undefined;
+    const attribution =
+      row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT
+        ? row.event.subagent
+        : undefined;
+    if (hiddenSubagents && attribution) {
+      const links = subagents.chain(attribution);
+      for (let index = links.length - 1; index >= 0; index -= 1) {
+        if (hiddenSubagents.has(links[index].groupKey)) {
+          return {
+            reason: OUTPUT_FILTERED_RUN_REASONS.SUBAGENT,
+            root: links[index],
+            kind,
+          };
+        }
+      }
+    }
+    // A spawn card is its subagent's header: only its step or a hidden
+    // ancestor hides it, never a kind or the scope.
+    if (isSpawnCard) return undefined;
+    const hiddenByScope =
+      (scope === OUTPUT_SUBAGENT_SCOPES.MAIN && !!attribution) ||
+      (scope === OUTPUT_SUBAGENT_SCOPES.SUBAGENTS && !attribution);
+    return hiddenByScope || (kind !== undefined && hiddenKinds?.has(kind))
+      ? { reason: OUTPUT_FILTERED_RUN_REASONS.FILTER, kind }
+      : undefined;
+  };
+
+  const out: OutputRenderRow[] = [];
+  const newIndexByOldIndex: number[] = [];
+  let contentRowCount = 0;
+  let visibleContentRowCount = 0;
+  // The previous rendered event row's group. Parent rows end a run, so a
+  // child resuming after them is labelled again.
+  let previousGroup: string | undefined;
+  let run: OpenFilteredRun | undefined;
+
+  const emit = (row: OutputRenderRow, oldIndex: number) => {
+    if (
+      row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
+      !row.isChildLatestEvent
+    ) {
+      const group = row.subagent?.groupKey;
+      if (row.subagent) row.subagent.showLabel = group !== previousGroup;
+      previousGroup = group;
+    }
+    if (active) {
+      newIndexByOldIndex[oldIndex] = out.length;
+      out.push(row);
+    }
+  };
+  const closeRun = () => {
+    if (!run) return;
+    const { row } = run;
+    if (
+      row.reason === OUTPUT_FILTERED_RUN_REASONS.FILTER &&
+      !run.mixedGroups &&
+      run.firstSubagent
+    ) {
+      row.subagent = {
+        groupKey: run.firstSubagent.groupKey,
+        label: run.firstSubagent.label,
+        ordinal: run.firstSubagent.ordinal,
+      };
+    }
+    // A collapsed stub counts as a row of its group; an expanded one leaves
+    // labelling to the rows it shows.
+    if (!row.expanded) {
+      previousGroup = run.mixedGroups
+        ? MIXED_SUBAGENT_GROUPS
+        : run.groupKey === MAIN_AGENT_GROUP_KEY
+          ? undefined
+          : run.groupKey;
+    }
+    run = undefined;
+  };
+
+  for (const [index, row] of rows.entries()) {
+    const isContent = isContentRow(row);
+    if (isContent) contentRowCount += 1;
+    const decision = active ? decide(row) : undefined;
+    if (!decision) {
+      closeRun();
+      emit(row, index);
+      if (isContent) visibleContentRowCount += 1;
+      continue;
+    }
+    const targetKey = getTargetKey(row.target);
+    const rowSubagent =
+      row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT
+        ? row.subagent
+        : undefined;
+    const rowGroupKey = rowSubagent?.groupKey ?? MAIN_AGENT_GROUP_KEY;
+    const rowDepth = rowSubagent?.depth ?? 0;
+    if (
+      !run ||
+      run.row.reason !== decision.reason ||
+      run.targetKey !== targetKey ||
+      run.rootKey !== decision.root?.groupKey ||
+      row.activityFirst
+    ) {
+      closeRun();
+      const key = `${row.key}:filtered`;
+      const expanded = input.expandedHiddenRunKeys?.has(key) ?? false;
+      const stub: FilteredRunRow = {
+        key,
+        rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+        target: row.target,
+        reason: decision.reason,
+        hiddenCount: 0,
+        kindCounts: {},
+        expanded,
+        depth: rowDepth,
+        subagent: decision.root
+          ? subagents.identity(decision.root, targetKey)
+          : undefined,
+        // Collapsed, the stub takes the place of its first row's slice label.
+        ...(!expanded && row.activityFirst
+          ? {
+              activityFirst: row.activityFirst,
+              activityLabel: row.activityLabel,
+              activityName: row.activityName,
+              activityStepType: row.activityStepType,
+            }
+          : {}),
+        groupStart: !expanded && row.groupStart ? true : undefined,
+        estimateSize: FILTERED_RUN_ROW_HEIGHT,
+      };
+      out.push(stub);
+      run = {
+        row: stub,
+        targetKey,
+        rootKey: decision.root?.groupKey,
+        groupKey: rowGroupKey,
+        firstSubagent: rowSubagent,
+        mixedGroups: false,
+      };
+    }
+    const stub = run.row;
+    stub.hiddenCount += 1;
+    if (decision.kind) {
+      stub.kindCounts[decision.kind] =
+        (stub.kindCounts[decision.kind] ?? 0) + 1;
+    }
+    stub.depth = Math.min(stub.depth, rowDepth);
+    if (rowGroupKey !== run.groupKey) run.mixedGroups = true;
+    if (stub.expanded) {
+      emit(row, index);
+      if (isContent) visibleContentRowCount += 1;
+    }
+    if (row.groupEnd) {
+      if (!stub.expanded) stub.groupEnd = true;
+      closeRun();
+    }
+  }
+  closeRun();
+
+  return {
+    rows: active ? out : rows,
+    newIndexByOldIndex,
+    contentRowCount,
+    visibleContentRowCount,
+  };
+}
+
 export function buildOutputRows(
   input: BuildOutputRowsInput
 ): BuildOutputRowsResult {
@@ -2915,37 +3362,16 @@ export function buildOutputRows(
   };
   const spawnEvents = new Map<string, CliEvent>();
   for (const message of allMessages) {
-    indexSubagentSpawns(
-      message.isActivity
-        ? (message.activityEvents ?? [])
-        : ((message.data as CliOutputType).structured?.events ?? []),
-      spawnEvents
-    );
+    indexSubagentSpawns(messageEvents(message), spawnEvents);
   }
-  const resolveSubagentMetadata = (
-    event: CliEvent,
-    previousGroup: string | undefined
-  ) => {
-    if (!event.subagent) return undefined;
-    const groupKey = subagentGroupKey(event.subagent);
-    const spawn = spawnEvents.get(event.subagent.parentToolCallId);
-    const label = resolveSubagentLabel(
-      event.subagent,
-      (spawn?.data as ToolCall | undefined)?.subagentSpawn
-    );
-    let depth = 1;
-    let parentAttribution = spawn?.subagent;
-    const seen = new Set<string>([event.subagent.parentToolCallId]);
-    while (parentAttribution && !seen.has(parentAttribution.parentToolCallId)) {
-      seen.add(parentAttribution.parentToolCallId);
-      depth += 1;
-      parentAttribution = spawnEvents.get(
-        parentAttribution.parentToolCallId
-      )?.subagent;
-    }
-    return { depth, label, groupKey, showLabel: groupKey !== previousGroup };
-  };
-  let previousSubagentGroup: string | undefined;
+  const subagents = createSubagentResolver(spawnEvents, () =>
+    allMessages.filter(
+      (message) =>
+        message.type === OUTPUT_MESSAGE_TYPES.CLI &&
+        (message.isActivity ||
+          !activityIdentities.has(outputMessageIdentityKey(message)))
+    )
+  );
   const stepOutputsMap = new Map<string, CliOutputType[]>();
   const promptChangeSummariesByTarget = new Map<string, PromptChangeSummary>();
   const lastCliIndexPerStep = new Map<string, number>();
@@ -3525,6 +3951,7 @@ export function buildOutputRows(
         command: output.cliCommand,
         sentToRunningTerminal: output.cliCommandSentToRunningTerminal,
         followsHeader: !emitsPromptRow,
+        ...(scriptish ? { scriptSource: output.source } : {}),
         estimateSize: 32,
       });
     }
@@ -3602,12 +4029,8 @@ export function buildOutputRows(
       // Skipped before the subagent label is assigned, so the label lands on
       // the group's first row that draws something.
       if (!isRenderableStructuredEvent(visibleEvent.event)) continue;
-      const subagent = resolveSubagentMetadata(
-        visibleEvent.event,
-        previousSubagentGroup
-      );
-      // Parent rows end a run, so a child resuming after them is relabelled.
-      previousSubagentGroup = subagent?.groupKey;
+      // `showLabel` is settled over the rows that render, after filtering.
+      const subagent = subagents.metadata(visibleEvent.event, targetKey);
       const rowKey = `${rowKeyBase}:event:${visibleEvent.originalIndex}`;
       // The diff key is both the collapse/expansion state key and the diff
       // row's DOM anchor id, so it needs the same per-slice uniqueness as
@@ -3674,6 +4097,7 @@ export function buildOutputRows(
             baseKey: `${attemptKey}:streaming-response`,
             target,
             text: streamingChunk,
+            scriptSource: output.source,
             expansionState: input.scriptOutputExpansionState,
           });
         } else {
@@ -3712,6 +4136,7 @@ export function buildOutputRows(
             text: output.scriptOutput
               ? getScriptOutputText(output.scriptOutput)
               : (responseText ?? ""),
+            scriptSource: output.source,
             expansionState: input.scriptOutputExpansionState,
             outputCutLine: getScriptOutputCutLine(
               output.scriptOutput,
@@ -3754,6 +4179,7 @@ export function buildOutputRows(
         target,
         verdict: aggregateOutput.scriptVerdict,
         expanded: input.scriptVerdictExpansionState?.get(verdictKey) ?? false,
+        scriptSource: aggregateOutput.source,
         estimateSize: 36,
       });
     }
@@ -3839,12 +4265,28 @@ export function buildOutputRows(
     headerRow.promptUndo = parallelGroupUndoMeta.get(headerRow.groupId);
   }
 
+  const filtered = applyOutputRowFilters(rows, input, subagents, () => {
+    const kinds = new Map<string, HistoryEventKind>();
+    for (const message of allMessages) {
+      indexToolCallKinds(messageEvents(message), kinds);
+    }
+    return kinds;
+  });
+  if (filtered.rows !== rows) {
+    for (const indexMap of [firstRowIndexByTarget, anchorRowIndexByTarget]) {
+      for (const [targetKey, index] of indexMap) {
+        // Anchors are never filtered, so every recorded row has a new index.
+        indexMap.set(targetKey, filtered.newIndexByOldIndex[index] ?? index);
+      }
+    }
+  }
+
   return {
     // Estimate against the published copy, not the draft it was spread from:
     // `estimateOutputRowHeight` memoizes on the row object, and the virtualizer
     // only ever sees the copy. Estimating the draft would leave every published
     // row cold and cost the first `estimateSize` sweep a second full pass.
-    rows: rows.map((row) => {
+    rows: filtered.rows.map((row) => {
       const publishedRow = {
         ...row,
         // The header names the whole group, so it carries no single member's
@@ -3866,5 +4308,7 @@ export function buildOutputRows(
     lastCliIndexPerStep,
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
+    contentRowCount: filtered.contentRowCount,
+    visibleContentRowCount: filtered.visibleContentRowCount,
   };
 }
