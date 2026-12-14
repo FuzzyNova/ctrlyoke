@@ -431,6 +431,18 @@ describe("OutputFilterDrawer", () => {
       expect(props.onClose).not.toHaveBeenCalled();
     });
 
+    it("leaves an Escape pressed in the find bar to the find bar", () => {
+      const { props } = renderDrawer();
+      const search = document.createElement("div");
+      search.setAttribute("role", "search");
+      const input = document.createElement("input");
+      search.appendChild(input);
+      document.body.appendChild(search);
+      fireEvent.keyDown(input, { key: KEYBOARD_KEYS.ESCAPE });
+      search.remove();
+      expect(props.onClose).not.toHaveBeenCalled();
+    });
+
     it("moves focus into the drawer when it opens", () => {
       renderDrawer();
       expect(

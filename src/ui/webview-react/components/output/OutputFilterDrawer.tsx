@@ -101,8 +101,8 @@ function childStateDisplay(state: ExecutionState): {
 }
 
 /**
- * An Escape that belongs to the drawer: one not pressed inside a dialog or the
- * step editor, which keep their own Escape.
+ * An Escape that belongs to the drawer: one not pressed inside a dialog, the
+ * output find bar or the step editor, which keep their own Escape.
  */
 function isDrawerEscape(event: KeyboardEvent): boolean {
   if (event.key !== KEYBOARD_KEYS.ESCAPE || event.defaultPrevented) {
@@ -112,7 +112,7 @@ function isDrawerEscape(event: KeyboardEvent): boolean {
   return !(
     target instanceof Element &&
     target.closest(
-      `[role="dialog"], [aria-modal="true"], #${EDITOR_SECTION_ID}`
+      `[role="dialog"], [aria-modal="true"], [role="search"], #${EDITOR_SECTION_ID}`
     )
   );
 }
