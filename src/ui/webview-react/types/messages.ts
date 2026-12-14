@@ -185,7 +185,7 @@ export {
   type OpenWorktreeMessage,
   type ViewWorktreeDiffMessage,
   type MergeWorktreeMessage,
-  type StopVscodeRunMessage,
+  type StopSiblingRunMessage,
   type WorkspaceWorktreeOwnershipMessage,
   type WorktreeMergeResultMessage,
   type IncomingMessage,

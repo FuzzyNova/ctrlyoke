@@ -1095,7 +1095,7 @@ describe("Header execution controls", () => {
 
     fireEvent.click(within(controls).getByRole("button", { name: "Stop" }));
     expect(postMessage).toHaveBeenCalledWith({
-      type: MESSAGE_TYPES.STOP_VSCODE_RUN,
+      type: MESSAGE_TYPES.STOP_SIBLING_RUN,
       workflowId: "sibling-instance",
     });
   });
@@ -1140,6 +1140,46 @@ describe("Header execution controls", () => {
     });
   });
 
+  it("locks down server-owned runs and sends the sibling stop request", () => {
+    useUiStore.setState({
+      activeWorkflowId: "server-instance",
+      executionRunRef: runRef,
+      pendingRewind: null,
+      loadedWorkflows: [
+        {
+          id: "server-instance",
+          workflowKey: "workflow-a" as never,
+          runRef,
+          workflowName: "Server workflow",
+          filePath: "workflow.ctrlyoke.json",
+          executionState: EXECUTION_STATES.RUNNING,
+          currentStep: 1,
+          totalSteps: 2,
+          externalOwner: { locality: "external", runner: RUNNER_IDS.SERVER },
+        },
+      ],
+    });
+    useWorkflowStore.getState().setExecutionState(EXECUTION_STATES.RUNNING);
+
+    render(<Header />);
+
+    const controls = screen.getByRole("group", {
+      name: "Workflow execution controls",
+    });
+    expect(
+      within(controls).getByRole("button", { name: "Re-run" })
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      within(controls).getByRole("button", { name: "Stop" })
+    ).toHaveAttribute("title", "Stop run in ctrlyoke server");
+
+    fireEvent.click(within(controls).getByRole("button", { name: "Stop" }));
+    expect(postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.STOP_SIBLING_RUN,
+      workflowId: "server-instance",
+    });
+  });
+
   it("keeps a local workflow local when an unrelated runner field is present", () => {
     useUiStore.setState({
       activeWorkflowId: "local-instance",
@@ -1180,7 +1220,7 @@ describe("Header execution controls", () => {
       },
     });
     expect(postMessage).not.toHaveBeenCalledWith(
-      expect.objectContaining({ type: MESSAGE_TYPES.STOP_VSCODE_RUN })
+      expect.objectContaining({ type: MESSAGE_TYPES.STOP_SIBLING_RUN })
     );
   });
 });

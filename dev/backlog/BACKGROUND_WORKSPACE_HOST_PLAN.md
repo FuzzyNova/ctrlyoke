@@ -7,7 +7,7 @@
 `ctrlyoke server` hosts), `dev/implemented/STANDALONE_SERVER_PLAN.md`,
 `dev/implemented/SYMMETRIC_CLIENT_VIEWS_REFACTOR.md`,
 `dev/implemented/MULTI_INSTANCE_RUNNER_OWNERSHIP_HARDENING_PLAN.md`,
-`dev/bugs/backlog/server-runner-lock-read-as-absent-by-other-hosts.md` (prerequisite).
+`dev/bugs/implemented/server-runner-lock-read-as-absent-by-other-hosts.md` (prerequisite, fixed).
 
 ## Problem
 
@@ -210,7 +210,10 @@ update they can differ.
 ### Runner identity and ownership
 
 - Host-owned locks use a new `RUNNER_IDS.BACKGROUND_HOST` (or reuse `SERVER`; see open questions).
-  The prerequisite bug fix makes every `RunnerId` visible to other processes.
+  Since the prerequisite fix, `WorkflowLockInspector` accepts every `RUNNER_IDS` value, so a new
+  id is visible to other processes as soon as it is added. Give it labels in
+  `src/ui/webview-react/utils/externalRunner.ts`, and note that the execution-root lease still
+  types `runner` as `"vscode" | "cli"` (a persisted field).
 - A VS Code window attached to the host is **not** an external observer of the host's runs. It is
   a full client of the owner, so none of the read-only gating
   (`externalOwner`, `useWorkflowExecutionControls.ts:309-339`, etc.) applies. The external-run path
@@ -275,7 +278,8 @@ nothing executes. `CliTrustGate` (TTY prompts) is not used by the host.
    runtime options, and whether an Electron-as-Node child blocks the Windows updater. Write the
    results into this doc and pick the runtime.
 1. **Prerequisites (Small/Medium), each useful alone:**
-   - Fix `server-runner-lock-read-as-absent-by-other-hosts.md`.
+   - ~~Fix `server-runner-lock-read-as-absent-by-other-hosts.md`.~~ Done (2026-12-14): server
+     locks are watched by other hosts and stopped through the stop-request file.
    - Extract a `WorkspaceHost` composition from `createNodeHostServices`/`createNodeHostedServer`
      that runs the orchestrator, `DashboardApplication` and PTY manager **without** necessarily
      listening publicly or requiring the remote-access license, and make `NodePlatformAdapter` take

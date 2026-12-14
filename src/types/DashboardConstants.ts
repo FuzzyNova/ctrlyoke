@@ -1153,7 +1153,7 @@ export const MESSAGE_TYPES = {
   RESUME_RUN: "resumeRun",
   STOP_RUN: "stopRun",
   STOP_CLI_RUN: "stopCliRun", // Kill the CLI process for a CLI-managed workflow: { workflowId }
-  STOP_VSCODE_RUN: "stopVscodeRun", // Request a sibling VS Code owner to stop via its sentinel: { workflowId }
+  STOP_SIBLING_RUN: "stopSiblingRun", // Request a sibling VS Code or server owner to stop via its sentinel: { workflowId }
   STOP_CHILD_RUN: "stopChildRun", // Webview -> Extension: { address: InlineViewAddress } stop the live sub-workflow run a run-mode frame shows (only that child, never its parent)
   CONTINUE_CHILD_RUN: "continueChildRun", // Webview -> Extension: { address: InlineViewAddress, expectedDefinitionRevision } continue the joined sub-workflow run a run-mode frame shows directly (design §7.2), never its parent
   WORKSPACE_WORKTREE_OWNERSHIP: "workspaceWorktreeOwnership", // Extension -> Webview: current folder's managed-worktree ownership
@@ -4156,7 +4156,7 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.CONTINUE_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.APPEND_AND_CONTINUE_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.STOP_CLI_RUN]: IP.REFUSED,
-  [MESSAGE_TYPES.STOP_VSCODE_RUN]: IP.REFUSED,
+  [MESSAGE_TYPES.STOP_SIBLING_RUN]: IP.REFUSED,
   // Names the child run its run-mode frame shows; served only there, while bound to the live child.
   [MESSAGE_TYPES.STOP_CHILD_RUN]: IP.REFUSED,
   // Names the child run its run-mode frame shows; served only there, for a joined child.
@@ -6831,6 +6831,13 @@ export const RUNNER_IDS = {
   CLI: "cli",
   SERVER: "server",
 } as const;
+
+const RUNNER_ID_SET: ReadonlySet<string> = new Set(Object.values(RUNNER_IDS));
+
+/** Whether `value` names a runner that may own a workflow lock. */
+export function isRunnerId(value: unknown): value is RunnerId {
+  return typeof value === "string" && RUNNER_ID_SET.has(value);
+}
 
 // ============================================================================
 // WORKFLOW LOCK STATES - Runner-lock liveness and locality classifications

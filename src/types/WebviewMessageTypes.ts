@@ -3554,9 +3554,9 @@ export interface ContinueChildRunMessage {
   expectedDefinitionRevision: number;
 }
 
-/** Webview -> Extension: ask a sibling VS Code owner to stop without touching its lock. */
-export interface StopVscodeRunMessage {
-  type: typeof MESSAGE_TYPES.STOP_VSCODE_RUN;
+/** Webview -> Extension: ask a sibling VS Code or server owner to stop without touching its lock. */
+export interface StopSiblingRunMessage {
+  type: typeof MESSAGE_TYPES.STOP_SIBLING_RUN;
   workflowId: string;
 }
 

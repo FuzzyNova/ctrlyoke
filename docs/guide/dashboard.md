@@ -106,9 +106,9 @@ the whole workflow. The execution buttons have no context menu. To end one
 running step without stopping the workflow, use **End Step Early** on that
 step's [menu](#step-menu).
 
-If a run belongs to the CLI or to another VS Code window, the dashboard shows it
-read-only with a lock banner. Its Stop button still works: it stops the run in
-the CLI or the other window.
+If a run belongs to the CLI, `ctrlyoke server`, or another VS Code window, the
+dashboard shows it read-only with a lock banner. Its Stop button still works: it
+stops the run in the process that owns it.
 
 ### Continuing from an earlier step {#continuing}
 

@@ -18,7 +18,10 @@ import {
 import { useIsDisplayedWorkflowFavorite } from "@hooks/useIsDisplayedWorkflowFavorite";
 import { useIsViewedRunUnstarted } from "@hooks/useIsViewedRunUnstarted";
 import { useInlineTestRunControls } from "@hooks/useInlineTestRunControls";
-import { getExternalRunnerLabel } from "@utils/externalRunner";
+import {
+  getExternalRunnerLabel,
+  getExternalStopTitle,
+} from "@utils/externalRunner";
 import {
   getWorkflowExecutionControls,
   type WorkflowExecutionControlAction,
@@ -200,9 +203,11 @@ export function useWorkflowExecutionControls(): WorkflowExecutionControlsModel {
   const handleStopExternallyManagedRun = useCallback(() => {
     if (!activeWorkflowId) return;
     sendMessage(
-      externalOwner?.runner === RUNNER_IDS.VSCODE
-        ? MESSAGE_TYPES.STOP_VSCODE_RUN
-        : MESSAGE_TYPES.STOP_CLI_RUN,
+      // A CLI owner is stopped by signal; every other owner polls the
+      // owner-token stop-request file.
+      externalOwner?.runner === RUNNER_IDS.CLI
+        ? MESSAGE_TYPES.STOP_CLI_RUN
+        : MESSAGE_TYPES.STOP_SIBLING_RUN,
       { workflowId: activeWorkflowId }
     );
   }, [activeWorkflowId, externalOwner]);
@@ -361,9 +366,7 @@ export function useWorkflowExecutionControls(): WorkflowExecutionControlsModel {
         slot: slotSource.slot3,
         enabled: slot3Enabled,
         title: blockedByExternal
-          ? externalOwner?.runner === RUNNER_IDS.CLI
-            ? "Stop CLI run"
-            : "Stop run in another ctrlyoke window"
+          ? getExternalStopTitle(externalOwner)
           : parentTitle(slotSource.slot3.title),
       },
     ],

@@ -17,6 +17,7 @@ import {
   PANEL_CLIENT_ID,
   RUNNER_IDS,
   type ExecutionState,
+  type RunnerId,
 } from "../../types/DashboardConstants";
 import type {
   RunRef,
@@ -303,13 +304,14 @@ async function acquireLock(
   workspaceRoot: string,
   pid: number,
   hostInstanceId: string,
-  ownerToken: string
+  ownerToken: string,
+  runner: RunnerId = RUNNER_IDS.VSCODE
 ): Promise<WorkflowRunnerLock> {
   const lock: WorkflowRunnerLock = {
     schemaVersion: 2,
     workflowKey: WORKFLOW_KEY,
     runRef: RUN_REF,
-    runner: RUNNER_IDS.VSCODE,
+    runner,
     pid,
     hostInstanceId,
     executionInstanceId: `${hostInstanceId}-execution`,
@@ -431,7 +433,7 @@ suite("multi-instance runner ownership regression", () => {
         WORKFLOW_KEY,
         lock.ownerToken
       );
-      const stopPromise = hostB.orchestrator.requestVscodeStop(WORKFLOW_KEY);
+      const stopPromise = hostB.orchestrator.requestSiblingStop(WORKFLOW_KEY);
       await waitFor(() => pathExists(stopRequestPath));
       const stopRequest = await readWorkflowStopRequest(
         workspaceRoot,
@@ -543,6 +545,122 @@ suite("multi-instance runner ownership regression", () => {
     }
   });
 
+  test("watches a ctrlyoke server owner and stops it through the stop-request file", async () => {
+    const workspaceRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-server-owner-")
+    );
+    const child = await startLiveChild();
+    const isProcessAlive = (pid: number): boolean => pid === child.pid;
+    await seedRun(workspaceRoot);
+    const lock = await acquireLock(
+      workspaceRoot,
+      child.pid!,
+      "server-host",
+      "server-owner",
+      RUNNER_IDS.SERVER
+    );
+    const host = createHost(
+      workspaceRoot,
+      {
+        runner: RUNNER_IDS.VSCODE,
+        hostInstanceId: "vscode-host",
+        pid: process.pid,
+      },
+      Date.now,
+      isProcessAlive
+    );
+
+    const originalStart = ExternalRunWatchSession.prototype.start;
+    ExternalRunWatchSession.prototype.start = async () => undefined;
+    try {
+      await host.internal.setupExternalRunWatching();
+      const entry = host.coordinator.getEntry(WORKFLOW_KEY);
+      assert.ok(entry, "a live server lock must start an external watch");
+      assert.deepStrictEqual(entry.summary.externalOwner, {
+        locality: "external",
+        runner: RUNNER_IDS.SERVER,
+      });
+
+      const stopRequestPath = WorkflowPaths.stopRequestPath(
+        workspaceRoot,
+        WORKFLOW_KEY,
+        lock.ownerToken
+      );
+      const stopPromise = host.orchestrator.requestSiblingStop(WORKFLOW_KEY);
+      await waitFor(() => pathExists(stopRequestPath));
+      // The owner deletes the request once it has picked it up.
+      await fs.unlink(stopRequestPath);
+      assert.strictEqual(await stopPromise, "picked-up");
+    } finally {
+      ExternalRunWatchSession.prototype.start = originalStart;
+      host.coordinator.dispose();
+      await WorkflowLockManager.releaseLock(
+        workspaceRoot,
+        WORKFLOW_KEY,
+        lock.ownerToken
+      );
+      await stopLiveChild(child);
+      await fs.rm(workspaceRoot, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses a stop-request file for a CLI owner, which is stopped by signal", async () => {
+    const workspaceRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-cli-owner-")
+    );
+    const child = await startLiveChild();
+    const isProcessAlive = (pid: number): boolean => pid === child.pid;
+    await seedRun(workspaceRoot);
+    const lock = await acquireLock(
+      workspaceRoot,
+      child.pid!,
+      "cli-host",
+      "cli-owner",
+      RUNNER_IDS.CLI
+    );
+    const host = createHost(
+      workspaceRoot,
+      {
+        runner: RUNNER_IDS.VSCODE,
+        hostInstanceId: "vscode-host",
+        pid: process.pid,
+      },
+      Date.now,
+      isProcessAlive
+    );
+
+    const originalStart = ExternalRunWatchSession.prototype.start;
+    ExternalRunWatchSession.prototype.start = async () => undefined;
+    try {
+      await host.internal.setupExternalRunWatching();
+      assert.ok(host.coordinator.getEntry(WORKFLOW_KEY));
+      assert.strictEqual(
+        await host.orchestrator.requestSiblingStop(WORKFLOW_KEY),
+        "unavailable"
+      );
+      assert.strictEqual(
+        await pathExists(
+          WorkflowPaths.stopRequestPath(
+            workspaceRoot,
+            WORKFLOW_KEY,
+            lock.ownerToken
+          )
+        ),
+        false
+      );
+    } finally {
+      ExternalRunWatchSession.prototype.start = originalStart;
+      host.coordinator.dispose();
+      await WorkflowLockManager.releaseLock(
+        workspaceRoot,
+        WORKFLOW_KEY,
+        lock.ownerToken
+      );
+      await stopLiveChild(child);
+      await fs.rm(workspaceRoot, { recursive: true, force: true });
+    }
+  });
+
   test("preserves a self-owned untracked run and emits an invariant diagnostic", async () => {
     const workspaceRoot = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-self-owned-untracked-")
@@ -607,7 +725,7 @@ suite("multi-instance runner ownership regression", () => {
       assert.deepStrictEqual(host.dismissed, []);
       assert.deepStrictEqual(host.freshLoads, []);
       assert.strictEqual(
-        await host.orchestrator.requestVscodeStop(WORKFLOW_KEY),
+        await host.orchestrator.requestSiblingStop(WORKFLOW_KEY),
         "unavailable"
       );
       assert.strictEqual(

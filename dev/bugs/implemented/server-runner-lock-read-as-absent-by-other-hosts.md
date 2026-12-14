@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-14 by Claude Code (while planning `dev/backlog/BACKGROUND_WORKSPACE_HOST_PLAN.md`)
 - **Area:** `src/utils/WorkflowLockInspector.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
@@ -36,3 +36,18 @@ than listing them). Add a server label in `src/ui/webview-react/utils/externalRu
 `ExternalRunWatchCoordinator.stopExternalRunSession` (which special-cases `RUNNER_IDS.CLI` at
 line 1441) use the stop-request file for server owners. Add inspector and coordinator tests for
 a server-runner lock.
+
+## Fix
+
+`isWorkflowRunnerLock` now accepts any value of `RUNNER_IDS` through a new `isRunnerId` guard
+in `DashboardConstants.ts`, so a new runner id can't be missed this way again. Stop for a server
+owner reuses the existing owner-token stop-request path rather than `stopExternalRunSession`: the
+webview sends `STOP_CLI_RUN` only for a CLI owner and the renamed `STOP_SIBLING_RUN` for every
+other owner, and `WorkflowOrchestrator.requestSiblingStop` (was `requestVscodeStop`) refuses only
+CLI owners, which are still stopped by signal. Labels for the banner, badge and Stop tooltip live
+in `externalRunner.ts`.
+
+Deliberately left alone: the execution-root lease and worktree records still label a server host
+as `cli` (`WorkflowInstance` passes `isCli() ? CLI : VSCODE`), because `ExecutionLease["runner"]`
+is a persisted `"vscode" | "cli"` field and widening it is a format change. Those labels only
+appear in diagnostics.

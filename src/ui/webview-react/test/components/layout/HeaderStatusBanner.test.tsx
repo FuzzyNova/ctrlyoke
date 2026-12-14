@@ -128,6 +128,15 @@ describe("HeaderStatusBanner", () => {
     ).toBeInTheDocument();
   });
 
+  it("renders the ctrlyoke server read-only label from the shared utility", () => {
+    setLockedLineage({ managedBy: RUNNER_IDS.SERVER });
+    renderBanner();
+
+    expect(
+      screen.getByText("Read-only — workflow is running via ctrlyoke server")
+    ).toBeInTheDocument();
+  });
+
   it("renders the system-generated read-only label", () => {
     setLockedLineage({ isSystemGenerated: true });
     renderBanner();

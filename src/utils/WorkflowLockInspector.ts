@@ -5,7 +5,7 @@ import type {
   WorkflowKey,
 } from "../types/CtrlYokeTypes";
 import {
-  RUNNER_IDS,
+  isRunnerId,
   WORKFLOW_LOCK_LIVENESS,
   WORKFLOW_LOCK_LOCALITIES,
   type WorkflowLockLocality,
@@ -252,8 +252,7 @@ function isWorkflowRunnerLock(value: unknown): value is WorkflowRunnerLock {
   return (
     typeof candidate.workflowKey === "string" &&
     typeof candidate.runRef === "string" &&
-    (candidate.runner === RUNNER_IDS.VSCODE ||
-      candidate.runner === RUNNER_IDS.CLI) &&
+    isRunnerId(candidate.runner) &&
     typeof candidate.pid === "number" &&
     Number.isInteger(candidate.pid) &&
     candidate.pid > 0 &&

@@ -4553,14 +4553,14 @@ export class DashboardMessageRouter {
       }
     });
 
-    table.set(MESSAGE_TYPES.STOP_VSCODE_RUN, async (message) => {
+    table.set(MESSAGE_TYPES.STOP_SIBLING_RUN, async (message) => {
       const { workflowId } = message;
       if (!workflowId) return;
       const result =
-        await this.getOrchestrator()?.requestVscodeStop(workflowId);
+        await this.getOrchestrator()?.requestSiblingStop(workflowId);
       if (result === "timed-out") {
         Log.warn(
-          `[DashboardMessageRouter] sibling VS Code stop request timed out for "${workflowId}"`
+          `[DashboardMessageRouter] sibling stop request timed out for "${workflowId}"`
         );
       }
     });

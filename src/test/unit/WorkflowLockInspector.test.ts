@@ -162,6 +162,47 @@ suite("WorkflowLockInspector ownership classification", () => {
       },
     },
     {
+      name: "server lock observed by VS Code",
+      lock: makeLock({
+        runner: RUNNER_IDS.SERVER,
+        hostInstanceId: "server-host",
+        pid: 202,
+      }),
+      observer: makeObserver(RUNNER_IDS.VSCODE),
+      expected: {
+        liveness: WORKFLOW_LOCK_LIVENESS.ACTIVE,
+        locality: WORKFLOW_LOCK_LOCALITIES.EXTERNAL,
+      },
+    },
+    {
+      name: "server lock observed by CLI",
+      lock: makeLock({
+        runner: RUNNER_IDS.SERVER,
+        hostInstanceId: "server-host",
+        pid: 202,
+      }),
+      observer: makeObserver(RUNNER_IDS.CLI),
+      expected: {
+        liveness: WORKFLOW_LOCK_LIVENESS.ACTIVE,
+        locality: WORKFLOW_LOCK_LOCALITIES.EXTERNAL,
+      },
+    },
+    {
+      name: "same server host and PID",
+      lock: makeLock({ runner: RUNNER_IDS.SERVER }),
+      observer: makeObserver(RUNNER_IDS.SERVER),
+      expected: {
+        liveness: WORKFLOW_LOCK_LIVENESS.ACTIVE,
+        locality: WORKFLOW_LOCK_LOCALITIES.SELF,
+      },
+    },
+    {
+      name: "unknown runner label",
+      lock: { ...makeLock(), runner: "daemon" },
+      observer: makeObserver(),
+      expected: { liveness: WORKFLOW_LOCK_LIVENESS.ABSENT },
+    },
+    {
       name: "same host ID with a contradictory PID",
       lock: makeLock({ pid: 202 }),
       observer: makeObserver(),

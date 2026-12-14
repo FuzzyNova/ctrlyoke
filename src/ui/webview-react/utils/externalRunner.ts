@@ -4,10 +4,16 @@ import type { ExternalExecutionOwnerSummary } from "@root/types/CtrlYokeTypes";
 export function getExternalRunnerLabel(
   externalOwner: ExternalExecutionOwnerSummary | undefined
 ): string | undefined {
-  if (externalOwner?.runner === RUNNER_IDS.CLI) return "ctrlyoke CLI";
-  if (externalOwner?.runner === RUNNER_IDS.VSCODE)
-    return "another ctrlyoke window";
-  return undefined;
+  switch (externalOwner?.runner) {
+    case RUNNER_IDS.CLI:
+      return "ctrlyoke CLI";
+    case RUNNER_IDS.VSCODE:
+      return "another ctrlyoke window";
+    case RUNNER_IDS.SERVER:
+      return "ctrlyoke server";
+    default:
+      return undefined;
+  }
 }
 
 export function getExternalReadOnlyLabel(
@@ -15,6 +21,20 @@ export function getExternalReadOnlyLabel(
 ): string | undefined {
   const runner = getExternalRunnerLabel(externalOwner);
   return runner ? `Read-only — workflow is running via ${runner}` : undefined;
+}
+
+/** Tooltip for the Stop button while another process owns the run. */
+export function getExternalStopTitle(
+  externalOwner: ExternalExecutionOwnerSummary | undefined
+): string {
+  switch (externalOwner?.runner) {
+    case RUNNER_IDS.CLI:
+      return "Stop CLI run";
+    case RUNNER_IDS.SERVER:
+      return "Stop run in ctrlyoke server";
+    default:
+      return "Stop run in another ctrlyoke window";
+  }
 }
 
 /**
@@ -26,8 +46,14 @@ export function getExternalReadOnlyLabel(
 export function getExternalOwnerBadgeLabel(
   externalOwner: ExternalExecutionOwnerSummary | undefined
 ): string | undefined {
-  if (externalOwner?.runner === RUNNER_IDS.CLI) return "CLI";
-  if (externalOwner?.runner === RUNNER_IDS.VSCODE)
-    return "Other VS Code Window";
-  return undefined;
+  switch (externalOwner?.runner) {
+    case RUNNER_IDS.CLI:
+      return "CLI";
+    case RUNNER_IDS.VSCODE:
+      return "Other VS Code Window";
+    case RUNNER_IDS.SERVER:
+      return "Server";
+    default:
+      return undefined;
+  }
 }

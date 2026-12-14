@@ -64,10 +64,10 @@ by another machine that syncs the same history — delete that lineage's `runner
 
 A red banner with a lock icon under the header tells you why the editing controls are disabled.
 
-**"Read-only — workflow is running via ctrlyoke CLI"** (or **another ctrlyoke window**). The
-[CLI](/cli/) or another VS Code window is running this workflow, and only the process that owns
-the run can change it. You can still watch its output, and the header's **Stop** button stops the
-run in the CLI or the other window. Once the run ends, the lock goes away and you can edit the
+**"Read-only — workflow is running via ctrlyoke CLI"** (or **ctrlyoke server**, or **another
+ctrlyoke window**). The [CLI](/cli/), `ctrlyoke server`, or another VS Code window is running this
+workflow, and only the process that owns the run can change it. You can still watch its output,
+and the header's **Stop** button stops the run in the process that owns it. Once the run ends, the lock goes away and you can edit the
 workflow again. See [Runs started somewhere else](/guide/history#external-runs).
 
 ![A two-step script workflow started with ctrlyoke run, mirrored in the dashboard. A banner under the header reads "Read-only — workflow is running via ctrlyoke CLI", step 1 has passed, and step 2's output is streaming](/screenshots/cli-run-read-only-banner-1600x750.png)

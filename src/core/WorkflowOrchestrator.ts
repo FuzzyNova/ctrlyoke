@@ -3216,8 +3216,12 @@ export class WorkflowOrchestrator
     return this.externalRunWatchCoordinator.stopExternalRunSession(workflowId);
   }
 
-  /** Ask a live sibling VS Code instance to stop through its owner-token sentinel. */
-  async requestVscodeStop(
+  /**
+   * Ask a live sibling owner (another VS Code window or a `ctrlyoke server`)
+   * to stop through its owner-token sentinel. CLI owners are stopped by signal
+   * instead (`stopExternalRunSession`).
+   */
+  async requestSiblingStop(
     workflowId: string
   ): Promise<"picked-up" | "timed-out" | "unavailable"> {
     const entry = this.externalRunWatchCoordinator.getEntry(workflowId);
@@ -3241,16 +3245,16 @@ export class WorkflowOrchestrator
       return "unavailable";
     }
     const lock = resolution.inspection.lock;
-    // Intentional runner-type policy after resolver proof: sibling VS Code
-    // owners use the owner-token stop-request protocol below.
+    // Intentional runner-type policy after resolver proof: sibling VS Code and
+    // server owners use the owner-token stop-request protocol below.
     if (
-      lock.runner !== RUNNER_IDS.VSCODE ||
+      lock.runner === RUNNER_IDS.CLI ||
       lock.workflowKey !== workflowKey ||
       lock.runRef !== entry.summary.runRef ||
       lock.ownerToken !== entry.session.getOwnerToken()
     ) {
       Log.info(
-        `[WorkflowOrchestrator] sibling VS Code stop request rejected because the external lock acquisition changed for "${workflowKey}"`
+        `[WorkflowOrchestrator] sibling stop request rejected because the external lock acquisition changed for "${workflowKey}"`
       );
       return "unavailable";
     }
@@ -3273,7 +3277,7 @@ export class WorkflowOrchestrator
         lock.ownerToken
       );
       Log.warn(
-        `[WorkflowOrchestrator] sibling VS Code stop request timed out for "${workflowKey}"`
+        `[WorkflowOrchestrator] sibling stop request timed out for "${workflowKey}"`
       );
       return "timed-out";
     }
