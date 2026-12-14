@@ -696,7 +696,7 @@ spawned two parallel subagents, a script step, and a sub-workflow step.
 - **Round 6 (queued).** Sequential: (1) history-search navigation expanding the narrowest hide,
   with collapsed stubs exposing the rows they hide, and go-to-subagent expanding a containing
   stub; (2) `Copy All (filtered)` and the export **Apply output filters** checkbox on
-  `decideOutputFilter`; (3) docs and changelog for both.
+  `decideOutputFilter`. Each step writes its own docs and changelog lines.
 - **Round 7.** Whole-spec review against the code and the manual test script in the dev host.
 
 ### Decisions
