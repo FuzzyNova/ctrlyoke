@@ -14,9 +14,7 @@ function renderHeader(overrides: Partial<OutputSectionHeaderProps> = {}) {
     activeTerminalSession: null,
     anyDiffCollapsed: false,
     hasOutput: false,
-    hiddenOutputCount: 0,
     activeFilterCount: 0,
-    onlyStepsFiltered: false,
     isFilterDrawerOpen: false,
     isFindOpen: false,
     isExecutionActive: true,
@@ -45,7 +43,6 @@ function renderHeader(overrides: Partial<OutputSectionHeaderProps> = {}) {
     onExport: noop,
     onReadLastResponse: noop,
     onToggleFind: noop,
-    onClearOutputFilters: noop,
     onToggleFilterDrawer: noop,
     onNewTerminal: noop,
     onOutputFontSizeChange: noop,
@@ -205,9 +202,7 @@ describe("OutputSectionHeader find action", () => {
         activeTerminalSession={null}
         anyDiffCollapsed={false}
         hasOutput={false}
-        hiddenOutputCount={0}
         activeFilterCount={0}
-        onlyStepsFiltered={false}
         isFilterDrawerOpen={false}
         isFindOpen={false}
         isExecutionActive={true}
@@ -236,7 +231,6 @@ describe("OutputSectionHeader find action", () => {
         onExport={vi.fn()}
         onReadLastResponse={vi.fn()}
         onToggleFind={onToggleFind}
-        onClearOutputFilters={vi.fn()}
         onToggleFilterDrawer={vi.fn()}
         onNewTerminal={vi.fn()}
         onOutputFontSizeChange={vi.fn()}
@@ -254,29 +248,6 @@ describe("OutputSectionHeader find action", () => {
     expect(
       screen.queryByRole("button", { name: "Find in output" })
     ).not.toBeInTheDocument();
-  });
-});
-
-describe("OutputSectionHeader hidden output action", () => {
-  it("shows the hidden-step escape hatch in a narrow output header", () => {
-    const onClearOutputFilters = vi.fn();
-    renderHeader({
-      activeOutputTab: "output",
-      hiddenOutputCount: 2,
-      activeFilterCount: 1,
-      onlyStepsFiltered: true,
-      isHeaderNarrow: true,
-      isHeaderVeryNarrow: true,
-      onClearOutputFilters,
-    });
-
-    const button = screen.getByRole("button", {
-      name: "Show all output steps (2 hidden)",
-    });
-    expect(button).toHaveTextContent("2 hidden · Show all");
-
-    fireEvent.click(button);
-    expect(onClearOutputFilters).toHaveBeenCalledOnce();
   });
 });
 
@@ -311,45 +282,74 @@ describe("OutputSectionHeader filter controls", () => {
     renderHeader({
       activeOutputTab: "output",
       activeFilterCount: 1,
-      onlyStepsFiltered: false,
     });
 
     expect(
       screen.getByRole("button", { name: "Filter output (1 active)" })
     ).toHaveTextContent("1");
-    expect(screen.getByText("Filtered · Clear")).toBeInTheDocument();
   });
 
-  it("keeps the step pill text when only steps are filtered", () => {
+  it("has no clear button in the toolbar; Clear all lives in the drawer", () => {
+    renderHeader({ activeOutputTab: "output", activeFilterCount: 2 });
+
+    expect(
+      screen.queryByRole("button", { name: /clear|show all/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["very narrow", { isHeaderNarrow: true, isHeaderVeryNarrow: true }],
+    [
+      "minimal",
+      { isHeaderNarrow: true, isHeaderVeryNarrow: true, isHeaderMinimal: true },
+    ],
+  ])(
+    "keeps an active Filter in the row and out of the menu when %s",
+    async (_tier, widths) => {
+      const user = userEvent.setup();
+      const onToggleFilterDrawer = vi.fn();
+      renderHeader({
+        activeOutputTab: "output",
+        activeFilterCount: 1,
+        onToggleFilterDrawer,
+        ...widths,
+      });
+
+      await user.click(
+        screen.getByRole("button", { name: "Filter output (1 active)" })
+      );
+      expect(onToggleFilterDrawer).toHaveBeenCalledOnce();
+
+      await user.click(
+        screen.getByRole("button", { name: "More output actions" })
+      );
+      expect(
+        screen.queryByRole("menuitem", { name: /Filter output/ })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("menuitem", { name: /Find in output/ })
+      ).toBeInTheDocument();
+    }
+  );
+
+  it("folds an inactive Filter into the menu when very narrow", async () => {
+    const user = userEvent.setup();
+    const onToggleFilterDrawer = vi.fn();
     renderHeader({
       activeOutputTab: "output",
-      hiddenOutputCount: 3,
-      activeFilterCount: 1,
-      onlyStepsFiltered: true,
+      isHeaderNarrow: true,
+      isHeaderVeryNarrow: true,
+      onToggleFilterDrawer,
     });
 
-    expect(screen.getByText("3 hidden · Show all")).toBeInTheDocument();
-    expect(screen.queryByText("Filtered · Clear")).not.toBeInTheDocument();
-  });
-
-  it("uses Filtered · Clear once another dimension is active, and clears", () => {
-    const onClearOutputFilters = vi.fn();
-    renderHeader({
-      activeOutputTab: "output",
-      hiddenOutputCount: 3,
-      activeFilterCount: 2,
-      onlyStepsFiltered: false,
-      onClearOutputFilters,
-    });
-
-    expect(screen.queryByText(/hidden · Show all/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText("Filtered · Clear"));
-    expect(onClearOutputFilters).toHaveBeenCalledOnce();
-  });
-
-  it("shows no pill when nothing is filtered", () => {
-    renderHeader({ activeOutputTab: "output" });
-    expect(screen.queryByText("Filtered · Clear")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Filter output/ })
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "More output actions" })
+    );
+    await user.click(screen.getByRole("menuitem", { name: /Filter output/ }));
+    expect(onToggleFilterDrawer).toHaveBeenCalledOnce();
   });
 });
 
@@ -401,9 +401,7 @@ describe("OutputSectionHeader workflow changes action", () => {
         activeTerminalSession={null}
         anyDiffCollapsed={false}
         hasOutput={false}
-        hiddenOutputCount={0}
         activeFilterCount={0}
-        onlyStepsFiltered={false}
         isFilterDrawerOpen={false}
         isFindOpen={false}
         isExecutionActive={true}
@@ -432,7 +430,6 @@ describe("OutputSectionHeader workflow changes action", () => {
         onExport={vi.fn()}
         onReadLastResponse={vi.fn()}
         onToggleFind={vi.fn()}
-        onClearOutputFilters={vi.fn()}
         onToggleFilterDrawer={vi.fn()}
         onNewTerminal={vi.fn()}
         onOutputFontSizeChange={vi.fn()}

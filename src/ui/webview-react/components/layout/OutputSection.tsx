@@ -1506,7 +1506,6 @@ const OutputSectionInner: React.FC = () => {
     workspaceSnapshots,
   });
 
-  const hiddenOutputCount = minimapSteps.filter((step) => step.hidden).length;
   // The minimap model already resolves "hidden but still producing output" per
   // step; the placeholder row shows the same signal, so derive it from there
   // rather than recomputing the newest-entry scan a second time.
@@ -1596,9 +1595,6 @@ const OutputSectionInner: React.FC = () => {
     getOutputFilterEntry(outputFilters, outputFilterAddressKey),
     hiddenEventKinds.length
   );
-  const onlyStepsFiltered =
-    activeFilterCount === 1 &&
-    (hiddenOutputEntry?.hiddenTargetKeys.length ?? 0) > 0;
   const handleClearOutputFilters = useCallback(() => {
     clearAllOutputFilters(outputFilterAddressKey);
   }, [clearAllOutputFilters, outputFilterAddressKey]);
@@ -1961,9 +1957,7 @@ const OutputSectionInner: React.FC = () => {
           activeTerminalSession={activeTerminalSession}
           anyDiffCollapsed={anyDiffCollapsed}
           hasOutput={hasOutput}
-          hiddenOutputCount={hiddenOutputCount}
           activeFilterCount={activeFilterCount}
-          onlyStepsFiltered={onlyStepsFiltered}
           isFilterDrawerOpen={isFilterDrawerOpen}
           isFindOpen={findState.isOpen}
           isExecutionActive={isExecutionActive}
@@ -1985,7 +1979,6 @@ const OutputSectionInner: React.FC = () => {
           onExport={outputExport.openModal}
           onReadLastResponse={announceLastResponse}
           onToggleFind={handleToggleFind}
-          onClearOutputFilters={handleClearOutputFilters}
           onToggleFilterDrawer={handleToggleFilterDrawer}
           onNewTerminal={handleSpawnTerminal}
           onOutputFontSizeChange={setOutputFontSize}

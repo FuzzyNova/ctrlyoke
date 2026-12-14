@@ -57,18 +57,17 @@ that pass's number.
 
 ## The toolbar
 
-| Control                                        | What it does                                                                                                                                                                                                                                                                                      |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **−** / **+**                                  | Change the output font size (10–24 px, saved as `ui.outputFontSize`). On the **Terminal** tab they change `terminal.fontSize`.                                                                                                                                                                    |
-| **Filter**                                     | Opens the filter drawer. A badge counts the kinds of filter in use. See [Filtering output](#filtering-output).                                                                                                                                                                                    |
-| **N hidden · Show all** / **Filtered · Clear** | Appears when any filter is on. It reads **N hidden · Show all** when steps are the only thing hidden, and **Filtered · Clear** otherwise. Click it to turn every filter off. See [Hiding steps](#hiding-steps).                                                                                   |
-| **View N changes**                             | Opens every file the run changed. See [File changes and undo](/guide/file-changes).                                                                                                                                                                                                               |
-| **Find in output**                             | Opens the find bar. See [Finding text](#finding-text).                                                                                                                                                                                                                                            |
-| **Collapse all diffs** / **Expand all diffs**  | Collapses or expands every file diff in the output at once.                                                                                                                                                                                                                                       |
-| **Export output to markdown**                  | Exports the output as a Markdown file. See [Copying and exporting](#copying-and-exporting).                                                                                                                                                                                                       |
-| **Focus mode**                                 | Hides the header, side panels and phone footer so the output and step editor fill the dashboard, and you can read and reply without leaving it. Collapse the editor for output alone. Press `Esc` outside the editor, or click the button again (it stays on the collapsed output bar), to leave. |
+| Control                                       | What it does                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **−** / **+**                                 | Change the output font size (10–24 px, saved as `ui.outputFontSize`). On the **Terminal** tab they change `terminal.fontSize`.                                                                                                                                                                    |
+| **Filter**                                    | Opens the filter drawer. While a filter is on, the icon is filled and a badge counts the kinds of filter in use. See [Filtering output](#filtering-output).                                                                                                                                       |
+| **View N changes**                            | Opens every file the run changed. See [File changes and undo](/guide/file-changes).                                                                                                                                                                                                               |
+| **Find in output**                            | Opens the find bar. See [Finding text](#finding-text).                                                                                                                                                                                                                                            |
+| **Collapse all diffs** / **Expand all diffs** | Collapses or expands every file diff in the output at once.                                                                                                                                                                                                                                       |
+| **Export output to markdown**                 | Exports the output as a Markdown file. See [Copying and exporting](#copying-and-exporting).                                                                                                                                                                                                       |
+| **Focus mode**                                | Hides the header, side panels and phone footer so the output and step editor fill the dashboard, and you can read and reply without leaving it. Collapse the editor for output alone. Press `Esc` outside the editor, or click the button again (it stays on the collapsed output bar), to leave. |
 
-On a narrow dashboard, some controls show only their icon. Narrower still, the font size buttons are hidden, and **Filter output**, **Find in output** and **Export output to markdown** move into a **…** menu at the right of the toolbar. When the output pane is narrower again, **View N changes** and **Collapse all diffs** / **Expand all diffs** move into that menu too, above a divider. **Focus mode** always stays in the toolbar.
+On a narrow dashboard, some controls show only their icon. Narrower still, the font size buttons are hidden, and **Filter output**, **Find in output** and **Export output to markdown** move into a **…** menu at the right of the toolbar. **Filter output** stays in the toolbar while a filter is on, so you can always see that some output is hidden. When the output pane is narrower again, **View N changes** and **Collapse all diffs** / **Expand all diffs** move into that menu too, above a divider. **Focus mode** always stays in the toolbar.
 
 ## The minimap {#minimap}
 
@@ -119,9 +118,10 @@ hidden.
 - Use **Hide** in a minimap marker's popup, or `Alt+Click` the marker to show
   only that step.
 
-The toolbar then shows **N hidden · Show all**. Click it, or use **Show** in a
-marker popup or the step menu, to bring the output back. The **Steps** list in
-the [filter drawer](#filtering-output) hides and shows steps the same way.
+The **Filter** button in the toolbar then shows a badge. To bring the output
+back, use **Show** on the hidden step's line, in a marker popup or in the step
+menu, or open **Filter** and click **Clear all**. The **Steps** list in the
+[filter drawer](#filtering-output) hides and shows steps the same way.
 
 ## Filtering output {#filtering-output}
 

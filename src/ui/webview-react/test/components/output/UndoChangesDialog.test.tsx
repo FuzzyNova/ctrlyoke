@@ -375,9 +375,7 @@ describe("UndoChangesDialog", () => {
           activeTerminalSession={null}
           anyDiffCollapsed={false}
           hasOutput
-          hiddenOutputCount={0}
           activeFilterCount={0}
-          onlyStepsFiltered={false}
           isFilterDrawerOpen={false}
           isFindOpen={false}
           isExecutionActive={false}
@@ -398,7 +396,6 @@ describe("UndoChangesDialog", () => {
           onExport={vi.fn()}
           onReadLastResponse={vi.fn()}
           onToggleFind={vi.fn()}
-          onClearOutputFilters={vi.fn()}
           onToggleFilterDrawer={vi.fn()}
           onNewTerminal={vi.fn()}
           onSelectOutputTab={vi.fn()}

@@ -31,12 +31,8 @@ export interface OutputSectionHeaderProps {
   activeTerminalSession: TerminalSession | null;
   anyDiffCollapsed: boolean;
   hasOutput: boolean;
-  /** Steps hidden from the pane (the minimap's hidden steps). */
-  hiddenOutputCount: number;
   /** Active filter dimensions: steps, subagents, child output and kinds. */
   activeFilterCount: number;
-  /** True when steps are the only dimension filtered. */
-  onlyStepsFiltered: boolean;
   isFilterDrawerOpen: boolean;
   isFindOpen: boolean;
   isExecutionActive: boolean;
@@ -60,7 +56,6 @@ export interface OutputSectionHeaderProps {
   onExport: () => void;
   onReadLastResponse: () => void;
   onToggleFind: () => void;
-  onClearOutputFilters: () => void;
   onToggleFilterDrawer: () => void;
   onNewTerminal: () => void;
   onSelectOutputTab: () => void;
@@ -79,9 +74,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   activeTerminalSession,
   anyDiffCollapsed,
   hasOutput,
-  hiddenOutputCount,
   activeFilterCount,
-  onlyStepsFiltered,
   isFilterDrawerOpen,
   isFindOpen,
   isExecutionActive,
@@ -103,7 +96,6 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   onExport,
   onReadLastResponse,
   onToggleFind,
-  onClearOutputFilters,
   onToggleFilterDrawer,
   onNewTerminal,
   onSelectOutputTab,
@@ -132,6 +124,11 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   useEffect(() => {
     if (!showOverflowTrigger) setOverflowAnchor(null);
   }, [showOverflowTrigger]);
+  // Filter is the only toolbar sign that output is filtered (the kind filter is
+  // a setting, so a run never filtered by hand can open filtered). While any
+  // filter is on it stays in the row at every width instead of folding into
+  // the … menu.
+  const isFilterInRow = !showOverflowMenu || activeFilterCount > 0;
 
   // Very narrow: Find and Export fold into one … menu. Minimal: View changes and
   // Expand/collapse diffs join them, above a divider, in their row order.
@@ -161,15 +158,16 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   }
   const overflowActions: ContextMenuEntry[] = [
     ...minimalActions,
-    {
-      label:
-        activeFilterCount > 0
-          ? `Filter output (${activeFilterCount} active)`
-          : "Filter output",
-      icon: activeFilterCount > 0 ? "filter-filled" : "filter",
-      disabled: false,
-      onClick: onToggleFilterDrawer,
-    },
+    ...(isFilterInRow
+      ? []
+      : [
+          {
+            label: "Filter output",
+            icon: "filter",
+            disabled: false,
+            onClick: onToggleFilterDrawer,
+          },
+        ]),
     {
       label: "Find in output",
       icon: "search",
@@ -362,26 +360,6 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
 
         {activeOutputTab === OUTPUT_TABS.OUTPUT && (
           <>
-            {activeFilterCount > 0 &&
-              (onlyStepsFiltered && hiddenOutputCount > 0 ? (
-                <button
-                  type="button"
-                  className="rounded-sm border border-panel-border px-1.5 py-0.5 text-xs text-description-fg hover:text-foreground transition-colors whitespace-nowrap"
-                  aria-label={`Show all output steps (${hiddenOutputCount} hidden)`}
-                  onClick={onClearOutputFilters}
-                >
-                  {hiddenOutputCount} hidden · Show all
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="rounded-sm border border-panel-border px-1.5 py-0.5 text-xs text-description-fg hover:text-foreground transition-colors whitespace-nowrap"
-                  aria-label="Clear all output filters"
-                  onClick={onClearOutputFilters}
-                >
-                  Filtered · Clear
-                </button>
-              ))}
             {showChangesButton && !isHeaderMinimal && (
               <PromptChangesButton
                 summary={workflowChangeSummary}
@@ -415,7 +393,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
             )}
             {/* Filter, Find and Export sit where the … menu replaces them, so
                 crossing the very-narrow tier moves nothing else in the row. */}
-            {!showOverflowMenu && (
+            {isFilterInRow && (
               <button
                 type="button"
                 className={`icon-btn cy-section-header-btn relative ${
