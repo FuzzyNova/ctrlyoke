@@ -25,6 +25,7 @@ export interface MinimapBarBlock {
   removedLines: number;
   runs: readonly MinimapBarRun[];
   isCollapsed: boolean;
+  filtered?: boolean;
 }
 
 export interface MinimapBarStep {
@@ -50,6 +51,7 @@ export interface OutputMinimapBar {
    * unified diff never mixes colors on one row.
    */
   mixed: boolean;
+  filtered?: boolean;
 }
 
 interface WeightedRow {
@@ -61,6 +63,7 @@ interface BarAccumulator {
   addedCoverage: number;
   removedCoverage: number;
   mixed: boolean;
+  filtered: boolean;
 }
 
 function finiteNonNegative(value: number): number {
@@ -97,7 +100,8 @@ function addCoverage(
   addedLines: number,
   removedLines: number,
   railRows: number,
-  isMixedSource: boolean
+  isMixedSource: boolean,
+  filtered: boolean
 ): void {
   const added = finiteNonNegative(addedLines);
   const removed = finiteNonNegative(removedLines);
@@ -111,6 +115,15 @@ function addCoverage(
 
   for (const { row, weight } of rows) {
     const bar = bars[row];
+    // A single rail pixel cannot show both brightness levels. Give visible
+    // edits precedence without letting hidden edits change their color.
+    if (filtered && !bar.filtered) continue;
+    if (!filtered && bar.filtered) {
+      bar.addedCoverage = 0;
+      bar.removedCoverage = 0;
+      bar.mixed = false;
+      bar.filtered = false;
+    }
     bar.addedCoverage += (weight * added) / changed;
     bar.removedCoverage += (weight * removed) / changed;
     if (isMixedSource) bar.mixed = true;
@@ -145,6 +158,7 @@ export function quantizeOutputMinimapBars(
     addedCoverage: 0,
     removedCoverage: 0,
     mixed: false,
+    filtered: true,
   }));
 
   for (const step of steps) {
@@ -169,7 +183,8 @@ export function quantizeOutputMinimapBars(
           block.addedLines,
           block.removedLines,
           railRows,
-          true
+          true,
+          !!block.filtered
         );
         continue;
       }
@@ -200,7 +215,8 @@ export function quantizeOutputMinimapBars(
               run.addedLines,
               run.removedLines,
               railRows,
-              run.addedLines > 0 && run.removedLines > 0
+              run.addedLines > 0 && run.removedLines > 0,
+              !!block.filtered
             );
           }
           offsetRows += runRows;
@@ -218,7 +234,16 @@ export function quantizeOutputMinimapBars(
       const removedEnd =
         blockStart +
         (blockHeight * finiteNonNegative(block.removedLines)) / blockLines;
-      addCoverage(bars, blockStart, removedEnd, 0, 1, railRows, false);
+      addCoverage(
+        bars,
+        blockStart,
+        removedEnd,
+        0,
+        1,
+        railRows,
+        false,
+        !!block.filtered
+      );
       addCoverage(
         bars,
         removedEnd,
@@ -226,12 +251,15 @@ export function quantizeOutputMinimapBars(
         1,
         0,
         railRows,
-        false
+        false,
+        !!block.filtered
       );
     }
   }
 
-  return bars.flatMap((bar, row) =>
-    bar.addedCoverage > 0 || bar.removedCoverage > 0 ? [{ row, ...bar }] : []
+  return bars.flatMap(({ filtered, ...bar }, row) =>
+    bar.addedCoverage > 0 || bar.removedCoverage > 0
+      ? [{ row, ...bar, ...(filtered ? { filtered: true } : {}) }]
+      : []
   );
 }

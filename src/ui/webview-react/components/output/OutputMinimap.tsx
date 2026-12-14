@@ -49,6 +49,7 @@ export interface MinimapDiffBlock {
   runs: DiffRun[];
   /** Whether the diff is currently collapsed in the output view (tracked via data-diff-collapsed attribute). */
   isCollapsed: boolean;
+  filtered?: boolean;
 }
 
 export interface MinimapUndoAction {
@@ -496,6 +497,7 @@ const OutputMinimapComponent: React.FC<OutputMinimapProps> = ({
                 top: `${bar.row}px`,
                 height: "1px",
                 background,
+                opacity: bar.filtered ? 0.35 : 1,
               }}
             />
           );

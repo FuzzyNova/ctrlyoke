@@ -108,6 +108,10 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
     "tab": "general"
   },
   {
+    "id": "ui.outputHiddenEventKinds",
+    "tab": "general"
+  },
+  {
     "id": "ui.outputVirtualizationRowThreshold",
     "tab": "general"
   },

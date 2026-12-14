@@ -31,7 +31,13 @@ export interface OutputSectionHeaderProps {
   activeTerminalSession: TerminalSession | null;
   anyDiffCollapsed: boolean;
   hasOutput: boolean;
+  /** Steps hidden from the pane (the minimap's hidden steps). */
   hiddenOutputCount: number;
+  /** Active filter dimensions: steps, subagents, child output and kinds. */
+  activeFilterCount: number;
+  /** True when steps are the only dimension filtered. */
+  onlyStepsFiltered: boolean;
+  isFilterDrawerOpen: boolean;
   isFindOpen: boolean;
   isExecutionActive: boolean;
   isFocusMode: boolean;
@@ -54,7 +60,8 @@ export interface OutputSectionHeaderProps {
   onExport: () => void;
   onReadLastResponse: () => void;
   onToggleFind: () => void;
-  onClearHiddenOutputTargets: () => void;
+  onClearOutputFilters: () => void;
+  onToggleFilterDrawer: () => void;
   onNewTerminal: () => void;
   onSelectOutputTab: () => void;
   onSelectTerminalTab: () => void;
@@ -73,6 +80,9 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   anyDiffCollapsed,
   hasOutput,
   hiddenOutputCount,
+  activeFilterCount,
+  onlyStepsFiltered,
+  isFilterDrawerOpen,
   isFindOpen,
   isExecutionActive,
   isFocusMode,
@@ -93,7 +103,8 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   onExport,
   onReadLastResponse,
   onToggleFind,
-  onClearHiddenOutputTargets,
+  onClearOutputFilters,
+  onToggleFilterDrawer,
   onNewTerminal,
   onSelectOutputTab,
   onSelectTerminalTab,
@@ -126,7 +137,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   // Expand/collapse diffs join them, above a divider, in their row order.
   // Focus mode always stays visible. Following VS Code's panel title bars, the
   // menu is last except for Focus mode (our maximize), which stays rightmost.
-  // Future header actions (such as Filter) join this list rather than the row.
+  // Future header actions join this list rather than the row.
   const showChangesButton = workflowChangeSummary.total > 0;
   const minimalActions: ContextMenuEntry[] = [];
   if (isHeaderMinimal) {
@@ -150,6 +161,15 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   }
   const overflowActions: ContextMenuEntry[] = [
     ...minimalActions,
+    {
+      label:
+        activeFilterCount > 0
+          ? `Filter output (${activeFilterCount} active)`
+          : "Filter output",
+      icon: activeFilterCount > 0 ? "filter-filled" : "filter",
+      disabled: false,
+      onClick: onToggleFilterDrawer,
+    },
     {
       label: "Find in output",
       icon: "search",
@@ -342,16 +362,26 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
 
         {activeOutputTab === OUTPUT_TABS.OUTPUT && (
           <>
-            {hiddenOutputCount > 0 && (
-              <button
-                type="button"
-                className="rounded-sm border border-panel-border px-1.5 py-0.5 text-xs text-description-fg hover:text-foreground transition-colors whitespace-nowrap"
-                aria-label={`Show all output steps (${hiddenOutputCount} hidden)`}
-                onClick={onClearHiddenOutputTargets}
-              >
-                {hiddenOutputCount} hidden · Show all
-              </button>
-            )}
+            {activeFilterCount > 0 &&
+              (onlyStepsFiltered && hiddenOutputCount > 0 ? (
+                <button
+                  type="button"
+                  className="rounded-sm border border-panel-border px-1.5 py-0.5 text-xs text-description-fg hover:text-foreground transition-colors whitespace-nowrap"
+                  aria-label={`Show all output steps (${hiddenOutputCount} hidden)`}
+                  onClick={onClearOutputFilters}
+                >
+                  {hiddenOutputCount} hidden · Show all
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="rounded-sm border border-panel-border px-1.5 py-0.5 text-xs text-description-fg hover:text-foreground transition-colors whitespace-nowrap"
+                  aria-label="Clear all output filters"
+                  onClick={onClearOutputFilters}
+                >
+                  Filtered · Clear
+                </button>
+              ))}
             {showChangesButton && !isHeaderMinimal && (
               <PromptChangesButton
                 summary={workflowChangeSummary}
@@ -383,8 +413,36 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
                 className="icon-btn cy-section-header-btn"
               />
             )}
-            {/* Find and Export sit where the … menu replaces them, so
+            {/* Filter, Find and Export sit where the … menu replaces them, so
                 crossing the very-narrow tier moves nothing else in the row. */}
+            {!showOverflowMenu && (
+              <button
+                type="button"
+                className={`icon-btn cy-section-header-btn relative ${
+                  isFilterDrawerOpen
+                    ? "text-widget-highlight-fg hover:text-widget-highlight-fg-hover"
+                    : ""
+                }`}
+                title="Filter output"
+                data-output-filter-trigger=""
+                aria-label={`Filter output${activeFilterCount > 0 ? ` (${activeFilterCount} active)` : ""}`}
+                aria-pressed={isFilterDrawerOpen}
+                onClick={onToggleFilterDrawer}
+              >
+                <Icon
+                  name={activeFilterCount > 0 ? "filter-filled" : "filter"}
+                  className="codicon-lg"
+                />
+                {activeFilterCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-btn-bg px-0.5 text-xxs font-semibold leading-none text-btn-fg"
+                  >
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+            )}
             {!showOverflowMenu && (
               <button
                 type="button"

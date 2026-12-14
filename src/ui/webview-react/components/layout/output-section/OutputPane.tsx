@@ -16,7 +16,10 @@ import {
   type BashOutputExpansionSection,
   type BashOutputExpansionState,
 } from "@components/output/BashOutput";
-import type { OutputRowFileUndoRequest } from "@components/output/OutputRow";
+import type {
+  OutputRowFileUndoRequest,
+  SubagentHiddenChangeHandler,
+} from "@components/output/OutputRow";
 import type { RunBannerData } from "@components/output/RunSummaryBanner";
 import type { WorkspaceWorktreeOwnership } from "@root/types/CtrlYokeTypes";
 import {
@@ -110,6 +113,14 @@ interface OutputPaneProps {
     expanded: boolean
   ) => void;
   onAttemptGroupToggle: (groupKey: string) => void;
+  /** Show/Hide on a filtered-run stub (its row key). */
+  onFilteredRunToggle?: (rowKey: string) => void;
+  /** The subagents hidden in this view, for strips and spawn cards. */
+  hiddenSubagentKeys?: ReadonlySet<string>;
+  /** Hide/Show on a subagent strip, stub or spawn card. */
+  onSubagentHiddenChange?: SubagentHiddenChangeHandler;
+  /** Hide/Show on a sub-workflow attempt's latest-output label. */
+  onChildOutputToggle?: (childKey: string) => void;
   /** `target` is the element clicked, which names the row for Details. */
   onContextMenuOpen: (
     x: number,
@@ -172,6 +183,10 @@ function renderOutputRow(
     | "onScriptVerdictExpansionChange"
     | "onScriptOutputExpansionChange"
     | "onAttemptGroupToggle"
+    | "onFilteredRunToggle"
+    | "hiddenSubagentKeys"
+    | "onSubagentHiddenChange"
+    | "onChildOutputToggle"
     | "onDiffCollapsedChange"
     | "onDiffGapExpand"
     | "onFileUndo"
@@ -207,6 +222,10 @@ function renderOutputRow(
       onScriptVerdictExpansionChange={props.onScriptVerdictExpansionChange}
       onScriptOutputExpansionChange={props.onScriptOutputExpansionChange}
       onAttemptGroupToggle={props.onAttemptGroupToggle}
+      onFilteredRunToggle={props.onFilteredRunToggle}
+      hiddenSubagentKeys={props.hiddenSubagentKeys}
+      onSubagentHiddenChange={props.onSubagentHiddenChange}
+      onToggleChildOutput={props.onChildOutputToggle}
       hasHiddenActivity={props.hiddenActivityTargetKeys.has(
         getTargetKey(row.target)
       )}

@@ -9,6 +9,11 @@ import {
   OUTPUT_MESSAGE_TYPES,
 } from "@root/types/DashboardConstants";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
+import {
+  HISTORY_EVENT_KINDS,
+  OUTPUT_SUBAGENT_SCOPES,
+} from "@root/types/DashboardConstants";
+import type { OutputContentFilters } from "@utils/outputMessageFilter";
 
 function makeCliMessage(
   index: number,
@@ -238,5 +243,91 @@ describe("useOutputExport", () => {
     expect(message.content.match(/^## Step 1/m)).toHaveLength(1);
     expect(message.content).toContain("output one");
     expect(message.content).not.toContain("activity slice");
+  });
+});
+
+describe("useOutputExport output filters", () => {
+  const postMessage = getVsCodeApi().postMessage as ReturnType<typeof vi.fn>;
+  const hideBash: OutputContentFilters = {
+    hiddenEventKinds: new Set([HISTORY_EVENT_KINDS.BASH]),
+    subagentScope: OUTPUT_SUBAGENT_SCOPES.ALL,
+    hiddenSubagentKeys: new Set(),
+    hiddenChildOutputKeys: new Set(),
+  };
+  const entries: OrderedHistoryEntry[] = [
+    {
+      ...liveOrderedEntries[0],
+      cliOutput: {
+        structured: {
+          events: [
+            { type: "text", data: { text: "kept words" } },
+            {
+              type: "bashCommand",
+              data: {
+                command: "echo bash-ran",
+                status: "completed",
+                output: "bash-ran",
+                exitCode: 0,
+              },
+            },
+          ],
+          metadata: {},
+        },
+        elapsed: 1,
+        isStreaming: false,
+      },
+    } as OrderedHistoryEntry,
+  ];
+
+  const render = (filters?: OutputContentFilters) =>
+    renderHook(() =>
+      useOutputExport({
+        allMessages,
+        currentStep: 1,
+        executionState: "completed",
+        fileName: "workflow",
+        finalStep: null,
+        liveOrderedEntries: entries,
+        hiddenTargetKeys: [],
+        filters,
+        isViewingHistory: false,
+        steps: [{ prompt: "one" }],
+        totalSteps: 1,
+      })
+    );
+  const exported = () =>
+    (postMessage.mock.calls[0][0] as { content: string }).content;
+
+  beforeEach(() => postMessage.mockClear());
+
+  it("shows the option, ticked, only while a filter is active", () => {
+    const quiet = render();
+    expect(quiet.result.current.hasOutputFilters).toBe(false);
+    expect(quiet.result.current.applyOutputFilters).toBe(false);
+    const active = render(hideBash);
+    expect(active.result.current.hasOutputFilters).toBe(true);
+    expect(active.result.current.applyOutputFilters).toBe(true);
+  });
+
+  it("leaves filtered events out when ticked", () => {
+    const { result } = render(hideBash);
+    act(() => result.current.confirmExport());
+    expect(exported()).toContain("kept words");
+    expect(exported()).not.toContain("bash-ran");
+  });
+
+  it("keeps every event when the box is unticked", () => {
+    const { result } = render(hideBash);
+    act(() => result.current.openModal());
+    act(() => result.current.setApplyOutputFilters(false));
+    act(() => result.current.confirmExport());
+    expect(exported()).toContain("bash-ran");
+  });
+
+  it("ticks the box again each time the dialog opens", () => {
+    const { result } = render(hideBash);
+    act(() => result.current.setApplyOutputFilters(false));
+    act(() => result.current.openModal());
+    expect(result.current.applyOutputFilters).toBe(true);
   });
 });

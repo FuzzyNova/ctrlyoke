@@ -245,9 +245,16 @@ describe("settings search index", () => {
     }
   });
 
-  it("anchors all settings text and matches the generated index", async () => {
-    const { index, problems } = buildIndex();
-    expect(problems).toEqual([]);
-    await expect(generatedSource(index)).toMatchFileSnapshot(GENERATED_FILE);
-  });
+  // Renders every settings section in jsdom: about 13 s alone, and past
+  // 110 s while the full `npm test` runs every suite at once, so it needs more
+  // than the 60 s default.
+  it(
+    "anchors all settings text and matches the generated index",
+    { timeout: 240_000 },
+    async () => {
+      const { index, problems } = buildIndex();
+      expect(problems).toEqual([]);
+      await expect(generatedSource(index)).toMatchFileSnapshot(GENERATED_FILE);
+    }
+  );
 });

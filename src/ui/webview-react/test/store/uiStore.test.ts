@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   DEFAULT_HISTORY_SEARCH_FILTERS,
+  countActiveOutputFilterDimensions,
   getHistorySearchActiveFilterCount,
+  getOutputFilterEntry,
+  hasActiveOutputFilters,
   useUiStore,
 } from "@store/uiStore";
 import { useSettingsStore } from "@store/settingsStore";
@@ -10,6 +13,7 @@ import { EXECUTION_STATES } from "@/types/messages";
 import { DRAWER_PAGES } from "@/types/drawerPages";
 import type { ExecutionState, WorkflowSummary } from "@/types/messages";
 import {
+  OUTPUT_SUBAGENT_SCOPES,
   PICKER_SHORTCUT_TARGETS,
   RUNNER_IDS,
   TOAST_LEVEL_MODES,
@@ -319,34 +323,136 @@ describe("hidden output targets", () => {
   const runKey = workflowViewAddressKey(runAddress);
   const otherRunKey = workflowViewAddressKey(otherRunAddress);
 
+  it("keeps an expanded stub without counting it as an active filter", () => {
+    store().toggleExpandedHiddenRun(runKey, "stub:filtered");
+    const entry = getOutputFilterEntry(store().outputFilters, runKey);
+    expect(entry.expandedHiddenRunKeys).toEqual(["stub:filtered"]);
+    expect(hasActiveOutputFilters(entry)).toBe(false);
+    store().toggleExpandedHiddenRun(runKey, "stub:filtered");
+    expect(store().outputFilters).toEqual({});
+  });
+
+  it("counts active filter dimensions without expanded stubs", () => {
+    const empty = getOutputFilterEntry(store().outputFilters, runKey);
+    expect(countActiveOutputFilterDimensions(empty)).toBe(0);
+    // The kind setting is one dimension however many kinds it hides.
+    expect(countActiveOutputFilterDimensions(empty, 4)).toBe(1);
+
+    store().toggleExpandedHiddenRun(runKey, "stub:filtered");
+    store().toggleHiddenOutputTarget(runKey, "queue:0");
+    store().toggleHiddenOutputTarget(runKey, "queue:1");
+    store().setSubagentScope(runKey, "main");
+    store().toggleHiddenSubagent(runKey, '["a",null]');
+    store().toggleHiddenChildOutput(runKey, "queue:2:child:lane");
+    const entry = getOutputFilterEntry(store().outputFilters, runKey);
+    expect(countActiveOutputFilterDimensions(entry)).toBe(4);
+    expect(countActiveOutputFilterDimensions(entry, 1)).toBe(5);
+  });
+
+  it("updates each filter dimension independently and clears them together", () => {
+    const empty = getOutputFilterEntry(store().outputFilters, otherRunKey);
+    expect(hasActiveOutputFilters(empty)).toBe(false);
+    store().toggleHiddenOutputTarget(runKey, "step");
+    store().setSubagentScope(runKey, OUTPUT_SUBAGENT_SCOPES.MAIN);
+    store().toggleHiddenSubagent(runKey, "a");
+    store().setHiddenSubagents(runKey, ["a", "b"], true);
+    store().setHiddenSubagents(runKey, ["a"], false);
+    store().toggleHiddenChildOutput(runKey, "child-a");
+    store().setHiddenChildOutputs(runKey, ["child-a", "child-b"], true);
+    store().setHiddenChildOutputs(runKey, ["child-a"], false);
+    store().toggleExpandedHiddenRun(runKey, "run");
+    const entry = getOutputFilterEntry(store().outputFilters, runKey);
+    expect(entry).toMatchObject({
+      hiddenTargetKeys: ["step"],
+      subagentScope: OUTPUT_SUBAGENT_SCOPES.MAIN,
+      hiddenSubagentKeys: ["b"],
+      hiddenChildOutputKeys: ["child-b"],
+      expandedHiddenRunKeys: ["run"],
+    });
+    expect(hasActiveOutputFilters(entry)).toBe(true);
+    expect(getOutputFilterEntry(store().outputFilters, otherRunKey)).toEqual(
+      empty
+    );
+    const version = store().outputFilterVersion;
+    store().soloSubagent(runKey, "b", ["a", "b", "c"]);
+    expect(store().outputFilters[runKey].hiddenSubagentKeys).toEqual([
+      "a",
+      "c",
+    ]);
+    store().toggleHiddenSubagent(runKey, "a");
+    store().toggleHiddenChildOutput(runKey, "child-b");
+    store().toggleExpandedHiddenRun(runKey, "run");
+    expect(store().outputFilters[runKey]).toMatchObject({
+      hiddenSubagentKeys: ["c"],
+      hiddenChildOutputKeys: [],
+      expandedHiddenRunKeys: [],
+    });
+    store().clearHiddenOutputTargets(runKey);
+    expect(store().outputFilters[runKey].subagentScope).toBe(
+      OUTPUT_SUBAGENT_SCOPES.MAIN
+    );
+    store().clearOutputFilters(runKey);
+    expect(store().outputFilters).toEqual({});
+    expect(store().outputFilterVersion).toBe(version + 6);
+  });
+
+  it("prunes subagents and children only when their present keys are supplied", () => {
+    store().setHiddenSubagents(runKey, ["a", "b"], true);
+    store().setHiddenChildOutputs(runKey, ["x", "y"], true);
+    store().pruneHiddenOutputTargets(runKey, new Set(["step"]));
+    expect(store().outputFilters[runKey].hiddenSubagentKeys).toEqual([
+      "a",
+      "b",
+    ]);
+    store().pruneHiddenOutputTargets(runKey, new Set(), new Set(), new Set());
+    expect(store().outputFilters[runKey].hiddenChildOutputKeys).toEqual([
+      "x",
+      "y",
+    ]);
+    store().pruneHiddenOutputTargets(
+      runKey,
+      new Set(["step"]),
+      new Set(["a"]),
+      new Set(["y"])
+    );
+    expect(store().outputFilters[runKey]).toMatchObject({
+      hiddenSubagentKeys: ["a"],
+      hiddenChildOutputKeys: ["y"],
+    });
+  });
+
   it("toggles a target and records/removes its hidden timestamp", () => {
-    expect(store().outputStepFilterVersion).toBe(0);
+    expect(store().outputFilterVersion).toBe(0);
 
     store().toggleHiddenOutputTarget(runKey, "queue:0");
-    expect(store().hiddenOutputTargets[runKey]).toEqual({
-      keys: ["queue:0"],
+    expect(store().outputFilters[runKey]).toEqual({
+      hiddenTargetKeys: ["queue:0"],
+      subagentScope: OUTPUT_SUBAGENT_SCOPES.ALL,
+      hiddenSubagentKeys: [],
+      hiddenChildOutputKeys: [],
+      expandedHiddenRunKeys: [],
       hiddenAtMs: { "queue:0": expect.any(Number) },
     });
-    expect(store().outputStepFilterVersion).toBe(1);
+    expect(store().outputFilterVersion).toBe(1);
 
     store().toggleHiddenOutputTarget(runKey, "queue:0");
-    expect(store().hiddenOutputTargets).toEqual({});
-    expect(store().outputStepFilterVersion).toBe(2);
+    expect(store().outputFilters).toEqual({});
+    expect(store().outputFilterVersion).toBe(2);
   });
 
   it("solos a target, then clears when that target is soloed again", () => {
     const allTargets = ["queue:0", "queue:1", "finalStep:0"];
 
     store().soloOutputTargets(runKey, ["queue:1"], allTargets);
-    expect(store().hiddenOutputTargets[runKey]?.keys).toEqual([
+    expect(store().outputFilters[runKey]?.hiddenTargetKeys).toEqual([
       "queue:0",
       "finalStep:0",
     ]);
-    expect(store().outputStepFilterVersion).toBe(1);
+    expect(store().outputFilterVersion).toBe(1);
 
     store().soloOutputTargets(runKey, ["queue:1"], allTargets);
-    expect(store().hiddenOutputTargets).toEqual({});
-    expect(store().outputStepFilterVersion).toBe(2);
+    expect(store().outputFilters).toEqual({});
+    expect(store().outputFilterVersion).toBe(2);
   });
 
   it("solos several targets together, hiding only the rest", () => {
@@ -354,30 +460,30 @@ describe("hidden output targets", () => {
     const finalLoops = ["finalStep:0", "finalStep:1"];
 
     store().soloOutputTargets(runKey, finalLoops, allTargets);
-    expect(store().hiddenOutputTargets[runKey]?.keys).toEqual([
+    expect(store().outputFilters[runKey]?.hiddenTargetKeys).toEqual([
       "queue:0",
       "queue:1",
     ]);
 
     store().soloOutputTargets(runKey, finalLoops, allTargets);
-    expect(store().hiddenOutputTargets).toEqual({});
+    expect(store().outputFilters).toEqual({});
   });
 
   it("hides and shows a set of targets together, keeping earlier hide times", () => {
     store().toggleHiddenOutputTarget(runKey, "finalStep:0");
     const firstHiddenAt =
-      store().hiddenOutputTargets[runKey]?.hiddenAtMs["finalStep:0"];
+      store().outputFilters[runKey]?.hiddenAtMs["finalStep:0"];
 
     store().setOutputTargetsHidden(
       runKey,
       ["finalStep:0", "finalStep:1"],
       true
     );
-    expect(store().hiddenOutputTargets[runKey]?.keys).toEqual([
+    expect(store().outputFilters[runKey]?.hiddenTargetKeys).toEqual([
       "finalStep:0",
       "finalStep:1",
     ]);
-    expect(store().hiddenOutputTargets[runKey]?.hiddenAtMs["finalStep:0"]).toBe(
+    expect(store().outputFilters[runKey]?.hiddenAtMs["finalStep:0"]).toBe(
       firstHiddenAt
     );
 
@@ -386,22 +492,26 @@ describe("hidden output targets", () => {
       ["finalStep:0", "finalStep:1"],
       false
     );
-    expect(store().hiddenOutputTargets).toEqual({});
+    expect(store().outputFilters).toEqual({});
   });
 
   it("does not expose one view address's filter under another address", () => {
     store().toggleHiddenOutputTarget(runKey, "queue:0");
 
-    expect(store().hiddenOutputTargets[otherRunKey]).toBeUndefined();
+    expect(store().outputFilters[otherRunKey]).toBeUndefined();
   });
 
   it("prunes stale address entries whenever a new address is written", () => {
     store().toggleHiddenOutputTarget(runKey, "queue:0");
     store().toggleHiddenOutputTarget(otherRunKey, "queue:1");
 
-    expect(store().hiddenOutputTargets).toEqual({
+    expect(store().outputFilters).toEqual({
       [otherRunKey]: {
-        keys: ["queue:1"],
+        hiddenTargetKeys: ["queue:1"],
+        subagentScope: OUTPUT_SUBAGENT_SCOPES.ALL,
+        hiddenSubagentKeys: [],
+        hiddenChildOutputKeys: [],
+        expandedHiddenRunKeys: [],
         hiddenAtMs: { "queue:1": expect.any(Number) },
       },
     });
@@ -413,7 +523,7 @@ describe("hidden output targets", () => {
     store().pruneHiddenOutputTargets(runKey, new Set(["queue:0", "queue:1"]));
 
     // Navigating away and back must not restore the old run's filter.
-    expect(store().hiddenOutputTargets).toEqual({});
+    expect(store().outputFilters).toEqual({});
   });
 
   it("prunes hidden keys whose target no longer exists", () => {
@@ -422,35 +532,39 @@ describe("hidden output targets", () => {
 
     store().pruneHiddenOutputTargets(runKey, new Set(["queue:0"]));
 
-    expect(store().hiddenOutputTargets[runKey]?.keys).toEqual(["queue:0"]);
+    expect(store().outputFilters[runKey]?.hiddenTargetKeys).toEqual([
+      "queue:0",
+    ]);
   });
 
   it("keeps the filter when no targets are rendered yet", () => {
     store().toggleHiddenOutputTarget(runKey, "queue:0");
-    const versionBefore = store().outputStepFilterVersion;
+    const versionBefore = store().outputFilterVersion;
 
     // A replay that momentarily empties the output must not wipe a filter set
     // on a step that is still running.
     store().pruneHiddenOutputTargets(runKey, new Set());
 
-    expect(store().hiddenOutputTargets[runKey]?.keys).toEqual(["queue:0"]);
-    expect(store().outputStepFilterVersion).toBe(versionBefore);
+    expect(store().outputFilters[runKey]?.hiddenTargetKeys).toEqual([
+      "queue:0",
+    ]);
+    expect(store().outputFilterVersion).toBe(versionBefore);
   });
 
   it("bumps the filter version when clearing", () => {
     store().toggleHiddenOutputTarget(runKey, "queue:0");
     store().clearHiddenOutputTargets(runKey);
 
-    expect(store().hiddenOutputTargets).toEqual({});
-    expect(store().outputStepFilterVersion).toBe(2);
+    expect(store().outputFilters).toEqual({});
+    expect(store().outputFilterVersion).toBe(2);
   });
 
   it("does not include transient filter state in persisted output", () => {
     store().toggleHiddenOutputTarget(runKey, "queue:0");
     const persisted = useUiStore.persist.getOptions().partialize?.(store());
 
-    expect(persisted).not.toHaveProperty("hiddenOutputTargets");
-    expect(persisted).not.toHaveProperty("outputStepFilterVersion");
+    expect(persisted).not.toHaveProperty("outputFilters");
+    expect(persisted).not.toHaveProperty("outputFilterVersion");
   });
 
   it("does not change workflow status or progress state", () => {

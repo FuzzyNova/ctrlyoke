@@ -201,3 +201,29 @@ describe("GeneralSection font sizes", () => {
     );
   });
 });
+
+describe("GeneralSection hidden output event types", () => {
+  it("writes the ticked kinds to ui.outputHiddenEventKinds", () => {
+    const onUpdate = vi.fn();
+    const current = settings(STEP_COLOR_MODES.UNIQUE);
+    current.settings.ui.outputHiddenEventKinds = ["bash"];
+    render(
+      <GeneralSection
+        settings={current}
+        activeScope="user"
+        onUpdate={onUpdate}
+        onReset={() => undefined}
+      />
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Hidden output event types" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Thinking/ }));
+
+    expect(onUpdate).toHaveBeenCalledWith("ui.outputHiddenEventKinds", [
+      "bash",
+      "thinking",
+    ]);
+  });
+});

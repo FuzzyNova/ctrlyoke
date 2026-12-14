@@ -62,7 +62,7 @@ import {
 } from "@messaging/panelInboundBuffer";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useSettingsStore } from "@store/settingsStore";
-import { useUiStore } from "@store/uiStore";
+import { getOutputFilterEntry, useUiStore } from "@store/uiStore";
 import { useEditorStore } from "@store/editorStore";
 import { useTerminalStore } from "@store/terminalStore";
 import { useWorkspaceStatsStore } from "@store/workspaceStatsStore";
@@ -1958,9 +1958,18 @@ describe("OUTPUT_HISTORY_LOADED", () => {
       preferredTarget: { kind: "queue", stepIndex: 0 },
     });
     expect(useUiStore.getState().pendingHistorySearchNavigation).toBeNull();
+    // Un-hides the step only: no other dimension and no kind setting changes.
     expect(
-      useUiStore.getState().hiddenOutputTargets[workflowViewAddressKey(address)]
-    ).toBeUndefined();
+      getOutputFilterEntry(
+        useUiStore.getState().outputFilters,
+        workflowViewAddressKey(address)
+      )
+    ).toMatchObject({
+      hiddenTargetKeys: [],
+      expandedHiddenRunKeys: [],
+      hiddenSubagentKeys: [],
+    });
+    expect(useUiStore.getState().outputHiddenKindsDraft).toBeNull();
   });
 
   it("applies activeStepIndices from a live RUN_VIEW_LOADED snapshot", () => {

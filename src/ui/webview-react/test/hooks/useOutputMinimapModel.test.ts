@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   FINAL_STEP_PHASES,
   OUTPUT_MESSAGE_TYPES,
+  OUTPUT_ROW_KINDS,
 } from "@root/types/DashboardConstants";
 import { useOutputMinimapModel } from "@hooks/useOutputMinimapModel";
 import type { OutputMessage } from "@utils/outputProjection";
@@ -29,7 +30,8 @@ function renderModel(
   allMessages: OutputMessage[],
   hiddenAtMs: number,
   workspaceSnapshot?: WorkspaceSnapshot,
-  onOpenMinimapDialog = vi.fn()
+  onOpenMinimapDialog = vi.fn(),
+  rows: OutputRenderRow[] = []
 ) {
   const outputMessage = workspaceSnapshot
     ? ({
@@ -68,10 +70,13 @@ function renderModel(
       outputFontSize: 14,
       rowLayout: {
         rowStartsByIndex: [0],
-        rowStartsByKey: new Map(),
+        rowStartsByKey: new Map([
+          ["stub", 10],
+          ["edit", 15],
+        ]),
         totalSize: 40,
       },
-      rows: [] as OutputRenderRow[],
+      rows,
       stepOutputsMap: new Map(
         workspaceSnapshot
           ? [
@@ -99,6 +104,41 @@ function renderModel(
 }
 
 describe("useOutputMinimapModel hidden activity", () => {
+  it("places a filtered edit at its stub and restores its visible mark", () => {
+    const edit = {
+      key: "edit",
+      target,
+      rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+      diff: {
+        key: "diff",
+        addedLines: 1,
+        removedLines: 0,
+        runs: [],
+        isCollapsed: false,
+        renderPlan: { diffBlockHeight: 20 },
+      },
+    } as unknown as OutputRenderRow;
+    const stub = {
+      key: "stub",
+      target,
+      rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+      estimateSize: 28,
+      hiddenDiffRows: [edit],
+    } as OutputRenderRow;
+    const hidden = renderModel([], 0, undefined, vi.fn(), [stub]);
+    expect(hidden.result.current.minimapSteps[0].diffBlocks[0]).toMatchObject({
+      rowKey: "edit",
+      scrollFraction: 0.25,
+      filtered: true,
+    });
+    const visible = renderModel([], 0, undefined, vi.fn(), [edit]);
+    expect(visible.result.current.minimapSteps[0].diffBlocks[0]).toMatchObject({
+      rowKey: "edit",
+      scrollFraction: 0.375,
+      filtered: false,
+    });
+  });
+
   it("marks a hidden target active when newer output arrives", () => {
     const { result } = renderModel([makeMessage(200)], 100);
 

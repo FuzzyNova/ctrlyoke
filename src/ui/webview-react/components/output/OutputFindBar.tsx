@@ -7,8 +7,23 @@ import { Icon } from "../shared/Icon";
 
 const EXIT_DURATION_MS = 180;
 
+/**
+ * Where the Filter drawer sits relative to the bar: `beside` leaves the bar
+ * left of a docked drawer, `over` lifts it above a full-width one.
+ */
+export const FIND_BAR_DRAWER_PLACEMENTS = {
+  BESIDE: "beside",
+  OVER: "over",
+} as const;
+
+export type FindBarDrawerPlacement =
+  (typeof FIND_BAR_DRAWER_PLACEMENTS)[keyof typeof FIND_BAR_DRAWER_PLACEMENTS];
+
 interface OutputFindBarProps {
   state: OutputFindState;
+  drawerPlacement?: FindBarDrawerPlacement;
+  hasActiveFilters?: boolean;
+  onClearFilters?: () => void;
   onQueryChange: (query: string) => void;
   onNavigate: (direction: 1 | -1) => void;
   onToggleCaseSensitive: () => void;
@@ -18,6 +33,9 @@ interface OutputFindBarProps {
 
 export function OutputFindBar({
   state,
+  drawerPlacement,
+  hasActiveFilters,
+  onClearFilters,
   onQueryChange,
   onNavigate,
   onToggleCaseSensitive,
@@ -103,9 +121,15 @@ export function OutputFindBar({
     <div
       ref={containerDivRef}
       role="search"
-      className={`cy-find-widget absolute right-[calc(var(--cy-output-minimap-width)+0.5rem)] top-0 z-content-floating ${
-        isNarrow ? "left-2" : ""
-      } ${closing ? "animate-output-find-exit" : "animate-output-find-enter"}`}
+      className={`cy-find-widget absolute top-0 ${
+        // 17.5rem is the Filter drawer's `w-70`; `z-floating` clears its
+        // `z-drawer` when the drawer takes the whole pane.
+        drawerPlacement === FIND_BAR_DRAWER_PLACEMENTS.BESIDE
+          ? "right-[calc(var(--cy-output-minimap-width)+17.5rem+0.5rem)] z-content-floating"
+          : drawerPlacement === FIND_BAR_DRAWER_PLACEMENTS.OVER
+            ? "right-[calc(var(--cy-output-minimap-width)+0.5rem)] z-floating"
+            : "right-[calc(var(--cy-output-minimap-width)+0.5rem)] z-content-floating"
+      } ${isNarrow ? "left-2" : ""} ${closing ? "animate-output-find-exit" : "animate-output-find-enter"}`}
       onKeyDown={onKeyDown}
       aria-hidden={closing}
     >
@@ -149,6 +173,24 @@ export function OutputFindBar({
       >
         <Icon name="case-sensitive" />
       </button>
+      {/* Always rendered, so a screen reader announces the hint appearing. */}
+      <span
+        className="text-xs text-description-fg empty:hidden"
+        aria-live="polite"
+      >
+        {hasActiveFilters && state.query && state.matchCount === 0 && (
+          <>
+            Filtered: matches may be hidden{" "}
+            <button
+              type="button"
+              className="text-link-fg underline"
+              onClick={onClearFilters}
+            >
+              Clear filters
+            </button>
+          </>
+        )}
+      </span>
       <ExitButton
         className="shrink-0"
         onClick={onClose}

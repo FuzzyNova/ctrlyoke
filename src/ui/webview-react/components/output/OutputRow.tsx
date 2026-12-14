@@ -48,17 +48,18 @@ import {
   McpToolCallOutput,
   ParallelGroupHeaderRowView,
   SubagentSpawnOutput,
-  SUBAGENT_LABEL_PREFIX,
   StatusMessage,
   WebSearchOutput,
 } from ".";
 import { StepHeaderLayout } from "./StepHeaderLayout";
+import { SubagentStrip } from "./SubagentStrip";
 import {
   DEFAULT_BASH_OUTPUT_EXPANSION_STATE,
   type BashOutputExpansionSection,
   type BashOutputExpansionState,
 } from "./BashOutput";
 import { ScriptVerdict } from "./ScriptVerdict";
+import { FilteredRunRowView } from "./FilteredRunRowView";
 import { BackgroundWorkHoldOutput } from "./BackgroundWorkHoldOutput";
 import { BackgroundWorkAbandonedOutput } from "./BackgroundWorkAbandonedOutput";
 import { resolveCtrlYokeToolView } from "./ctrlyoke-tools/registry";
@@ -200,8 +201,18 @@ export interface OutputRowFileUndoRequest {
   structuredPatch?: FileEditData["structuredPatch"];
 }
 
+/** Hides or shows subagents; `rowKey` is the row the click came from. */
+export type SubagentHiddenChangeHandler = (
+  groupKeys: readonly string[],
+  hidden: boolean,
+  rowKey: string
+) => void;
+
 interface StructuredEventContentProps {
   row: StructuredEventRow;
+  hiddenSubagentKeys?: ReadonlySet<string>;
+  onSubagentHiddenChange?: SubagentHiddenChangeHandler;
+  isStickyCopy?: boolean;
   atomicContextReferences?: boolean;
   priorContextStepCount?: number;
   findDecorations?: RowFindDecoration;
@@ -288,6 +299,13 @@ interface OutputRowProps {
     expanded: boolean
   ) => void;
   onAttemptGroupToggle?: (groupKey: string) => void;
+  /** Shows or hides the rows a `FILTERED_RUN` stub stands for. */
+  onFilteredRunToggle?: (rowKey: string) => void;
+  /** The subagents the user hid, for the strip and spawn-card toggles. */
+  hiddenSubagentKeys?: ReadonlySet<string>;
+  /** Hide/Show on a subagent strip, stub or spawn card. */
+  onSubagentHiddenChange?: SubagentHiddenChangeHandler;
+  onToggleChildOutput?: (childKey: string) => void;
   hasHiddenActivity?: boolean;
   /**
    * The pinned copy of a step header above the stream. It repeats a row that
@@ -663,6 +681,9 @@ const StructuredEventContent = memo<StructuredEventContentProps>(
     onToolCallExpansionChange,
     bashExpansion,
     onBashExpansionChange,
+    hiddenSubagentKeys,
+    onSubagentHiddenChange,
+    isStickyCopy,
   }) => {
     const appliedViewAddress = useUiStore((state) => state.appliedViewAddress);
     const inlineFrameMode = useUiStore((state) => topInlineFrameMode(state));
@@ -1315,6 +1336,15 @@ const StructuredEventContent = memo<StructuredEventContentProps>(
               onExpansionChange={(section, expanded) =>
                 onToolCallExpansionChange?.(row.key, section, expanded)
               }
+              groups={row.spawnGroups}
+              hiddenSubagentKeys={hiddenSubagentKeys}
+              onSubagentHiddenChange={
+                onSubagentHiddenChange
+                  ? (groupKeys, hidden) =>
+                      onSubagentHiddenChange(groupKeys, hidden, row.key)
+                  : undefined
+              }
+              isStickyCopy={isStickyCopy}
             />
           );
         }
@@ -1911,6 +1941,10 @@ function OutputRowComponent({
   onScriptVerdictExpansionChange,
   onScriptOutputExpansionChange,
   onAttemptGroupToggle,
+  onFilteredRunToggle,
+  hiddenSubagentKeys,
+  onSubagentHiddenChange,
+  onToggleChildOutput,
   hasHiddenActivity,
   isStickyCopy,
 }: OutputRowProps) {
@@ -1972,7 +2006,23 @@ function OutputRowComponent({
       content = <ChildRunRowView row={row} />;
       break;
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL:
-      content = <OutputSectionLabel>{row.label}</OutputSectionLabel>;
+      content = (
+        <OutputSectionLabel>
+          {row.label}
+          {row.hidden && " · hidden"}
+          {onToggleChildOutput && !isStickyCopy && (
+            <button
+              type="button"
+              className="ml-2 rounded-sm border border-btn-border px-2 text-xs leading-4 text-link-fg hover:bg-toolbar-hover-bg"
+              aria-label={`${row.hidden ? "Show" : "Hide"} ${row.label.toLowerCase()} of ${row.childName}`}
+              aria-expanded={!row.hidden}
+              onClick={() => onToggleChildOutput(row.childKey)}
+            >
+              {row.hidden ? "Show" : "Hide"}
+            </button>
+          )}
+        </OutputSectionLabel>
+      );
       break;
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW:
       content = (
@@ -1982,6 +2032,17 @@ function OutputRowComponent({
     case OUTPUT_ROW_KINDS.STEP_HIDDEN:
       content = (
         <StepHiddenRowView row={row} hasHiddenActivity={hasHiddenActivity} />
+      );
+      break;
+    case OUTPUT_ROW_KINDS.FILTERED_RUN:
+      content = (
+        <FilteredRunRowView
+          row={row}
+          onToggleExpanded={onFilteredRunToggle}
+          isStickyCopy={isStickyCopy}
+          hiddenSubagentKeys={hiddenSubagentKeys}
+          onSubagentHiddenChange={onSubagentHiddenChange}
+        />
       );
       break;
     case OUTPUT_ROW_KINDS.FINAL_STEP_LABEL:
@@ -2141,6 +2202,9 @@ function OutputRowComponent({
           onToolCallExpansionChange={onToolCallExpansionChange}
           bashExpansion={bashExpansion}
           onBashExpansionChange={onBashExpansionChange}
+          hiddenSubagentKeys={hiddenSubagentKeys}
+          onSubagentHiddenChange={onSubagentHiddenChange}
+          isStickyCopy={isStickyCopy}
         />
       );
       if (row.diff) {
@@ -2215,6 +2279,8 @@ function OutputRowComponent({
     row.rowKind === OUTPUT_ROW_KINDS.PLAIN_RESPONSE ||
     row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_OUTPUT ||
     row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT ||
+    // Stands in for CLI-group rows, so it can close the attempt's block.
+    row.rowKind === OUTPUT_ROW_KINDS.FILTERED_RUN ||
     row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_VERDICT ||
     row.rowKind === OUTPUT_ROW_KINDS.STATS ||
     row.rowKind === OUTPUT_ROW_KINDS.ATTEMPT_GROUP_SUMMARY;
@@ -2263,10 +2329,22 @@ function OutputRowComponent({
         aria-label={`Subagent ${row.subagent.label}`}
       >
         {row.subagent.showLabel && (
-          <div className="text-xs text-description-fg" aria-hidden="true">
-            {SUBAGENT_LABEL_PREFIX}
-            {row.subagent.label}
-          </div>
+          <SubagentStrip
+            label={row.subagent.label}
+            ordinal={row.subagent.ordinal}
+            hidden={!!hiddenSubagentKeys?.has(row.subagent.groupKey)}
+            onHiddenChange={
+              onSubagentHiddenChange
+                ? (hidden) =>
+                    onSubagentHiddenChange(
+                      [row.subagent!.groupKey],
+                      hidden,
+                      row.key
+                    )
+                : undefined
+            }
+            isStickyCopy={isStickyCopy}
+          />
         )}
         {content}
       </div>
@@ -2286,7 +2364,9 @@ function OutputRowComponent({
         row.groupStart ? "pt-(--spacing-sm)" : "",
         row.groupEnd
           ? "pb-(--spacing-sm) border-b border-(--border-color)"
-          : "",
+          : row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL
+            ? "pb-(--spacing-sm) border-b border-transparent"
+            : "",
       ]
         .filter(Boolean)
         .join(" ")}

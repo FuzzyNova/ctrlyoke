@@ -23,6 +23,45 @@ import {
   resolveOutputViewportSteps,
 } from "@utils/outputViewportSteps";
 
+describe("filtered sticky previews", () => {
+  it("skips a stub before a visible prompt, and respects its group boundary", () => {
+    const stub = {
+      key: "stub",
+      rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+      target: target(0),
+      estimateSize: 28,
+      reason: "filter",
+      hiddenCount: 1,
+      kindCounts: {},
+      expanded: false,
+      depth: 0,
+    } as OutputRenderRow;
+    expect(
+      buildOutputStepSections([
+        header("h", 0),
+        stub,
+        prompt("p", 0),
+      ]).previewRowByHeaderRow.get(0)
+    ).toBe(2);
+    expect(
+      buildOutputStepSections([
+        header("h", 0),
+        stub,
+        stub,
+        stub,
+        prompt("p", 0),
+      ]).previewRowByHeaderRow.get(0)
+    ).toBe(4);
+    expect(
+      buildOutputStepSections([
+        header("h", 0),
+        { ...stub, groupEnd: true },
+        prompt("p", 0),
+      ]).previewRowByHeaderRow.has(0)
+    ).toBe(false);
+  });
+});
+
 const ROW_HEIGHT = 100;
 const STICKY_HEIGHT = 60;
 

@@ -77,7 +77,7 @@ export function useFinalStepContextMenu({
         workflow.id === s.activeWorkflowId && !!workflow.externalOwner
     )
   );
-  const hiddenOutputTargets = useUiStore((s) => s.hiddenOutputTargets);
+  const outputFilters = useUiStore((s) => s.outputFilters);
   const setOutputTargetsHidden = useUiStore((s) => s.setOutputTargetsHidden);
   const soloOutputTargets = useUiStore((s) => s.soloOutputTargets);
   const isViewingHistory = useUiStore((s) => s.isViewingHistory);
@@ -90,7 +90,8 @@ export function useFinalStepContextMenu({
     ? workflowViewAddressKey(displayedViewAddress)
     : SHELL_WORKFLOW_ID;
   const hiddenOutputKeys =
-    hiddenOutputTargets[outputFilterWorkflowKey]?.keys ?? EMPTY_TARGET_KEYS;
+    outputFilters[outputFilterWorkflowKey]?.hiddenTargetKeys ??
+    EMPTY_TARGET_KEYS;
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const { buildSubWorkflowMenuItems, childRunDeleteModal } =
     useSubWorkflowStepMenuItems();

@@ -6,6 +6,7 @@ import {
 import {
   buildOutputRows,
   getCollapsibleAttemptGroupKeys,
+  messageEvents,
   type StructuredEventLayoutInput,
 } from "@utils/outputRows";
 import { RunViewBodyRowSwapper } from "@utils/runViewBodyRows";
@@ -39,7 +40,14 @@ import type {
   HarnessId,
   StepColorMode,
 } from "@root/types/DashboardConstants";
-import { useUiStore } from "@store/uiStore";
+import { getOutputFilterEntry, useUiStore } from "@store/uiStore";
+import { useOutputEventKindFilter } from "@hooks/useOutputEventKindFilter";
+import type { CliEvent, ToolCall } from "@root/types/CliOutputTypes";
+import {
+  indexSubagentSpawns,
+  spawnGroupKeys,
+  subagentGroupKey,
+} from "@root/utils/SubagentAttribution";
 import { workflowViewAddressKey } from "@utils/viewAddress";
 import {
   BASH_OUTPUT_EXPANSION_SECTIONS,
@@ -100,6 +108,51 @@ interface UseOutputRowsModelInput {
   /** Called when the diff reset version changes — gives the owner a chance to
    *  flush row-height caches before the collapse-state change propagates. */
   onDiffViewReset: () => void;
+}
+
+/**
+ * Group keys of every subagent in `messages`: each one an event is attributed
+ * to, every ancestor of those (a subagent that only spawns children emits no
+ * row of its own, and hiding it hides them), and every group a spawn card
+ * launched (its Hide toggle works before the child has printed anything).
+ */
+function collectPresentSubagentKeys(
+  messages: readonly OutputMessage[]
+): ReadonlySet<string> {
+  const events: CliEvent[] = [];
+  for (const message of messages) {
+    for (const event of messageEvents(message)) events.push(event);
+  }
+  const spawnEvents = indexSubagentSpawns(events);
+  const firstGroupBySpawn = new Map<string, string>();
+  const keys = new Set<string>();
+  for (const event of events) {
+    for (
+      let attribution = event.subagent;
+      attribution;
+      attribution = spawnEvents.get(attribution.parentToolCallId)?.subagent
+    ) {
+      const key = subagentGroupKey(attribution);
+      // An ancestor already added carries its own ancestors.
+      if (keys.has(key)) break;
+      keys.add(key);
+      if (!firstGroupBySpawn.has(attribution.parentToolCallId)) {
+        firstGroupBySpawn.set(attribution.parentToolCallId, key);
+      }
+    }
+  }
+  for (const [spawnId, event] of spawnEvents) {
+    const spawn = (event.data as ToolCall).subagentSpawn;
+    if (!spawn) continue;
+    for (const key of spawnGroupKeys(
+      spawnId,
+      spawn,
+      firstGroupBySpawn.get(spawnId)
+    )) {
+      keys.add(key);
+    }
+  }
+  return keys;
 }
 
 const SHELL_WORKFLOW_ID = "_shell";
@@ -163,7 +216,7 @@ export function useOutputRowsModel({
     if (isViewingHistory) return EMPTY_HEADLESS_APPROVALS;
     return Object.values(pendingHeadlessApprovalsByStep).flat();
   }, [isViewingHistory, pendingHeadlessApprovalsByStep]);
-  const hiddenOutputTargets = useUiStore((state) => state.hiddenOutputTargets);
+  const outputFilters = useUiStore((state) => state.outputFilters);
   const hiddenOutputAddressKey = useMemo(
     () =>
       displayedViewAddress
@@ -171,10 +224,34 @@ export function useOutputRowsModel({
         : SHELL_WORKFLOW_ID,
     [displayedViewAddress]
   );
-  const hiddenTargetKeys = useMemo(
-    () => new Set(hiddenOutputTargets[hiddenOutputAddressKey]?.keys ?? []),
-    [hiddenOutputAddressKey, hiddenOutputTargets]
+  const filterEntry = getOutputFilterEntry(
+    outputFilters,
+    hiddenOutputAddressKey
   );
+  const { hiddenEventKinds: hiddenEventKindList } = useOutputEventKindFilter();
+  // The entry's arrays keep their identity until their own dimension changes,
+  // so each Set rebuilds (and the rows with it) only for that change.
+  const hiddenTargetKeys = useMemo(
+    () => new Set(filterEntry.hiddenTargetKeys),
+    [filterEntry.hiddenTargetKeys]
+  );
+  const hiddenEventKinds = useMemo(
+    () => new Set(hiddenEventKindList),
+    [hiddenEventKindList]
+  );
+  const hiddenSubagentKeys = useMemo(
+    () => new Set(filterEntry.hiddenSubagentKeys),
+    [filterEntry.hiddenSubagentKeys]
+  );
+  const hiddenChildOutputKeys = useMemo(
+    () => new Set(filterEntry.hiddenChildOutputKeys),
+    [filterEntry.hiddenChildOutputKeys]
+  );
+  const expandedHiddenRunKeys = useMemo(
+    () => new Set(filterEntry.expandedHiddenRunKeys),
+    [filterEntry.expandedHiddenRunKeys]
+  );
+  const subagentScope = filterEntry.subagentScope;
   const [diffCollapseState, setDiffCollapseState] = useState<
     Map<string, boolean>
   >(new Map());
@@ -210,6 +287,11 @@ export function useOutputRowsModel({
     liveOrderedEntries,
     liveActivityEntries,
   ]);
+
+  const presentSubagentKeys = useMemo(
+    () => collectPresentSubagentKeys(allMessages),
+    [allMessages]
+  );
 
   const collapsibleAttemptGroupKeys = useMemo(
     () => getCollapsibleAttemptGroupKeys(allMessages),
@@ -272,6 +354,9 @@ export function useOutputRowsModel({
     lastCliIndexPerStep,
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
+    presentChildOutputKeys,
+    contentRowCount,
+    visibleContentRowCount,
   } = useMemo(
     () =>
       measurePhase(
@@ -285,6 +370,7 @@ export function useOutputRowsModel({
           collapsedToolOutputLineCount,
           wordWrap,
           hiddenTargets: hiddenTargetKeys.size,
+          hiddenEventKinds: hiddenEventKinds.size,
         },
         () => {
           const builtRows = buildOutputRows({
@@ -315,6 +401,11 @@ export function useOutputRowsModel({
             scriptOutputExpansionState,
             collapsedAttemptGroupKeys,
             hiddenTargetKeys,
+            hiddenChildOutputKeys,
+            hiddenEventKinds,
+            subagentScope,
+            hiddenSubagentKeys,
+            expandedHiddenRunKeys,
             defaultDiffCollapsed: diffsCollapsed,
             diffViewType: outputDiffViewType,
             outputFontSize,
@@ -369,6 +460,11 @@ export function useOutputRowsModel({
       scriptOutputExpansionState,
       collapsedAttemptGroupKeys,
       hiddenTargetKeys,
+      hiddenChildOutputKeys,
+      hiddenEventKinds,
+      subagentScope,
+      hiddenSubagentKeys,
+      expandedHiddenRunKeys,
       diffsCollapsed,
       outputDiffViewType,
       outputFontSize,
@@ -449,9 +545,16 @@ export function useOutputRowsModel({
     const presentTargetKeys = new Set(
       uniqueStepTargets.map((target) => getTargetKey(target))
     );
+    // Rows of a hidden subagent are stubbed, so its key is read from the
+    // messages, not the rows.
     useUiStore
       .getState()
-      .pruneHiddenOutputTargets(hiddenOutputAddressKey, presentTargetKeys);
+      .pruneHiddenOutputTargets(
+        hiddenOutputAddressKey,
+        presentTargetKeys,
+        presentSubagentKeys,
+        presentChildOutputKeys
+      );
 
     const diffKeys = new Set(
       rows.flatMap((row) =>
@@ -571,7 +674,9 @@ export function useOutputRowsModel({
   }, [
     diffsCollapsed,
     hiddenOutputAddressKey,
-    hiddenOutputTargets,
+    outputFilters,
+    presentChildOutputKeys,
+    presentSubagentKeys,
     rows,
     uniqueStepTargets,
   ]);
@@ -783,6 +888,8 @@ export function useOutputRowsModel({
     lastCliIndexPerStep,
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
+    contentRowCount,
+    visibleContentRowCount,
     anyDiffCollapsed,
     bashExpansionState,
     handleScriptVerdictExpansionChange,

@@ -28,6 +28,8 @@ import {
 import type { PriorContext, StepPreset } from "../types/CtrlYokeTypes";
 import type { ToolPermissionConfig } from "../types/ExecutionPropertyTypes";
 import type { StatusLineSegment } from "./StatuslineFormat";
+import type { HistoryEventKind } from "../types/WorkflowTimelineTypes";
+import { normalizeHistoryEventKinds } from "./HistoryEventKinds";
 import {
   CONDITION_USE_SITES,
   HARNESS_IDS,
@@ -1763,6 +1765,13 @@ export const ConfigurationUtils = {
 
   shouldWrapCodeLines(): boolean {
     return configService.get(CONFIG_KEYS.UI).wordWrap;
+  },
+
+  /** `ui.outputHiddenEventKinds`, with duplicates and unknown kinds dropped. */
+  getOutputHiddenEventKinds(): HistoryEventKind[] {
+    return normalizeHistoryEventKinds(
+      configService.get(CONFIG_KEYS.UI).outputHiddenEventKinds
+    );
   },
 
   /** `ui.outputFontSize`, clamped to `FONT_SIZE_LIMITS.output`. */

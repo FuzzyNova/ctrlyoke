@@ -57,17 +57,18 @@ that pass's number.
 
 ## The toolbar
 
-| Control                                       | What it does                                                                                                                                                                                                                                                                                      |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **−** / **+**                                 | Change the output font size (10–24 px, saved as `ui.outputFontSize`). On the **Terminal** tab they change `terminal.fontSize`.                                                                                                                                                                    |
-| **N hidden · Show all**                       | Appears when you have hidden steps. Click it to show every step again. See [Hiding steps](#hiding-steps).                                                                                                                                                                                         |
-| **View N changes**                            | Opens every file the run changed. See [File changes and undo](/guide/file-changes).                                                                                                                                                                                                               |
-| **Find in output**                            | Opens the find bar. See [Finding text](#finding-text).                                                                                                                                                                                                                                            |
-| **Collapse all diffs** / **Expand all diffs** | Collapses or expands every file diff in the output at once.                                                                                                                                                                                                                                       |
-| **Export output to markdown**                 | Exports the output as a Markdown file. See [Copying and exporting](#copying-and-exporting).                                                                                                                                                                                                       |
-| **Focus mode**                                | Hides the header, side panels and phone footer so the output and step editor fill the dashboard, and you can read and reply without leaving it. Collapse the editor for output alone. Press `Esc` outside the editor, or click the button again (it stays on the collapsed output bar), to leave. |
+| Control                                        | What it does                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **−** / **+**                                  | Change the output font size (10–24 px, saved as `ui.outputFontSize`). On the **Terminal** tab they change `terminal.fontSize`.                                                                                                                                                                    |
+| **Filter**                                     | Opens the filter drawer. A badge counts the kinds of filter in use. See [Filtering output](#filtering-output).                                                                                                                                                                                    |
+| **N hidden · Show all** / **Filtered · Clear** | Appears when any filter is on. It reads **N hidden · Show all** when steps are the only thing hidden, and **Filtered · Clear** otherwise. Click it to turn every filter off. See [Hiding steps](#hiding-steps).                                                                                   |
+| **View N changes**                             | Opens every file the run changed. See [File changes and undo](/guide/file-changes).                                                                                                                                                                                                               |
+| **Find in output**                             | Opens the find bar. See [Finding text](#finding-text).                                                                                                                                                                                                                                            |
+| **Collapse all diffs** / **Expand all diffs**  | Collapses or expands every file diff in the output at once.                                                                                                                                                                                                                                       |
+| **Export output to markdown**                  | Exports the output as a Markdown file. See [Copying and exporting](#copying-and-exporting).                                                                                                                                                                                                       |
+| **Focus mode**                                 | Hides the header, side panels and phone footer so the output and step editor fill the dashboard, and you can read and reply without leaving it. Collapse the editor for output alone. Press `Esc` outside the editor, or click the button again (it stays on the collapsed output bar), to leave. |
 
-On a narrow dashboard, some controls show only their icon. Narrower still, the font size buttons are hidden, and **Find in output** and **Export output to markdown** move into a **…** menu at the right of the toolbar. When the output pane is narrower again, **View N changes** and **Collapse all diffs** / **Expand all diffs** move into that menu too, above a divider. **Focus mode** always stays in the toolbar.
+On a narrow dashboard, some controls show only their icon. Narrower still, the font size buttons are hidden, and **Filter output**, **Find in output** and **Export output to markdown** move into a **…** menu at the right of the toolbar. When the output pane is narrower again, **View N changes** and **Collapse all diffs** / **Expand all diffs** move into that menu too, above a divider. **Focus mode** always stays in the toolbar.
 
 ## The minimap {#minimap}
 
@@ -119,7 +120,78 @@ hidden.
   only that step.
 
 The toolbar then shows **N hidden · Show all**. Click it, or use **Show** in a
-marker popup or the step menu, to bring the output back.
+marker popup or the step menu, to bring the output back. The **Steps** list in
+the [filter drawer](#filtering-output) hides and shows steps the same way.
+
+## Filtering output {#filtering-output}
+
+To narrow the output by more than step, click **Filter** in the toolbar. The
+filter drawer opens on the right side of the output, beside the minimap, so you
+can watch the output change as you tick boxes. Press `Esc` or click **Filter**
+again to close it. Closing it keeps your filters.
+
+The drawer has these sections:
+
+- **Event types**: a checkbox for each kind of event, grouped as File,
+  Execution, Conversation, Script, and Run, with the number of events of that
+  kind. Clear a box to hide that kind. **Only** (on hover or focus) shows that
+  kind alone, and the checkbox beside a group's name hides or shows the whole
+  group. **Reset** shows every kind again. These are the same kinds as in
+  [history search](/guide/history).
+- **Subagents**: shown when the run has subagents. **All**, **Main agent** and
+  **Subagents** choose whose output you see. Below them, each subagent has a
+  checkbox, a state dot, its name and its number (for example `#3`), and an
+  **Only** button. Click a name to scroll to its card in the output.
+- **Sub-workflows**: shown when the run has [sub-workflow](/workflows/sub-workflow-steps)
+  steps. Clear a checkbox to hide that attempt's live or latest output. The
+  checkbox beside the heading hides or shows all of them.
+- **Steps**: the same step checkboxes as [Hiding steps](#hiding-steps).
+
+The footer shows **Showing N of M events** and **Clear all**, which turns off
+every filter.
+
+Errors, approval requests, and questions waiting for your answer are never
+hidden. Each step still shows its header, so you can tell where output came from.
+
+### Hidden events
+
+Events you filter out are not deleted. Each run of hidden events becomes one line,
+for example **12 hidden · Bash 5 · File Edit 4 · Tool 3**, so you can see what
+is there and that more is arriving while the step runs. Click **Show** on a line
+to reveal those events in place, and **Hide** to fold them away again.
+
+Opening a [history search](/guide/history) result that is hidden opens only the
+hidden line that holds it. Your filters stay as they are.
+
+### Hiding a subagent {#hiding-a-subagent}
+
+Each subagent has a **Hide output** button on its [spawn card](#tool-calls) and a
+**Hide** button on the **Subagent:** label above its output. Either one hides
+that subagent's events, and any subagents it started, and keeps the card. The
+hidden output becomes a line that reads **Subagent: name · hidden** with a
+**Show subagent** button. When one card started several subagents, each has its
+own **Hide** and **Show**, and **Hide output** on the card hides all of them.
+
+### Sub-workflow output
+
+A [sub-workflow step](/workflows/sub-workflow-steps#child-summary-rows) shows a
+child run's **Live output** or **Latest output**. Click **Hide** beside that
+label to hide the output and keep the child's header and summary. The label then
+reads **· hidden**, and **Show** brings the output back. Event type and subagent
+filters don't change this output. To filter a child's own output, open the child
+run, where each run has its own filters.
+
+### What is saved
+
+Event types apply to every run, and they are saved as the
+`ui.outputHiddenEventKinds` setting, so they stay after a reload and in the
+browser dashboard too. You can also change it in **Settings → General**. Hidden
+steps, subagents and sub-workflow output apply to the run you are viewing and
+are forgotten when you switch to another run. **Clear all** clears both.
+[Copying and exporting](#copying-and-exporting) follows these filters.
+
+With a filter on, the find bar searches only what is shown. If it finds nothing,
+it says **Filtered: matches may be hidden**, with a **Clear filters** link.
 
 ## Copying and exporting {#copying-and-exporting}
 
@@ -141,6 +213,10 @@ Each command below is named after the step it copies from. On a script step,
     responses read in context. Tool calls, thinking and diffs are left out.
     Script steps contribute their command and output. Hidden steps are
     skipped, and the item says how many.
+  - **Copy All (filtered)**: replaces **Copy All Responses** while an
+    [event type, subagent or sub-workflow filter](#filtering-output) is on.
+    It copies only what the output shows, so anything the filters hide is left
+    out. Events you revealed with **Show** are copied.
   - **Copy Step Response** and **Copy Step Transcript**: the step under the
     pointer.
   - **Details**: when the line under the pointer started, how long it took
@@ -154,6 +230,11 @@ Each command below is named after the step it copies from. On a script step,
     separators. Clear it for a clean conversation history.
   - **Step range**: for example `1,3,5-10`. Leave it blank to export every step.
     When steps are hidden, the range starts with the visible steps.
+  - **Apply output filters**: appears when an
+    [event type, subagent or sub-workflow filter](#filtering-output) is on, and
+    is checked by default. It leaves hidden events out of the export. Events you
+    revealed with **Show** are still left out, because **Show** only changes
+    the view. Clear the box to export everything.
 
   Choose **Export** to save the markdown to a file (**Download** in the
   browser dashboard), or **Copy to Clipboard** to copy it instead.

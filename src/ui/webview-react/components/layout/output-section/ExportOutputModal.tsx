@@ -3,6 +3,10 @@ import { Modal } from "@components/shared";
 import { Icon } from "../../shared/Icon";
 
 interface ExportOutputModalProps {
+  /** A kind, scope, subagent or child-output filter is on. */
+  hasOutputFilters: boolean;
+  applyOutputFilters: boolean;
+  onApplyOutputFiltersChange: (checked: boolean) => void;
   includeCommand: boolean;
   includeMetadata: boolean;
   isStandaloneMode: boolean;
@@ -18,6 +22,9 @@ interface ExportOutputModalProps {
 }
 
 export const ExportOutputModal: React.FC<ExportOutputModalProps> = ({
+  hasOutputFilters,
+  applyOutputFilters,
+  onApplyOutputFiltersChange,
   includeCommand,
   includeMetadata,
   isStandaloneMode,
@@ -109,6 +116,28 @@ export const ExportOutputModal: React.FC<ExportOutputModalProps> = ({
           </span>
         </span>
       </label>
+
+      {hasOutputFilters && (
+        <label className="flex items-start gap-2 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            aria-label="Apply output filters"
+            checked={applyOutputFilters}
+            onChange={(event) =>
+              onApplyOutputFiltersChange(event.target.checked)
+            }
+            className="mt-0.5 accent-btn-bg"
+          />
+          <span className="text-sm">
+            <span className="text-foreground font-medium">
+              Apply output filters
+            </span>
+            <span className="block text-xs text-description-fg mt-0.5">
+              When checked, events the filters hide are left out of the export.
+            </span>
+          </span>
+        </label>
+      )}
 
       <div>
         <label className="block text-sm text-foreground font-medium mb-1">

@@ -598,6 +598,213 @@ describe("useOutputScrollTarget", () => {
     expect(scrollTargetRef.current).toEqual({ kind: "bottom" });
   });
 
+  it("re-anchors a row inside a filtered run to the stub that now holds it", () => {
+    const scrollElement = document.createElement("div");
+    Object.defineProperties(scrollElement, {
+      clientHeight: { configurable: true, value: 200 },
+      scrollHeight: { configurable: true, value: 1200 },
+      scrollTop: { configurable: true, writable: true, value: 400 },
+    });
+
+    type TestRow = {
+      key: string;
+      rowKind: OutputRowKind;
+      target: { kind: "queue"; index: number };
+    };
+    const oldRows: TestRow[] = [
+      {
+        key: "queue:0:anchor",
+        rowKind: OUTPUT_ROW_KINDS.STEP_ANCHOR,
+        target: { kind: "queue" as const, index: 0 },
+      },
+      {
+        key: "queue:1:anchor",
+        rowKind: OUTPUT_ROW_KINDS.STEP_ANCHOR,
+        target: { kind: "queue" as const, index: 1 },
+      },
+      {
+        key: "queue:1:first-hidden",
+        rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+        target: { kind: "queue" as const, index: 1 },
+      },
+      {
+        key: "queue:1:content",
+        rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+        target: { kind: "queue" as const, index: 1 },
+      },
+    ];
+    const newRows: TestRow[] = [
+      oldRows[0],
+      oldRows[1],
+      {
+        key: "queue:1:first-hidden:filtered",
+        rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+        target: { kind: "queue" as const, index: 1 },
+      },
+    ];
+    const scrollTargetRef: { current: OutputScrollTarget } = {
+      current: {
+        kind: "row" as const,
+        rowKey: "queue:1:content",
+        viewportOffsetPx: 80,
+      },
+    };
+    const rowsRef = { current: oldRows };
+    const setOutputScrollTarget = vi.fn();
+
+    const { rerender } = renderHook(
+      ({
+        rows,
+        target,
+      }: {
+        rows: typeof oldRows;
+        target: OutputScrollTarget;
+      }) => {
+        rowsRef.current = rows;
+        scrollTargetRef.current = target;
+        return useOutputScrollTarget({
+          applyScrollTargetRef: {
+            current: () => ({ resolved: false, appliedDelta: 0 }),
+          },
+          autoscrollEnabledRef: { current: false },
+          bottomThresholdPx: 40,
+          commitMaxRetries: 2,
+          commitScrollTargetFromViewportRef: { current: () => undefined },
+          defaultTarget: { kind: "bottom" },
+          isProgrammaticScrollRef: { current: false },
+          lastProgrammaticScrollTopRef: { current: null },
+          lastScrollEventAtRef: { current: null },
+          lastScrollTopRef: { current: null },
+          lastUserScrollInputAtRef: { current: null },
+          layoutApplyTrigger: "initial",
+          outputOverscanRef: { current: 6 },
+          outputRef: { current: scrollElement },
+          pendingNavigationRef: { current: null },
+          restoreTrigger: target.kind === "bottom" ? "bottom" : "initial",
+          rowLayout: { rowStartsByKey: new Map(), totalSize: 1200 },
+          rowVirtualizer: { measurementsCache: [] },
+          rows,
+          rowsRef,
+          savedOutputScrollTarget: target,
+          scrollTargetRef,
+          setOutputScrollTarget,
+          userScrollInputGraceMs: 200,
+          workflowScrollTargetId: "workflow",
+        });
+      },
+      {
+        initialProps: {
+          rows: oldRows,
+          target: scrollTargetRef.current as OutputScrollTarget,
+        },
+      }
+    );
+
+    rerender({
+      rows: newRows,
+      target: {
+        kind: "row",
+        rowKey: "queue:1:content",
+        viewportOffsetPx: 80,
+      },
+    });
+    expect(scrollTargetRef.current).toEqual({
+      kind: "row",
+      rowKey: "queue:1:first-hidden:filtered",
+      viewportOffsetPx: 80,
+    });
+  });
+
+  it("keeps the clicked line's offset when a Hide turns its own row into the stub", () => {
+    const scrollElement = document.createElement("div");
+    Object.defineProperties(scrollElement, {
+      clientHeight: { configurable: true, value: 200 },
+      scrollHeight: { configurable: true, value: 1200 },
+      scrollTop: { configurable: true, writable: true, value: 400 },
+    });
+    const target = { kind: "queue" as const, index: 1 };
+    type StubTestRow = {
+      key: string;
+      rowKind: OutputRowKind;
+      target: typeof target;
+    };
+    const oldRows: StubTestRow[] = [
+      { key: "queue:1:anchor", rowKind: OUTPUT_ROW_KINDS.STEP_ANCHOR, target },
+      // The row carrying the strip that was clicked opens the hidden run.
+      {
+        key: "queue:1:strip-row",
+        rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+        target,
+      },
+      {
+        key: "queue:1:next",
+        rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+        target,
+      },
+    ];
+    const newRows = [
+      oldRows[0],
+      {
+        key: "queue:1:strip-row:filtered",
+        rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+        target,
+      },
+    ];
+    // What OutputSection pins before the toggle: the clicked row and where
+    // its top sat in the viewport.
+    const scrollTargetRef: { current: OutputScrollTarget } = {
+      current: {
+        kind: "row" as const,
+        rowKey: "queue:1:strip-row",
+        viewportOffsetPx: 36,
+      },
+    };
+    const rowsRef = { current: oldRows };
+
+    const { rerender } = renderHook(
+      ({ rows }: { rows: typeof oldRows }) => {
+        rowsRef.current = rows;
+        return useOutputScrollTarget({
+          applyScrollTargetRef: {
+            current: () => ({ resolved: false, appliedDelta: 0 }),
+          },
+          autoscrollEnabledRef: { current: false },
+          bottomThresholdPx: 40,
+          commitMaxRetries: 2,
+          commitScrollTargetFromViewportRef: { current: () => undefined },
+          defaultTarget: { kind: "bottom" },
+          isProgrammaticScrollRef: { current: false },
+          lastProgrammaticScrollTopRef: { current: null },
+          lastScrollEventAtRef: { current: null },
+          lastScrollTopRef: { current: null },
+          lastUserScrollInputAtRef: { current: null },
+          layoutApplyTrigger: "initial",
+          outputOverscanRef: { current: 6 },
+          outputRef: { current: scrollElement },
+          pendingNavigationRef: { current: null },
+          restoreTrigger: "initial",
+          rowLayout: { rowStartsByKey: new Map(), totalSize: 1200 },
+          rowVirtualizer: { measurementsCache: [] },
+          rows,
+          rowsRef,
+          savedOutputScrollTarget: scrollTargetRef.current,
+          scrollTargetRef,
+          setOutputScrollTarget: vi.fn(),
+          userScrollInputGraceMs: 200,
+          workflowScrollTargetId: "workflow",
+        });
+      },
+      { initialProps: { rows: oldRows } }
+    );
+
+    rerender({ rows: newRows });
+    expect(scrollTargetRef.current).toEqual({
+      kind: "row",
+      rowKey: "queue:1:strip-row:filtered",
+      viewportOffsetPx: 36,
+    });
+  });
+
   describe("scroll motion hooks", () => {
     function renderMotionHook(
       scrollTargetRef: { current: OutputScrollTarget },

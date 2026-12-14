@@ -19,6 +19,42 @@ function makeBlock(
   };
 }
 
+describe("filtered minimap marks", () => {
+  it("dims hidden edits while visible edits sharing a pixel remain bright", () => {
+    const hidden = makeBlock({ addedLines: 1, filtered: true });
+    expect(
+      quantizeOutputMinimapBars([{ diffBlocks: [hidden] }], 20)[0].filtered
+    ).toBe(true);
+    expect(
+      quantizeOutputMinimapBars(
+        [{ diffBlocks: [hidden, makeBlock({ addedLines: 1 })] }],
+        20
+      )[0].filtered
+    ).toBeUndefined();
+  });
+
+  it("keeps visible edit colors when filtered edits overlap, in either order", () => {
+    const hidden = makeBlock({
+      removedLines: 1,
+      isCollapsed: true,
+      filtered: true,
+    });
+    const visible = makeBlock({ addedLines: 1, heightFraction: 0.1 });
+    for (const diffBlocks of [
+      [hidden, visible],
+      [visible, hidden],
+    ]) {
+      const bar = quantizeOutputMinimapBars([{ diffBlocks }], 20)[0];
+      expect(bar).toMatchObject({
+        addedCoverage: 1,
+        removedCoverage: 0,
+        mixed: false,
+      });
+      expect(bar.filtered).toBeUndefined();
+    }
+  });
+});
+
 describe("quantizeOutputMinimapBars", () => {
   it("bounds the bar count by rail height regardless of input size", () => {
     const diffBlocks = Array.from({ length: 200 }, (_, index) =>

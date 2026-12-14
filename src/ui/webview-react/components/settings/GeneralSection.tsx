@@ -24,6 +24,9 @@ import { STEP_COLOR_MODES } from "@root/types/DashboardConstants";
 import { FontSizeStepper } from "./FontSizeStepper";
 import { EditorFontSizeSetting } from "./EditorFontSizeSetting";
 import { SpellingSection } from "./SpellingSection";
+import { MultiCheckboxDropdown } from "../shared/MultiCheckboxDropdown";
+import { EVENT_KIND_OPTIONS } from "@utils/historyEventKindOptions";
+import { normalizeHistoryEventKinds } from "@root/utils/HistoryEventKinds";
 import { settingLabel } from "./settingsCatalog";
 import { settingsSearchSection } from "./settingsSearchAnchors";
 
@@ -240,6 +243,23 @@ export function GeneralSection({
                 : DEFAULT_COLLAPSED_TOOL_OUTPUT_LINE_COUNT;
             }}
             className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground focus:outline-hidden focus:border-focus-border"
+          />
+        </SettingInputRow>
+        <SettingInputRow
+          settingKey="ui.outputHiddenEventKinds"
+          id="ui-output-hidden-event-kinds"
+          {...rowProps}
+        >
+          <MultiCheckboxDropdown
+            id="ui-output-hidden-event-kinds"
+            selectedValues={normalizeHistoryEventKinds(
+              ui.outputHiddenEventKinds
+            )}
+            onChange={(values) => onUpdate("ui.outputHiddenEventKinds", values)}
+            options={EVENT_KIND_OPTIONS}
+            placeholder="Show every event type"
+            triggerAriaLabel={settingLabel("ui.outputHiddenEventKinds")}
+            dropdownMinWidth={220}
           />
         </SettingInputRow>
         <SettingInputRow

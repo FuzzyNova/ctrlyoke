@@ -332,6 +332,11 @@ describe("HistorySearchDrawer filters", () => {
       screen.getByRole("button", { name: "History search filters" })
     );
     fireEvent.click(screen.getByRole("button", { name: "All Events" }));
+    expect(screen.getByRole("button", { name: "Steer Message" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Question" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Terminal Output" })
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Prompt" }));
 
     expect(postMessage).toHaveBeenLastCalledWith({

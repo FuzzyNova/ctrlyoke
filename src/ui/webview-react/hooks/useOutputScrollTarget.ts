@@ -15,6 +15,7 @@ import {
 } from "@utils/outputProjection";
 import { resolveDeferredScrollTargetApplyDelayMs } from "@utils/outputAutoscroll";
 import { clamp } from "@utils/number";
+import { filteredRunRowKey } from "@utils/outputRows";
 import {
   isProfilingEnabled,
   logProfilerEvent,
@@ -590,7 +591,22 @@ export function useOutputScrollTarget({
           row.rowKind === OUTPUT_ROW_KINDS.STEP_HIDDEN &&
           getTargetKey(row.target) === targetKey
       );
-      return placeholder ? { ...target, rowKey: placeholder.key } : target;
+      if (placeholder) return { ...target, rowKey: placeholder.key };
+
+      // A kind or subagent filter replaced the anchor with a stub keyed by the
+      // first row of its run. Walk back through the rows that used to precede
+      // the anchor to the one that opened the run; stop at any row still
+      // rendered, since the run cannot reach past a visible row.
+      const renderedKeys = new Set(rows.map((row) => row.key));
+      const previousRows = previousRowsRef.current;
+      const anchorIndex = previousRows.indexOf(previousAnchor);
+      for (let index = anchorIndex; index >= 0; index -= 1) {
+        const key = previousRows[index].key;
+        if (renderedKeys.has(key)) break;
+        const stubKey = filteredRunRowKey(key);
+        if (renderedKeys.has(stubKey)) return { ...target, rowKey: stubKey };
+      }
+      return target;
     },
     [rows]
   );

@@ -13,6 +13,8 @@ export const OUTPUT_COPY_MENU_LABELS = {
   COPY_TRANSCRIPT: "Copy Transcript",
   /** Output menu: every visible step's prompt and response. */
   COPY_ALL_RESPONSES: "Copy All Responses",
+  /** Output menu: Copy All Responses while a kind, scope or subagent filter is on. */
+  COPY_ALL_FILTERED: "Copy All (filtered)",
   /** Output menu: the response of the prompt step under the pointer. */
   COPY_STEP_RESPONSE: "Copy Step Response",
   /** Output menu: the output of the script step under the pointer. */
@@ -42,6 +44,8 @@ export const OUTPUT_COPY_MENU_TITLES = {
   SCRIPT_TRANSCRIPT: "The script's command and its output.",
   ALL_RESPONSES:
     "Each visible step's prompt and assistant response. Thinking, tool calls and diffs are left out. Script steps contribute their command and output.",
+  ALL_RESPONSES_FILTERED:
+    "Only what the output filters show: each visible step's prompt and assistant response, without anything the filters hide. Script steps contribute their command and output.",
 } as const;
 
 /**
@@ -70,7 +74,11 @@ export function getStepCopyLabels(isScript: boolean) {
       };
 }
 
-export function formatCopyAllResponsesLabel(hiddenStepCount: number): string {
+export function formatCopyAllResponsesLabel(
+  hiddenStepCount: number,
+  isFiltered: boolean = false
+): string {
+  if (isFiltered) return OUTPUT_COPY_MENU_LABELS.COPY_ALL_FILTERED;
   if (hiddenStepCount === 0) return OUTPUT_COPY_MENU_LABELS.COPY_ALL_RESPONSES;
   const steps = hiddenStepCount === 1 ? "step" : "steps";
   return `${OUTPUT_COPY_MENU_LABELS.COPY_ALL_RESPONSES} (${hiddenStepCount} ${steps} hidden)`;

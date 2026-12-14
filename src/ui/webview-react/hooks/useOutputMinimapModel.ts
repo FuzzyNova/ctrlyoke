@@ -164,24 +164,34 @@ export function useOutputMinimapModel({
         // every target made this quadratic in a large run's size.
         const diffBlocksByTarget = new Map<string, MinimapDiffBlock[]>();
         for (const row of rows) {
-          if (row.rowKind !== OUTPUT_ROW_KINDS.STRUCTURED_EVENT || !row.diff) {
-            continue;
+          const diffRows =
+            row.rowKind === OUTPUT_ROW_KINDS.FILTERED_RUN
+              ? (row.hiddenDiffRows ?? [])
+              : row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT && row.diff
+                ? [row]
+                : [];
+          for (const diffRow of diffRows) {
+            if (!diffRow.diff) continue;
+            const key = getTargetKey(diffRow.target);
+            const blocks = diffBlocksByTarget.get(key) ?? [];
+            const filtered = row.rowKind === OUTPUT_ROW_KINDS.FILTERED_RUN;
+            blocks.push({
+              key: diffRow.diff.key,
+              rowKey: diffRow.key,
+              scrollFraction:
+                (rowLayout.rowStartsByKey.get(row.key) ?? 0) / totalSize,
+              heightFraction: filtered
+                ? row.estimateSize / totalSize
+                : estimateOutputDiffBlockHeight(diffRow, outputFontSize) /
+                  totalSize,
+              addedLines: diffRow.diff.addedLines,
+              removedLines: diffRow.diff.removedLines,
+              runs: diffRow.diff.runs,
+              isCollapsed: filtered || diffRow.diff.isCollapsed,
+              filtered,
+            });
+            diffBlocksByTarget.set(key, blocks);
           }
-          const key = getTargetKey(row.target);
-          const blocks = diffBlocksByTarget.get(key) ?? [];
-          blocks.push({
-            key: row.diff.key,
-            rowKey: row.key,
-            scrollFraction:
-              (rowLayout.rowStartsByKey.get(row.key) ?? 0) / totalSize,
-            heightFraction:
-              estimateOutputDiffBlockHeight(row, outputFontSize) / totalSize,
-            addedLines: row.diff.addedLines,
-            removedLines: row.diff.removedLines,
-            runs: row.diff.runs,
-            isCollapsed: row.diff.isCollapsed,
-          });
-          diffBlocksByTarget.set(key, blocks);
         }
 
         return uniqueStepTargets.flatMap<MinimapStep>((msgTarget) => {

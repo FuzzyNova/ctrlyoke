@@ -3,10 +3,18 @@ import React, {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useCallback,
 } from "react";
 import { useWorkflowStore } from "@store/workflowStore";
-import { useUiStore, type OutputScrollTarget } from "@store/uiStore";
+import {
+  countActiveOutputFilterDimensions,
+  getOutputFilterEntry,
+  useUiStore,
+  type OutputScrollTarget,
+} from "@store/uiStore";
+import { useOutputEventKindFilter } from "@hooks/useOutputEventKindFilter";
+import { useOutputContentFilters } from "@hooks/useOutputContentFilters";
 import { isFindShortcut } from "@utils/findShortcut";
 import { isExecutionFinished, isWorkflowActive } from "@utils/status";
 import { useSettingsStore } from "@store/settingsStore";
@@ -60,6 +68,10 @@ import {
 } from "@root/types/DashboardConstants";
 import { type MinimapStep } from "../output/OutputMinimap";
 import { OutputFindBar } from "../output";
+import { FIND_BAR_DRAWER_PLACEMENTS } from "../output/OutputFindBar";
+import { OutputFilterDrawer } from "../output/OutputFilterDrawer";
+import { useOutputFilterFacets } from "@hooks/useOutputFilterFacets";
+import { subagentAncestorKeys } from "@utils/outputFilterFacets";
 import {
   isManagedWorktreeUndoUnavailable,
   type RunBannerData,
@@ -85,12 +97,18 @@ import { useLongPress } from "@hooks/useLongPress";
 import { useDelayedFlag } from "@hooks/useDelayedFlag";
 import { toOutputMessageTarget } from "@utils/outputProjection";
 import {
+  findCollapsedRunHoldingMatch,
+  findCollapsedRunHoldingRow,
+  findOutputMatches,
+} from "@utils/outputFind";
+import {
   getProfilerState,
   logProfilerEvent,
   shouldLogScrollAttribution,
   shouldLogScrollFrame,
 } from "@utils/performanceProfiler";
 import { WebviewLog } from "@utils/logger";
+import { firstHiddenRowKeyOf } from "@utils/outputRows";
 import {
   captureViewportRowAnchor,
   findRenderedRowElementByKey,
@@ -113,7 +131,10 @@ import {
   collapsibleOutputSectionSelector,
   getEnclosingCollapsibleOutputSection,
 } from "@components/output/CollapsibleOutputSection";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+import {
+  OUTPUT_ROW_KINDS,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
 import {
   isRunShown,
   topInlineFrameMode,
@@ -194,15 +215,12 @@ const OutputSectionInner: React.FC = () => {
   const undoRecords = useWorkflowStore((s) => s.undoRecords);
 
   const outputCollapsed = useUiStore((s) => s.outputCollapsed);
-  const outputStepFilterVersion = useUiStore((s) => s.outputStepFilterVersion);
-  const hiddenOutputTargets = useUiStore((s) => s.hiddenOutputTargets);
+  const outputFilterVersion = useUiStore((s) => s.outputFilterVersion);
+  const outputFilters = useUiStore((s) => s.outputFilters);
   const toggleHiddenOutputTarget = useUiStore(
     (s) => s.toggleHiddenOutputTarget
   );
   const soloOutputTargets = useUiStore((s) => s.soloOutputTargets);
-  const clearHiddenOutputTargets = useUiStore(
-    (s) => s.clearHiddenOutputTargets
-  );
   const editorCollapsed = useUiStore((s) => s.editorCollapsed);
   const toggleOutputCollapse = useUiStore((s) => s.toggleOutputCollapse);
   const isViewingHistory = useUiStore((s) => s.isViewingHistory);
@@ -265,7 +283,7 @@ const OutputSectionInner: React.FC = () => {
   const outputFilterAddressKey = displayedAddress
     ? workflowViewAddressKey(displayedAddress)
     : SHELL_WORKFLOW_ID;
-  const hiddenOutputEntry = hiddenOutputTargets[outputFilterAddressKey];
+  const hiddenOutputEntry = outputFilters[outputFilterAddressKey];
   const liveWorkflowSummary = useUiStore((s) =>
     s.loadedWorkflows.find((w) => w.id === s.activeWorkflowId)
   );
@@ -591,6 +609,8 @@ const OutputSectionInner: React.FC = () => {
     lastCliIndexPerStep,
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
+    contentRowCount,
+    visibleContentRowCount,
     anyDiffCollapsed,
     bashExpansionState,
     handleDiffCollapsedChange,
@@ -633,7 +653,9 @@ const OutputSectionInner: React.FC = () => {
     onDiffViewReset: handleDiffViewReset,
   });
 
+  const outputContentFilters = useOutputContentFilters(outputFilterAddressKey);
   const outputExport = useOutputExport({
+    filters: outputContentFilters,
     allMessages,
     currentStep,
     executionState,
@@ -641,7 +663,8 @@ const OutputSectionInner: React.FC = () => {
     finalStep,
     historyOrderedEntries: historyOutputs?.orderedEntries,
     liveOrderedEntries,
-    hiddenTargetKeys: hiddenOutputEntry?.keys ?? EMPTY_HIDDEN_TARGET_KEYS,
+    hiddenTargetKeys:
+      hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
     isViewingHistory,
     steps,
     totalSteps,
@@ -651,7 +674,7 @@ const OutputSectionInner: React.FC = () => {
     isViewingHistory,
     displayedRunRef,
   });
-  const rowRenderIdentity = `${fileName ?? ""}:${outputViewKey}:${outputStepFilterVersion}`;
+  const rowRenderIdentity = `${fileName ?? ""}:${outputViewKey}:${outputFilterVersion}`;
   const scrollSeekRowsRef = useRef(rows);
   scrollSeekRowsRef.current = rows;
   const isOutputVirtualizedRef = useRef(false);
@@ -1237,6 +1260,27 @@ const OutputSectionInner: React.FC = () => {
       setCurrentScrollTarget,
     });
 
+  // A history-search hit that a filter folded into a collapsed stub is not in
+  // any rendered row, so find cannot land on it. The request waits while the
+  // one stub holding the hit opens, and reaches find once the rows rebuild.
+  const findCaseSensitiveRef = useRef(false);
+  const stubToExpandForFind = useMemo(() => {
+    const target = pendingFindRequest?.preferredTarget
+      ? toOutputMessageTarget(pendingFindRequest.preferredTarget)
+      : undefined;
+    if (!pendingFindRequest || !target) return undefined;
+    const { query } = pendingFindRequest;
+    const caseSensitive = findCaseSensitiveRef.current;
+    const renderedInTarget = findOutputMatches(rows, query, caseSensitive).some(
+      (match) =>
+        match.target?.kind === target.kind &&
+        match.target.index === target.index
+    );
+    return renderedInTarget
+      ? undefined
+      : findCollapsedRunHoldingMatch(rows, query, caseSensitive, target);
+  }, [pendingFindRequest, rows]);
+
   const {
     state: findState,
     setState: setFindState,
@@ -1254,7 +1298,7 @@ const OutputSectionInner: React.FC = () => {
         align: "center",
         revealActiveFindMatch: true,
       }),
-    pendingFindRequest
+    pendingFindRequest && !stubToExpandForFind
       ? {
           query: pendingFindRequest.query,
           preferredTarget: pendingFindRequest.preferredTarget
@@ -1263,12 +1307,24 @@ const OutputSectionInner: React.FC = () => {
         }
       : null
   );
+  findCaseSensitiveRef.current = findState.caseSensitive;
 
   useEffect(() => {
+    if (stubToExpandForFind) {
+      useUiStore
+        .getState()
+        .toggleExpandedHiddenRun(outputFilterAddressKey, stubToExpandForFind);
+      return;
+    }
     if (pendingFindRequest !== null) {
       setPendingFindRequest(null);
     }
-  }, [pendingFindRequest, setPendingFindRequest]);
+  }, [
+    outputFilterAddressKey,
+    pendingFindRequest,
+    setPendingFindRequest,
+    stubToExpandForFind,
+  ]);
 
   const handleOpenFind = useCallback(() => {
     if (activeOutputTab !== OUTPUT_TABS.OUTPUT) {
@@ -1434,7 +1490,8 @@ const OutputSectionInner: React.FC = () => {
     anchorRowIndexByTarget,
     firstRowIndexByTarget,
     hiddenAtMs: hiddenOutputEntry?.hiddenAtMs ?? EMPTY_HIDDEN_AT_MS,
-    hiddenTargetKeys: hiddenOutputEntry?.keys ?? EMPTY_HIDDEN_TARGET_KEYS,
+    hiddenTargetKeys:
+      hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
     historyOutputs,
     isViewingHistory,
     lastCliIndexPerStep,
@@ -1462,6 +1519,58 @@ const OutputSectionInner: React.FC = () => {
       ),
     [minimapSteps]
   );
+  const toggleExpandedHiddenRun = useUiStore((s) => s.toggleExpandedHiddenRun);
+  const toggleHiddenChildOutput = useUiStore((s) => s.toggleHiddenChildOutput);
+  const handleFilteredRunToggle = useCallback(
+    (rowKey: string) => toggleExpandedHiddenRun(outputFilterAddressKey, rowKey),
+    [outputFilterAddressKey, toggleExpandedHiddenRun]
+  );
+  const setHiddenSubagents = useUiStore((s) => s.setHiddenSubagents);
+  const hiddenSubagentKeys = useMemo(
+    () => new Set(hiddenOutputEntry?.hiddenSubagentKeys),
+    [hiddenOutputEntry?.hiddenSubagentKeys]
+  );
+  // Pins the line the click came from before the rows rebuild around it, so a
+  // Hide keeps that line where it was in the viewport. The row (or the stub it
+  // turns into: see `preserveTargetForRenderedRows`) is the anchor. A pane
+  // following the bottom keeps following it instead.
+  const handleSubagentHiddenChange = useCallback(
+    (groupKeys: readonly string[], hidden: boolean, rowKey: string) => {
+      const scrollElement = outputRef.current;
+      if (scrollElement && !autoscrollEnabled.current) {
+        // Showing from a stub removes the stub; its first row replaces it.
+        const anchorKey = hidden
+          ? rowKey
+          : (firstHiddenRowKeyOf(rowKey) ?? rowKey);
+        const clicked = findRenderedRowElementByKey(scrollElement, rowKey);
+        if (clicked) {
+          settleGlide();
+          setCurrentScrollTarget(
+            {
+              kind: "row",
+              rowKey: anchorKey,
+              viewportOffsetPx:
+                clicked.getBoundingClientRect().top -
+                scrollElement.getBoundingClientRect().top,
+            },
+            "subagent-visibility"
+          );
+        }
+      }
+      setHiddenSubagents(outputFilterAddressKey, groupKeys, hidden);
+    },
+    [
+      outputFilterAddressKey,
+      setCurrentScrollTarget,
+      setHiddenSubagents,
+      settleGlide,
+    ]
+  );
+  const handleChildOutputToggle = useCallback(
+    (childKey: string) =>
+      toggleHiddenChildOutput(outputFilterAddressKey, childKey),
+    [outputFilterAddressKey, toggleHiddenChildOutput]
+  );
   const handleMinimapStepToggle = useCallback(
     (step: MinimapStep) => {
       toggleHiddenOutputTarget(outputFilterAddressKey, step.key);
@@ -1478,14 +1587,137 @@ const OutputSectionInner: React.FC = () => {
     },
     [minimapSteps, outputFilterAddressKey, soloOutputTargets]
   );
-  const handleClearHiddenOutputTargets = useCallback(() => {
-    clearHiddenOutputTargets(outputFilterAddressKey);
-  }, [clearHiddenOutputTargets, outputFilterAddressKey]);
+  // The kind filter is a setting, so it counts toward the badge on a run that
+  // was just opened. Clearing writes `[]` to it and clears every address
+  // dimension too.
+  const { hiddenEventKinds, clearAll: clearAllOutputFilters } =
+    useOutputEventKindFilter();
+  const activeFilterCount = countActiveOutputFilterDimensions(
+    getOutputFilterEntry(outputFilters, outputFilterAddressKey),
+    hiddenEventKinds.length
+  );
+  const onlyStepsFiltered =
+    activeFilterCount === 1 &&
+    (hiddenOutputEntry?.hiddenTargetKeys.length ?? 0) > 0;
+  const handleClearOutputFilters = useCallback(() => {
+    clearAllOutputFilters(outputFilterAddressKey);
+  }, [clearAllOutputFilters, outputFilterAddressKey]);
+  const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
+  const handleToggleFilterDrawer = useCallback(() => {
+    setIsFilterDrawerOpen((open) => !open);
+  }, []);
+  const childRunRows = useUiStore((s) => s.childRunRows);
+  // The drawer belongs to the Output tab: on the Terminal tab it stays closed
+  // behind the terminal, and its open state returns with the tab.
+  const showFilterDrawer =
+    isFilterDrawerOpen &&
+    !outputCollapsed &&
+    activeOutputTab === OUTPUT_TABS.OUTPUT;
+  const filterFacets = useOutputFilterFacets(
+    allMessages,
+    steps,
+    childRunRows,
+    showFilterDrawer
+  );
+  const handleCloseFilterDrawer = useCallback(() => {
+    setIsFilterDrawerOpen(false);
+    sectionRef.current
+      ?.querySelector<HTMLElement>("[data-output-filter-trigger]")
+      ?.focus();
+  }, []);
+  const filterDrawerSteps = useMemo(
+    () =>
+      minimapSteps.map((step) => ({
+        key: step.key,
+        label: step.label,
+        hidden: step.hidden,
+      })),
+    [minimapSteps]
+  );
+  // A subagent's spawn card is the row whose `spawnGroups` names its group.
+  const scrollToSubagentCard = useCallback(
+    (groupKey: string): boolean => {
+      const card = rows.find(
+        (row) =>
+          row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
+          row.spawnGroups?.some((group) => group.groupKey === groupKey)
+      );
+      if (!card) return false;
+      settleGlide();
+      setCurrentScrollTarget(
+        { kind: "row", rowKey: card.key, viewportOffsetPx: 0 },
+        "subagent-visibility"
+      );
+      return true;
+    },
+    [rows, setCurrentScrollTarget, settleGlide]
+  );
+  // A card that is not rendered is hidden by its step or by an ancestor
+  // subagent (a card is never filtered by kind or scope). The request waits
+  // here for the rows that the reveal rebuilds.
+  const pendingSubagentRef = useRef<{
+    groupKey: string;
+    rows: typeof rows;
+  } | null>(null);
+  const handleScrollToSubagent = useCallback(
+    (groupKey: string) => {
+      if (scrollToSubagentCard(groupKey)) return;
+      const subagent = filterFacets.subagents.find(
+        (item) => item.groupKey === groupKey
+      );
+      if (!subagent) return;
+      const ui = useUiStore.getState();
+      const entry = getOutputFilterEntry(
+        ui.outputFilters,
+        outputFilterAddressKey
+      );
+      // Narrowest change first: a hidden step holds every row, so open it and
+      // look again once its rows exist.
+      if (entry.hiddenTargetKeys.includes(subagent.targetKey)) {
+        ui.toggleHiddenOutputTarget(outputFilterAddressKey, subagent.targetKey);
+        pendingSubagentRef.current = { groupKey, rows };
+        return;
+      }
+      // A card folded into a collapsed stub opens only that stub; the
+      // subagent's hide stays.
+      const stubKey = findCollapsedRunHoldingRow(
+        rows,
+        (row) =>
+          row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
+          row.spawnGroups?.some((group) => group.groupKey === groupKey) === true
+      );
+      if (stubKey) {
+        ui.toggleExpandedHiddenRun(outputFilterAddressKey, stubKey);
+        pendingSubagentRef.current = { groupKey, rows };
+        return;
+      }
+      const hiddenAncestors = subagentAncestorKeys(
+        filterFacets.subagents,
+        subagent
+      ).filter((key) => entry.hiddenSubagentKeys.includes(key));
+      // Nothing to un-hide (for example a collapsed retry attempt group): the
+      // card stays where it is.
+      if (hiddenAncestors.length > 0) {
+        ui.setHiddenSubagents(outputFilterAddressKey, hiddenAncestors, false);
+        pendingSubagentRef.current = { groupKey, rows };
+      }
+    },
+    [filterFacets.subagents, outputFilterAddressKey, rows, scrollToSubagentCard]
+  );
+  useEffect(() => {
+    const pending = pendingSubagentRef.current;
+    if (!pending || pending.rows === rows) return;
+    pendingSubagentRef.current = null;
+    // Each pass reveals one more hide or finds the card, so this ends.
+    handleScrollToSubagent(pending.groupKey);
+  }, [rows, handleScrollToSubagent]);
 
   const { openContextMenu, outputContextMenuPortal } = useOutputContextMenu({
+    filters: outputContentFilters,
     anchorScrollFractions: stepScrollFractions,
     allMessages,
-    hiddenTargetKeys: hiddenOutputEntry?.keys ?? EMPTY_HIDDEN_TARGET_KEYS,
+    hiddenTargetKeys:
+      hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
     stepScrollFractions,
     lastCliIndexPerStep,
     rows,
@@ -1652,6 +1884,15 @@ const OutputSectionInner: React.FC = () => {
   const findBar = (
     <OutputFindBar
       state={findState}
+      drawerPlacement={
+        showFilterDrawer
+          ? isHeaderNarrow
+            ? FIND_BAR_DRAWER_PLACEMENTS.OVER
+            : FIND_BAR_DRAWER_PLACEMENTS.BESIDE
+          : undefined
+      }
+      hasActiveFilters={activeFilterCount > 0}
+      onClearFilters={handleClearOutputFilters}
       onQueryChange={handleFindQueryChange}
       onNavigate={navigateFind}
       onToggleCaseSensitive={handleFindCaseSensitiveToggle}
@@ -1721,6 +1962,9 @@ const OutputSectionInner: React.FC = () => {
           anyDiffCollapsed={anyDiffCollapsed}
           hasOutput={hasOutput}
           hiddenOutputCount={hiddenOutputCount}
+          activeFilterCount={activeFilterCount}
+          onlyStepsFiltered={onlyStepsFiltered}
+          isFilterDrawerOpen={isFilterDrawerOpen}
           isFindOpen={findState.isOpen}
           isExecutionActive={isExecutionActive}
           isFocusMode={focusModeOpen}
@@ -1741,7 +1985,8 @@ const OutputSectionInner: React.FC = () => {
           onExport={outputExport.openModal}
           onReadLastResponse={announceLastResponse}
           onToggleFind={handleToggleFind}
-          onClearHiddenOutputTargets={handleClearHiddenOutputTargets}
+          onClearOutputFilters={handleClearOutputFilters}
+          onToggleFilterDrawer={handleToggleFilterDrawer}
           onNewTerminal={handleSpawnTerminal}
           onOutputFontSizeChange={setOutputFontSize}
           onSelectOutputTab={handleSelectOutputTab}
@@ -1772,6 +2017,18 @@ const OutputSectionInner: React.FC = () => {
         >
           <TerminalView workflowId={terminalWorkflowId} />
         </div>
+        {showFilterDrawer && (
+          <OutputFilterDrawer
+            addressKey={outputFilterAddressKey}
+            facets={filterFacets}
+            steps={filterDrawerSteps}
+            contentRowCount={contentRowCount}
+            visibleContentRowCount={visibleContentRowCount}
+            isNarrow={isHeaderNarrow}
+            onClose={handleCloseFilterDrawer}
+            onScrollToSubagent={handleScrollToSubagent}
+          />
+        )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <OutputTogglePinContext.Provider value={pinOutputToggle}>
             <OutputPane
@@ -1818,6 +2075,10 @@ const OutputSectionInner: React.FC = () => {
               }
               onScriptOutputExpansionChange={handleScriptOutputExpansionChange}
               onAttemptGroupToggle={handleAttemptGroupToggle}
+              onFilteredRunToggle={handleFilteredRunToggle}
+              hiddenSubagentKeys={hiddenSubagentKeys}
+              onSubagentHiddenChange={handleSubagentHiddenChange}
+              onChildOutputToggle={handleChildOutputToggle}
               onContextMenuOpen={openContextMenu}
               onDiffCollapsedChange={handleDiffCollapsedChange}
               onDiffGapExpand={handleDiffGapExpandWithScrollPin}
@@ -1857,6 +2118,9 @@ const OutputSectionInner: React.FC = () => {
       {/* Export options modal — used by both VS Code and hosted web server */}
       {outputExport.modalOpen && (
         <ExportOutputModal
+          hasOutputFilters={outputExport.hasOutputFilters}
+          applyOutputFilters={outputExport.applyOutputFilters}
+          onApplyOutputFiltersChange={outputExport.setApplyOutputFilters}
           includeCommand={outputExport.includeCommand}
           includeMetadata={outputExport.includeMetadata}
           isStandaloneMode={outputExport.isStandaloneMode}

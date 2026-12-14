@@ -7,15 +7,26 @@ import { useSettingsStore } from "@store/settingsStore";
 import { useTerminalStore } from "@store/terminalStore";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+import {
+  OUTPUT_ROW_KINDS,
+  OUTPUT_TABS,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
+import { getOutputFilterEntry } from "@store/uiStore";
 
 const applyScrollTargetSpy = vi.fn();
+const setScrollTargetSpy = vi.fn();
 const closeFindSpy = vi.fn();
 const openFindSpy = vi.fn();
 let outputWidth = 1200;
 let resizeObserverCallback: (() => void) | null = null;
 let outputFindIsOpen = false;
-let outputRows = [{ key: "row-1" }];
+let outputRows: Array<Record<string, unknown>> = [{ key: "row-1" }];
+const facetsEnabledCalls: boolean[] = [];
+// The external request each render handed to useOutputFind.
+const findRequests: unknown[] = [];
+// OutputSection's key when no workflow is displayed.
+const SHELL_WORKFLOW_ID = "_shell";
 let outputIsVirtualized = false;
 let outputVirtualRows: Array<{ index: number }> = [];
 
@@ -86,6 +97,8 @@ vi.mock("@hooks/useOutputNavigation", () => ({
 vi.mock("@hooks/useOutputRowsModel", () => ({
   useOutputRowsModel: () => ({
     allMessages: [],
+    contentRowCount: 4,
+    visibleContentRowCount: 3,
     rows: outputRows,
     uniqueStepTargets: [],
     stepOutputsMap: new Map(),
@@ -129,7 +142,7 @@ vi.mock("@hooks/useOutputScrollTarget", () => ({
   useOutputScrollTarget: () => ({
     applyScrollTarget: applyScrollTargetSpy,
     scheduleScrollTargetCommit: vi.fn(),
-    setCurrentScrollTarget: vi.fn(),
+    setCurrentScrollTarget: setScrollTargetSpy,
   }),
 }));
 
@@ -191,17 +204,20 @@ vi.mock("@hooks/useOutputVirtualization", () => ({
 }));
 
 vi.mock("@hooks/useOutputFind", () => ({
-  useOutputFind: () => ({
-    state: { isOpen: outputFindIsOpen, query: "", caseSensitive: false },
-    setState: vi.fn(),
-    open: openFindSpy,
-    close: closeFindSpy,
-    search: vi.fn(),
-    navigate: vi.fn(),
-    handleKeyDown: vi.fn(),
-    rowDecorations: new Map(),
-    activeMatch: null,
-  }),
+  useOutputFind: (_rows: unknown, _reveal: unknown, request: unknown) => {
+    findRequests.push(request);
+    return {
+      state: { isOpen: outputFindIsOpen, query: "", caseSensitive: false },
+      setState: vi.fn(),
+      open: openFindSpy,
+      close: closeFindSpy,
+      search: vi.fn(),
+      navigate: vi.fn(),
+      handleKeyDown: vi.fn(),
+      rowDecorations: new Map(),
+      activeMatch: null,
+    };
+  },
 }));
 
 vi.mock("@utils/createAnimationFrameResizeObserver", () => ({
@@ -235,15 +251,19 @@ vi.mock("@components/layout/output-section/ExportOutputModal", () => ({
 vi.mock("@components/layout/output-section/OutputSectionHeader", () => ({
   OutputSectionHeader: ({
     isFindOpen,
+    isFilterDrawerOpen,
     isFocusMode,
     onToggleFind,
+    onToggleFilterDrawer,
     onToggleCollapse,
     onToggleFocusMode,
     terminalExecutionRunLabel,
   }: {
     isFindOpen: boolean;
+    isFilterDrawerOpen: boolean;
     isFocusMode: boolean;
     onToggleFind: () => void;
+    onToggleFilterDrawer: () => void;
     onToggleCollapse: () => void;
     onToggleFocusMode: () => void;
     terminalExecutionRunLabel: string | null;
@@ -251,6 +271,15 @@ vi.mock("@components/layout/output-section/OutputSectionHeader", () => ({
     <>
       <button type="button" aria-pressed={isFindOpen} onClick={onToggleFind}>
         Toggle output find
+      </button>
+      <button
+        type="button"
+        aria-label="Filter output"
+        aria-pressed={isFilterDrawerOpen}
+        data-output-filter-trigger=""
+        onClick={onToggleFilterDrawer}
+      >
+        Toggle output filters
       </button>
       <button type="button" onClick={onToggleCollapse}>
         Collapse output
@@ -269,6 +298,71 @@ vi.mock("@components/layout/output-section/OutputSectionHeader", () => ({
         </span>
       )}
     </>
+  ),
+}));
+
+vi.mock("@hooks/useOutputFilterFacets", () => ({
+  useOutputFilterFacets: (
+    _messages: unknown,
+    _steps: unknown,
+    _children: unknown,
+    enabled: boolean
+  ) => {
+    facetsEnabledCalls.push(enabled);
+    return {
+      kinds: new Map(),
+      childAttempts: [],
+      subagents: enabled
+        ? [
+            {
+              groupKey: "outer",
+              name: "Outer",
+              handle: "Step 2 · #1",
+              ordinal: "1",
+              stepLabel: "Step 2",
+              depth: 1,
+              state: "running",
+              rowCount: 1,
+              targetKey: "queue:1",
+            },
+            {
+              groupKey: "inner",
+              name: "Inner",
+              handle: "Step 2 · #1.1",
+              ordinal: "1.1",
+              stepLabel: "Step 2",
+              depth: 2,
+              state: "running",
+              rowCount: 1,
+              targetKey: "queue:1",
+            },
+          ]
+        : [],
+    };
+  },
+}));
+
+vi.mock("@components/output/OutputFilterDrawer", () => ({
+  OutputFilterDrawer: ({
+    contentRowCount,
+    visibleContentRowCount,
+    onClose,
+    onScrollToSubagent,
+  }: {
+    contentRowCount: number;
+    visibleContentRowCount: number;
+    onClose: () => void;
+    onScrollToSubagent: (groupKey: string) => void;
+  }) => (
+    <div data-testid="output-filter-drawer">
+      {visibleContentRowCount} of {contentRowCount}
+      <button type="button" onClick={onClose}>
+        Close drawer
+      </button>
+      <button type="button" onClick={() => onScrollToSubagent("inner")}>
+        Go to inner
+      </button>
+    </div>
   ),
 }));
 
@@ -340,12 +434,16 @@ vi.mock("@hooks/useLongPress", () => ({
 }));
 
 vi.mock("@utils/outputProjection", () => ({
-  toOutputMessageTarget: (target: unknown) => target,
+  toOutputMessageTarget: (target: { kind: string; stepIndex?: number }) => ({
+    kind: target.kind,
+    index: target.stepIndex,
+  }),
 }));
 
 vi.mock("@utils/performanceProfiler", () => ({
   getProfilerState: () => ({ enabled: false, slowThresholdMs: 50 }),
   logProfilerEvent: vi.fn(),
+  measurePhase: (_name: string, _meta: unknown, run: () => unknown) => run(),
   shouldLogScrollFrame: () => false,
   shouldLogScrollAttribution: () => false,
 }));
@@ -377,11 +475,14 @@ describe("OutputSection", () => {
   beforeEach(() => {
     resetStores();
     applyScrollTargetSpy.mockReset();
+    setScrollTargetSpy.mockReset();
     closeFindSpy.mockReset();
     openFindSpy.mockReset();
     outputWidth = 1200;
     outputFindIsOpen = false;
     outputRows = [{ key: "row-1" }];
+    facetsEnabledCalls.length = 0;
+    findRequests.length = 0;
     outputIsVirtualized = false;
     outputVirtualRows = [];
     resizeObserverCallback = null;
@@ -498,6 +599,259 @@ describe("OutputSection", () => {
     expect(openFindButton).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(openFindButton);
     expect(closeFindSpy).toHaveBeenCalledOnce();
+  });
+
+  it("opens and closes the filter drawer from the header Filter button", () => {
+    render(<OutputSection />);
+    const filterButton = screen.getByRole("button", { name: "Filter output" });
+    expect(screen.queryByTestId("output-filter-drawer")).toBeNull();
+
+    fireEvent.click(filterButton);
+    expect(screen.getByTestId("output-filter-drawer")).toHaveTextContent(
+      "3 of 4"
+    );
+    expect(filterButton).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(filterButton);
+    expect(screen.queryByTestId("output-filter-drawer")).toBeNull();
+
+    fireEvent.click(filterButton);
+    fireEvent.click(screen.getByRole("button", { name: "Close drawer" }));
+    expect(screen.queryByTestId("output-filter-drawer")).toBeNull();
+  });
+
+  it("does not compute facets until the drawer opens", () => {
+    render(<OutputSection />);
+    expect(facetsEnabledCalls.length).toBeGreaterThan(0);
+    expect(facetsEnabledCalls.every((enabled) => !enabled)).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+    expect(facetsEnabledCalls[facetsEnabledCalls.length - 1]).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+    expect(facetsEnabledCalls[facetsEnabledCalls.length - 1]).toBe(false);
+  });
+
+  it("hides the filter drawer on the Terminal tab and restores it with the Output tab", () => {
+    render(<OutputSection />);
+    fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+    expect(screen.getByTestId("output-filter-drawer")).toBeInTheDocument();
+
+    act(() => {
+      useUiStore
+        .getState()
+        .setActiveOutputTab(SHELL_WORKFLOW_ID, OUTPUT_TABS.TERMINAL);
+    });
+    expect(screen.queryByTestId("output-filter-drawer")).toBeNull();
+
+    act(() => {
+      useUiStore
+        .getState()
+        .setActiveOutputTab(SHELL_WORKFLOW_ID, OUTPUT_TABS.OUTPUT);
+    });
+    expect(screen.getByTestId("output-filter-drawer")).toBeInTheDocument();
+  });
+
+  it("returns focus to the Filter button when the drawer closes", () => {
+    render(<OutputSection />);
+    const filterButton = screen.getByRole("button", { name: "Filter output" });
+    fireEvent.click(filterButton);
+    fireEvent.click(screen.getByRole("button", { name: "Close drawer" }));
+    expect(filterButton).toHaveFocus();
+  });
+
+  describe("going to a subagent whose card is not rendered", () => {
+    const spawnCard = {
+      key: "spawn-inner",
+      rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+      spawnGroups: [{ groupKey: "inner" }],
+    };
+
+    const subagentScrolls = () =>
+      setScrollTargetSpy.mock.calls.filter(
+        ([, reason]) => reason === "subagent-visibility"
+      );
+
+    function addressKey(): string {
+      return SHELL_WORKFLOW_ID;
+    }
+
+    it("un-hides its step and scrolls once the card renders", () => {
+      useUiStore.getState().toggleHiddenOutputTarget(addressKey(), "queue:1");
+      render(<OutputSection />);
+      fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+      fireEvent.click(screen.getByRole("button", { name: "Go to inner" }));
+
+      expect(
+        getOutputFilterEntry(useUiStore.getState().outputFilters, addressKey())
+          .hiddenTargetKeys
+      ).toEqual([]);
+
+      // The rebuilt rows now carry the card.
+      outputRows = [{ key: "row-1" }, spawnCard];
+      // OutputSection is memoized, so any store write it reads re-renders it.
+      act(() => {
+        useUiStore.getState().toggleHiddenOutputTarget(addressKey(), "queue:9");
+      });
+      expect(setScrollTargetSpy).toHaveBeenCalledWith(
+        { kind: "row", rowKey: "spawn-inner", viewportOffsetPx: 0 },
+        "subagent-visibility"
+      );
+    });
+
+    it("un-hides a hidden ancestor subagent, not the subagent itself", () => {
+      useUiStore.getState().toggleHiddenSubagent(addressKey(), "outer");
+      useUiStore.getState().toggleHiddenSubagent(addressKey(), "inner");
+      render(<OutputSection />);
+      fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+      fireEvent.click(screen.getByRole("button", { name: "Go to inner" }));
+
+      expect(
+        getOutputFilterEntry(useUiStore.getState().outputFilters, addressKey())
+          .hiddenSubagentKeys
+      ).toEqual(["inner"]);
+    });
+
+    it("scrolls straight to a card that is already rendered", () => {
+      outputRows = [{ key: "row-1" }, spawnCard];
+      render(<OutputSection />);
+      fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+      fireEvent.click(screen.getByRole("button", { name: "Go to inner" }));
+      expect(subagentScrolls()).toHaveLength(1);
+    });
+
+    it("changes nothing when nothing is hiding the card", () => {
+      render(<OutputSection />);
+      fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+      fireEvent.click(screen.getByRole("button", { name: "Go to inner" }));
+      expect(subagentScrolls()).toHaveLength(0);
+      expect(useUiStore.getState().outputFilters).toEqual({});
+    });
+  });
+
+  describe("going to a subagent whose card is inside a collapsed stub", () => {
+    const spawnCard = {
+      key: "spawn-inner",
+      rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+      spawnGroups: [{ groupKey: "inner" }],
+    };
+    const stub = {
+      key: "spawn-inner:filtered",
+      rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+      expanded: false,
+      target: { kind: "queue", index: 1 },
+      hiddenRows: [spawnCard],
+    };
+
+    it("expands that stub and leaves the subagent hide alone", () => {
+      outputRows = [{ key: "row-1" }, stub];
+      useUiStore.getState().toggleHiddenSubagent(SHELL_WORKFLOW_ID, "outer");
+      render(<OutputSection />);
+      fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+      fireEvent.click(screen.getByRole("button", { name: "Go to inner" }));
+
+      const entry = getOutputFilterEntry(
+        useUiStore.getState().outputFilters,
+        SHELL_WORKFLOW_ID
+      );
+      expect(entry.expandedHiddenRunKeys).toEqual([stub.key]);
+      expect(entry.hiddenSubagentKeys).toEqual(["outer"]);
+    });
+  });
+
+  describe("a pending find request from history search", () => {
+    const target = { kind: "queue", index: 0 };
+    const hiddenResponse = {
+      key: "hidden-response",
+      rowKind: OUTPUT_ROW_KINDS.PLAIN_RESPONSE,
+      target,
+      text: "the needle is here",
+    };
+    const stub = (key: string, rowTarget = target) => ({
+      key,
+      rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+      expanded: false,
+      target: rowTarget,
+      hiddenRows: [hiddenResponse],
+    });
+    const request = {
+      query: "needle",
+      preferredTarget: { kind: "queue", stepIndex: 0 } as const,
+    };
+
+    it("expands only the stub holding the hit and holds the request until rows rebuild", () => {
+      outputRows = [
+        stub("a:filtered"),
+        stub("b:filtered", { kind: "queue", index: 1 }),
+      ];
+      useUiStore.getState().setPendingFindRequest(request);
+      render(<OutputSection />);
+
+      const entry = getOutputFilterEntry(
+        useUiStore.getState().outputFilters,
+        SHELL_WORKFLOW_ID
+      );
+      expect(entry.expandedHiddenRunKeys).toEqual(["a:filtered"]);
+      // Kept, and not yet handed to find: the match row does not exist.
+      expect(useUiStore.getState().pendingFindRequest).toEqual(request);
+      expect(findRequests.every((value) => value === null)).toBe(true);
+
+      // The rebuilt rows show the hit; the request now reaches find once.
+      outputRows = [
+        { ...stub("a:filtered"), expanded: true, hiddenRows: undefined },
+        hiddenResponse,
+      ];
+      act(() => {
+        useUiStore.getState().setPendingFindRequest({ ...request });
+      });
+      expect(findRequests).toContainEqual(
+        expect.objectContaining({ query: "needle" })
+      );
+      expect(useUiStore.getState().pendingFindRequest).toBeNull();
+      expect(
+        getOutputFilterEntry(
+          useUiStore.getState().outputFilters,
+          SHELL_WORKFLOW_ID
+        ).expandedHiddenRunKeys
+      ).toEqual(["a:filtered"]);
+    });
+
+    it("does not touch the kind setting or other dimensions", () => {
+      outputRows = [stub("a:filtered")];
+      useUiStore.getState().toggleHiddenSubagent(SHELL_WORKFLOW_ID, "outer");
+      useUiStore.getState().setPendingFindRequest(request);
+      render(<OutputSection />);
+      const entry = getOutputFilterEntry(
+        useUiStore.getState().outputFilters,
+        SHELL_WORKFLOW_ID
+      );
+      expect(entry.hiddenSubagentKeys).toEqual(["outer"]);
+      expect(entry.hiddenTargetKeys).toEqual([]);
+      expect(useUiStore.getState().outputHiddenKindsDraft).toBeNull();
+    });
+
+    it("expands nothing when a rendered row already holds the hit", () => {
+      outputRows = [hiddenResponse, stub("a:filtered")];
+      useUiStore.getState().setPendingFindRequest(request);
+      render(<OutputSection />);
+      expect(useUiStore.getState().outputFilters).toEqual({});
+      expect(useUiStore.getState().pendingFindRequest).toBeNull();
+    });
+
+    it("never expands a stub for ordinary find without a pending request", () => {
+      outputRows = [stub("a:filtered")];
+      render(<OutputSection />);
+      expect(useUiStore.getState().outputFilters).toEqual({});
+      expect(findRequests.every((value) => value === null)).toBe(true);
+    });
+
+    it("expands nothing when no stub holds the hit", () => {
+      outputRows = [{ ...hiddenResponse, text: "unrelated" }];
+      useUiStore.getState().setPendingFindRequest(request);
+      render(<OutputSection />);
+      expect(useUiStore.getState().outputFilters).toEqual({});
+      expect(useUiStore.getState().pendingFindRequest).toBeNull();
+    });
   });
 
   it("routes Ctrl+F to output find while global settings are closed", () => {

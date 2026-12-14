@@ -2,6 +2,7 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "../../types/CtrlYokeSettings";
+import { HISTORY_EVENT_KINDS } from "../../types/DashboardConstants";
 
 interface SettingsSchema {
   $ref?: string;
@@ -140,5 +141,28 @@ suite("Settings schema defaults", () => {
       if (key === "$schema") continue;
       walk(property, [key]);
     }
+  });
+
+  test("ui.outputHiddenEventKinds enum follows HISTORY_EVENT_KINDS", () => {
+    const property = (
+      schema.properties as unknown as Record<
+        string,
+        {
+          properties: Record<
+            string,
+            { items: { enum: string[] }; uniqueItems?: boolean }
+          >;
+        }
+      >
+    ).ui.properties.outputHiddenEventKinds;
+    assert.deepStrictEqual(
+      [...property.items.enum].sort(),
+      Object.values(HISTORY_EVENT_KINDS).sort()
+    );
+    assert.strictEqual(property.uniqueItems, true);
+    assert.deepStrictEqual(
+      CTRLYOKE_SETTINGS_DEFAULTS.ui.outputHiddenEventKinds,
+      []
+    );
   });
 });

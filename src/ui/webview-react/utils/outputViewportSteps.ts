@@ -97,8 +97,8 @@ function findPreviewRow(
 ): number | undefined {
   const header = rows[headerRow];
   const targetKey = getTargetKey(header.target);
-  const limit = Math.min(rows.length, headerRow + 1 + PREVIEW_ROW_SEARCH_LIMIT);
-  for (let index = headerRow + 1; index < limit; index++) {
+  let searched = 0;
+  for (let index = headerRow + 1; index < rows.length; index++) {
     const row = rows[index];
     if (
       STEP_HEADER_ROW_KINDS.has(row.rowKind) ||
@@ -108,6 +108,8 @@ function findPreviewRow(
     }
     if (PREVIEW_ROW_KINDS.has(row.rowKind)) return index;
     if (row.groupEnd) return undefined;
+    if (row.rowKind === OUTPUT_ROW_KINDS.FILTERED_RUN) continue;
+    if (++searched >= PREVIEW_ROW_SEARCH_LIMIT) return undefined;
   }
   return undefined;
 }

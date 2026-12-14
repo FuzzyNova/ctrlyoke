@@ -1,10 +1,22 @@
 import {
+  historyEventKindForCliEventType,
+  SCRIPT_EVENT_KIND_BY_SOURCE,
+} from "../../utils/HistoryEventKinds";
+import {
+  getBackgroundTaskLabel,
+  getBackgroundWorkHoldHeadline,
+  getBackgroundWorkAbandonedNotice,
+} from "../../utils/BackgroundWorkHoldText";
+import type {
+  AskUserQuestionData,
+  BackgroundWorkHoldData,
+  BackgroundWorkAbandonedData,
+} from "../../types/CliOutputTypes";
+import {
   CLI_EVENT_TYPES,
   HISTORY_EVENT_KINDS,
   HISTORY_MATCH_FIELDS,
-  SCRIPT_OUTPUT_SOURCES,
   EXECUTION_PHASES,
-  type ScriptOutputSource,
 } from "../../types/DashboardConstants";
 import type { CliOutput, CliEvent } from "../../types/WebviewMessageTypes";
 import type {
@@ -21,52 +33,6 @@ export interface MatchCandidate {
 
 export interface HistoryCandidateExtractorOptions {
   maxTextLength?: number;
-}
-
-/**
- * The history event kind of a script's output, by its source. Search indexes
- * script output under these kinds and `history show --kind` filters by them,
- * so both surfaces must read this one map.
- */
-export const SCRIPT_EVENT_KIND_BY_SOURCE: Readonly<
-  Record<ScriptOutputSource, HistoryEventKind>
-> = {
-  [SCRIPT_OUTPUT_SOURCES.SCRIPT_STEP]: HISTORY_EVENT_KINDS.SCRIPT,
-  [SCRIPT_OUTPUT_SOURCES.PRE_CONDITION]: HISTORY_EVENT_KINDS.PRE_CONDITION,
-  [SCRIPT_OUTPUT_SOURCES.END_CONDITION]: HISTORY_EVENT_KINDS.END_CONDITION,
-  [SCRIPT_OUTPUT_SOURCES.WORKTREE_SETUP]: HISTORY_EVENT_KINDS.SCRIPT,
-};
-
-const HISTORY_EVENT_KIND_BY_CLI_EVENT_TYPE: Readonly<
-  Partial<Record<string, HistoryEventKind>>
-> = {
-  [CLI_EVENT_TYPES.TEXT]: HISTORY_EVENT_KINDS.RESPONSE,
-  [CLI_EVENT_TYPES.THINKING]: HISTORY_EVENT_KINDS.THINKING,
-  [CLI_EVENT_TYPES.BASH_COMMAND]: HISTORY_EVENT_KINDS.BASH,
-  [CLI_EVENT_TYPES.FILE_READ]: HISTORY_EVENT_KINDS.FILE_READ,
-  [CLI_EVENT_TYPES.FILE_WRITE]: HISTORY_EVENT_KINDS.FILE_WRITE,
-  [CLI_EVENT_TYPES.FILE_EDIT]: HISTORY_EVENT_KINDS.FILE_EDIT,
-  [CLI_EVENT_TYPES.FILE_DELETE]: HISTORY_EVENT_KINDS.FILE_DELETE,
-  [CLI_EVENT_TYPES.MCP_TOOL_CALL]: HISTORY_EVENT_KINDS.MCP_TOOL,
-  [CLI_EVENT_TYPES.TOOL_CALL]: HISTORY_EVENT_KINDS.TOOL,
-  [CLI_EVENT_TYPES.TOOL_RESULT]: HISTORY_EVENT_KINDS.TOOL,
-  [CLI_EVENT_TYPES.WEB_SEARCH]: HISTORY_EVENT_KINDS.WEB_SEARCH,
-  [CLI_EVENT_TYPES.COMPACTION]: HISTORY_EVENT_KINDS.COMPACTION,
-};
-
-/**
- * The history event kind a structured CLI event is indexed under, or
- * undefined for event types search does not index.
- */
-export function historyEventKindForCliEventType(
-  type: string
-): HistoryEventKind | undefined {
-  return Object.prototype.hasOwnProperty.call(
-    HISTORY_EVENT_KIND_BY_CLI_EVENT_TYPE,
-    type
-  )
-    ? HISTORY_EVENT_KIND_BY_CLI_EVENT_TYPE[type]
-    : undefined;
 }
 
 export class HistoryCandidateExtractor {
@@ -152,6 +118,69 @@ export class HistoryCandidateExtractor {
           )
         );
         break;
+      case CLI_EVENT_TYPES.USER_STEER:
+      case CLI_EVENT_TYPES.TERMINAL_OUTPUT:
+        candidates.push(
+          ...this.toCandidate(
+            historyEventKindForCliEventType(event.type)!,
+            HISTORY_MATCH_FIELDS.CONTENT,
+            this.getStringValue((event.data as { text?: unknown }).text)
+          )
+        );
+        break;
+      case CLI_EVENT_TYPES.ASK_USER_QUESTION: {
+        const data = event.data as AskUserQuestionData;
+        for (const question of data.questions ?? []) {
+          candidates.push(
+            ...this.toCandidate(
+              HISTORY_EVENT_KINDS.QUESTION,
+              HISTORY_MATCH_FIELDS.CONTENT,
+              question.question
+            )
+          );
+          for (const answer of [
+            question.answer,
+            question.notes,
+            question.answerPreview,
+          ]) {
+            candidates.push(
+              ...this.toCandidate(
+                HISTORY_EVENT_KINDS.QUESTION,
+                HISTORY_MATCH_FIELDS.RESPONSE,
+                answer
+              )
+            );
+          }
+        }
+        for (const answer of [data.declined?.reason, data.declined?.feedback]) {
+          candidates.push(
+            ...this.toCandidate(
+              HISTORY_EVENT_KINDS.QUESTION,
+              HISTORY_MATCH_FIELDS.RESPONSE,
+              answer
+            )
+          );
+        }
+        break;
+      }
+      case CLI_EVENT_TYPES.BACKGROUND_WORK_HOLD:
+      case CLI_EVENT_TYPES.BACKGROUND_WORK_ABANDONED: {
+        const data = event.data as
+          BackgroundWorkHoldData | BackgroundWorkAbandonedData;
+        const tasks = data.pendingTasks ?? [];
+        const headline =
+          event.type === CLI_EVENT_TYPES.BACKGROUND_WORK_HOLD
+            ? getBackgroundWorkHoldHeadline(data as BackgroundWorkHoldData)
+            : getBackgroundWorkAbandonedNotice(tasks);
+        candidates.push(...this.collectStatusCandidates(headline));
+        for (const task of tasks) {
+          const label = getBackgroundTaskLabel(task);
+          for (const text of [label.name, label.meta, label.command]) {
+            if (text) candidates.push(...this.collectStatusCandidates(text));
+          }
+        }
+        break;
+      }
       case CLI_EVENT_TYPES.THINKING:
         candidates.push(
           ...this.toCandidate(

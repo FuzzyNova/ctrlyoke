@@ -894,6 +894,37 @@
           "description": "Wrap long lines in code views: the workspace file editor, script and condition editors, and diffs. When off, long lines extend past the view and scroll horizontally. The prompt editor always wraps.",
           "default": true
         },
+        "outputHiddenEventKinds": {
+          "type": "array",
+          "description": "Event types the Output pane hides in every run. Hidden rows collapse into a one-line stub that you can open in place. Errors, approvals, and unanswered questions always stay visible. Edit this from the Output pane's Filter drawer.",
+          "items": {
+            "type": "string",
+            "enum": [
+              "prompt",
+              "response",
+              "thinking",
+              "steer",
+              "question",
+              "bash",
+              "terminalOutput",
+              "fileRead",
+              "fileWrite",
+              "fileEdit",
+              "fileDelete",
+              "tool",
+              "mcpTool",
+              "webSearch",
+              "compaction",
+              "cliCommand",
+              "status",
+              "script",
+              "preCondition",
+              "endCondition"
+            ]
+          },
+          "uniqueItems": true,
+          "default": []
+        },
         "outputFontSize": {
           "type": "number",
           "minimum": 10,

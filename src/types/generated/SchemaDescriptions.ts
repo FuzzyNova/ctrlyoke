@@ -3198,6 +3198,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "ui.offerTrustForUntrustedFileLinks": "Allow AI-generated file links outside trusted roots to offer a Trust Parent Folder action. Untrusted paths are always blocked unless their parent is explicitly trusted; this only controls whether the trust offer appears.",
   "ui.openPromptsInSecondGroup": "Open prompt files in a second editor group.",
   "ui.outputFontSize": "Output pane font size in pixels. The output toolbar's − and + buttons change this setting.",
+  "ui.outputHiddenEventKinds": "Event types the Output pane hides in every run. Hidden rows collapse into a one-line stub that you can open in place. Errors, approvals, and unanswered questions always stay visible. Edit this from the Output pane's Filter drawer.",
   "ui.outputVirtualizationRowThreshold": "Minimum projected output row count before the Output panel uses virtualization. 0 means always virtualize. `-1` means never.",
   "ui.respectGitignoreForCompletions": "Filter file completions using .gitignore rules.",
   "ui.showCliCommand": "Show the CLI command being executed.",
@@ -8993,6 +8994,28 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   ],
   "ui.editorFontSize": [
     "vscode"
+  ],
+  "ui.outputHiddenEventKinds[]": [
+    "prompt",
+    "response",
+    "thinking",
+    "steer",
+    "question",
+    "bash",
+    "terminalOutput",
+    "fileRead",
+    "fileWrite",
+    "fileEdit",
+    "fileDelete",
+    "tool",
+    "mcpTool",
+    "webSearch",
+    "compaction",
+    "cliCommand",
+    "status",
+    "script",
+    "preCondition",
+    "endCondition"
   ],
   "ui.outputVirtualizationRowThreshold": [
     -1
