@@ -345,6 +345,9 @@ export interface SubWorkflowLatestLabelRow extends OutputRowBase<
 > {
   target: OutputMessageTarget;
   label: string;
+  childKey: string;
+  childName: string;
+  hidden: boolean;
 }
 
 /**
@@ -651,6 +654,7 @@ export interface BuildOutputRowsInput {
   collapsedAttemptGroupKeys?: ReadonlySet<string>;
   /** Steps whose content is replaced by one StepHiddenRow. */
   hiddenTargetKeys?: ReadonlySet<string>;
+  hiddenChildOutputKeys?: ReadonlySet<string>;
   /**
    * The output filters (`ui.outputHiddenEventKinds` and the view address's
    * `OutputFilterEntry`). Absent means unfiltered. Hidden content rows
@@ -807,6 +811,7 @@ export function getCollapsibleAttemptGroupKeys(
 }
 
 export interface BuildOutputRowsResult {
+  presentChildOutputKeys: ReadonlySet<string>;
   rows: OutputRenderRow[];
   uniqueStepTargets: OutputMessageTarget[];
   stepOutputsMap: Map<string, CliOutputType[]>;
@@ -2346,7 +2351,11 @@ export function estimateOutputRowHeight(
       : outputContentWidth;
   const height =
     estimateOutputRowContentHeight(row, outputFontSize, contentWidth) +
-    outputRowGroupPadding(row) +
+    outputRowGroupPadding(
+      row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL
+        ? { ...row, groupEnd: true }
+        : row
+    ) +
     outputRowActivityChrome(row) +
     (row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
     row.subagent?.showLabel
@@ -2910,11 +2919,16 @@ function buildChildOutputRows(
     rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
     target,
     label,
+    childKey,
+    childName: child.name,
+    hidden: input.hiddenChildOutputKeys?.has(childKey) === true,
     estimateSize: 0,
   });
   if (live) {
     const windowRows = selectChildLiveRows(builtRows, prefix, target);
     if (windowRows.length === 0) return [];
+    if (input.hiddenChildOutputKeys?.has(childKey))
+      return [labelRow(SUB_WORKFLOW_DASHBOARD_LABELS.liveOutput)];
     return [
       labelRow(SUB_WORKFLOW_DASHBOARD_LABELS.liveOutput),
       {
@@ -2931,7 +2945,10 @@ function buildChildOutputRows(
   }
   const settledRows = selectChildSettledRows(builtRows, child, prefix, target);
   return settledRows.length > 0
-    ? [labelRow(SUB_WORKFLOW_DASHBOARD_LABELS.latestOutput), ...settledRows]
+    ? [
+        labelRow(SUB_WORKFLOW_DASHBOARD_LABELS.latestOutput),
+        ...(input.hiddenChildOutputKeys?.has(childKey) ? [] : settledRows),
+      ]
     : [];
 }
 
@@ -3324,6 +3341,7 @@ export function buildOutputRows(
     input.outputContentWidth == null ||
     input.outputContentWidth === 0 ||
     input.outputContentWidth >= OUTPUT_SECTION_HEADER_NARROW_THRESHOLD;
+  const presentChildOutputKeys = new Set<string>();
   const appendChildRunRows = (
     target: OutputMessageTarget,
     targetKey: string
@@ -3333,6 +3351,7 @@ export function buildOutputRows(
     const { stepLabel, stepName } = getStepTargetIdentity(input, target);
     for (const child of group.rows) {
       const childKey = `${targetKey}:child:${formatChildRunSelector([child.child])}`;
+      presentChildOutputKeys.add(childKey);
       // Each attempt opens its own header, as a prompt step's retries do, and
       // the two rows frame one block like a CLI attempt's rows.
       rows.push({
@@ -4303,6 +4322,7 @@ export function buildOutputRows(
       );
       return publishedRow;
     }),
+    presentChildOutputKeys,
     uniqueStepTargets: [...uniqueTargets.values()],
     stepOutputsMap,
     lastCliIndexPerStep,

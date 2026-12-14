@@ -91,6 +91,18 @@ export function assignSubagentOrdinals(
       parentOrdinal ? `${parentOrdinal}.${next}` : `${next}`
     );
   };
+  const firstAttributedGroup = new Map<string, string>();
+  for (const event of events) {
+    if (
+      event.subagent &&
+      !firstAttributedGroup.has(event.subagent.parentToolCallId)
+    ) {
+      firstAttributedGroup.set(
+        event.subagent.parentToolCallId,
+        subagentGroupKey(event.subagent)
+      );
+    }
+  }
   const seenSpawns = new Set<string>();
   for (const event of events) {
     const spawn = spawnOf(event);
@@ -99,7 +111,11 @@ export function assignSubagentOrdinals(
     const parentGroupKey = subagentGroupKey(event.subagent);
     const children = spawn.spawn.children ?? [];
     if (children.length === 0) {
-      assign(subagentGroupKey({ parentToolCallId: spawn.id }), parentGroupKey);
+      assign(
+        firstAttributedGroup.get(spawn.id) ??
+          subagentGroupKey({ parentToolCallId: spawn.id }),
+        parentGroupKey
+      );
       continue;
     }
     for (const child of children) {

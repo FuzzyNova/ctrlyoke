@@ -21,6 +21,8 @@ import type { WorkflowStep } from "@store/workflowStore";
 import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
 import {
+  CLI_EVENT_TYPES,
+  HISTORY_EVENT_KINDS,
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
   OUTPUT_HISTORY_KINDS,
@@ -317,5 +319,99 @@ describe("child rows: keys, attempt label and unmatched rows", () => {
     expect(WebviewLog.debug).toHaveBeenCalledWith(
       expect.stringContaining("gone")
     );
+  });
+});
+
+describe("child output visibility", () => {
+  const withOutput = (
+    executionState: ChildRunRowData["executionState"]
+  ): ChildRunRowData =>
+    childRow({
+      executionState,
+      latestOutput: {
+        orderedEntries: [
+          {
+            kind: OUTPUT_HISTORY_KINDS.CLI,
+            target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+            runIndex: 0,
+            attemptIndex: 0,
+            timestampMs: 100,
+            sequence: 1,
+            cliOutput: {
+              elapsed: 1,
+              isStreaming: false,
+              tokens: { prompt: 1, completion: 1, total: 2 },
+              structured: {
+                events: [
+                  {
+                    type: CLI_EVENT_TYPES.TEXT,
+                    timestamp: 0,
+                    data: { text: "child output" },
+                  },
+                ],
+                metadata: {},
+              },
+            },
+          },
+        ],
+        activityEntries: [],
+      },
+    });
+  it.each([EXECUTION_STATES.RUNNING, EXECUTION_STATES.COMPLETED])(
+    "keeps framing and label while hiding %s output",
+    (state) => {
+      const child = withOutput(state);
+      const visible = build([], [child]);
+      const key = childRows(visible)[0].key;
+      const hidden = build([], [child], {
+        hiddenChildOutputKeys: new Set([key]),
+      });
+      expect(kinds(hidden)).toEqual([
+        OUTPUT_ROW_KINDS.STEP_ANCHOR,
+        OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER,
+        OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
+        OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
+      ]);
+      expect(hidden[3]).toMatchObject({
+        hidden: true,
+        childKey: key,
+        childName: child.name,
+        estimateSize: visible[3].estimateSize,
+      });
+    }
+  );
+  it("keeps the child's tail unfiltered by kind", () => {
+    const rows = build([], [withOutput(EXECUTION_STATES.COMPLETED)], {
+      hiddenEventKinds: new Set(Object.values(HISTORY_EVENT_KINDS)),
+    });
+    expect(kinds(rows)).toContain(OUTPUT_ROW_KINDS.STRUCTURED_EVENT);
+    expect(kinds(rows)).not.toContain(OUTPUT_ROW_KINDS.FILTERED_RUN);
+  });
+  it("returns keys for child attempts present in the built rows", () => {
+    const child = withOutput(EXECUTION_STATES.COMPLETED);
+    const rows = build([], [child]);
+    const key = childRows(rows)[0].key;
+    // Capture the complete result through the same input used by the helper.
+    const result = buildOutputRows({
+      allMessages: [],
+      childRunRows: [child],
+      steps: STEPS,
+      finalStep: null,
+      streamingChunks: {},
+      finalStepStreamingChunks: {},
+      isExecutionActive: false,
+      showChangeActions: false,
+      isViewingHistory: false,
+      historyOutputs: null,
+      workspaceSnapshots: {},
+      finalStepWorkspaceSnapshots: {},
+      undoRecords: {},
+      diffCollapseState: new Map(),
+      diffExpansionState: new Map(),
+      toolCallExpansionState: new Map(),
+      defaultDiffCollapsed: false,
+      hiddenChildOutputKeys: new Set([key]),
+    });
+    expect([...result.presentChildOutputKeys]).toEqual([key]);
   });
 });

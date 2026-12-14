@@ -291,6 +291,7 @@ interface OutputRowProps {
   onAttemptGroupToggle?: (groupKey: string) => void;
   /** Shows or hides the rows a `FILTERED_RUN` stub stands for. */
   onFilteredRunToggle?: (rowKey: string) => void;
+  onToggleChildOutput?: (childKey: string) => void;
   hasHiddenActivity?: boolean;
   /**
    * The pinned copy of a step header above the stream. It repeats a row that
@@ -1915,6 +1916,7 @@ function OutputRowComponent({
   onScriptOutputExpansionChange,
   onAttemptGroupToggle,
   onFilteredRunToggle,
+  onToggleChildOutput,
   hasHiddenActivity,
   isStickyCopy,
 }: OutputRowProps) {
@@ -1976,7 +1978,23 @@ function OutputRowComponent({
       content = <ChildRunRowView row={row} />;
       break;
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL:
-      content = <OutputSectionLabel>{row.label}</OutputSectionLabel>;
+      content = (
+        <OutputSectionLabel>
+          {row.label}
+          {row.hidden && " · hidden"}
+          {onToggleChildOutput && !isStickyCopy && (
+            <button
+              type="button"
+              className="ml-2 rounded-sm border border-btn-border px-2 text-xs leading-4 text-link-fg hover:bg-toolbar-hover-bg"
+              aria-label={`${row.hidden ? "Show" : "Hide"} ${row.label.toLowerCase()} of ${row.childName}`}
+              aria-expanded={!row.hidden}
+              onClick={() => onToggleChildOutput(row.childKey)}
+            >
+              {row.hidden ? "Show" : "Hide"}
+            </button>
+          )}
+        </OutputSectionLabel>
+      );
       break;
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW:
       content = (
@@ -2301,7 +2319,9 @@ function OutputRowComponent({
         row.groupStart ? "pt-(--spacing-sm)" : "",
         row.groupEnd
           ? "pb-(--spacing-sm) border-b border-(--border-color)"
-          : "",
+          : row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL
+            ? "pb-(--spacing-sm) border-b border-transparent"
+            : "",
       ]
         .filter(Boolean)
         .join(" ")}

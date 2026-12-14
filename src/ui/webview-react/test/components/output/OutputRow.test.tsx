@@ -339,6 +339,9 @@ describe("OutputRow snapshot diffs", () => {
             estimateSize: 24,
             rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
             label: SUB_WORKFLOW_DASHBOARD_LABELS.latestOutput,
+            childKey: "child",
+            childName: "child",
+            hidden: false,
           }}
           isExecutionActive={false}
         />
@@ -2495,5 +2498,56 @@ describe("OutputRow auto-expand on hidden active match", () => {
       expect(onlySegment?.className).toContain("pt-(--spacing-sm)");
       expect(onlySegment?.className).toContain("pb-(--spacing-sm)");
     });
+  });
+});
+
+describe("child output label toggle", () => {
+  it("shows visibility and toggles the named child, omitting sticky controls", () => {
+    const toggle = vi.fn();
+    const row = {
+      key: "latest",
+      rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
+      target: TARGET,
+      label: "Latest output",
+      childKey: "child-key",
+      childName: "Lane workflow",
+      hidden: false,
+      estimateSize: 24,
+    } as const;
+    const view = render(
+      <OutputRow
+        row={row}
+        isExecutionActive={false}
+        onToggleChildOutput={toggle}
+      />
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Hide latest output of Lane workflow",
+      })
+    );
+    expect(toggle).toHaveBeenCalledWith("child-key");
+    view.rerender(
+      <OutputRow
+        row={{ ...row, hidden: true }}
+        isExecutionActive={false}
+        onToggleChildOutput={toggle}
+      />
+    );
+    expect(screen.getByText(/Latest output · hidden/)).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "Show latest output of Lane workflow",
+      })
+    ).toBeTruthy();
+    view.rerender(
+      <OutputRow
+        row={{ ...row, hidden: true }}
+        isExecutionActive={false}
+        onToggleChildOutput={toggle}
+        isStickyCopy
+      />
+    );
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

@@ -102,6 +102,30 @@ suite("SubagentAttribution", () => {
       assert.strictEqual(ordinals.get(key("c")), "3");
     });
 
+    test("assigns childless spawns to their first attributed group in spawn order", () => {
+      const ordinals = assignSubagentOrdinals([
+        spawn("a"),
+        spawn("b"),
+        text("b", "journal"),
+        text("a", "agent"),
+      ]);
+      assert.strictEqual(ordinals.get(key("a", "agent")), "1");
+      assert.strictEqual(ordinals.get(key("b", "journal")), "2");
+      assert.strictEqual(ordinals.has(key("a")), false);
+      assert.strictEqual(ordinals.has(key("b")), false);
+    });
+
+    test("nests under an attributed childless spawn", () => {
+      const ordinals = assignSubagentOrdinals([
+        spawn("a"),
+        spawn("nested", [], { parentToolCallId: "a", agentId: "journal" }),
+        text("a", "journal"),
+        text("nested", "child"),
+      ]);
+      assert.strictEqual(ordinals.get(key("a", "journal")), "1");
+      assert.strictEqual(ordinals.get(key("nested", "child")), "1.1");
+    });
+
     test("counts each child of a multi-child spawn as its own group", () => {
       const ordinals = assignSubagentOrdinals([
         spawn("a", [{ agentId: "x" }, { agentId: "y" }]),
