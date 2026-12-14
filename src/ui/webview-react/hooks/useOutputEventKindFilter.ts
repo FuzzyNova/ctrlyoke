@@ -29,7 +29,13 @@ const NO_KINDS: HistoryEventKind[] = [];
 // One write channel for every mounted hook, so the drawer and the output pane
 // never debounce against each other.
 let writeTimer: ReturnType<typeof setTimeout> | null = null;
-let awaitingEcho: { kinds: HistoryEventKind[]; sentAtMs: number } | null = null;
+// `before` is the stored value when the write was sent, so the grace period
+// gives way only to a broadcast that actually changed it.
+let awaitingEcho: {
+  kinds: HistoryEventKind[];
+  before: HistoryEventKind[];
+  sentAtMs: number;
+} | null = null;
 
 function sameKinds(
   a: readonly HistoryEventKind[],
@@ -49,12 +55,15 @@ function flushWrite(): void {
   const ui = useUiStore.getState();
   const draft = ui.outputHiddenKindsDraft;
   if (!draft) return;
-  if (sameKinds(draft, readStored())) {
+  const stored = readStored();
+  // Compare with the last value sent, not the stored one: undoing a choice
+  // whose write has not echoed yet must still write the undo.
+  if (sameKinds(draft, awaitingEcho?.kinds ?? stored)) {
     // Ticked and unticked within the debounce window: nothing to save.
-    ui.setOutputHiddenKindsDraft(null);
+    if (!awaitingEcho) ui.setOutputHiddenKindsDraft(null);
     return;
   }
-  awaitingEcho = { kinds: draft, sentAtMs: Date.now() };
+  awaitingEcho = { kinds: draft, before: stored, sentAtMs: Date.now() };
   getVsCodeApi()?.postMessage({
     type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
     path: OUTPUT_HIDDEN_EVENT_KINDS_PATH,
@@ -86,7 +95,8 @@ function reconcileDraft(stored: readonly HistoryEventKind[]): void {
   }
   const settled =
     sameKinds(stored, awaitingEcho.kinds) ||
-    Date.now() - awaitingEcho.sentAtMs > ECHO_GRACE_MS;
+    (Date.now() - awaitingEcho.sentAtMs > ECHO_GRACE_MS &&
+      !sameKinds(stored, awaitingEcho.before));
   if (settled) {
     awaitingEcho = null;
     ui.setOutputHiddenKindsDraft(null);

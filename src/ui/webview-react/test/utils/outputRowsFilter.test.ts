@@ -401,6 +401,41 @@ describe("buildOutputRows output filters", () => {
     expect(expanded.indexOf(expandedStub)).toBe(3);
   });
 
+  it("shows one subagent strip for an expanded stub, not one on the stub and its first row", () => {
+    const events = [spawn(), bash("a1", A), text("alpha", A)];
+    const hiddenSubagentKeys = new Set([A_KEY]);
+    const stubKey = build([cliMessage(events)], {
+      hiddenSubagentKeys,
+    }).rows.find(isStub)!.key;
+    const subagentExpanded = build([cliMessage(events)], {
+      hiddenSubagentKeys,
+      expandedHiddenRunKeys: new Set([stubKey]),
+    }).rows;
+    expect(subagentExpanded.find(isStub)?.subagent?.groupKey).toBe(A_KEY);
+    const firstShown = subagentExpanded.find(
+      (row): row is StructuredEventRow =>
+        row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
+        row.subagent?.groupKey === A_KEY
+    )!;
+    expect(firstShown.subagent?.showLabel).toBe(false);
+
+    const hiddenEventKinds = new Set([HISTORY_EVENT_KINDS.BASH]);
+    const filterKey = build([cliMessage(events)], {
+      hiddenEventKinds,
+    }).rows.find(isStub)!.key;
+    const filterExpanded = build([cliMessage(events)], {
+      hiddenEventKinds,
+      expandedHiddenRunKeys: new Set([filterKey]),
+    }).rows;
+    expect(filterExpanded.find(isStub)?.subagent).toBeUndefined();
+    const bashRow = filterExpanded.find(
+      (row): row is StructuredEventRow =>
+        row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
+        row.event.type === CLI_EVENT_TYPES.BASH_COMMAND
+    )!;
+    expect(bashRow.subagent?.showLabel).toBe(true);
+  });
+
   it("labels the first surviving row of a subagent after a stub that mixed groups", () => {
     const events = [spawn(), bash("a1", A), bash("b1", B), text("beta", B)];
     const unfiltered = build([cliMessage(events)]).rows.filter(

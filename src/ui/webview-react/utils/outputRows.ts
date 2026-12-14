@@ -3301,6 +3301,8 @@ function applyOutputRowFilters(
     const { row } = run;
     if (
       row.reason === OUTPUT_FILTERED_RUN_REASONS.FILTER &&
+      // Expanded, the rows it shows carry their own strips.
+      !row.expanded &&
       !run.mixedGroups &&
       run.firstSubagent
     ) {
@@ -3374,6 +3376,9 @@ function applyOutputRowFilters(
         estimateSize: FILTERED_RUN_ROW_HEIGHT,
       };
       out.push(stub);
+      // An expanded subagent stub's strip already names the hidden root, so
+      // the first row it shows from that group repeats no strip.
+      if (expanded && decision.root) previousGroup = decision.root.groupKey;
       run = {
         row: stub,
         targetKey,

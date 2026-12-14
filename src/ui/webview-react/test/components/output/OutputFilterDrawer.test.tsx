@@ -254,6 +254,38 @@ describe("OutputFilterDrawer", () => {
       ).not.toBeChecked();
     });
 
+    it("shows a child of a hidden subagent as unticked and disabled", () => {
+      const nested = {
+        ...FACETS.subagents[0],
+        groupKey: "g1.1",
+        name: "Helper",
+        handle: "Step 2 · #1.1",
+        ordinal: "1.1",
+        depth: 2,
+      };
+      renderDrawer({
+        facets: { ...FACETS, subagents: [FACETS.subagents[0], nested] },
+      });
+      const child = screen.getByRole("checkbox", {
+        name: "Show output of subagent Helper",
+      });
+      expect(child).toBeChecked();
+      expect(child).toBeEnabled();
+
+      fireEvent.click(
+        screen.getByRole("checkbox", {
+          name: "Show output of subagent Reviewer",
+        })
+      );
+
+      const hiddenChild = screen.getByRole("checkbox", {
+        name: "Show output of subagent Helper",
+      });
+      expect(hiddenChild).not.toBeChecked();
+      expect(hiddenChild).toBeDisabled();
+      expect(entry().hiddenSubagentKeys).toEqual(["g1"]);
+    });
+
     it("hides the other subagents with Only", () => {
       renderDrawer();
       fireEvent.click(

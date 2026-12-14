@@ -178,6 +178,39 @@ describe("useOutputEventKindFilter", () => {
     expect(useUiStore.getState().outputHiddenKindsDraft).toBeNull();
   });
 
+  it("writes an undo made before the first write has echoed", () => {
+    const { result } = renderHook(() => useOutputEventKindFilter());
+
+    act(() => result.current.toggle(HISTORY_EVENT_KINDS.BASH));
+    flushDebounce();
+    act(() => result.current.toggle(HISTORY_EVENT_KINDS.BASH));
+    flushDebounce();
+
+    expect(postMessage).toHaveBeenCalledTimes(2);
+    expect(postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ path: PATH, value: [] })
+    );
+    // The first write's echo arrives late; the undo still wins.
+    act(() => broadcast(["bash"]));
+    expect(result.current.hiddenEventKinds).toEqual([]);
+  });
+
+  it("keeps the choice past the grace period while broadcasts repeat the old value", () => {
+    const { result } = renderHook(() => useOutputEventKindFilter());
+
+    act(() => result.current.toggle(HISTORY_EVENT_KINDS.BASH));
+    flushDebounce();
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    act(() => broadcast([]));
+
+    expect(result.current.hiddenEventKinds).toEqual(["bash"]);
+
+    act(() => broadcast(["thinking"]));
+    expect(result.current.hiddenEventKinds).toEqual(["thinking"]);
+  });
+
   it("remeasures the output when the setting changes elsewhere", () => {
     renderHook(() => useOutputEventKindFilter());
     const before = useUiStore.getState().outputFilterVersion;

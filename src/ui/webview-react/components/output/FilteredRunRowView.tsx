@@ -28,7 +28,7 @@ function eventCountLabel(count: number): string {
   return `${count} ${count === 1 ? "event" : "events"}`;
 }
 
-/** The hidden kinds, most frequent first (ties keep the taxonomy's order). */
+/** The hidden kinds, most frequent first (the sort is stable, so ties keep first-seen order). */
 function sortedKindCounts(
   kindCounts: FilteredRunRow["kindCounts"]
 ): Array<[HistoryEventKind, number]> {
@@ -115,7 +115,9 @@ export const FilteredRunRowView: React.FC<FilteredRunRowViewProps> = ({
           className="max-w-[60%] shrink-0"
         />
       )}
-      <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+      {/* Wraps into a clipped second line, so a narrow pane drops whole
+          trailing kinds instead of cutting a badge mid-word. */}
+      <span className="flex h-4 min-w-0 flex-1 flex-wrap items-center gap-x-1 overflow-hidden leading-4">
         {summary}
       </span>
       {onToggleExpanded && !isStickyCopy && (

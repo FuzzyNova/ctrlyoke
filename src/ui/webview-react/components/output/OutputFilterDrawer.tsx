@@ -17,7 +17,10 @@ import {
   useUiStore,
 } from "@store/uiStore";
 import { EDITOR_SECTION_ID } from "@utils/focusMode";
-import type { OutputFilterFacets } from "@utils/outputFilterFacets";
+import {
+  subagentAncestorKeys,
+  type OutputFilterFacets,
+} from "@utils/outputFilterFacets";
 import {
   EVENT_KIND_BADGES,
   EVENT_KIND_OPTIONS,
@@ -130,6 +133,8 @@ function CheckRow({
   onChange,
   children,
   indent = 0,
+  disabled = false,
+  title,
 }: {
   id: string;
   checked: boolean;
@@ -137,6 +142,8 @@ function CheckRow({
   onChange: () => void;
   children?: React.ReactNode;
   indent?: number;
+  disabled?: boolean;
+  title?: string;
 }) {
   return (
     <div
@@ -149,6 +156,8 @@ function CheckRow({
         checked={checked}
         onChange={onChange}
         aria-label={label}
+        disabled={disabled}
+        title={title}
         className="shrink-0"
       />
       {children}
@@ -433,11 +442,25 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                 </div>
                 {group.map((subagent) => {
                   const id = `output-filter-subagent-${subagent.groupKey}`;
+                  // Hiding a subagent hides its descendants (Decision 2).
+                  const hiddenWithParent = subagentAncestorKeys(
+                    facets.subagents,
+                    subagent
+                  ).some((key) => hiddenSubagents.has(key));
                   return (
                     <CheckRow
                       key={subagent.groupKey}
                       id={id}
-                      checked={!hiddenSubagents.has(subagent.groupKey)}
+                      checked={
+                        !hiddenWithParent &&
+                        !hiddenSubagents.has(subagent.groupKey)
+                      }
+                      disabled={hiddenWithParent}
+                      title={
+                        hiddenWithParent
+                          ? "Hidden with its parent subagent"
+                          : undefined
+                      }
                       label={`Show output of subagent ${subagent.name}`}
                       onChange={() =>
                         toggleHiddenSubagent(addressKey, subagent.groupKey)
