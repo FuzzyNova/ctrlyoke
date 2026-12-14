@@ -3165,6 +3165,39 @@ interface HideDecision {
   kind: HistoryEventKind | undefined;
 }
 
+/** Shared decision for a row or event after its kind and ancestry are known. */
+export function decideOutputFilter(
+  kind: HistoryEventKind | undefined,
+  isSpawnCard: boolean,
+  chain: readonly SubagentChainLink[],
+  filters: Pick<
+    BuildOutputRowsInput,
+    "hiddenEventKinds" | "subagentScope" | "hiddenSubagentKeys"
+  >
+): HideDecision | undefined {
+  // Framing, errors, approvals and unanswered questions always show.
+  if (kind === undefined && !isSpawnCard) return undefined;
+  for (let index = chain.length - 1; index >= 0; index -= 1) {
+    if (filters.hiddenSubagentKeys?.has(chain[index].groupKey)) {
+      return {
+        reason: OUTPUT_FILTERED_RUN_REASONS.SUBAGENT,
+        root: chain[index],
+        kind,
+      };
+    }
+  }
+  if (isSpawnCard) return undefined;
+  const hiddenByScope =
+    (filters.subagentScope === OUTPUT_SUBAGENT_SCOPES.MAIN &&
+      chain.length > 0) ||
+    (filters.subagentScope === OUTPUT_SUBAGENT_SCOPES.SUBAGENTS &&
+      chain.length === 0);
+  return hiddenByScope ||
+    (kind !== undefined && filters.hiddenEventKinds?.has(kind))
+    ? { reason: OUTPUT_FILTERED_RUN_REASONS.FILTER, kind }
+    : undefined;
+}
+
 interface OpenFilteredRun {
   row: FilteredRunRow;
   targetKey: string;
@@ -3222,33 +3255,16 @@ function applyOutputRowFilters(
     if (row.isChildLatestEvent) return undefined;
     const kind = outputRowEventKind(row, toolCallKind);
     const isSpawnCard = isSubagentSpawnRow(row);
-    // Errors, approvals, unanswered questions and framing rows always show.
-    if (kind === undefined && !isSpawnCard) return undefined;
     const attribution =
       row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT
         ? row.event.subagent
         : undefined;
-    if (hiddenSubagents && attribution) {
-      const links = subagents.chain(attribution);
-      for (let index = links.length - 1; index >= 0; index -= 1) {
-        if (hiddenSubagents.has(links[index].groupKey)) {
-          return {
-            reason: OUTPUT_FILTERED_RUN_REASONS.SUBAGENT,
-            root: links[index],
-            kind,
-          };
-        }
-      }
-    }
-    // A spawn card is its subagent's header: only its step or a hidden
-    // ancestor hides it, never a kind or the scope.
-    if (isSpawnCard) return undefined;
-    const hiddenByScope =
-      (scope === OUTPUT_SUBAGENT_SCOPES.MAIN && !!attribution) ||
-      (scope === OUTPUT_SUBAGENT_SCOPES.SUBAGENTS && !attribution);
-    return hiddenByScope || (kind !== undefined && hiddenKinds?.has(kind))
-      ? { reason: OUTPUT_FILTERED_RUN_REASONS.FILTER, kind }
-      : undefined;
+    return decideOutputFilter(
+      kind,
+      isSpawnCard,
+      attribution ? subagents.chain(attribution) : [],
+      input
+    );
   };
 
   const out: OutputRenderRow[] = [];

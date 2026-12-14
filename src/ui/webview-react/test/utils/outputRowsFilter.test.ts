@@ -3,6 +3,7 @@ import type { WorkflowStep } from "@store/workflowStore";
 import {
   FILTERED_RUN_ROW_HEIGHT,
   buildOutputRows,
+  decideOutputFilter,
   estimateOutputRowHeight,
   type BuildOutputRowsInput,
   type FilteredRunRow,
@@ -580,5 +581,20 @@ describe("buildOutputRows output filters", () => {
       plain.rows.map((row) => row.key)
     );
     expect(empty.rows.some(isStub)).toBe(false);
+  });
+});
+
+describe("decideOutputFilter", () => {
+  it("keeps protected events and spawn cards visible while filtering kinds and scope", () => {
+    const filters = {
+      hiddenEventKinds: new Set([HISTORY_EVENT_KINDS.RESPONSE]),
+      subagentScope: OUTPUT_SUBAGENT_SCOPES.SUBAGENTS,
+    };
+    expect(decideOutputFilter(undefined, false, [], filters)).toBeUndefined();
+    expect(decideOutputFilter(undefined, true, [], filters)).toBeUndefined();
+    expect(
+      decideOutputFilter(HISTORY_EVENT_KINDS.RESPONSE, false, [], filters)
+        ?.reason
+    ).toBe(OUTPUT_FILTERED_RUN_REASONS.FILTER);
   });
 });
