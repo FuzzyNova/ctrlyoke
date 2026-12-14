@@ -12,6 +12,7 @@ import type {
   WorkspaceSearchResult,
   WorkspaceSearchScope,
 } from "@root/types/HostedWorkspaceViewerTypes";
+import { useIsCoarsePointer } from "@hooks/useMediaQuery";
 import { useSettingsStore } from "@store/settingsStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { workspaceRepos, workspaceSearch } from "@utils/hostedApi";
@@ -97,6 +98,7 @@ export const WorkspaceSearchPane: React.FC = () => {
   const setSelectedRepoId = useWorkspaceViewerStore((s) => s.setSelectedRepoId);
   const setRepos = useWorkspaceViewerStore((s) => s.setRepos);
   const openToFile = useWorkspaceViewerStore((s) => s.openToFile);
+  const isCoarsePointer = useIsCoarsePointer();
   const hideGitIgnoredFiles = useSettingsStore(
     (s) => s.globalSettings.hideGitIgnoredFiles
   );
@@ -322,6 +324,12 @@ export const WorkspaceSearchPane: React.FC = () => {
     searchResults.length === 0 &&
     !searchFailed &&
     scanning;
+  const gitIgnoredToggleLabel = searchIncludeGitIgnored
+    ? "Git-ignored files included. Select to skip them."
+    : "Git-ignored files skipped. Select to include them.";
+  const gitIgnoredCaption = searchIncludeGitIgnored
+    ? "Including git-ignored files"
+    : "Skipping git-ignored files";
   const showEmpty =
     trimmedQuery.length >= 2 &&
     searchResults.length === 0 &&
@@ -347,40 +355,51 @@ export const WorkspaceSearchPane: React.FC = () => {
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
-          <div
-            className="flex shrink-0 rounded-sm border border-input-border bg-input-bg p-0.5"
-            role="group"
-            aria-label="Search scope"
-          >
-            {SCOPE_OPTIONS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                aria-pressed={searchScope === option.value}
-                onClick={() => setSearchScope(option.value)}
-                className={`min-h-[44px] min-w-[44px] rounded-sm px-2 py-1 text-xs transition-colors sm:min-h-0 sm:min-w-0 ${
-                  searchScope === option.value
-                    ? "bg-btn-bg text-btn-fg"
-                    : "text-description-fg hover:bg-btn-secondary-hover hover:text-foreground"
-                }`}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          {/* The scope buttons and the git-ignored toggle never wrap apart;
+              only the repository picker may drop to its own line. */}
+          <div className="flex shrink-0 items-stretch gap-2">
+            <div
+              className="flex shrink-0 rounded-sm border border-input-border bg-input-bg p-0.5"
+              role="group"
+              aria-label="Search scope"
+            >
+              {SCOPE_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={searchScope === option.value}
+                  onClick={() => setSearchScope(option.value)}
+                  className={`min-h-[44px] min-w-[44px] rounded-sm px-2 py-1 text-xs transition-colors sm:min-h-0 sm:min-w-0 ${
+                    searchScope === option.value
+                      ? "bg-btn-bg text-btn-fg"
+                      : "text-description-fg hover:bg-btn-secondary-hover hover:text-foreground"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
 
-          <label className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-sm border border-input-border bg-input-bg px-2 text-xs text-input-fg sm:min-h-0">
-            <input
-              type="checkbox"
-              checked={searchIncludeGitIgnored}
-              onChange={(event) =>
-                setSearchIncludeGitIgnored(event.target.checked)
-              }
+            {/* Same eye toggle as the explorer's toolbar: open means
+                git-ignored files are included. */}
+            <button
+              type="button"
+              aria-pressed={searchIncludeGitIgnored}
               aria-label="Include git-ignored files"
-              className="h-3 w-3 accent-focus-border"
-            />
-            <span>Include git-ignored files</span>
-          </label>
+              title={gitIgnoredToggleLabel}
+              onClick={() =>
+                setSearchIncludeGitIgnored(!searchIncludeGitIgnored)
+              }
+              className="flex min-w-[44px] shrink-0 items-center justify-center rounded-sm border border-input-border bg-input-bg px-2 text-editor-fg transition-colors hover:bg-btn-secondary-hover sm:min-w-[30px]"
+            >
+              <Icon
+                name={
+                  searchIncludeGitIgnored ? "codicon-eye" : "codicon-eye-closed"
+                }
+                className={`text-sm ${searchIncludeGitIgnored ? "" : "opacity-40"}`}
+              />
+            </button>
+          </div>
 
           {repos.length > 1 && (
             <div className="flex min-w-[160px] flex-1 items-center sm:flex-initial">
@@ -393,9 +412,17 @@ export const WorkspaceSearchPane: React.FC = () => {
           )}
         </div>
 
-        {summaryLabel && (
-          <div className="flex h-4 items-center gap-1.5 text-xs text-description-fg">
-            <span>{summaryLabel}</span>
+        {(summaryLabel || isCoarsePointer) && (
+          <div className="flex h-4 min-w-0 items-center gap-1.5 text-xs text-description-fg">
+            {/* A touchscreen shows no tooltips, so say what the eye toggle
+                is doing here instead. */}
+            {isCoarsePointer && (
+              <span className="truncate" data-testid="git-ignored-caption">
+                {gitIgnoredCaption}
+                {summaryLabel ? " ·" : ""}
+              </span>
+            )}
+            {summaryLabel && <span className="shrink-0">{summaryLabel}</span>}
             {/* Once rows are showing, this is what still says the scan behind
                 them has not finished. */}
             {scanning && (

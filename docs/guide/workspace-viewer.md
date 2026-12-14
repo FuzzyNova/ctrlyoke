@@ -190,8 +190,10 @@ text exactly as typed: there are no regular expression, whole-word or file
 filter options, and no replace.
 
 - **Files**, **Content** or **Both** chooses what to search.
-- **Include git-ignored files** adds files git ignores, such as build output and
-  logs. It starts from your `ui.hideGitIgnoredFiles` setting.
+- The eye button beside them, **Include git-ignored files**, adds files git
+  ignores, such as build output and logs: an open eye includes them, a closed
+  eye skips them. It starts from your `ui.hideGitIgnoredFiles` setting. On a
+  touchscreen, the line under the buttons says which it is doing.
 - A **Repository** picker appears when the workspace holds more than one git
   repository.
 
@@ -199,7 +201,7 @@ Results are grouped by file, with up to three matching lines per file. Select a
 line to open the file there. More results load as you scroll. The count above
 the results reads like **150+ results** while the search is still looking, and
 becomes exact once it has read every file. A search stops after 10,000 results;
-narrow the query to see the rest. With **Include git-ignored files** on, your
+narrow the query to see the rest. With git-ignored files included, your
 other files are searched first, then the ignored ones. Binary files and files
 over 2 MB aren't searched.
 

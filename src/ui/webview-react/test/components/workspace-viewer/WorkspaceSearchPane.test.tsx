@@ -144,14 +144,18 @@ describe("WorkspaceSearchPane", () => {
       })
     );
 
-    const includeIgnored = screen.getByRole("checkbox", {
+    const includeIgnored = screen.getByRole("button", {
       name: "Include git-ignored files",
     });
-    expect(includeIgnored).toBeChecked();
+    expect(includeIgnored).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(includeIgnored);
     await advanceDebounce();
 
-    expect(includeIgnored).not.toBeChecked();
+    expect(includeIgnored).toHaveAttribute("aria-pressed", "false");
+    expect(includeIgnored).toHaveAttribute(
+      "title",
+      "Git-ignored files skipped. Select to include them."
+    );
     expect(workspaceSearchMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
         query: "ab",
@@ -176,8 +180,42 @@ describe("WorkspaceSearchPane", () => {
     render(<WorkspaceSearchPane />);
 
     expect(
-      screen.getByRole("checkbox", { name: "Include git-ignored files" })
-    ).not.toBeChecked();
+      screen.getByRole("button", { name: "Include git-ignored files" })
+    ).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("says what the git-ignored toggle does only on a touchscreen", () => {
+    render(<WorkspaceSearchPane />);
+    expect(screen.queryByTestId("git-ignored-caption")).toBeNull();
+    cleanup();
+
+    const desktopMatchMedia = vi
+      .mocked(window.matchMedia)
+      .getMockImplementation();
+    vi.mocked(window.matchMedia).mockImplementation((query: string) => ({
+      matches: query.includes("pointer: coarse"),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    try {
+      render(<WorkspaceSearchPane />);
+      expect(screen.getByTestId("git-ignored-caption")).toHaveTextContent(
+        "Including git-ignored files"
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Include git-ignored files" })
+      );
+      expect(screen.getByTestId("git-ignored-caption")).toHaveTextContent(
+        "Skipping git-ignored files"
+      );
+    } finally {
+      vi.mocked(window.matchMedia).mockImplementation(desktopMatchMedia!);
+    }
   });
 
   it("only shows the repository picker for multiple repositories", () => {
