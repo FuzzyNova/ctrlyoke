@@ -134,8 +134,9 @@ The drawer has these sections:
 
 - **Event types**: a checkbox for each kind of event, grouped as File,
   Execution, Conversation, Script, and Run, with the number of events of that
-  kind. Clear a box to hide that kind. **Only** (on hover or focus) shows that
-  kind alone, and the checkbox beside a group's name hides or shows the whole
+  kind. Clear a box to hide that kind. **Only** (on hover or focus, and always
+  on a touchscreen) shows that kind alone, and the checkbox beside a group's
+  name hides or shows the whole
   group. **Reset** shows every kind again. These are the same kinds as in
   [history search](/guide/history).
 - **Subagents**: shown when the run has subagents. **All**, **Main agent** and

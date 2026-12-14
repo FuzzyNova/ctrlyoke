@@ -208,6 +208,20 @@ describe("OutputFilterDrawer", () => {
       expect(hidden.length).toBeGreaterThan(5);
     });
 
+    it("styles Only as a secondary button that touchscreens always show", () => {
+      renderDrawer();
+      const only = screen.getByRole("button", { name: "Show only Response" });
+      // jsdom evaluates no media queries, so check the classes that apply.
+      expect(only).toHaveClass(
+        "bg-btn-secondary-bg",
+        "text-btn-secondary-fg",
+        "opacity-0",
+        "group-hover:opacity-100",
+        "pointer-coarse:opacity-100"
+      );
+      expect(only).not.toHaveClass("text-link-fg");
+    });
+
     it("toggles a whole group from its header", () => {
       renderDrawer();
       const group = screen.getByRole("checkbox", { name: "Script events" });

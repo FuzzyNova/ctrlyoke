@@ -117,8 +117,19 @@ function isDrawerEscape(event: KeyboardEvent): boolean {
   );
 }
 
-const ONLY_BUTTON_CLASS =
-  "shrink-0 rounded-sm px-1 text-xxs text-link-fg opacity-0 hover:underline focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100";
+// Touchscreens (pointer: coarse) get taller rows, larger checkboxes and
+// always-visible Only buttons: a hover-revealed button only appears there
+// after a first tap on its row. The drawer is a `cy-touch-text` scope, so its
+// text is already one size larger.
+const ROW_CLASS =
+  "flex min-h-6 items-center gap-1.5 pointer-coarse:min-h-(--cy-touch-target) pointer-coarse:gap-2.5";
+
+const CHECKBOX_CLASS = "shrink-0 pointer-coarse:size-5";
+
+const SECONDARY_BUTTON_CLASS =
+  "shrink-0 rounded-sm border border-btn-border bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover";
+
+const ONLY_BUTTON_CLASS = `${SECONDARY_BUTTON_CLASS} px-1.5 text-xxs leading-5 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:h-8 pointer-coarse:px-3 pointer-coarse:opacity-100`;
 
 const SECTION_HEADING_CLASS =
   "text-xs font-semibold uppercase tracking-wide text-description-fg";
@@ -144,7 +155,7 @@ function CheckRow({
 }) {
   return (
     <div
-      className="group flex min-h-6 items-center gap-1.5"
+      className={`group ${ROW_CLASS}`}
       style={indent > 0 ? { paddingLeft: `${indent * 12}px` } : undefined}
     >
       <input
@@ -155,7 +166,7 @@ function CheckRow({
         aria-label={label}
         disabled={disabled}
         title={title}
-        className="shrink-0"
+        className={CHECKBOX_CLASS}
       />
       {children}
     </div>
@@ -186,7 +197,7 @@ function GroupCheckbox({
       checked={checkedCount === total}
       onChange={onChange}
       aria-label={label}
-      className="shrink-0"
+      className={CHECKBOX_CLASS}
     />
   );
 }
@@ -330,7 +341,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
               <button
                 type="button"
                 onClick={clear}
-                className="text-xxs text-link-fg hover:underline"
+                className="cy-touch-hit text-xxs text-link-fg hover:underline"
               >
                 Reset
               </button>
@@ -344,7 +355,9 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
             const shown = kinds.filter((kind) => !hiddenKinds.has(kind));
             return (
               <div key={group} className="mb-1.5">
-                <label className="flex items-center gap-1.5 text-xs font-medium text-description-fg">
+                <label
+                  className={`${ROW_CLASS} text-xs font-medium text-description-fg`}
+                >
                   <GroupCheckbox
                     label={`${group} events`}
                     checkedCount={shown.length}
@@ -361,7 +374,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                   return (
                     <div
                       key={option.value}
-                      className={`group flex min-h-6 items-center gap-1.5 pl-4 ${count === 0 ? "opacity-50" : ""}`}
+                      className={`group ${ROW_CLASS} pl-4 ${count === 0 ? "opacity-50" : ""}`}
                       data-dimmed={count === 0 ? "true" : undefined}
                     >
                       <input
@@ -371,11 +384,11 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                         onChange={() => toggle(option.value)}
                         aria-label={option.label}
                         aria-describedby={`${id}-count`}
-                        className="shrink-0"
+                        className={CHECKBOX_CLASS}
                       />
                       <label
                         htmlFor={id}
-                        className={`min-w-0 flex-1 truncate rounded-full px-2 py-0.5 text-xxs font-medium ${option.badgeClassName}`}
+                        className={`min-w-0 flex-1 truncate rounded-full px-2 py-0.5 text-xxs font-medium pointer-coarse:py-1 ${option.badgeClassName}`}
                       >
                         {option.label}
                       </label>
@@ -421,7 +434,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                     role="radio"
                     aria-checked={selected}
                     onClick={() => setSubagentScope(addressKey, option.value)}
-                    className={`flex-1 px-2 py-0.5 text-xs ${
+                    className={`flex-1 px-2 py-0.5 text-xs pointer-coarse:min-h-8 ${
                       selected
                         ? "bg-btn-bg text-btn-fg"
                         : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
@@ -434,7 +447,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
             </div>
             {subagentsByStep.map((group) => (
               <div key={group[0].targetKey} className="mb-1">
-                <div className="text-xs font-medium text-description-fg">
+                <div className="text-xs font-medium text-description-fg pointer-coarse:pt-1">
                   {group[0].stepLabel}
                 </div>
                 {group.map((subagent) => {
@@ -487,7 +500,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                         onClick={() => onScrollToSubagent(subagent.groupKey)}
                         title={`Go to ${subagent.name}`}
                         aria-label={`Go to subagent ${subagent.name}`}
-                        className="min-w-0 flex-1 truncate text-left hover:underline"
+                        className="min-w-0 flex-1 self-stretch truncate text-left hover:underline"
                       >
                         {subagent.name}
                         <span className="ml-1 text-xxs text-description-fg">
@@ -524,7 +537,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
 
         {facets.childAttempts.length > 0 && (
           <section aria-labelledby="output-filter-children" className="mb-3">
-            <div className="flex items-center gap-1.5">
+            <div className={ROW_CLASS}>
               <GroupCheckbox
                 label="All sub-workflow output"
                 checkedCount={shownChildCount}
@@ -544,10 +557,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
             {facets.childAttempts.map((attempt) => {
               const state = childStateDisplay(attempt.state);
               return (
-                <div
-                  key={attempt.key}
-                  className="flex min-h-6 items-center gap-1.5"
-                >
+                <div key={attempt.key} className={ROW_CLASS}>
                   <input
                     id={`output-filter-child-${attempt.key}`}
                     type="checkbox"
@@ -556,7 +566,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                       toggleHiddenChildOutput(addressKey, attempt.key)
                     }
                     aria-label={`Show output of ${attempt.name}, ${attempt.stepHandle}, attempt ${attempt.attempt}`}
-                    className="shrink-0"
+                    className={CHECKBOX_CLASS}
                   />
                   <span
                     role="img"
@@ -566,7 +576,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                   />
                   <label
                     htmlFor={`output-filter-child-${attempt.key}`}
-                    className="min-w-0 flex-1 truncate"
+                    className="min-w-0 flex-1 truncate pointer-coarse:py-2"
                   >
                     {attempt.stepHandle} · {attempt.name}
                     <span className="ml-1 text-xxs text-description-fg">
@@ -587,10 +597,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
             {steps.map((step) => {
               const id = `output-filter-step-${step.key}`;
               return (
-                <div
-                  key={step.key}
-                  className="flex min-h-6 items-center gap-1.5"
-                >
+                <div key={step.key} className={ROW_CLASS}>
                   <input
                     id={id}
                     type="checkbox"
@@ -599,9 +606,12 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                       toggleHiddenOutputTarget(addressKey, step.key)
                     }
                     aria-label={`Show ${step.label}`}
-                    className="shrink-0"
+                    className={CHECKBOX_CLASS}
                   />
-                  <label htmlFor={id} className="min-w-0 flex-1 truncate">
+                  <label
+                    htmlFor={id}
+                    className="min-w-0 flex-1 truncate pointer-coarse:py-2"
+                  >
                     {step.label}
                   </label>
                 </div>
@@ -622,7 +632,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
           type="button"
           onClick={() => clearAll(addressKey)}
           disabled={!hasActiveFilter}
-          className="rounded-sm border border-btn-border bg-btn-secondary-bg px-2 py-0.5 text-btn-secondary-fg hover:bg-btn-secondary-hover disabled:cursor-default disabled:opacity-50"
+          className={`${SECONDARY_BUTTON_CLASS} px-2 py-0.5 disabled:cursor-default disabled:opacity-50 pointer-coarse:h-8 pointer-coarse:px-3`}
         >
           Clear all
         </button>
