@@ -2,6 +2,7 @@ import type {
   BashCommandData,
   CliEvent,
   FileEditData,
+  SubagentSpawn,
   ToolCall,
 } from "../types/CliOutputTypes";
 import { CLI_EVENT_TYPES, OPERATION_STATUS } from "../types/DashboardConstants";
@@ -10,6 +11,7 @@ import {
   isOpenCliOperation,
 } from "../utils/CliEventNormalizer";
 import { findSupersededInitiatedIndex } from "../utils/CliEventVisibility";
+import { resolveSubagentLabel } from "../utils/SubagentAttribution";
 import type { CliOutputTarget } from "./CliTerminalFormatter";
 import { CliTerminalFormatter, hasFileEditDiff } from "./CliTerminalFormatter";
 
@@ -29,7 +31,7 @@ type SlotPart = (typeof SLOT_PARTS)[keyof typeof SLOT_PARTS];
 export class CliEventStream {
   private readonly normalizer = new CliEventNormalizer();
   private readonly printedParts = new Map<number, Set<SlotPart>>();
-  private readonly spawnLabels = new Map<string, string>();
+  private readonly spawns = new Map<string, SubagentSpawn>();
   private readonly spawnDepths = new Map<string, number>();
   private activeContext?: string;
   private disposed = false;
@@ -81,22 +83,18 @@ export class CliEventStream {
         ? (event.data as ToolCall)
         : undefined;
     const parentId = event.subagent?.parentToolCallId;
-    const childId = event.subagent?.agentId;
-    const label =
-      parentId && childId
-        ? (this.spawnLabels.get(`${parentId}:${childId}`) ?? childId)
-        : parentId
-          ? this.spawnLabels.get(parentId)
-          : undefined;
+    const label = event.subagent
+      ? resolveSubagentLabel(
+          event.subagent,
+          this.spawns.get(event.subagent.parentToolCallId)
+        )
+      : undefined;
     const depth = parentId ? (this.spawnDepths.get(parentId) ?? 0) : 0;
     if (call?.id && call.subagentSpawn) {
       const callDepth = depth + (event.subagent ? 1 : 0);
       this.spawnDepths.set(call.id, callDepth);
+      this.spawns.set(call.id, call.subagentSpawn);
       for (const child of call.subagentSpawn.children ?? []) {
-        this.spawnLabels.set(
-          `${call.id}:${child.agentId}`,
-          child.label ?? child.agentId
-        );
         this.spawnDepths.set(`${call.id}:${child.agentId}`, callDepth + 1);
       }
     }

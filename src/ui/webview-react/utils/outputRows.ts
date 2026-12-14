@@ -149,7 +149,11 @@ import {
   formatParallelStepsLabel,
   formatStepTargetLabel,
 } from "@root/utils/FinalStepLabels";
-import { subagentGroupKey } from "@root/utils/SubagentAttribution";
+import {
+  indexSubagentSpawns,
+  resolveSubagentLabel,
+  subagentGroupKey,
+} from "@root/utils/SubagentAttribution";
 import { getStepCopyLabels } from "./outputCopyMenuLabels";
 
 export interface OutputRowPromptUndoMeta {
@@ -2911,15 +2915,12 @@ export function buildOutputRows(
   };
   const spawnEvents = new Map<string, CliEvent>();
   for (const message of allMessages) {
-    const events = message.isActivity
-      ? (message.activityEvents ?? [])
-      : ((message.data as CliOutputType).structured?.events ?? []);
-    for (const event of events) {
-      if (event.type === CLI_EVENT_TYPES.TOOL_CALL) {
-        const tool = event.data as ToolCall;
-        if (tool.id && tool.subagentSpawn) spawnEvents.set(tool.id, event);
-      }
-    }
+    indexSubagentSpawns(
+      message.isActivity
+        ? (message.activityEvents ?? [])
+        : ((message.data as CliOutputType).structured?.events ?? []),
+      spawnEvents
+    );
   }
   const resolveSubagentMetadata = (
     event: CliEvent,
@@ -2928,16 +2929,10 @@ export function buildOutputRows(
     if (!event.subagent) return undefined;
     const groupKey = subagentGroupKey(event.subagent);
     const spawn = spawnEvents.get(event.subagent.parentToolCallId);
-    const spawnData = spawn?.data as ToolCall | undefined;
-    const child = spawnData?.subagentSpawn?.children?.find(
-      (item) => item.agentId === event.subagent?.agentId
+    const label = resolveSubagentLabel(
+      event.subagent,
+      (spawn?.data as ToolCall | undefined)?.subagentSpawn
     );
-    const id = event.subagent.agentId;
-    const label =
-      child?.label ||
-      spawnData?.subagentSpawn?.description ||
-      spawnData?.subagentSpawn?.agentType ||
-      (id ? id.slice(0, 8) : event.subagent.parentToolCallId.slice(0, 8));
     let depth = 1;
     let parentAttribution = spawn?.subagent;
     const seen = new Set<string>([event.subagent.parentToolCallId]);

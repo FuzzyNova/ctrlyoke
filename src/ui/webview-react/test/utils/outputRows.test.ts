@@ -268,6 +268,8 @@ describe("outputRows", () => {
     expect(children[2].subagent?.label).toBe("Alpha");
     expect(children[3].subagent?.label).toBe("Alpha");
     expect(children[4].subagent?.depth).toBe(2);
+    // No child label: the spawn's description names it.
+    expect(children[4].subagent?.label).toBe("Nested");
     expect(children[5].subagent?.label).toBe("Beta");
     expect(children[2].subagent?.groupKey).not.toBe(
       children[5].subagent?.groupKey
