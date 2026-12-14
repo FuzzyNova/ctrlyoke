@@ -3101,16 +3101,23 @@ suite("WorkflowExecutor finalStep phase 2", () => {
   test("pauses at the group join and resumes only unfinished members", async () => {
     const queue = new PromptQueue();
     const integrations = new Map<number, MockHarnessIntegration>();
+    let releaseInFlight!: () => void;
+    const paused = new Promise<void>((resolve) => {
+      releaseInFlight = resolve;
+    });
     for (let stepIndex = 0; stepIndex < 3; stepIndex += 1) {
       const integration = new MockHarnessIntegration(undefined, false);
       integration.onSend = async () => {
-        await new Promise((resolve) =>
-          setTimeout(resolve, stepIndex === 0 ? 5 : 25)
-        );
+        if (stepIndex === 1) await paused;
         return {
           responseText: `ok-${stepIndex}`,
           ...(stepIndex === 0
-            ? { afterResponse: () => requestQueuePause(queue) }
+            ? {
+                afterResponse: async () => {
+                  await requestQueuePause(queue);
+                  releaseInFlight();
+                },
+              }
             : {}),
         };
       };

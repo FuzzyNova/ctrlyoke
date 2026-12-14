@@ -42,7 +42,10 @@ import type {
 } from "@root/types/DashboardConstants";
 import { getOutputFilterEntry, useUiStore } from "@store/uiStore";
 import { useOutputEventKindFilter } from "@hooks/useOutputEventKindFilter";
-import { subagentGroupKey } from "@root/utils/SubagentAttribution";
+import {
+  indexSubagentSpawns,
+  subagentGroupKey,
+} from "@root/utils/SubagentAttribution";
 import { workflowViewAddressKey } from "@utils/viewAddress";
 import {
   BASH_OUTPUT_EXPANSION_SECTIONS,
@@ -56,6 +59,7 @@ import type {
   WorkspaceSnapshot,
 } from "@root/types/OutputHistoryTypes";
 import type { HeadlessApprovalRequestMessage } from "@root/types/WebviewMessageTypes";
+import type { CliEvent, ToolCall } from "@root/types/CliOutputTypes";
 import {
   IMPORTED_OUTPUT_READ_ONLY_MESSAGE,
   isPreImportOutput,
@@ -105,14 +109,32 @@ interface UseOutputRowsModelInput {
   onDiffViewReset: () => void;
 }
 
-/** Group keys of every subagent an event in `messages` is attributed to. */
+/** Group keys of attributed subagents and their known ancestors. */
 function collectPresentSubagentKeys(
   messages: readonly OutputMessage[]
 ): ReadonlySet<string> {
   const keys = new Set<string>();
+  const spawns = new Map<string, CliEvent>();
+  for (const message of messages) {
+    indexSubagentSpawns(messageEvents(message), spawns);
+  }
+  for (const [id, event] of spawns) {
+    const children = (event.data as ToolCall).subagentSpawn?.children ?? [];
+    for (const child of children) {
+      keys.add(
+        subagentGroupKey({ parentToolCallId: id, agentId: child.agentId })
+      );
+    }
+  }
   for (const message of messages) {
     for (const event of messageEvents(message)) {
-      if (event.subagent) keys.add(subagentGroupKey(event.subagent));
+      let attribution = event.subagent;
+      const seen = new Set<string>();
+      while (attribution && !seen.has(attribution.parentToolCallId)) {
+        seen.add(attribution.parentToolCallId);
+        keys.add(subagentGroupKey(attribution));
+        attribution = spawns.get(attribution.parentToolCallId)?.subagent;
+      }
     }
   }
   return keys;

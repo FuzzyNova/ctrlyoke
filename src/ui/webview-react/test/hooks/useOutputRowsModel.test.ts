@@ -213,6 +213,48 @@ describe("useOutputRowsModel output filters", () => {
     ).toEqual([present]);
   });
 
+  it("retains a hidden ancestor when its descendant emits output", () => {
+    const address = workflowViewAddressKey(ADDRESS);
+    const ancestor = subagentGroupKey(SUBAGENT);
+    const descendant = { parentToolCallId: "nested", agentId: "b" };
+    useUiStore.getState().toggleHiddenSubagent(address, ancestor);
+    render([
+      entry([
+        {
+          type: CLI_EVENT_TYPES.TOOL_CALL,
+          data: { id: "nested", subagentSpawn: { agentType: "worker" } },
+          subagent: SUBAGENT,
+        } as CliEvent,
+        bash("ls", descendant),
+      ]),
+    ]);
+
+    expect(
+      useUiStore.getState().outputFilters[address].hiddenSubagentKeys
+    ).toContain(ancestor);
+  });
+
+  it("retains a hidden child announced by a spawn before it emits output", () => {
+    const address = workflowViewAddressKey(ADDRESS);
+    const child = subagentGroupKey(SUBAGENT);
+    useUiStore.getState().toggleHiddenSubagent(address, child);
+    render([
+      entry([
+        {
+          type: CLI_EVENT_TYPES.TOOL_CALL,
+          data: {
+            id: "spawn",
+            subagentSpawn: { children: [{ agentId: "a" }] },
+          },
+        } as CliEvent,
+      ]),
+    ]);
+
+    expect(
+      useUiStore.getState().outputFilters[address].hiddenSubagentKeys
+    ).toContain(child);
+  });
+
   it("keeps the kind filter and empties per-address filters on a switch", () => {
     setHiddenKinds([HISTORY_EVENT_KINDS.BASH]);
     const address = workflowViewAddressKey(ADDRESS);
