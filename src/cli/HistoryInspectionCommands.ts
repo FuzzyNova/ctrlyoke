@@ -160,11 +160,11 @@ import type {
   IndexRebuildProgressCallback,
   PartialSearchResultsCallback,
 } from "../core/orchestration/HistorySearchIndexService";
+import { HistoryCandidateExtractor } from "../core/orchestration/HistoryCandidateExtractor";
 import {
-  HistoryCandidateExtractor,
   SCRIPT_EVENT_KIND_BY_SOURCE,
   historyEventKindForCliEventType,
-} from "../core/orchestration/HistoryCandidateExtractor";
+} from "../utils/HistoryEventKinds";
 import {
   historyPathMatches,
   normalizeHistoryPathFilter,

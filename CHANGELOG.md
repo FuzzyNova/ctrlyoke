@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- History search and `history show --kind` now include steer messages, questions and terminal output as distinct event kinds.
+
 - The harness picker has a **Refresh** button at the bottom of its list that checks every harness CLI again, so a harness you install while ctrlyoke is running appears without a restart. Before, the only way to check again was **Retry**, which shows only when the selected harness is unavailable, so installing Codex while Claude Code was selected left Codex marked unavailable.
 
 ### Changed

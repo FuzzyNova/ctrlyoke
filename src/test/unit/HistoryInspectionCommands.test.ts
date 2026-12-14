@@ -35,7 +35,7 @@ import {
 } from "../../types/DashboardConstants";
 import type { CliEvent, UniversalCliOutput } from "../../types/CliOutputTypes";
 import type { CliOutput, TokenStats } from "../../types/WebviewMessageTypes";
-import { SCRIPT_EVENT_KIND_BY_SOURCE } from "../../core/orchestration/HistoryCandidateExtractor";
+import { SCRIPT_EVENT_KIND_BY_SOURCE } from "../../utils/HistoryEventKinds";
 import type {
   RunRef,
   WorkflowKey,
@@ -4112,6 +4112,7 @@ suite("CLI history inspection command handlers", () => {
           isStreaming: false,
           structured: structuredEvents([
             { type: "text", data: { text: "SECRET RESPONSE" } },
+            { type: CLI_EVENT_TYPES.USER_STEER, data: { text: "steer only" } },
             {
               type: CLI_EVENT_TYPES.BASH_COMMAND,
               data: { command: "npm test" },
@@ -4147,6 +4148,16 @@ suite("CLI history inspection command handlers", () => {
     assert.deepStrictEqual(
       parsed.output.structured.events.map((event) => event.type),
       [CLI_EVENT_TYPES.BASH_COMMAND]
+    );
+
+    const [steerOnly] = await run({ kind: ["steer"] });
+    assert.deepStrictEqual(
+      (
+        JSON.parse(steerOnly) as {
+          output: { structured: { events: Array<{ type: string }> } };
+        }
+      ).output.structured.events.map((event) => event.type),
+      [CLI_EVENT_TYPES.USER_STEER]
     );
 
     const [summary] = await run({ kind: ["bash"], summary: true });

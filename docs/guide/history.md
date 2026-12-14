@@ -47,14 +47,14 @@ Click the filter button beside the search box to show the filter row. A number
 on the button counts the active filters, and the clear button at the end of the
 row resets them.
 
-| Filter                 | What it limits                                                                                                                                             |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Events**             | Event kinds, grouped as File (read, write, edit, delete), Execution (Bash, CLI command, tool, MCP tool, web search), Conversation, Script, and Run status. |
-| **Harnesses**          | The harness that ran the step.                                                                                                                             |
-| **Outcomes**           | The run's state, such as completed, stopped or error.                                                                                                      |
-| **File path contains** | Events that touched a file whose path contains this text.                                                                                                  |
-| **Only _workflow_**    | Just the workflow you are viewing. Shown only while a run is open.                                                                                         |
-| Date range             | **Any time**, **Last 7 days**, **Last 30 days**, **Last month** or a **Custom range**.                                                                     |
+| Filter                 | What it limits                                                                                                                                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Events**             | Event kinds, grouped as File (read, write, edit, delete), Execution (Bash, CLI command, terminal output, tool, MCP tool, web search), Conversation (including steer messages and questions), Script, and Run status. |
+| **Harnesses**          | The harness that ran the step.                                                                                                                                                                                       |
+| **Outcomes**           | The run's state, such as completed, stopped or error.                                                                                                                                                                |
+| **File path contains** | Events that touched a file whose path contains this text.                                                                                                                                                            |
+| **Only _workflow_**    | Just the workflow you are viewing. Shown only while a run is open.                                                                                                                                                   |
+| Date range             | **Any time**, **Last 7 days**, **Last 30 days**, **Last month** or a **Custom range**.                                                                                                                               |
 
 ### Deep search and regex
 
