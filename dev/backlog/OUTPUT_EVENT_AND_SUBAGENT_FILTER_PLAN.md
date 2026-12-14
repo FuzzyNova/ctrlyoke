@@ -543,7 +543,7 @@ Each item is one session and leaves `npm run typecheck`, `npm run lint` and
       expanded stub emits its rows with unchanged keys; the strip reappears on the first
       surviving row; a stub's key holds while its run grows; visible row keys unchanged across a
       filter toggle; a hidden child attempt keeps header, summary and label row.
-- [ ] 4. **Inline controls.** `FilteredRunRowView`, the subagent strip and its toggle, the
+- [x] 4. **Inline controls.** `FilteredRunRowView`, the subagent strip and its toggle, the
       spawn-card toggle (single and multi-child), the latest-output label toggle, sticky-copy
       rendering without buttons, and scroll anchoring to the new stub on an inline Hide. Tests:
       `OutputRow`, `SubagentSpawnOutput` and `ChildRunRowView`-area component tests for
@@ -639,18 +639,28 @@ spawned two parallel subagents, a script step, and a sub-workflow step.
     filter input and prunes subagent and child keys. `OutputSection` connects the stub and label
     toggles. `useOutputScrollTarget` re-anchors a filtered-out anchor to its stub.
 
+- **Round 3** (reviewed in pass 4, 2026-12-14). Implementation item 4 is complete.
+  - Inline subagent controls: `664dd47f1`. `SubagentStrip` (name, short handle, Hide /
+    **Show subagent**, fixed `SUBAGENT_LABEL_HEIGHT`) on a run's first row and on subagent and
+    single-group filter stubs; spawn-card `Hide output` / `Show output` with per-child toggles
+    and a `hidden` marker; `spawnGroupKeys` in `SubagentAttribution.ts` shared by ordinals,
+    the card and pruning; `StructuredEventRow.spawnGroups`; a Hide pins the clicked line through
+    the scroll-target path (`firstHiddenRowKeyOf` for Show from a stub); pruning keeps ancestor
+    and spawn-card groups.
+  - The drawer lane (item 5) did not build the drawer. It re-did the pruning fix (dropped in
+    favour of the one above) and made `WorkflowExecutor.test.ts`'s "pauses at the group join"
+    case wait on a promise instead of timers, which was kept. Merge: `2acb94b3a`.
+
 ### Next
 
-- **Round 3 (queued).** Two lanes:
-  1. Item 4, inline subagent controls: the subagent strip (on a run's first row and on a
-     single-group stub), the spawn-card toggle (single and multi-child), **Show subagent** on
-     subagent stubs, sticky copies without buttons, scroll anchoring on an inline Hide, and the
-     pruning fix for intermediate subagents (see Decisions).
-  2. Item 5: `useOutputFilterFacets`, `OutputFilterDrawer`, header button and badge, the
-     generalized pill.
-- **Round 4.** Item 6 (interactions, including the sticky preview skipping stubs), then item 7
-  (docs and changelog).
-- **Round 5.** Whole-spec review and the manual test script in the dev host.
+- **Round 4 (queued).** Item 5, sequential: (1) `useOutputFilterFacets`, the header Filter
+  button and badge, and the generalized pill; (2) `OutputFilterDrawer`, mounted from the header
+  button. Then the self-contained part of item 6: the sticky preview skipping stubs, minimap
+  dimming of filtered-out edits, and the find bar's "Filtered: matches may be hidden" hint.
+- **Round 5.** The rest of item 6 (history-search navigation expanding the narrowest hide,
+  `Copy All (filtered)` and its cache bypass, the export checkbox), then item 7 (docs and
+  changelog).
+- **Round 6.** Whole-spec review and the manual test script in the dev host.
 
 ### Decisions
 
@@ -685,4 +695,9 @@ spawned two parallel subagents, a script step, and a sub-workflow step.
 - **The stub renderer ships with row building.** `OutputRow`'s kind switch must render
   `FILTERED_RUN` as soon as the builder can emit it, and a kind filter can already be set from the
   Settings page. Item 4 still owns the subagent strip and the other inline toggles.
+- **The spawn card's header toggle reads `Hide output` / `Show output` for every spawn.** With
+  one child it toggles that child; with several it toggles all, and each child also gets its own
+  `Hide` / `Show` in the label list. The `hidden` marker shows only when every child is hidden.
+- **Drawer work goes to Claude Code.** The round 3 Codex lane for item 5 treated its prompt as a
+  "review and commit" task and built nothing, so round 4's drawer steps run on `claude-cli`.
 - No open questions for Nathan.
