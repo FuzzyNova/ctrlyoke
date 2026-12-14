@@ -672,12 +672,32 @@ spawned two parallel subagents, a script step, and a sub-workflow step.
     in two places; the drawer parses the handle string; going to a subagent whose card is not
     rendered does nothing.
 
+- **Round 5** (reviewed in pass 6, 2026-12-14). Two of its four steps delivered; items 6 and 7
+  are still open.
+  - Drawer and facet fixes: `5990d5bee`. Drawer mounted only on the Output tab; capture-phase
+    `Esc` with `preventDefault` (closes the drawer before focus mode, ignored inside dialogs and
+    the step editor; pass 6 also exempts the find bar); focus moves in and returns to the Filter
+    button; find bar sits beside a docked drawer or above a full-width one, with an
+    `aria-live` hint; facets count prompts, CLI commands, script rows, status lines and plain
+    responses, and compute only while the drawer is open; `childOutputKey` shared; subagent
+    facets carry `ordinal`/`stepLabel`; going to a hidden subagent un-hides its step or hidden
+    ancestors, then scrolls.
+  - Minimap overlap fix: `9fd449ec4` (a visible edit keeps its color when a filtered edit
+    shares its rail pixel). The step queued for history-search navigation produced only this.
+  - `decideOutputFilter` extracted from `applyOutputRowFilters`: `02d9fedb4`. The step queued
+    for filtered Copy All and export stopped there; neither copy nor export filters yet.
+  - Docs and changelog: `7a6ac8842`. "Filtering output" in `docs/guide/output.md`, the
+    sub-workflow Hide note, the **Added** entry, and a **Changed** entry for the pill (step
+    hiding shipped in `v0.12.1`). Copy, export and navigation behavior is not documented yet,
+    since it is not built.
+
 ### Next
 
-- **Round 5 (queued).** Sequential: (1) drawer and facet fixes from the round 4 review;
-  (2) history-search navigation expanding the narrowest hide; (3) `Copy All (filtered)` with its
-  cache bypass and the export **Apply output filters** checkbox; (4) item 7, docs and changelog.
-- **Round 6.** Whole-spec review against the code and the manual test script in the dev host.
+- **Round 6 (queued).** Sequential: (1) history-search navigation expanding the narrowest hide,
+  with collapsed stubs exposing the rows they hide, and go-to-subagent expanding a containing
+  stub; (2) `Copy All (filtered)` and the export **Apply output filters** checkbox on
+  `decideOutputFilter`; (3) docs and changelog for both.
+- **Round 7.** Whole-spec review against the code and the manual test script in the dev host.
 
 ### Decisions
 
@@ -731,4 +751,10 @@ spawned two parallel subagents, a script step, and a sub-workflow step.
   `openChildRunAddress` path), so "a hit in a hidden child tail un-hides that attempt's output"
   only applies if a hit can land on a parent-view tail row. Round 5 checks this and drops the
   case if it cannot happen.
+- **Collapsed stubs expose the rows they hide** (round 6). A collapsed `FILTERED_RUN` keeps
+  references to its hidden rows (as `hiddenDiffRows` does for diffs), so history-search
+  navigation and go-to-subagent can find the stub that holds a target and expand only it. Find
+  itself still searches rendered rows only.
+- **Round 5's two Codex steps did not build their features** (one fixed an unrelated minimap
+  case, one stopped after a refactor). Round 6 runs them on Claude Code.
 - No open questions for Nathan.
