@@ -171,6 +171,7 @@ describe("workspace language references panel", () => {
     store.setLanguageReferenceResults(ORIGIN, [], "Not available.");
     render(<WorkspaceLanguageReferencesPanel />);
     expect(screen.getByText("Not available.")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Search failed");
   });
 });
 
@@ -199,6 +200,16 @@ describe("workspace language references bar", () => {
   it("renders nothing without a search", () => {
     const { container } = render(<WorkspaceLanguageReferencesBar />);
     expect(container.firstChild).toBeNull();
+  });
+
+  it("says the search failed when it has an error", () => {
+    const store = useWorkspaceViewerStore.getState();
+    store.showLanguageReferences(ORIGIN);
+    store.setLanguageReferenceResults(ORIGIN, [], "Not available.");
+    render(<WorkspaceLanguageReferencesBar />);
+    expect(
+      screen.getByRole("button", { name: "Show references" }).textContent
+    ).toContain("Search failed");
   });
 
   it("names the search and reopens the panel", () => {

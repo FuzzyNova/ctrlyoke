@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import {
   useWorkspaceViewerStore,
   type LanguageReferenceResult,
+  type LanguageReferencesView,
   type LanguageReferenceSelection,
 } from "@store/workspaceViewerStore";
 import { useEditorStore } from "@store/editorStore";
@@ -138,10 +139,13 @@ function ReferenceRow({
   );
 }
 
+/** Status line for the panel header and the mobile bar. */
 function summarizeReferences(
-  results: LanguageReferenceResult[] | null,
+  view: LanguageReferencesView,
   fileCount: number
 ): string {
+  if (view.error) return "Search failed";
+  const { results } = view;
   if (!results) return "Searching…";
   return `${results.length} ${results.length === 1 ? "result" : "results"} in ${fileCount} ${fileCount === 1 ? "file" : "files"}`;
 }
@@ -190,7 +194,7 @@ export function WorkspaceLanguageReferencesBar() {
           <ReferencesTitle symbolName={symbolName} />
         </span>
         <span className="shrink-0 text-xs text-description-fg">
-          {view.error ? "Failed" : summarizeReferences(results, fileCount)}
+          {summarizeReferences(view, fileCount)}
         </span>
         <Icon name="chevron-left" />
       </button>
@@ -240,7 +244,7 @@ export function WorkspaceLanguageReferencesPanel() {
   const symbolName = results
     ? languageReferenceSymbolName(view.origin, results)
     : null;
-  const summary = summarizeReferences(results, groups.length);
+  const summary = summarizeReferences(view, groups.length);
 
   return (
     <section
