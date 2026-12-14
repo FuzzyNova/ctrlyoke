@@ -280,7 +280,10 @@ import {
   OutputHistoryManager,
   type DefinitionRevisionContext,
 } from "./orchestration/OutputHistoryManager";
-import { StatusMessageReporter } from "./orchestration/StatusMessageReporter";
+import {
+  getSignedStepIndex,
+  StatusMessageReporter,
+} from "./orchestration/StatusMessageReporter";
 import { SessionActivityRecorder } from "./orchestration/SessionActivityRecorder";
 import {
   isExternalOwnedLock,
@@ -6879,11 +6882,36 @@ export class WorkflowInstance
     );
   }
 
+  /**
+   * The step this execution runs first, mirroring the executor's choice: the
+   * pending queue step, or the final step when the queue is drained. Run-level
+   * worktree setup output is filed under it so the output pane shows it where
+   * the run started. Filing it under queue step 0 when the queue is empty put
+   * it in a step the final step queues later, which then sorted above the
+   * final step's own output.
+   */
+  private getFirstExecutionTarget(): OutputExecutionTarget {
+    if (
+      this.promptQueue.hasNext() ||
+      !this.promptQueue.getWorkflowFile().finalStep
+    ) {
+      return {
+        kind: FINAL_STEP_PHASES.QUEUE,
+        stepIndex: this.promptQueue.getState().currentIndex,
+      };
+    }
+    return {
+      kind: FINAL_STEP_PHASES.FINAL_STEP,
+      loopIndex: this.promptQueue.getFinalStepRuntime()?.loopCount ?? 0,
+    };
+  }
+
   private createWorktreeSetupRunner(
     historyFilePath: string
   ): WorktreeSetupRunner {
     return {
       run: async (args) => {
+        const target = this.getFirstExecutionTarget();
         const processRunner = this.integrationFactory.createScriptProcessRunner(
           args.executionRoot
         );
@@ -6916,8 +6944,8 @@ export class WorkflowInstance
               compareSource: COMPARE_SOURCES.EXIT_CODE,
             }),
             phase: EXECUTION_PHASES.WORKTREE_SETUP,
-            target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
-            signedStepIndex: 0,
+            target,
+            signedStepIndex: getSignedStepIndex(target),
             runIndex: 0,
             attemptIndex: args.attemptIndex,
             timestampMs: Date.now(),

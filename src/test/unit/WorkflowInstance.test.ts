@@ -6355,6 +6355,44 @@ suite("WorkflowInstance executeSeededRun", () => {
 });
 
 suite("WorkflowInstance run-metadata bookkeeping", () => {
+  test("worktree setup output is filed under the step the run starts with", async () => {
+    const instance = createSummaryTestInstance();
+    const firstTarget = () => (instance as any).getFirstExecutionTarget();
+
+    // An empty queue starts with the final step, so setup output must not
+    // land on queue step 0, which the final step may append later.
+    instance.promptQueue.loadPrompts({
+      steps: [],
+      finalStep: { prompt: "final" },
+    });
+    assert.deepStrictEqual(firstTarget(), {
+      kind: FINAL_STEP_PHASES.FINAL_STEP,
+      loopIndex: 0,
+    });
+    await instance.promptQueue.setFinalStepRuntime({
+      phase: FINAL_STEP_PHASES.QUEUE,
+      loopCount: 2,
+    });
+    assert.deepStrictEqual(firstTarget(), {
+      kind: FINAL_STEP_PHASES.FINAL_STEP,
+      loopIndex: 2,
+    });
+
+    instance.promptQueue.loadPrompts({
+      steps: [{ prompt: "one" }, { prompt: "two" }],
+      finalStep: { prompt: "final" },
+    });
+    assert.deepStrictEqual(firstTarget(), {
+      kind: FINAL_STEP_PHASES.QUEUE,
+      stepIndex: 0,
+    });
+    await instance.promptQueue.setStartPosition(1);
+    assert.deepStrictEqual(firstTarget(), {
+      kind: FINAL_STEP_PHASES.QUEUE,
+      stepIndex: 1,
+    });
+  });
+
   test("getNextWorktreeSetupAttemptIndex scans the timeline for the phase's max attempt index", async () => {
     const tempWorkspace = await fs.mkdtemp(
       path.join(os.tmpdir(), "cy-worktree-attempt-")
