@@ -1015,6 +1015,7 @@ export class DashboardSettingsSync {
       confirmRerunOperations: ConfigurationUtils.getRerunConfirmationMode(),
       hideGitIgnoredFiles: ConfigurationUtils.shouldHideGitIgnoredFiles(),
       wordWrap: ConfigurationUtils.shouldWrapCodeLines(),
+      outputHiddenEventKinds: ConfigurationUtils.getOutputHiddenEventKinds(),
       outputFontSize: ConfigurationUtils.getOutputFontSize(),
       editorFontSize: ConfigurationUtils.getEditorFontSize(),
       showCostEstimates: ConfigurationUtils.shouldShowCostEstimates(),

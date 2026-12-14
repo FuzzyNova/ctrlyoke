@@ -60,3 +60,27 @@ export function historyEventKindForCliEventType(
     ? HISTORY_EVENT_KIND_BY_CLI_EVENT_TYPE[type]
     : undefined;
 }
+
+const KNOWN_HISTORY_EVENT_KINDS: ReadonlySet<string> = new Set(
+  Object.values(HISTORY_EVENT_KINDS)
+);
+
+/**
+ * Narrow a stored list (a settings value, which may come from a newer or
+ * hand-edited file) to the kinds this build knows, without duplicates.
+ */
+export function normalizeHistoryEventKinds(
+  value: readonly unknown[] | null | undefined
+): HistoryEventKind[] {
+  const kinds: HistoryEventKind[] = [];
+  for (const item of value ?? []) {
+    if (
+      typeof item === "string" &&
+      KNOWN_HISTORY_EVENT_KINDS.has(item) &&
+      !kinds.includes(item as HistoryEventKind)
+    ) {
+      kinds.push(item as HistoryEventKind);
+    }
+  }
+  return kinds;
+}

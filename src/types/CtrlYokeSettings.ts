@@ -1,3 +1,4 @@
+import type { HistoryEventKind } from "./WorkflowTimelineTypes";
 import {
   AUTO_DETECT_HARNESS,
   BROWSER_NOTIFICATION_MODES,
@@ -378,6 +379,12 @@ export interface CtrlYokeGlobalSettings {
      * always wraps.
      */
     wordWrap: boolean;
+    /**
+     * Event types the Output pane hides in every run, edited from its Filter
+     * drawer. Stored as a hidden set so an empty list means unfiltered and a
+     * kind added later shows by default.
+     */
+    outputHiddenEventKinds: HistoryEventKind[];
     /** Output pane font size in pixels (`FONT_SIZE_LIMITS.output`). */
     outputFontSize: number;
     /**
@@ -712,6 +719,7 @@ export const CTRLYOKE_SETTINGS_DEFAULTS: CtrlYokeGlobalSettings = {
     confirmRerunOperations: RERUN_CONFIRMATION_MODES.EXCEPT_FAVORITES,
     hideGitIgnoredFiles: false,
     wordWrap: true,
+    outputHiddenEventKinds: [],
     outputFontSize: 13,
     editorFontSize: EDITOR_FONT_SIZE_VSCODE,
     atomicContextReferences: true,

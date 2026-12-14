@@ -1135,6 +1135,13 @@ Hide files and directories ignored by .gitignore in the workspace file explorer 
 
 Wrap long lines in code views: the workspace file editor, script and condition editors, and diffs. When off, long lines extend past the view and scroll horizontally. The prompt editor always wraps.
 
+### `ui.outputHiddenEventKinds` {#ui-outputhiddeneventkinds}
+
+- **Type:** array of `"steer" | "question" | "terminalOutput" | "prompt" | "response" | "thinking" | "bash" | "fileRead" | "fileWrite" | "fileEdit" | "fileDelete" | "tool" | "mcpTool" | "webSearch" | "compaction" | "cliCommand" | "status" | "script" | "preCondition" | "endCondition"`
+- **Default:** `[]`
+
+Event types the Output pane hides in every run. Hidden rows collapse into a one-line stub that you can open in place. Errors, approvals, and unanswered questions always stay visible. Edit this from the Output pane's Filter drawer.
+
 ### `ui.outputFontSize` {#ui-outputfontsize}
 
 - **Type:** `number`

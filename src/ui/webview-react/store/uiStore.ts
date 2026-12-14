@@ -737,6 +737,14 @@ interface UiState {
   outputScrollTargets: Record<string, OutputScrollTarget>; // transient per-workflow output scroll memory
   outputFilters: Record<string, OutputFilterEntry>;
   outputFilterVersion: number;
+  /**
+   * The kind filter the user just chose and the settings broadcast has not
+   * echoed back yet (`useOutputEventKindFilter`). Null means "read the setting".
+   * Never persisted.
+   */
+  outputHiddenKindsDraft: HistoryEventKind[] | null;
+  /** Last effective kind-filter key seen by `syncOutputEventKindsKey`; null before the first. */
+  outputEventKindsKey: string | null;
   pendingFindRequest: PendingOutputFindRequest | null;
   /**
    * Bumped by a user gesture that starts a blank workflow (see
@@ -1277,6 +1285,13 @@ interface UiActions {
   ) => void;
   toggleExpandedHiddenRun: (address: string, key: string) => void;
   clearOutputFilters: (address: string) => void;
+  setOutputHiddenKindsDraft: (kinds: HistoryEventKind[] | null) => void;
+  /**
+   * Record the kind filter now in effect. A change bumps `outputFilterVersion`
+   * so the output pane remeasures, whichever surface made the change. Safe to
+   * call from several mounted hooks: only the first sees the change.
+   */
+  syncOutputEventKindsKey: (key: string) => void;
   setPendingFindRequest: (request: PendingOutputFindRequest | null) => void;
   requestNewWorkflowNaming: () => void;
   setFocusModeOpen: (open: boolean) => void;
@@ -1708,6 +1723,8 @@ const initialState: UiState = {
   outputScrollTargets: {},
   outputFilters: {},
   outputFilterVersion: 0,
+  outputHiddenKindsDraft: null,
+  outputEventKindsKey: null,
   pendingFindRequest: null,
   newWorkflowNamingRequest: 0,
   focusModeOpen: false,
@@ -2144,6 +2161,25 @@ export const useUiStore = create<UiState & UiActions>()(
       // The kind-filter hook also clears its setting when calling this action.
       clearOutputFilters: (address) =>
         set((state) => withOutputFilter(state, address, EMPTY_OUTPUT_FILTER)),
+
+      setOutputHiddenKindsDraft: (kinds) =>
+        set((state) =>
+          state.outputHiddenKindsDraft === kinds
+            ? state
+            : { outputHiddenKindsDraft: kinds }
+        ),
+
+      syncOutputEventKindsKey: (key) =>
+        set((state) => {
+          if (state.outputEventKindsKey === key) return state;
+          return {
+            outputEventKindsKey: key,
+            // The first key is the starting point, not a change.
+            ...(state.outputEventKindsKey === null
+              ? {}
+              : { outputFilterVersion: state.outputFilterVersion + 1 }),
+          };
+        }),
 
       pruneHiddenOutputTargets: (
         workflowKey,

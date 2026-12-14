@@ -219,6 +219,15 @@ const STATIC_SETTINGS_CATALOG = {
     description:
       "Approximate number of wrapped lines shown for Bash and generic tool results before they collapse.",
   },
+  "ui.outputHiddenEventKinds": {
+    id: "ui.outputHiddenEventKinds",
+    path: "ui.outputHiddenEventKinds",
+    tab: GLOBAL_SETTINGS_TABS.GENERAL,
+    label: "Hidden output event types",
+    description:
+      "Event types the Output pane hides in every run. Hidden rows collapse into a one-line stub. Errors, approvals, and unanswered questions always stay visible.",
+    keywords: ["filter", "output", "hide", "responses only", "event kind"],
+  },
   "ui.outputVirtualizationRowThreshold": {
     id: "ui.outputVirtualizationRowThreshold",
     path: "ui.outputVirtualizationRowThreshold",

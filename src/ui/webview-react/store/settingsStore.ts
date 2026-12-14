@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { HistoryEventKind } from "@root/types/WorkflowTimelineTypes";
 import {
   HARNESS_IDS,
   HARNESS_STATUS_STRINGS,
@@ -177,6 +178,8 @@ export interface GlobalSettings {
   confirmRerunOperations: RerunConfirmationMode;
   hideGitIgnoredFiles: boolean;
   wordWrap: boolean;
+  /** Mirrored `ui.outputHiddenEventKinds`; read it through `useOutputEventKindFilter`. */
+  outputHiddenEventKinds: HistoryEventKind[];
   /** Mirrored `ui.outputFontSize`. */
   outputFontSize: number;
   /** Mirrored `ui.editorFontSize`. */
@@ -594,6 +597,7 @@ const initialGlobalSettings: GlobalSettings = {
   confirmRerunOperations: CTRLYOKE_SETTINGS_DEFAULTS.ui.confirmRerunOperations,
   hideGitIgnoredFiles: false,
   wordWrap: CTRLYOKE_SETTINGS_DEFAULTS.ui.wordWrap,
+  outputHiddenEventKinds: CTRLYOKE_SETTINGS_DEFAULTS.ui.outputHiddenEventKinds,
   outputFontSize: CTRLYOKE_SETTINGS_DEFAULTS.ui.outputFontSize,
   editorFontSize: CTRLYOKE_SETTINGS_DEFAULTS.ui.editorFontSize,
   isMultiRoot: false,

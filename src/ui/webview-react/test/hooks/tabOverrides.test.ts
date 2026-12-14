@@ -42,6 +42,7 @@ const globalSettings: GlobalSettings = {
   confirmRerunOperations: "exceptFavorites",
   hideGitIgnoredFiles: false,
   wordWrap: true,
+  outputHiddenEventKinds: [],
   outputFontSize: 13,
   editorFontSize: EDITOR_FONT_SIZE_VSCODE,
   isMultiRoot: false,
