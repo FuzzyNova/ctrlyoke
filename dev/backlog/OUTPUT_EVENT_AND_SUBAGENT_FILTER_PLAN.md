@@ -533,7 +533,7 @@ Each item is one session and leaves `npm run typecheck`, `npm run lint` and
       empty entry, not persisted, pruning of subagent and child keys. Hook tests: several ticks make
       one write, the write goes to the scope supplying the value, an unknown stored kind is
       ignored, `clearOutputFilters` writes `[]`. Settings schema tests stay green.
-- [ ] 3. **Row building.** `outputRowEventKind`, hide reasons, ancestor hiding and hidden roots,
+- [x] 3. **Row building.** `outputRowEventKind`, hide reasons, ancestor hiding and hidden roots,
       spawn-card exception, `FILTERED_RUN` stubs with boundaries, counts and expansion,
       `showLabel` over emitted rows, child-output hiding, content-row counts, height estimate,
       bucket, find and framing entries. Tests in `test/utils/outputRows.test.ts`: responses-only
@@ -624,24 +624,33 @@ spawned two parallel subagents, a script step, and a sub-workflow step.
     formatted. `settingsSearchIndex.test.tsx` got a 240 s timeout: it is about 13 s alone and
     took 111 s under the full suite.
 
+- **Round 2** (reviewed in pass 3, 2026-12-14). Implementation item 3 is complete.
+  - Row building: `753d8dc57`. `outputRowEventKind` and `indexToolCallKinds`
+    (`utils/outputRowEventKind.ts`, exhaustive over row kinds), and `applyOutputRowFilters` in
+    `outputRows.ts`. Filtering is a post-pass over the built rows, so visible rows are the same
+    objects and keys as an unfiltered build. `FILTERED_RUN` stubs (`FILTERED_RUN_ROW_HEIGHT` 28 px,
+    `OUTPUT_FILTERED_RUN_REASONS`), `showLabel` settled over rendered rows, ordinals on row
+    metadata, `contentRowCount`/`visibleContentRowCount`, script rows carrying `scriptSource`, and
+    a minimal `FilteredRunRowView`.
+  - Child-output hiding and the ordinal fix: `e08fc28ba`. `hiddenChildOutputKeys`,
+    `presentChildOutputKeys`, and the latest-output label row's `hidden` state and Hide/Show
+    button (`onToggleChildOutput`). Item 4's latest-output toggle is therefore done.
+  - Wiring: `bdf974a3a`. `useOutputRowsModel` mounts `useOutputEventKindFilter`, passes every
+    filter input and prunes subagent and child keys. `OutputSection` connects the stub and label
+    toggles. `useOutputScrollTarget` re-anchors a filtered-out anchor to its stub.
+
 ### Next
 
-- **Round 2 (queued).** Implementation item 3 plus the stub's own view, in three sequential steps,
-  because all three touch `outputRows.ts` or its caller:
-  1. Row building: `outputRowEventKind`, hide reasons, `FILTERED_RUN` stubs, `showLabel` over
-     emitted rows, counts, height, bucket, find and framing entries, a minimal stub renderer in
-     `OutputRow`, and the subagent ordinal on row metadata.
-  2. Child-output hiding (`appendChildRunRows` / `buildChildOutputRows`), and the ordinal fix for
-     a spawn with no `children` (see Decisions).
-  3. Wiring: `useOutputRowsModel` passes the kind setting, scope, subagent, child and expanded keys.
-     It also passes present subagent and child keys for pruning. The stub's Show/Hide toggles
-     expansion, and `outputFilterVersion` remounts rows.
-- **Round 3.** Implementation item 4 (subagent strip, spawn-card toggle, latest-output label
-  toggle, sticky copies, scroll anchoring on inline Hide). Then item 5 (`useOutputFilterFacets`,
-  `OutputFilterDrawer`, header button, badge, generalized pill). They are lanes if their files
-  stay disjoint.
-- **Round 4.** Item 6 (interactions), then item 7 (docs and changelog), then a whole-spec review
-  and the manual test script in the dev host.
+- **Round 3 (queued).** Two lanes:
+  1. Item 4, inline subagent controls: the subagent strip (on a run's first row and on a
+     single-group stub), the spawn-card toggle (single and multi-child), **Show subagent** on
+     subagent stubs, sticky copies without buttons, scroll anchoring on an inline Hide, and the
+     pruning fix for intermediate subagents (see Decisions).
+  2. Item 5: `useOutputFilterFacets`, `OutputFilterDrawer`, header button and badge, the
+     generalized pill.
+- **Round 4.** Item 6 (interactions, including the sticky preview skipping stubs), then item 7
+  (docs and changelog).
+- **Round 5.** Whole-spec review and the manual test script in the dev host.
 
 ### Decisions
 
@@ -651,12 +660,26 @@ spawned two parallel subagents, a script step, and a sub-workflow step.
   kinds landed with the taxonomy lane, because they are user-visible in the CLI at once.
 - A test asserts that the setting's enum equals the `HISTORY_EVENT_KINDS` values.
 - `CliTerminalFormatter` needed no change: `CliEventStream` builds the subagent prefix.
-- **Ordinal gap (to fix in round 2).** `assignSubagentOrdinals` gives a spawn with no `children`
-  the group `[id, null]`. A harness can attribute that spawn's rows with an `agentId` (Claude's
-  workflow journal, `agentId: "<runId>:journal"`), which makes a second group `[id, agentId]`.
-  The second loop then numbers it again, so one subagent takes two ordinals and the count has a
-  gap. Fix: give a spawn with no listed children the ordinal of its first attributed group, and
-  number `[id, null]` only when no attributed group appears.
+- **Ordinal gap (fixed in `e08fc28ba`).** A spawn with no listed `children` whose rows carry an
+  `agentId` (Claude's workflow journal) took two ordinals. It now gives its ordinal to its first
+  attributed group, and numbers `[id, null]` only when no attributed group appears.
+- **A single-group filter stub carries the subagent strip.** The row builder treats a collapsed
+  stub whose rows all share one subagent as a row of that group, so the next surviving row of the
+  same subagent shows no strip. That is correct only if the stub itself shows the strip (name,
+  handle, Hide toggle), as Decision 5 says. Round 2's minimal view does not yet, so round 3's
+  strip work must render it on such stubs too.
+- **Spawn cards split stubs under a scope.** Spawn cards ignore scope, so under **Main agent** a
+  nested spawn card inside a child stays and splits that child's stub in two. Kept as specified.
+- **Footer counts cover built rows only.** A hidden step's rows are never built, so
+  `contentRowCount` leaves them out. The drawer footer reads `Showing N of M events`, from the row
+  builder's counts, and adds `· K steps hidden` when steps are hidden, rather than mixing in
+  message-based facet totals.
+- **Pruning of intermediate subagents.** `useOutputRowsModel` collects present subagent keys
+  from event attributions, so a subagent that emits nothing itself and only spawns children is
+  treated as absent, and a hide on it is pruned. Round 3 adds every ancestor of each attribution
+  (through the spawn index) to the present set.
+- **`useOutputEventKindFilter` is mounted in `useOutputRowsModel`.** The drawer mounts it again
+  for its writes; the hook's shared optimistic copy in uiStore keeps the two in step.
 - **Row building runs in three sequential steps, not lanes.** `outputRows.ts` is 3,900 lines and
   every item-3 change lands inside `buildOutputRows`.
 - **The stub renderer ships with row building.** `OutputRow`'s kind switch must render
