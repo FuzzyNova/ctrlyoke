@@ -98,13 +98,13 @@ function ReferenceRow({
     >
       <button
         type="button"
-        className="flex min-w-0 flex-1 items-baseline gap-2 py-0.5 pl-7 text-left"
+        className="flex min-w-0 flex-1 items-baseline gap-2 py-0.5 pl-7 text-left pointer-coarse:min-h-(--cy-touch-target) pointer-coarse:items-center"
         title={label}
         aria-label={label}
         aria-current={selected ? "location" : undefined}
         onClick={() => onSelect({ path: reference.path, line: reference.line })}
       >
-        <span className="w-8 shrink-0 text-right text-xs tabular-nums text-description-fg">
+        <span className="w-8 shrink-0 text-right text-xs tabular-nums text-description-fg pointer-coarse:w-10">
           {reference.line}
         </span>
         <span className="min-w-0 flex-1 truncate font-mono text-xs whitespace-pre">
@@ -123,12 +123,16 @@ function ReferenceRow({
       </button>
       <button
         type="button"
-        className="shrink-0 rounded-sm p-0.5 text-description-fg opacity-0 group-hover:opacity-100 hover:bg-toolbar-hover-bg hover:text-foreground focus-visible:opacity-100 max-sm:opacity-100"
+        className="flex shrink-0 items-center justify-center rounded-sm p-0.5 text-description-fg opacity-0 group-hover:opacity-100 hover:bg-toolbar-hover-bg hover:text-foreground focus-visible:opacity-100 max-sm:opacity-100 pointer-coarse:size-(--cy-touch-target) pointer-coarse:opacity-100"
         title="Add reference to ctrlyoke"
         aria-label={`Add ${label} to ctrlyoke`}
         onClick={() => addReferenceToPrompt(reference)}
       >
-        <Icon name="add" />
+        {/* Same size as the viewer's toolbar icons on touch. */}
+        <Icon
+          name="add"
+          className="pointer-coarse:text-(length:--cy-toolbar-icon)!"
+        />
       </button>
     </li>
   );
@@ -302,7 +306,7 @@ export function WorkspaceLanguageReferencesPanel() {
             return (
               <section key={group.path} aria-label={group.path}>
                 <h3
-                  className="cy-no-select flex items-center gap-1.5 px-3 pt-1.5 pb-0.5 text-sm"
+                  className="cy-no-select flex items-center gap-1.5 px-3 pt-1.5 pb-0.5 text-sm pointer-coarse:pt-3 pointer-coarse:pb-1"
                   title={group.path}
                 >
                   <Icon name="file" className="shrink-0 text-description-fg" />

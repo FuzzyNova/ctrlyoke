@@ -144,6 +144,20 @@ describe("workspace language references panel", () => {
     ]);
   });
 
+  it("sizes its rows and add buttons for touch", () => {
+    showResults();
+    render(<WorkspaceLanguageReferencesPanel />);
+
+    const row = screen.getByRole("button", { name: "src/App.tsx, line 9" });
+    expect(row.className).toContain("pointer-coarse:min-h-(--cy-touch-target)");
+    const add = screen.getByRole("button", {
+      name: "Add src/App.tsx, line 9 to ctrlyoke",
+    });
+    // Hover-only on desktop; always visible and finger-sized on touch.
+    expect(add.className).toContain("pointer-coarse:opacity-100");
+    expect(add.className).toContain("pointer-coarse:size-(--cy-touch-target)");
+  });
+
   it("clears the references view", () => {
     showResults();
     render(<WorkspaceLanguageReferencesPanel />);
