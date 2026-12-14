@@ -909,6 +909,13 @@ appears in the child.
   an error, or failed, the error is shown together with the entry just before
   it, so you can see what the child was doing when it failed.
 
+**Hide** beside the **Live output** or **Latest output** label hides that
+output for the attempt and keeps its header, summary and the label. The label
+then reads **· hidden**, and **Show** brings the output back. The same choice is
+a checkbox under **Sub-workflows** in the output pane's
+[filter drawer](/guide/output#filtering-output). It applies to the run you are
+viewing and is forgotten when you switch runs.
+
 A diff in it follows the output pane's collapse setting, and a script's output
 shows its last 30 lines with **show full output**. The parent keeps only the
 end of a very long script output; when it has cut some, a line above the
