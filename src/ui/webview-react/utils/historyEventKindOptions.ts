@@ -24,111 +24,98 @@ export const EVENT_KIND_LABELS: Record<HistoryEventKind, string> = {
   [HISTORY_EVENT_KINDS.END_CONDITION]: "End-condition",
 };
 
-export const EVENT_KIND_BADGES: Record<HistoryEventKind, string> = {
-  [HISTORY_EVENT_KINDS.STEER]: "bg-(--status-success)/20 text-foreground",
-  [HISTORY_EVENT_KINDS.QUESTION]: "bg-btn-bg/20 text-btn-fg",
-  [HISTORY_EVENT_KINDS.TERMINAL_OUTPUT]:
-    "bg-(--status-warning)/20 text-foreground",
-  [HISTORY_EVENT_KINDS.PROMPT]: "bg-(--status-success)/20 text-foreground",
-  [HISTORY_EVENT_KINDS.RESPONSE]: "bg-btn-bg/20 text-btn-fg",
-  [HISTORY_EVENT_KINDS.THINKING]: "bg-btn-bg/15 text-description-fg",
-  [HISTORY_EVENT_KINDS.BASH]: "bg-(--status-warning)/20 text-foreground",
-  [HISTORY_EVENT_KINDS.FILE_READ]: "bg-(--status-info)/15 text-description-fg",
-  [HISTORY_EVENT_KINDS.FILE_WRITE]: "bg-(--status-info)/20 text-foreground",
-  [HISTORY_EVENT_KINDS.FILE_EDIT]: "bg-(--status-error)/15 text-foreground",
-  [HISTORY_EVENT_KINDS.FILE_DELETE]: "bg-(--status-error)/20 text-foreground",
-  [HISTORY_EVENT_KINDS.TOOL]: "bg-(--status-warning)/15 text-foreground",
-  [HISTORY_EVENT_KINDS.MCP_TOOL]: "bg-(--status-warning)/20 text-foreground",
-  [HISTORY_EVENT_KINDS.WEB_SEARCH]: "bg-(--status-info)/20 text-foreground",
-  [HISTORY_EVENT_KINDS.COMPACTION]: "bg-btn-bg/15 text-description-fg",
-  [HISTORY_EVENT_KINDS.CLI_COMMAND]: "bg-(--status-warning)/15 text-foreground",
-  [HISTORY_EVENT_KINDS.STATUS]: "bg-(--status-info)/15 text-description-fg",
-  [HISTORY_EVENT_KINDS.SCRIPT]: "bg-btn-bg/20 text-btn-fg",
-  [HISTORY_EVENT_KINDS.PRE_CONDITION]:
-    "bg-(--status-success)/15 text-foreground",
-  [HISTORY_EVENT_KINDS.END_CONDITION]:
-    "bg-(--status-success)/20 text-foreground",
+/** The groups event kinds are listed under, in display order. */
+export const EVENT_KIND_GROUPS = {
+  FILE: "File",
+  EXECUTION: "Execution",
+  CONVERSATION: "Conversation",
+  SCRIPT: "Script",
+  RUN: "Run",
+} as const;
+export type EventKindGroup =
+  (typeof EVENT_KIND_GROUPS)[keyof typeof EVENT_KIND_GROUPS];
+
+/**
+ * One color per group, so a badge's color says which group its kind is in.
+ * The hues are VS Code's `charts.*` colors, which every theme (high contrast
+ * included) defines for categorical data and which carry no success or error
+ * meaning; `charts.red` is left out so no kind reads as a failure. Run is
+ * information about the run rather than content, so it gets the neutral badge
+ * color. Text is always `foreground`, which stays readable on a light tint in
+ * light and dark themes alike.
+ */
+export const EVENT_KIND_GROUP_BADGES: Record<EventKindGroup, string> = {
+  [EVENT_KIND_GROUPS.FILE]: "bg-charts-blue/20 text-foreground",
+  [EVENT_KIND_GROUPS.EXECUTION]: "bg-charts-orange/20 text-foreground",
+  [EVENT_KIND_GROUPS.CONVERSATION]: "bg-charts-green/20 text-foreground",
+  [EVENT_KIND_GROUPS.SCRIPT]: "bg-charts-purple/20 text-foreground",
+  [EVENT_KIND_GROUPS.RUN]: "bg-badge-bg/40 text-foreground",
 };
 
-export const EVENT_KIND_OPTIONS: Array<{
+/** Every kind under its group, in the order the pickers list them. */
+const EVENT_KINDS_BY_GROUP: ReadonlyArray<
+  readonly [EventKindGroup, readonly HistoryEventKind[]]
+> = [
+  [
+    EVENT_KIND_GROUPS.FILE,
+    [
+      HISTORY_EVENT_KINDS.FILE_READ,
+      HISTORY_EVENT_KINDS.FILE_WRITE,
+      HISTORY_EVENT_KINDS.FILE_EDIT,
+      HISTORY_EVENT_KINDS.FILE_DELETE,
+    ],
+  ],
+  [
+    EVENT_KIND_GROUPS.EXECUTION,
+    [
+      HISTORY_EVENT_KINDS.TERMINAL_OUTPUT,
+      HISTORY_EVENT_KINDS.BASH,
+      HISTORY_EVENT_KINDS.CLI_COMMAND,
+      HISTORY_EVENT_KINDS.TOOL,
+      HISTORY_EVENT_KINDS.MCP_TOOL,
+      HISTORY_EVENT_KINDS.WEB_SEARCH,
+    ],
+  ],
+  [
+    EVENT_KIND_GROUPS.CONVERSATION,
+    [
+      HISTORY_EVENT_KINDS.STEER,
+      HISTORY_EVENT_KINDS.QUESTION,
+      HISTORY_EVENT_KINDS.PROMPT,
+      HISTORY_EVENT_KINDS.RESPONSE,
+      HISTORY_EVENT_KINDS.THINKING,
+      HISTORY_EVENT_KINDS.COMPACTION,
+    ],
+  ],
+  [
+    EVENT_KIND_GROUPS.SCRIPT,
+    [
+      HISTORY_EVENT_KINDS.SCRIPT,
+      HISTORY_EVENT_KINDS.PRE_CONDITION,
+      HISTORY_EVENT_KINDS.END_CONDITION,
+    ],
+  ],
+  [EVENT_KIND_GROUPS.RUN, [HISTORY_EVENT_KINDS.STATUS]],
+];
+
+export interface EventKindOption {
   value: HistoryEventKind;
   label: string;
-  group: string;
-}> = [
-  { value: HISTORY_EVENT_KINDS.FILE_READ, label: "File Read", group: "File" },
-  {
-    value: HISTORY_EVENT_KINDS.FILE_WRITE,
-    label: "File Write",
-    group: "File",
-  },
-  { value: HISTORY_EVENT_KINDS.FILE_EDIT, label: "File Edit", group: "File" },
-  {
-    value: HISTORY_EVENT_KINDS.FILE_DELETE,
-    label: "File Delete",
-    group: "File",
-  },
-  {
-    value: HISTORY_EVENT_KINDS.TERMINAL_OUTPUT,
-    label: "Terminal Output",
-    group: "Execution",
-  },
-  { value: HISTORY_EVENT_KINDS.BASH, label: "Bash", group: "Execution" },
-  {
-    value: HISTORY_EVENT_KINDS.CLI_COMMAND,
-    label: "CLI Command",
-    group: "Execution",
-  },
-  { value: HISTORY_EVENT_KINDS.TOOL, label: "Tool", group: "Execution" },
-  {
-    value: HISTORY_EVENT_KINDS.MCP_TOOL,
-    label: "MCP Tool",
-    group: "Execution",
-  },
-  {
-    value: HISTORY_EVENT_KINDS.WEB_SEARCH,
-    label: "Web Search",
-    group: "Execution",
-  },
-  {
-    value: HISTORY_EVENT_KINDS.STEER,
-    label: "Steer Message",
-    group: "Conversation",
-  },
-  {
-    value: HISTORY_EVENT_KINDS.QUESTION,
-    label: "Question",
-    group: "Conversation",
-  },
-  {
-    value: HISTORY_EVENT_KINDS.PROMPT,
-    label: "Prompt",
-    group: "Conversation",
-  },
-  {
-    value: HISTORY_EVENT_KINDS.RESPONSE,
-    label: "Response",
-    group: "Conversation",
-  },
-  {
-    value: HISTORY_EVENT_KINDS.THINKING,
-    label: "Thinking",
-    group: "Conversation",
-  },
-  {
-    value: HISTORY_EVENT_KINDS.COMPACTION,
-    label: "Compaction",
-    group: "Conversation",
-  },
-  { value: HISTORY_EVENT_KINDS.SCRIPT, label: "Script", group: "Script" },
-  {
-    value: HISTORY_EVENT_KINDS.PRE_CONDITION,
-    label: "Pre-condition",
-    group: "Script",
-  },
-  {
-    value: HISTORY_EVENT_KINDS.END_CONDITION,
-    label: "End-condition",
-    group: "Script",
-  },
-  { value: HISTORY_EVENT_KINDS.STATUS, label: "Status", group: "Run" },
-];
+  group: EventKindGroup;
+  /** The kind's badge classes, from its group. */
+  badgeClassName: string;
+}
+
+export const EVENT_KIND_OPTIONS: EventKindOption[] =
+  EVENT_KINDS_BY_GROUP.flatMap(([group, kinds]) =>
+    kinds.map((value) => ({
+      value,
+      label: EVENT_KIND_LABELS[value],
+      group,
+      badgeClassName: EVENT_KIND_GROUP_BADGES[group],
+    }))
+  );
+
+export const EVENT_KIND_BADGES = Object.fromEntries(
+  EVENT_KIND_OPTIONS.map((option) => [option.value, option.badgeClassName])
+) as Record<HistoryEventKind, string>;

@@ -21,10 +21,7 @@ import {
   subagentAncestorKeys,
   type OutputFilterFacets,
 } from "@utils/outputFilterFacets";
-import {
-  EVENT_KIND_BADGES,
-  EVENT_KIND_OPTIONS,
-} from "@utils/historyEventKindOptions";
+import { EVENT_KIND_OPTIONS } from "@utils/historyEventKindOptions";
 import { ExitButton } from "@components/shared";
 import { Icon } from "../shared/Icon";
 
@@ -378,7 +375,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                       />
                       <label
                         htmlFor={id}
-                        className={`min-w-0 flex-1 truncate rounded-full px-2 py-0.5 text-xxs font-medium ${EVENT_KIND_BADGES[option.value]}`}
+                        className={`min-w-0 flex-1 truncate rounded-full px-2 py-0.5 text-xxs font-medium ${option.badgeClassName}`}
                       >
                         {option.label}
                       </label>

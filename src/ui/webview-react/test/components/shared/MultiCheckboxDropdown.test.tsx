@@ -228,4 +228,25 @@ describe("MultiCheckboxDropdown", () => {
     expect(onDocumentKeyDown).not.toHaveBeenCalled();
     document.removeEventListener("keydown", onDocumentKeyDown);
   });
+
+  it("draws a label as a badge when its option has badge classes", () => {
+    render(
+      <MultiCheckboxDropdown
+        id="events"
+        selectedValues={[]}
+        onChange={vi.fn()}
+        options={[
+          { value: "read", label: "Read", badgeClassName: "bg-charts-blue/20" },
+          { value: "lint", label: "Lint" },
+        ]}
+      />
+    );
+    fireEvent.click(screen.getByRole("button"));
+
+    expect(screen.getByText("Read")).toHaveClass(
+      "rounded-full",
+      "bg-charts-blue/20"
+    );
+    expect(screen.getByText("Lint")).not.toHaveClass("rounded-full");
+  });
 });

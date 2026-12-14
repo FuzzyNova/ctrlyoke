@@ -27,6 +27,8 @@ interface MultiCheckboxDropdownOption {
   /** Extra tooltip-only text, shown after the description. */
   tooltipDetail?: string;
   group?: string;
+  /** Classes that draw the label as a colored badge (event kinds). */
+  badgeClassName?: string;
 }
 
 export interface MultiCheckboxDropdownProps extends HideableProps {
@@ -211,7 +213,15 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
             tabIndex={-1}
           />
           <span className="flex flex-col min-w-0">
-            <span className="font-medium truncate">{option.label}</span>
+            <span
+              className={
+                option.badgeClassName
+                  ? `self-start max-w-full truncate rounded-full px-2 font-medium ${option.badgeClassName}`
+                  : "font-medium truncate"
+              }
+            >
+              {option.label}
+            </span>
             {option.description && (
               <span className="text-xxs text-description-fg truncate">
                 {option.description}
