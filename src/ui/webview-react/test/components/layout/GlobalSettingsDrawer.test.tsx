@@ -469,7 +469,7 @@ describe("GlobalSettingsDrawer", () => {
 
     fireEvent.change(input, { target: { value: "license activation" } });
     expect(
-      screen.getByRole("button", { name: "License, 1 matches" })
+      screen.getByRole("button", { name: "License, 2 matches" })
     ).toHaveClass("bg-list-active-bg");
   });
 

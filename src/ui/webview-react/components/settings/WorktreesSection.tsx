@@ -27,6 +27,7 @@ import {
   scmGraphBranchColorClass,
 } from "@utils/scmStatus";
 import { WorktreeGitStatus } from "./WorktreeGitStatus";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 import { slugifyWorktreeName } from "@root/utils/WorktreeNameUtils";
 import {
   isPullRequestWorktree,
@@ -549,7 +550,7 @@ export function WorktreesSection({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" {...settingsSearchSection("worktrees.manage")}>
       <p className="text-xs text-description-fg">
         Worktree directories are shared machine configuration. The resolver
         tries a configured root first, then the repository sibling, then the
@@ -582,13 +583,17 @@ export function WorktreesSection({
       <div className="border-t border-panel-border pt-4">
         <div className="flex items-center gap-1.5 mb-1">
           <span className="text-xs text-description-fg">Effective root</span>
-          <span className="text-xxs text-description-fg">
+          <span
+            className="text-xxs text-description-fg"
+            data-settings-search-ignore
+          >
             ({effectiveTier})
           </span>
         </div>
         <div
           id="worktrees-effective-root"
           role="status"
+          data-settings-search-ignore
           className="w-full rounded-sm border border-input-border bg-input-bg px-2 py-1 text-sm text-description-fg font-mono break-all"
         >
           {effectiveRoot}

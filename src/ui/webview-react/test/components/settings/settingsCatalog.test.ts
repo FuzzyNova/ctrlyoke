@@ -49,10 +49,15 @@ function sourceSettingKeys(): SourceSettingKey[] {
     const visit = (node: ts.Node): void => {
       if (
         (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
-        ["SettingInputRow", "SettingToggleRow"].includes(
+        ["SettingInputRow", "SettingToggleRow", "NumberField"].includes(
           node.tagName.getText(sourceFile)
         )
       ) {
+        // A NumberField is a SettingInputRow around a number input.
+        const kind: SourceSettingKey["kind"] =
+          node.tagName.getText(sourceFile) === "SettingToggleRow"
+            ? "SettingToggleRow"
+            : "SettingInputRow";
         const attributes = node.attributes.properties.filter(ts.isJsxAttribute);
         const names = attributes.map((attribute) =>
           attribute.name.getText(sourceFile)
@@ -71,7 +76,7 @@ function sourceSettingKeys(): SourceSettingKey[] {
           found.push({
             file,
             key: initializer.text,
-            kind: node.tagName.getText(sourceFile) as SourceSettingKey["kind"],
+            kind,
           });
         } else if (
           ts.isJsxExpression(initializer) &&
@@ -82,7 +87,7 @@ function sourceSettingKeys(): SourceSettingKey[] {
           found.push({
             file,
             key: template.getText(sourceFile),
-            kind: node.tagName.getText(sourceFile) as SourceSettingKey["kind"],
+            kind,
             templatePrefix: template.head.text,
           });
         } else if (
@@ -103,7 +108,7 @@ function sourceSettingKeys(): SourceSettingKey[] {
           found.push({
             file,
             key,
-            kind: node.tagName.getText(sourceFile) as SourceSettingKey["kind"],
+            kind,
           });
         } else {
           throw new Error(`${file}: settingKey must be a string or template`);

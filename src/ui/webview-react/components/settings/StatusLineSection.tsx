@@ -11,6 +11,7 @@ import { SettingToggleRow } from "@components/shared/SettingToggleRow";
 import { sendMessage } from "@messaging/sendMessage";
 import { StatusLineFormatEditor } from "./stats/StatusLineFormatEditor";
 import { StatusLineTrackingControls } from "./stats/StatusLineTrackingControls";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 
 const STATUS_LINE_HARNESSES = Object.values(STATUS_LINE_HARNESS_IDS);
 
@@ -39,6 +40,7 @@ export function StatusLineSection({ settings }: Props) {
     <section
       className="space-y-3"
       aria-labelledby="statusline-tracking-heading"
+      {...settingsSearchSection("statusline.tracking")}
     >
       <div>
         <h3

@@ -55,6 +55,15 @@ import { isFindShortcut } from "@utils/findShortcut";
 import { isDrawerSlideTransitionEnd } from "@utils/drawerTransition";
 import { SETTINGS_CATALOG_ENTRIES } from "../settings/settingsCatalog";
 import {
+  SETTINGS_SEARCH_ANCHOR_SELECTOR,
+  SETTINGS_SEARCH_ID_ATTRIBUTE,
+  SETTINGS_SEARCH_SECTION_PREFIX,
+} from "../settings/settingsSearchAnchors";
+import {
+  settingsSearchRanges,
+  useSettingsSearchHighlights,
+} from "@hooks/useSettingsSearchHighlights";
+import {
   buildScopeSettingsView,
   findWithheldWorkspaceSetting,
 } from "../settings/settingsLayerView";
@@ -78,17 +87,19 @@ const SETTINGS_SCROLL_MARGIN_PX = 8;
  *
  * `start` puts the target at the top of the pane; `nearest` scrolls only as
  * far as needed to show it, preferring its top when it is taller than the
- * pane.
+ * pane. `focusRect`, when given, is the part of `target` to show instead (the
+ * first highlighted word of a long section).
  */
 function scrollWithinSettingsContent(
   target: HTMLElement,
-  align: "start" | "nearest"
+  align: "start" | "nearest",
+  focusRect?: DOMRect
 ): void {
   const scroller = target.closest<HTMLElement>(
     "[data-settings-content-scroll]"
   );
   if (!scroller) return;
-  const targetRect = target.getBoundingClientRect();
+  const targetRect = focusRect ?? target.getBoundingClientRect();
   const paneRect = scroller.getBoundingClientRect();
   const toTop = targetRect.top - paneRect.top - SETTINGS_SCROLL_MARGIN_PX;
   if (align === "start" || targetRect.top < paneRect.top) {
@@ -188,6 +199,12 @@ export function GlobalSettingsDrawer() {
     onPageChange: setActivePage,
   });
   const { close: closeSearch } = settingsSearch;
+  useSettingsSearchHighlights(drawerElementRef, {
+    enabled: globalSettingsOpen && settingsSearch.isOpen,
+    tokens: settingsSearch.result.tokens,
+    matchIds: settingsSearch.result.matchIds,
+    activeMatchId: settingsSearch.activeMatchId,
+  });
   const { isOpen: searchIsOpen, open: openSearch } = settingsSearch;
   const hasSearchQuery = settingsSearch.query.trim().length > 0;
   const hasNoSearchMatches =
@@ -306,8 +323,10 @@ export function GlobalSettingsDrawer() {
       if (!activeMatchId) return;
       const findById = (id: string): HTMLElement | undefined =>
         Array.from(
-          root.querySelectorAll<HTMLElement>("[data-settings-search-id]")
-        ).find((element) => element.dataset.settingsSearchId === id);
+          root.querySelectorAll<HTMLElement>(SETTINGS_SEARCH_ANCHOR_SELECTOR)
+        ).find(
+          (element) => element.getAttribute(SETTINGS_SEARCH_ID_ATTRIBUTE) === id
+        );
       const entry = SETTINGS_CATALOG_ENTRIES.find(
         (candidate) => candidate.id === activeMatchId
       );
@@ -315,7 +334,19 @@ export function GlobalSettingsDrawer() {
         findById(activeMatchId) ??
         (entry?.revealedBy ? findById(entry.revealedBy) : undefined);
       if (target) {
-        scrollWithinSettingsContent(target, "nearest");
+        // A section can be taller than the pane: show the word that
+        // matched rather than the section's heading.
+        const [firstWord] = activeMatchId.startsWith(
+          SETTINGS_SEARCH_SECTION_PREFIX
+        )
+          ? settingsSearchRanges(target, settingsSearch.result.tokens)
+          : [];
+        const wordRect = firstWord?.getBoundingClientRect();
+        scrollWithinSettingsContent(
+          target,
+          "nearest",
+          wordRect && wordRect.height > 0 ? wordRect : undefined
+        );
         return;
       }
       const contentScroller = root.querySelector<HTMLElement>(
@@ -326,6 +357,7 @@ export function GlobalSettingsDrawer() {
     return () => window.cancelAnimationFrame(frame);
   }, [
     settingsSearch.activeMatchId,
+    settingsSearch.result.tokens,
     effectiveActiveTab,
     activePage,
     fullSettings,
@@ -348,10 +380,12 @@ export function GlobalSettingsDrawer() {
     const frame = window.requestAnimationFrame(() => {
       const target = Array.from(
         drawerElementRef.current?.querySelectorAll<HTMLElement>(
-          "[data-settings-search-id]"
+          SETTINGS_SEARCH_ANCHOR_SELECTOR
         ) ?? []
       ).find(
-        (element) => element.dataset.settingsSearchId === revealRequest.id
+        (element) =>
+          element.getAttribute(SETTINGS_SEARCH_ID_ATTRIBUTE) ===
+          revealRequest.id
       );
       if (!target) return;
       scrollWithinSettingsContent(target, "start");
@@ -572,7 +606,6 @@ export function GlobalSettingsDrawer() {
           <SettingsLayerContext.Provider value={layerContext}>
             <SettingsSearchContext.Provider
               value={{
-                tokens: settingsSearch.result.tokens,
                 matchIds: settingsSearch.result.matchIds,
                 activeMatchId: settingsSearch.activeMatchId,
               }}

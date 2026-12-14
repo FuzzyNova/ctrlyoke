@@ -266,13 +266,12 @@ describe("NumberField", () => {
     return (
       <NumberField
         id="lh"
-        label="Line height"
+        settingKey="terminal.lineHeight"
         value={view.settings.terminal.lineHeight}
         min={1}
         max={2}
         step={0.1}
         onChange={onChange}
-        path="terminal.lineHeight"
         sources={view.sources}
         onReset={onReset}
         activeScope={scope}
@@ -316,7 +315,7 @@ describe("NumberField", () => {
     render(
       <NumberField
         id="lh"
-        label="Line height"
+        settingKey="terminal.lineHeight"
         value={1.5}
         min={1}
         max={2}

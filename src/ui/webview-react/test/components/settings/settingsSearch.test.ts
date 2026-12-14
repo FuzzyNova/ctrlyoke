@@ -4,7 +4,11 @@ import {
   type GlobalSettingsTab,
 } from "@root/types/DashboardConstants";
 import { DRAWER_PAGES } from "@/types/drawerPages";
-import { searchSettingsCatalog } from "@components/settings/settingsSearch";
+import {
+  buildSettingsSearchEntries,
+  searchSettingsCatalog,
+} from "@components/settings/settingsSearch";
+import type { SettingsCatalogEntry } from "@components/settings/settingsCatalog";
 import { ALL_TABS } from "@components/settings/settingsTabs";
 
 describe("searchSettingsCatalog", () => {
@@ -54,8 +58,9 @@ describe("searchSettingsCatalog", () => {
 
   it("returns tab and Workflow Defaults page counts", () => {
     const result = searchSettingsCatalog("model", { devEnabled: false });
-    expect(result.countsByTab.get(GLOBAL_SETTINGS_TABS.WORKFLOW)).toBe(6);
-    expect(result.countsByPage.get(DRAWER_PAGES.HARNESS)).toBe(6);
+    // Six per-harness model rows and the section that introduces them.
+    expect(result.countsByTab.get(GLOBAL_SETTINGS_TABS.WORKFLOW)).toBe(7);
+    expect(result.countsByPage.get(DRAWER_PAGES.HARNESS)).toBe(7);
     expect(
       [...result.countsByTab.values()].reduce((sum, count) => sum + count, 0)
     ).toBe(result.matches.length);
@@ -130,5 +135,64 @@ describe("searchSettingsCatalog", () => {
     expect(ids).not.toContain("landmark:harness.worktreePresets");
     expect(ids).not.toContain("landmark:validation.conditionPresets");
     expect(ALL_TABS.map((tab) => tab.label)).not.toContain("Step Presets");
+  });
+
+  it("finds text a page renders outside its catalog entries", () => {
+    // Prose inside the custom-shortcuts editor.
+    expect(
+      searchSettingsCatalog("key combination", { devEnabled: false }).matches
+    ).toContainEqual(
+      expect.objectContaining({ id: "terminal.mobileCustomShortcuts" })
+    );
+    // A section heading.
+    expect(
+      searchSettingsCatalog("terminal appearance", { devEnabled: false })
+        .matches[0]
+    ).toMatchObject({
+      tab: GLOBAL_SETTINGS_TABS.TERMINAL,
+      label: "Terminal Appearance",
+    });
+  });
+});
+
+describe("buildSettingsSearchEntries", () => {
+  const row = (id: string): SettingsCatalogEntry => ({
+    id,
+    tab: GLOBAL_SETTINGS_TABS.TERMINAL,
+    label: id,
+  });
+
+  it("adds rendered text and sections in page order", () => {
+    const entries = buildSettingsSearchEntries(
+      [row("a"), row("hidden"), row("b")],
+      [
+        { id: "section:top", tab: GLOBAL_SETTINGS_TABS.TERMINAL, label: "Top" },
+        { id: "a", tab: GLOBAL_SETTINGS_TABS.TERMINAL, text: "extra words" },
+        {
+          id: "section:mid",
+          tab: GLOBAL_SETTINGS_TABS.TERMINAL,
+          label: "Mid",
+        },
+        { id: "b", tab: GLOBAL_SETTINGS_TABS.TERMINAL },
+      ]
+    );
+    // An unrendered catalog entry stays right after the entry before it.
+    expect(entries.map((entry) => entry.id)).toEqual([
+      "section:top",
+      "a",
+      "hidden",
+      "section:mid",
+      "b",
+    ]);
+    expect(entries[1]).toMatchObject({ id: "a", text: "extra words" });
+    expect(entries[0]).toMatchObject({ label: "Top" });
+  });
+
+  it("keeps developer-tab sections developer-only", () => {
+    const [entry] = buildSettingsSearchEntries(
+      [],
+      [{ id: "section:x", tab: GLOBAL_SETTINGS_TABS.DEVELOPER, label: "X" }]
+    );
+    expect(entry.devOnly).toBe(true);
   });
 });

@@ -59,6 +59,7 @@ import {
   normalizePublicHostname,
   withUrlHostname,
 } from "@root/utils/ServerPublicHostname";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 
 function buildIconPreviewDataUrl(bgColor: string, fgColor: string): string {
   const svg = appIconSvg
@@ -453,7 +454,12 @@ export function ServerSection({
     !isLoopbackAddress(serverRunningInfo.settings.bindAddress);
 
   return (
-    <div className="space-y-4">
+    // The Pro upsell and the session controls have no heading of their own,
+    // so the page wrapper is searched under the Current session heading.
+    <div
+      className="space-y-4"
+      {...settingsSearchSection("server.currentSession")}
+    >
       {!licenseAccess.isPro && (
         <button
           type="button"
@@ -493,8 +499,11 @@ export function ServerSection({
         <div className="rounded-sm border border-panel-border p-3 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-sm text-foreground">Current session</div>
-              <div className="text-xs text-description-fg">
+              <h4 className="text-sm text-foreground">Current session</h4>
+              <div
+                data-settings-search-ignore
+                className="text-xs text-description-fg"
+              >
                 {isStandalone
                   ? "Most server settings take effect when the server restarts."
                   : serverRunning
@@ -799,13 +808,16 @@ export function ServerSection({
       </SettingInputRow>
 
       {/* Icon Colors — visible to all clients; live SVG preview, colors persist on blur */}
-      <div className="relative mt-3 rounded-sm border border-pro-brand px-3 pb-3 pt-2">
+      <div
+        className="relative mt-3 rounded-sm border border-pro-brand px-3 pb-3 pt-2"
+        {...settingsSearchSection("server.iconColors")}
+      >
         <span className="absolute -top-2 right-2 bg-panel-bg px-1 text-xxs text-pro-brand">
           Pro Feature
         </span>
-        <div className="text-xs font-semibold uppercase text-description-fg mb-2 tracking-wide">
+        <h4 className="text-xs font-semibold uppercase text-description-fg mb-2 tracking-wide">
           Icon Colors
-        </div>
+        </h4>
         <div className="mb-2 space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
@@ -869,7 +881,10 @@ export function ServerSection({
       </div>
 
       {/* HTTPS / TLS */}
-      <fieldset className="relative mt-3 rounded-sm border border-pro-brand px-3 pb-3 pt-2">
+      <fieldset
+        className="relative mt-3 rounded-sm border border-pro-brand px-3 pb-3 pt-2"
+        {...settingsSearchSection("server.tls")}
+      >
         <span className="absolute -top-2 right-2 bg-panel-bg px-1 text-xxs text-pro-brand">
           Pro Feature
         </span>

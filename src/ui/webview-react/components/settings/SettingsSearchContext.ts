@@ -2,13 +2,11 @@ import { createContext, useContext } from "react";
 import type { SettingsCatalogKey } from "./settingsCatalog";
 
 interface SettingsSearchContextValue {
-  tokens: readonly string[];
   matchIds: ReadonlySet<string>;
   activeMatchId: string | null;
 }
 
 const INACTIVE_SETTINGS_SEARCH: SettingsSearchContextValue = {
-  tokens: [],
   matchIds: new Set(),
   activeMatchId: null,
 };
@@ -17,13 +15,12 @@ export const SettingsSearchContext = createContext<SettingsSearchContextValue>(
   INACTIVE_SETTINGS_SEARCH
 );
 
+/**
+ * Whether a setting row matches the open search. The matched words
+ * themselves are highlighted by `useSettingsSearchHighlights`.
+ */
 export function useSettingMatch(settingKey?: SettingsCatalogKey) {
-  const { tokens, matchIds, activeMatchId } = useContext(SettingsSearchContext);
-  const id = settingKey;
-  const isMatch = !!id && matchIds.has(id);
-  return {
-    isMatch,
-    isActive: isMatch && activeMatchId === id,
-    tokens: isMatch ? tokens : [],
-  };
+  const { matchIds, activeMatchId } = useContext(SettingsSearchContext);
+  const isMatch = !!settingKey && matchIds.has(settingKey);
+  return { isMatch, isActive: isMatch && activeMatchId === settingKey };
 }

@@ -1253,6 +1253,19 @@ body.vscode-high-contrast-light {
     color: var(--vscode-textLink-activeForeground);
     text-decoration: underline;
   }
+
+  /* Settings search matches, painted by hooks/useSettingsSearchHighlights.ts
+     with the CSS Custom Highlight API. The active match uses the stronger
+     colour, as in the editor's find widget. */
+  ::highlight(settings-search-match) {
+    background-color: var(--color-find-match-highlight);
+    color: inherit;
+  }
+
+  ::highlight(settings-search-active) {
+    background-color: var(--color-find-match);
+    color: inherit;
+  }
 }
 
 /* ============================================================================

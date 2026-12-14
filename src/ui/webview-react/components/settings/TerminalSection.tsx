@@ -17,6 +17,7 @@ import { NumberField, SettingInputRow, SettingToggleRow } from "../shared";
 import { FONT_SIZE_LIMITS } from "@root/types/CtrlYokeSettings";
 import { TerminalControlBarEditor } from "./TerminalControlBarEditor";
 import { FontSizeStepper } from "./FontSizeStepper";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 import {
   TERMINAL_CURSOR_STYLE_OPTIONS_META,
   TERMINAL_MOBILE_CONTROL_BAR_OPTIONS_META,
@@ -76,7 +77,10 @@ export function TerminalSection({
 
   return (
     <div className="space-y-5">
-      <section className="space-y-4">
+      <section
+        className="space-y-4"
+        {...settingsSearchSection("terminal.appearance")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
           Terminal Appearance
         </h3>
@@ -92,26 +96,23 @@ export function TerminalSection({
 
         <NumberField
           id="terminal-line-height"
-          label="Line height"
+          settingKey="terminal.lineHeight"
           value={terminal.lineHeight}
           min={1}
           max={2}
           step={0.1}
           onChange={(v) => onUpdate("terminal.lineHeight", v)}
-          path="terminal.lineHeight"
           {...rowProps}
         />
 
         <NumberField
           id="terminal-scrollback"
-          label="Scrollback lines"
+          settingKey="terminal.scrollback"
           value={terminal.scrollback}
           min={1000}
           max={50000}
           step={1000}
           onChange={(v) => onUpdate("terminal.scrollback", v)}
-          note="Higher values use more memory. Changes apply to new sessions."
-          path="terminal.scrollback"
           {...rowProps}
         />
 
@@ -142,7 +143,10 @@ export function TerminalSection({
         />
       </section>
 
-      <section className="space-y-4 pt-3 border-t border-panel-border">
+      <section
+        className="space-y-4 pt-3 border-t border-panel-border"
+        {...settingsSearchSection("terminal.behavior")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
           Terminal Behavior
         </h3>
@@ -190,18 +194,20 @@ export function TerminalSection({
 
         <NumberField
           id="terminal-replay-buffer"
-          label="Replay buffer size (KB)"
+          settingKey="terminal.replayBufferKb"
           value={terminal.replayBufferKb}
           min={10}
           max={500}
           step={10}
           onChange={(v) => onUpdate("terminal.replayBufferKb", v)}
-          path="terminal.replayBufferKb"
           {...rowProps}
         />
       </section>
 
-      <section className="space-y-4 pt-3 border-t border-panel-border">
+      <section
+        className="space-y-4 pt-3 border-t border-panel-border"
+        {...settingsSearchSection("terminal.shell")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
           Shell
         </h3>
@@ -295,7 +301,10 @@ export function TerminalSection({
         )}
       </section>
 
-      <section className="space-y-4 pt-3 border-t border-panel-border">
+      <section
+        className="space-y-4 pt-3 border-t border-panel-border"
+        {...settingsSearchSection("terminal.mobileControlBar")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
           Mobile Control Bar
         </h3>

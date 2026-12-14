@@ -16,6 +16,7 @@ import { DROPDOWN_NAMESPACES } from "../../types/dropdownNamespaces";
 import { LocalTextInput, LocalTextarea } from "@components/shared/LocalInputs";
 import { SettingInputRow } from "../shared/SettingInputRow";
 import { InheritedDim } from "../shared/InheritedDim";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 import {
   INHERIT_DEFAULT_OPTION,
   OUTPUT_TABS,
@@ -38,7 +39,10 @@ function PromptPreview({ text }: { text: string }) {
     ? lines.slice(0, MAX_PROMPT_LINES).join("\n") + "\n... (truncated)"
     : text;
   return (
-    <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-sm border border-input-border bg-input-bg p-2 text-xs text-foreground">
+    <pre
+      data-settings-search-ignore
+      className="max-h-80 overflow-auto whitespace-pre-wrap rounded-sm border border-input-border bg-input-bg p-2 text-xs text-foreground"
+    >
       {display}
     </pre>
   );
@@ -113,7 +117,12 @@ export function CommitSection({
     : null;
 
   return (
-    <div className="space-y-4">
+    // The page's only heading is Last Generation Input, so the intro is
+    // searched under it.
+    <div
+      className="space-y-4"
+      {...settingsSearchSection("commit.lastGenerationInput")}
+    >
       <p className="text-xs text-description-fg">
         Configure the AI harness, model, and system prompt used when generating
         commit messages via the generate button (SCM panel, hosted dashboard) or
@@ -218,7 +227,10 @@ export function CommitSection({
         {lastCommitMessageGeneration?.commands.length ? (
           <div className="text-xs text-description-fg">
             Git commands:
-            <pre className="mt-1 max-h-20 overflow-auto whitespace-pre-wrap rounded-sm border border-input-border bg-input-bg p-2 text-xs text-foreground">
+            <pre
+              data-settings-search-ignore
+              className="mt-1 max-h-20 overflow-auto whitespace-pre-wrap rounded-sm border border-input-border bg-input-bg p-2 text-xs text-foreground"
+            >
               {lastCommitMessageGeneration.commands.join("\n")}
             </pre>
           </div>
@@ -227,7 +239,7 @@ export function CommitSection({
         {lastCommitMessageGeneration?.workingDirectory ? (
           <div className="text-xs text-description-fg">
             Working directory:{" "}
-            <code className="font-mono">
+            <code data-settings-search-ignore className="font-mono">
               {lastCommitMessageGeneration.workingDirectory}
             </code>
           </div>
@@ -261,7 +273,10 @@ export function CommitSection({
                 <div className="text-xs font-semibold text-description-fg">
                   Harness command:
                 </div>
-                <pre className="overflow-auto whitespace-pre-wrap rounded-sm border border-input-border bg-input-bg p-2 text-xs text-foreground">
+                <pre
+                  data-settings-search-ignore
+                  className="overflow-auto whitespace-pre-wrap rounded-sm border border-input-border bg-input-bg p-2 text-xs text-foreground"
+                >
                   {lastCommitMessageGeneration.cliCommand}
                 </pre>
               </div>
@@ -284,7 +299,10 @@ export function CommitSection({
                 <div className="text-xs font-semibold text-description-fg">
                   Generated message:
                 </div>
-                <pre className="overflow-auto whitespace-pre-wrap rounded-sm border border-input-border bg-input-bg p-2 text-xs text-foreground">
+                <pre
+                  data-settings-search-ignore
+                  className="overflow-auto whitespace-pre-wrap rounded-sm border border-input-border bg-input-bg p-2 text-xs text-foreground"
+                >
                   {lastCommitMessageGeneration.generatedMessage}
                 </pre>
               </div>

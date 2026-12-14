@@ -14,7 +14,6 @@ import {
   type SettingsCatalogKey,
 } from "@components/settings/settingsCatalog";
 import { useSettingMatch } from "@components/settings/SettingsSearchContext";
-import { HighlightedText } from "./HighlightedText";
 import { SettingLayerHints } from "./SettingLayerHints";
 import { useSettingLayerState } from "@components/settings/SettingsLayerContext";
 import { describeInheritance } from "@components/settings/settingsLayerView";
@@ -51,7 +50,7 @@ export function SettingToggleRow({
   const resolvedLabel = entry?.label ?? label ?? "";
   const resolvedDescription = description ?? entry?.description;
   const resolvedPath = entry?.path ?? (settingKey ? undefined : path);
-  const { isMatch, isActive, tokens } = useSettingMatch(settingKey);
+  const { isMatch, isActive } = useSettingMatch(settingKey);
   const source = resolvedPath && sources ? sources[resolvedPath] : undefined;
   const layer = useSettingLayerState(resolvedPath);
   const inherited =
@@ -80,9 +79,7 @@ export function SettingToggleRow({
       />
       <span className="flex flex-col flex-1 min-w-0">
         <span className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-sm text-foreground">
-            <HighlightedText text={resolvedLabel} tokens={tokens} />
-          </span>
+          <span className="text-sm text-foreground">{resolvedLabel}</span>
           {hasSettingSourceBadge(source) && (
             <SettingSourceBadge source={source} />
           )}
@@ -90,7 +87,7 @@ export function SettingToggleRow({
         </span>
         {resolvedDescription && (
           <span className="text-xs text-description-fg mt-0.5">
-            <HighlightedText text={resolvedDescription} tokens={tokens} />
+            {resolvedDescription}
           </span>
         )}
       </span>

@@ -16,6 +16,7 @@ import { Icon } from "../shared/Icon";
 import { LocalNumberInput } from "../shared/LocalInputs";
 import { ClearHistoryModal } from "./ClearHistoryModal";
 import { RecentlyDeletedModal } from "./RecentlyDeletedModal";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 import { useVsCodeApi } from "@hooks/useVsCodeApi";
 import { useHistoryTrashStore } from "@store/historyTrashStore";
 import { formatBytes } from "@utils/number";
@@ -62,7 +63,10 @@ export function RunHistorySection({
   }
 
   return (
-    <div className="pt-3 border-t border-panel-border mt-3">
+    <div
+      className="pt-3 border-t border-panel-border mt-3"
+      {...settingsSearchSection("advanced.runHistory")}
+    >
       <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
         Run History
       </h3>
@@ -107,7 +111,11 @@ export function RunHistorySection({
 
       <div className="mt-2 rounded-sm border border-panel-border bg-input-bg p-2 text-xs">
         <div className="text-description-fg">Resolved run-history location</div>
-        <code className="block mt-1 break-all text-foreground" role="status">
+        <code
+          className="block mt-1 break-all text-foreground"
+          role="status"
+          data-settings-search-ignore
+        >
           {settings.runHistoryPath ?? "Unavailable until a workspace is open"}
         </code>
       </div>

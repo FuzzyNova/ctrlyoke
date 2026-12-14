@@ -30,6 +30,7 @@ import {
   getBrowserNotificationStatus,
   type BrowserNotificationStatus,
 } from "@utils/browserNotifications";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 
 interface Props {
   settings: FullGlobalSettings;
@@ -158,7 +159,10 @@ export function NotificationsSection({
 
   return (
     <div className="space-y-6">
-      <div className="space-y-3">
+      <div
+        className="space-y-3"
+        {...settingsSearchSection("notifications.channels")}
+      >
         <h4 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
           Channels
         </h4>
@@ -316,7 +320,10 @@ export function NotificationsSection({
         ) : null}
       </div>
 
-      <div className="space-y-3">
+      <div
+        className="space-y-3"
+        {...settingsSearchSection("notifications.events")}
+      >
         <h4 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
           Events
         </h4>
@@ -369,7 +376,10 @@ export function NotificationsSection({
         />
       </div>
 
-      <div className="space-y-3">
+      <div
+        className="space-y-3"
+        {...settingsSearchSection("notifications.hookEvents")}
+      >
         <h4 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
           Hook Events
         </h4>
@@ -397,7 +407,10 @@ export function NotificationsSection({
         })}
       </div>
 
-      <div className="space-y-1">
+      <div
+        className="space-y-1"
+        {...settingsSearchSection("notifications.content")}
+      >
         <h4 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
           Content
         </h4>
@@ -419,7 +432,10 @@ export function NotificationsSection({
         />
       </div>
 
-      <div className="space-y-1">
+      <div
+        className="space-y-1"
+        {...settingsSearchSection("notifications.noiseControl")}
+      >
         <h4 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
           Noise control
         </h4>

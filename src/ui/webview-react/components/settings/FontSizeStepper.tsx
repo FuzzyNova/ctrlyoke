@@ -33,6 +33,7 @@ export function FontSizeStepper({ value, limits, onChange, subject }: Props) {
       <span
         className={`text-xs text-description-fg tabular-nums w-[28px] text-center select-none${inheriting ? " opacity-50 italic" : ""}`}
         title={inheriting ? inheritance?.text : undefined}
+        data-settings-search-ignore
       >
         {value}
       </span>

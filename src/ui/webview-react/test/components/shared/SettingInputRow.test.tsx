@@ -31,11 +31,10 @@ describe("SettingInputRow schema labels", () => {
     ).toBeInTheDocument();
   });
 
-  it("tints path-only matches without highlighting visible text", () => {
+  it("tints a matching row", () => {
     const { container } = render(
       <SettingsSearchContext.Provider
         value={{
-          tokens: ["que"],
           matchIds: new Set(["queue.maxSteps"]),
           activeMatchId: null,
         }}
@@ -48,7 +47,6 @@ describe("SettingInputRow schema labels", () => {
     expect(
       container.querySelector("[data-settings-search-id='queue.maxSteps']")
     ).toHaveClass("bg-list-hover-bg/50");
-    expect(container.querySelector("mark")).toBeNull();
   });
 
   it("keeps rows outside search context undecorated", () => {
@@ -62,7 +60,6 @@ describe("SettingInputRow schema labels", () => {
       "rounded-sm",
       "bg-list-hover-bg/50"
     );
-    expect(container.querySelector("mark")).toBeNull();
   });
 
   it("enables reset for the active source scope and calls onReset", () => {

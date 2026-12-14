@@ -48,6 +48,7 @@ import type {
 } from "@root/types/WebviewMessageTypes";
 import { Icon } from "../shared/Icon";
 import { newItemsGoToScope } from "./scopeWording";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 import {
   ScopeBadge,
   formatPathForDisplay,
@@ -830,7 +831,10 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
       : [...EXPORT_TARGET_IDS, SPECIAL_TARGET_IDS.CTRLYOKE];
 
   return (
-    <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+    <div
+      className="grid min-w-0 gap-4 lg:grid-cols-2"
+      {...settingsSearchSection("mcpmanager.managedServers")}
+    >
       <div
         className="space-y-2 lg:col-span-2"
         data-settings-search-id="landmark:mcp-manager:servers"
@@ -851,8 +855,11 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
 
       <div className="min-w-0 space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div className={COLUMN_HEADING_CLASS}>Managed servers</div>
-          <span className="text-xs text-description-fg">
+          <h4 className={COLUMN_HEADING_CLASS}>Managed servers</h4>
+          <span
+            className="text-xs text-description-fg"
+            data-settings-search-ignore
+          >
             {managedServers?.length ?? 0} total
           </span>
         </div>
@@ -881,7 +888,10 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
 
         <div className="overflow-hidden rounded-sm border border-panel-border">
           {isLoadingManagedServers && managedServers === undefined && (
-            <div className="px-3 py-4 text-center text-xs text-description-fg">
+            <div
+              className="px-3 py-4 text-center text-xs text-description-fg"
+              data-settings-search-ignore
+            >
               Loading managed servers…
             </div>
           )}
@@ -1143,8 +1153,11 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
         </div>
       </div>
 
-      <div className="min-w-0 space-y-2">
-        <div className={COLUMN_HEADING_CLASS}>Discover &amp; import</div>
+      <div
+        className="min-w-0 space-y-2"
+        {...settingsSearchSection("mcpmanager.discoverImport")}
+      >
+        <h4 className={COLUMN_HEADING_CLASS}>Discover &amp; import</h4>
 
         <div className="flex flex-wrap gap-1">
           <button
@@ -1200,12 +1213,19 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                 disabled={isLoadingLocal}
                 className="ml-auto rounded-sm border border-panel-border px-2 py-0.5 text-xs text-description-fg transition-colors hover:border-focus-border hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {isLoadingLocal ? "Scanning…" : "Scan again"}
+                {isLoadingLocal ? (
+                  <span data-settings-search-ignore>Scanning…</span>
+                ) : (
+                  "Scan again"
+                )}
               </button>
             </div>
 
             {isLoadingLocal ? (
-              <div className="flex items-center gap-1.5 text-xs text-description-fg">
+              <div
+                className="flex items-center gap-1.5 text-xs text-description-fg"
+                data-settings-search-ignore
+              >
                 <Icon
                   name="loading"
                   className="codicon-modifier-spin text-xxs"
@@ -1344,7 +1364,10 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
             </div>
 
             {isLoadingRemote ? (
-              <div className="flex items-center gap-1.5 text-xs text-description-fg">
+              <div
+                className="flex items-center gap-1.5 text-xs text-description-fg"
+                data-settings-search-ignore
+              >
                 <Icon
                   name="loading"
                   className="codicon-modifier-spin text-xxs"

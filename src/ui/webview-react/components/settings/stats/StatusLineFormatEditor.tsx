@@ -115,7 +115,10 @@ function SortableSegmentRow({
       >
         <Icon name="grabber" className="text-xs" />
       </span>
-      <span className="text-xs text-description-fg w-5 shrink-0 text-center">
+      <span
+        className="text-xs text-description-fg w-5 shrink-0 text-center"
+        data-settings-search-ignore
+      >
         {index + 1}
       </span>
       {segment.type === STATUS_LINE_FORMAT_SEGMENT_TYPES.FIELD ? (

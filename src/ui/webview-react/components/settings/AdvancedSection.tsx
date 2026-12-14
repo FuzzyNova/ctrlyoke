@@ -15,6 +15,7 @@ import {
 import { RunHistorySection } from "./RunHistorySection";
 import { CoordinationSection } from "./CoordinationSection";
 import { settingLabel } from "./settingsCatalog";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 
 interface Props {
   settings: FullGlobalSettings;
@@ -40,7 +41,7 @@ export function AdvancedSection({
   const sectionProps = { settings, activeScope, onUpdate, onReset };
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-1" {...settingsSearchSection("advanced.runs")}>
       <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
         Runs
       </h3>
@@ -73,7 +74,10 @@ export function AdvancedSection({
         />
       </SettingInputRow>
       <RunHistorySection {...sectionProps} onReload={onReload} />
-      <div className="pt-3 border-t border-panel-border mt-3">
+      <div
+        className="pt-3 border-t border-panel-border mt-3"
+        {...settingsSearchSection("advanced.promptFiles")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
           Prompt Files
         </h3>
@@ -92,7 +96,10 @@ export function AdvancedSection({
           {...rowProps}
         />
       </div>
-      <div className="pt-3 border-t border-panel-border mt-3">
+      <div
+        className="pt-3 border-t border-panel-border mt-3"
+        {...settingsSearchSection("advanced.ctrlyokeMcpServer")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
           ctrlyoke MCP server
         </h3>
@@ -114,7 +121,10 @@ export function AdvancedSection({
         </SettingInputRow>
       </div>
       <CoordinationSection {...sectionProps} />
-      <div className="pt-3 border-t border-panel-border mt-3">
+      <div
+        className="pt-3 border-t border-panel-border mt-3"
+        {...settingsSearchSection("advanced.diagnostics")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
           Diagnostics
         </h3>

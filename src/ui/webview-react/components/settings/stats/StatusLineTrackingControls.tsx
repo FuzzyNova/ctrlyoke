@@ -25,6 +25,7 @@ import { SettingToggleRow } from "@components/shared/SettingToggleRow";
 import { useHarnessUsageStore } from "@store/harnessUsageStore";
 import { StatusLineFormatEditor } from "./StatusLineFormatEditor";
 import { StatusLinePreview } from "./StatusLinePreview";
+import { settingsSearchSection } from "../settingsSearchAnchors";
 
 interface Props {
   harnessId: StatusLineHarnessId;
@@ -211,11 +212,14 @@ export function StatusLineTrackingControls({
   };
 
   return (
-    <div className="rounded-sm border border-panel-border bg-panel-bg p-2 space-y-2">
-      <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+    <div
+      className="rounded-sm border border-panel-border bg-panel-bg p-2 space-y-2"
+      {...settingsSearchSection(`statusline.harness.${harnessId}`)}
+    >
+      <h4 className="flex items-center gap-2 text-sm font-medium text-foreground">
         <HarnessIcon harnessId={harnessId} size={16} />
         <span>{harnessName}</span>
-      </div>
+      </h4>
       <SettingToggleRow
         settingKey={`statusLine.byHarness.${harnessId}.enabled`}
         {...{ description: getDisableWarning(harnessId) }}

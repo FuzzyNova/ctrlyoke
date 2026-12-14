@@ -32,6 +32,7 @@ import {
   InheritedDim,
 } from "../../shared";
 import { ObjectSettingHeader } from "./ObjectSettingHeader";
+import { settingsSearchSection } from "../settingsSearchAnchors";
 
 interface Props {
   settings: FullGlobalSettings;
@@ -69,6 +70,7 @@ function DefaultConditionCard<Site extends DefaultConditionSite>({
   title,
   description,
   idPrefix,
+  searchId,
   settings,
   activeScope,
   onUpdate,
@@ -79,6 +81,7 @@ function DefaultConditionCard<Site extends DefaultConditionSite>({
   title: string;
   description: string;
   idPrefix: string;
+  searchId: string;
 }) {
   const sources = settings.sources as Record<string, SettingSource>;
   const { key, path, emptyCustom } = DEFAULT_CONDITION_FIELDS[site];
@@ -96,7 +99,10 @@ function DefaultConditionCard<Site extends DefaultConditionSite>({
   }
 
   return (
-    <div className="border border-panel-border rounded-sm p-3 group">
+    <div
+      className="border border-panel-border rounded-sm p-3 group"
+      {...settingsSearchSection(searchId)}
+    >
       <div
         className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg mb-1"
         title={title}
@@ -177,6 +183,7 @@ export function DefaultsValidationPage({
         title="Default pre-condition gate applied to all new workflows."
         description="Script gate that runs before each prompt. Prompts can override or disable it."
         idPrefix="global-default-pre"
+        searchId="workflow.validation.preCondition"
         settings={settings}
         activeScope={activeScope}
         onUpdate={onUpdate}
@@ -189,6 +196,7 @@ export function DefaultsValidationPage({
         title="Default end condition applied to all new workflows."
         description="Use to validate each prompt's work and determine whether it should be re-run."
         idPrefix="global-default-end"
+        searchId="workflow.validation.endCondition"
         settings={settings}
         activeScope={activeScope}
         onUpdate={onUpdate}
@@ -196,7 +204,10 @@ export function DefaultsValidationPage({
       />
 
       {/* Default Error Behavior */}
-      <div className="border border-panel-border rounded-sm p-3 group">
+      <div
+        className="border border-panel-border rounded-sm p-3 group"
+        {...settingsSearchSection("workflow.validation.errorBehavior")}
+      >
         <div
           className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg mb-1"
           title="Default harness failure policy applied to all new workflows."
@@ -225,7 +236,10 @@ export function DefaultsValidationPage({
       </div>
 
       {/* Default Quota Guard */}
-      <div className="border border-panel-border rounded-sm p-3 group">
+      <div
+        className="border border-panel-border rounded-sm p-3 group"
+        {...settingsSearchSection("workflow.validation.quotaGuard")}
+      >
         <div
           className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg mb-1"
           title="Default quota guard for workflows that set none of their own."

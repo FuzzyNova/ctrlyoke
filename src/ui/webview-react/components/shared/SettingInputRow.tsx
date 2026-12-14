@@ -15,7 +15,6 @@ import {
   type SettingsCatalogKey,
 } from "@components/settings/settingsCatalog";
 import { useSettingMatch } from "@components/settings/SettingsSearchContext";
-import { HighlightedText } from "./HighlightedText";
 import { SettingLayerHints } from "./SettingLayerHints";
 import { useSettingLayerState } from "@components/settings/SettingsLayerContext";
 import { describeInheritance } from "@components/settings/settingsLayerView";
@@ -59,7 +58,7 @@ export function SettingInputRow({
   const resolvedLabel = entry?.label ?? label ?? "";
   const resolvedDescription = description ?? entry?.description;
   const resolvedPath = entry?.path ?? (settingKey ? undefined : path);
-  const { isMatch, isActive, tokens } = useSettingMatch(settingKey);
+  const { isMatch, isActive } = useSettingMatch(settingKey);
   const source = resolvedPath && sources ? sources[resolvedPath] : undefined;
   const layer = useSettingLayerState(resolvedPath, extraPaths);
   const inheritance = useMemo<SettingRowInheritance | null>(() => {
@@ -94,7 +93,7 @@ export function SettingInputRow({
           title={resolvedPath ? schemaTitle(resolvedPath) : resolvedDescription}
           className="text-xs text-description-fg"
         >
-          <HighlightedText text={resolvedLabel} tokens={tokens} />
+          {resolvedLabel}
           {resolvedPath && (
             <span className="sr-only">
               {schemaAriaLabel(resolvedLabel, resolvedPath).slice(
@@ -122,7 +121,7 @@ export function SettingInputRow({
       </SettingRowInheritanceContext.Provider>
       {resolvedDescription && (
         <p className="text-xs text-description-fg mt-1">
-          <HighlightedText text={resolvedDescription} tokens={tokens} />
+          {resolvedDescription}
         </p>
       )}
     </div>

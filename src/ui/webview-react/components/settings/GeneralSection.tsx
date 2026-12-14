@@ -25,6 +25,7 @@ import { FontSizeStepper } from "./FontSizeStepper";
 import { EditorFontSizeSetting } from "./EditorFontSizeSetting";
 import { SpellingSection } from "./SpellingSection";
 import { settingLabel } from "./settingsCatalog";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 
 interface Props {
   settings: FullGlobalSettings;
@@ -47,7 +48,10 @@ export function GeneralSection({
 
   const rowProps = { sources, onReset, activeScope };
   return (
-    <div className="space-y-1">
+    <div
+      className="space-y-1"
+      {...settingsSearchSection("general.workflowFiles")}
+    >
       <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
         Workflow Files
       </h3>
@@ -67,7 +71,10 @@ export function GeneralSection({
           )}
         />
       </SettingInputRow>
-      <div className="pt-3 border-t border-panel-border mt-3">
+      <div
+        className="pt-3 border-t border-panel-border mt-3"
+        {...settingsSearchSection("general.sessionBehavior")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
           Session Behavior
         </h3>
@@ -86,7 +93,10 @@ export function GeneralSection({
           {...rowProps}
         />
       </div>
-      <div className="pt-3 border-t border-panel-border mt-3">
+      <div
+        className="pt-3 border-t border-panel-border mt-3"
+        {...settingsSearchSection("general.fontSizes")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
           Font Sizes
         </h3>
@@ -110,7 +120,10 @@ export function GeneralSection({
         onUpdate={onUpdate}
         onReset={onReset}
       />
-      <div className="pt-3 border-t border-panel-border mt-3">
+      <div
+        className="pt-3 border-t border-panel-border mt-3"
+        {...settingsSearchSection("general.uiPreferences")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
           UI Preferences
         </h3>
@@ -288,7 +301,10 @@ export function GeneralSection({
           {...rowProps}
         />
       </div>
-      <div className="pt-3 border-t border-panel-border mt-3">
+      <div
+        className="pt-3 border-t border-panel-border mt-3"
+        {...settingsSearchSection("general.accessibility")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
           Accessibility
         </h3>

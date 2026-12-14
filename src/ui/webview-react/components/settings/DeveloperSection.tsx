@@ -14,6 +14,7 @@ import {
 } from "@utils/performanceProfiler";
 import { USER_FEEDBACK_SEVERITY } from "@root/types/DashboardConstants";
 import { notifyUser } from "@utils/notifyUser";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 
 const TERMINATION_WARNING =
   "Reload and restart actions terminate active workflows, PTY sessions, and CLI processes.";
@@ -143,8 +144,10 @@ export function DeveloperSection() {
     setProfilerState(configureProfiler(options));
   }
 
+  // The page's own wrapper is the "Command Output" section: the intro and the
+  // build/reload buttons above that heading are about the commands it shows.
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" {...settingsSearchSection("developer.commands")}>
       <p className="text-xs text-description-fg">
         Command output comes from the extension host. Use reload for UI-only
         changes and restart the extension host whenever extension code is
@@ -152,10 +155,17 @@ export function DeveloperSection() {
       </p>
 
       <div className="text-xs text-description-fg space-y-1">
-        <div>Extension build date: {formatBuildDate(dev.buildDate)}</div>
+        <div>
+          Extension build date:{" "}
+          <span data-settings-search-ignore>
+            {formatBuildDate(dev.buildDate)}
+          </span>
+        </div>
         <div>
           Restart Extension Host:{" "}
-          {dev.commands.restartExtensionHost ? "available" : "unavailable"}
+          <span data-settings-search-ignore>
+            {dev.commands.restartExtensionHost ? "available" : "unavailable"}
+          </span>
         </div>
       </div>
 
@@ -178,7 +188,10 @@ export function DeveloperSection() {
         </div>
       </div>
 
-      <div className="border-t border-panel-border pt-3 space-y-2">
+      <div
+        className="border-t border-panel-border pt-3 space-y-2"
+        {...settingsSearchSection("developer.layoutTesting")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
           Layout Testing
         </h3>
@@ -202,7 +215,10 @@ export function DeveloperSection() {
         </Button>
       </div>
 
-      <div className="border-t border-panel-border pt-3 space-y-2">
+      <div
+        className="border-t border-panel-border pt-3 space-y-2"
+        {...settingsSearchSection("developer.debugCapture")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
           Debug Capture
         </h3>
@@ -219,7 +235,10 @@ export function DeveloperSection() {
         />
       </div>
 
-      <div className="border-t border-panel-border pt-3 space-y-2">
+      <div
+        className="border-t border-panel-border pt-3 space-y-2"
+        {...settingsSearchSection("developer.performanceProfiling")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
           Performance Profiling
         </h3>
@@ -336,7 +355,10 @@ export function DeveloperSection() {
         </div>
 
         {devBuild.command && (
-          <div className="text-xs text-description-fg">
+          <div
+            className="text-xs text-description-fg"
+            data-settings-search-ignore
+          >
             {devBuild.isBuilding ? "Running" : "Last command"}:{" "}
             {devBuild.command}
           </div>
@@ -344,6 +366,7 @@ export function DeveloperSection() {
 
         {devBuild.lastResult && (
           <div
+            data-settings-search-ignore
             className={`text-xs ${
               devBuild.lastResult.success
                 ? "text-indicator-success"
@@ -357,12 +380,18 @@ export function DeveloperSection() {
         )}
 
         {devBuild.lastResult?.errorSummary && (
-          <pre className="max-h-24 overflow-auto whitespace-pre-wrap rounded-sm border border-input-border bg-input-bg p-2 text-xs text-error-fg">
+          <pre
+            data-settings-search-ignore
+            className="max-h-24 overflow-auto whitespace-pre-wrap rounded-sm border border-input-border bg-input-bg p-2 text-xs text-error-fg"
+          >
             {devBuild.lastResult.errorSummary}
           </pre>
         )}
 
-        <pre className="min-h-40 max-h-80 overflow-auto whitespace-pre-wrap rounded-sm border border-input-border bg-input-bg p-2 text-xs text-foreground">
+        <pre
+          data-settings-search-ignore
+          className="min-h-40 max-h-80 overflow-auto whitespace-pre-wrap rounded-sm border border-input-border bg-input-bg p-2 text-xs text-foreground"
+        >
           {devBuild.output || "No command output yet."}
         </pre>
       </div>

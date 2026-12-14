@@ -38,6 +38,7 @@ import { WebviewLog } from "@utils/logger";
 import { buildWorkspaceStatsExport } from "@utils/workspaceStatsExport";
 import { UsageCard } from "./UsageCard";
 import { StatTileGrid } from "./StatTileGrid";
+import { settingsSearchSection } from "../settingsSearchAnchors";
 import {
   HarnessShareBar,
   getHarnessShareMetricLabel,
@@ -193,6 +194,7 @@ export function StatsUsageSection({
         <section
           className="space-y-3"
           aria-labelledby="usage-collection-heading"
+          {...settingsSearchSection("stats.usageCollection")}
         >
           <div>
             <h3
@@ -251,7 +253,7 @@ export function StatsUsageSection({
             />
             <NumberField
               id="usage-tracking-warning-percent-used"
-              label="Usage warning threshold"
+              settingKey="usageTracking.warningPercentUsed"
               value={usageTracking.warningPercentUsed}
               min={0}
               max={100}
@@ -259,8 +261,6 @@ export function StatsUsageSection({
               onChange={(value) =>
                 onUpdate?.("usageTracking.warningPercentUsed", value)
               }
-              note="Percentage of quota used at which near-limit warnings are shown."
-              path="usageTracking.warningPercentUsed"
               sources={sources}
               onReset={onReset}
               activeScope={activeScope}
@@ -298,94 +298,108 @@ export function StatsUsageSection({
           </InheritedDim>
         </SettingInputRow>
       </div>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
-            Workspace statistics
-          </h3>
-          <p className="text-xs text-description-fg mt-1">
-            This workspace only
-          </p>
-        </div>
-        <SplitButton
-          mainLabel="Refresh"
-          mainAction={() => sendMessage(MESSAGE_TYPES.REFRESH_WORKSPACE_STATS)}
-          options={exportOptions}
-          // The settings content column clips horizontal overflow, and this
-          // control sits at its right edge: an in-flow menu (min 200px,
-          // left-aligned to the trigger) gets cut off on narrow widths.
-          variant="secondary"
-          mainTitle="Refresh workspace statistics"
-          dropdownTitle="Export workspace statistics"
-          dropdownAriaLabel="Export workspace statistics"
-          dropdownDisabled={!snapshot}
-        />
-      </div>
-      {snapshot && (
-        <StatTileGrid
-          snapshot={snapshot}
-          isNarrow={isNarrow}
-          showCostEstimates={showCostEstimates}
-        />
-      )}
-      {!snapshot && (
-        <div className="rounded-sm border border-panel-border bg-panel-bg p-3 text-xs text-description-fg">
-          Workspace statistics: loading…
-        </div>
-      )}
-      {snapshot && (
-        <HarnessShare
-          snapshot={snapshot}
-          metric={shareMetric}
-          onMetricChange={setShareMetric}
-          showCostEstimates={showCostEstimates}
-          harnessColorSettings={settings?.settings.ui.harnessColors}
-        />
-      )}
-      <div className="space-y-4">
-        {ALL_HARNESS_IDS.map((harnessId) => (
-          <div key={harnessId} className="space-y-2">
-            <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-              <HarnessIcon harnessId={harnessId} size={16} />
-              <span>{HARNESS_INFO[harnessId].name}</span>
-            </div>
-            <UsageCard
-              harnessId={harnessId}
-              snapshot={snapshotsByHarness[harnessId]}
-              showCostEstimates={showCostEstimates}
-            />
+      <div
+        className="space-y-4"
+        {...settingsSearchSection("stats.workspaceStatistics")}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
+              Workspace statistics
+            </h3>
+            <p className="text-xs text-description-fg mt-1">
+              This workspace only
+            </p>
           </div>
-        ))}
+          <SplitButton
+            mainLabel="Refresh"
+            mainAction={() =>
+              sendMessage(MESSAGE_TYPES.REFRESH_WORKSPACE_STATS)
+            }
+            options={exportOptions}
+            // The settings content column clips horizontal overflow, and this
+            // control sits at its right edge: an in-flow menu (min 200px,
+            // left-aligned to the trigger) gets cut off on narrow widths.
+            variant="secondary"
+            mainTitle="Refresh workspace statistics"
+            dropdownTitle="Export workspace statistics"
+            dropdownAriaLabel="Export workspace statistics"
+            dropdownDisabled={!snapshot}
+          />
+        </div>
+        {snapshot && (
+          <StatTileGrid
+            snapshot={snapshot}
+            isNarrow={isNarrow}
+            showCostEstimates={showCostEstimates}
+          />
+        )}
+        {!snapshot && (
+          <div
+            className="rounded-sm border border-panel-border bg-panel-bg p-3 text-xs text-description-fg"
+            data-settings-search-ignore
+          >
+            Workspace statistics: loading…
+          </div>
+        )}
+        {snapshot && (
+          <HarnessShare
+            snapshot={snapshot}
+            metric={shareMetric}
+            onMetricChange={setShareMetric}
+            showCostEstimates={showCostEstimates}
+            harnessColorSettings={settings?.settings.ui.harnessColors}
+          />
+        )}
+        <div className="space-y-4">
+          {ALL_HARNESS_IDS.map((harnessId) => (
+            <div
+              key={harnessId}
+              className="space-y-2"
+              {...settingsSearchSection(`stats.usage.${harnessId}`)}
+            >
+              <h4 className="flex items-center gap-2 text-sm font-medium text-foreground">
+                <HarnessIcon harnessId={harnessId} size={16} />
+                <span>{HARNESS_INFO[harnessId].name}</span>
+              </h4>
+              <UsageCard
+                harnessId={harnessId}
+                snapshot={snapshotsByHarness[harnessId]}
+                showCostEstimates={showCostEstimates}
+              />
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-description-fg">
+          Totals are ctrlyoke-observed only; they do not include harness
+          activity outside ctrlyoke. Costs are estimated from token counts at
+          API list prices, or taken directly from a harness's own reported
+          figure when one is available; either way, they are not subscription
+          spend.
+        </p>
+        <p className="text-xs text-description-fg">
+          List prices come from{" "}
+          <a
+            href={DATA_SOURCES.MODELS_DEV.url}
+            target="_blank"
+            rel="noreferrer"
+            className="text-link-fg hover:underline"
+          >
+            {DATA_SOURCES.MODELS_DEV.host}
+          </a>
+          , an open-source model pricing database. A copy is bundled with each
+          ctrlyoke release, so prices are never fetched while you work. Use the
+          overrides below for any model that is missing or out of date.
+        </p>
       </div>
-      <p className="text-xs text-description-fg">
-        Totals are ctrlyoke-observed only; they do not include harness activity
-        outside ctrlyoke. Costs are estimated from token counts at API list
-        prices, or taken directly from a harness's own reported figure when one
-        is available; either way, they are not subscription spend.
-      </p>
-      <p className="text-xs text-description-fg">
-        List prices come from{" "}
-        <a
-          href={DATA_SOURCES.MODELS_DEV.url}
-          target="_blank"
-          rel="noreferrer"
-          className="text-link-fg hover:underline"
-        >
-          {DATA_SOURCES.MODELS_DEV.host}
-        </a>
-        , an open-source model pricing database. A copy is bundled with each
-        ctrlyoke release, so prices are never fetched while you work. Use the
-        overrides below for any model that is missing or out of date.
-      </p>
       {settings && (
         <section
           className="pt-3 border-t border-panel-border space-y-3"
           aria-labelledby="model-pricing-heading"
         >
-          <div>
+          <div data-settings-search-id="landmark:stats:model-pricing">
             <h3
               id="model-pricing-heading"
-              data-settings-search-id="landmark:stats:model-pricing"
               className="text-xs font-semibold uppercase text-description-fg tracking-wide"
             >
               Model pricing overrides

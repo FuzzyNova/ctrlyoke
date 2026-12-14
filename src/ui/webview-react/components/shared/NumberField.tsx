@@ -5,6 +5,7 @@ import type {
 } from "@root/types/WebviewMessageTypes";
 import { clamp } from "@utils/number";
 import { SettingInputRow } from "./SettingInputRow";
+import type { SettingsCatalogKey } from "@components/settings/settingsCatalog";
 import {
   CLEARED_FIELD_KINDS,
   commitClearedField,
@@ -13,14 +14,13 @@ import {
 
 export interface NumberFieldProps {
   id: string;
-  label: string;
+  /** The row's catalog entry, which gives its label, help text and path. */
+  settingKey: SettingsCatalogKey;
   value: number;
   min: number;
   max: number;
   step: number;
   onChange: (value: number) => void;
-  note?: string;
-  path?: string;
   sources?: Record<string, SettingSource>;
   onReset?: (path: string) => void;
   activeScope?: SettingWriteScope;
@@ -28,23 +28,20 @@ export interface NumberFieldProps {
 
 export function NumberField({
   id,
-  label,
+  settingKey,
   value,
   min,
   max,
   step,
   onChange,
-  note,
-  path,
   sources,
   onReset,
   activeScope,
 }: NumberFieldProps) {
   return (
     <SettingInputRow
-      label={label}
+      settingKey={settingKey}
       id={id}
-      path={path}
       sources={sources}
       onReset={onReset}
       activeScope={activeScope}
@@ -56,7 +53,6 @@ export function NumberField({
         max={max}
         step={step}
         onChange={onChange}
-        note={note}
       />
     </SettingInputRow>
   );
@@ -64,19 +60,11 @@ export function NumberField({
 
 type InputProps = Pick<
   NumberFieldProps,
-  "id" | "value" | "min" | "max" | "step" | "onChange" | "note"
+  "id" | "value" | "min" | "max" | "step" | "onChange"
 >;
 
 /** Rendered inside the row so it can read the row's inheritance state. */
-function NumberFieldInput({
-  id,
-  value,
-  min,
-  max,
-  step,
-  onChange,
-  note,
-}: InputProps) {
+function NumberFieldInput({ id, value, min, max, step, onChange }: InputProps) {
   const inheritance = useSettingRowInheritance();
   const inheriting = inheritance?.inheriting === true;
   const shown = inheriting ? "" : String(value);
@@ -141,7 +129,6 @@ function NumberFieldInput({
           Enter a value from {min} to {max}.
         </p>
       )}
-      {note && <p className="text-xs text-description-fg mt-1">{note}</p>}
     </>
   );
 }

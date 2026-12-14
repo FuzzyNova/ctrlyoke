@@ -7,6 +7,7 @@ import { CoordinationActivityPanel } from "../coordination/CoordinationActivityP
 import { LocalNumberInput } from "../shared/LocalInputs";
 import { SettingInputRow } from "../shared/SettingInputRow";
 import { SettingToggleRow } from "../shared/SettingToggleRow";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 
 interface Props {
   settings: FullGlobalSettings;
@@ -26,7 +27,10 @@ export function CoordinationSection({
   const rowProps = { sources, onReset, activeScope };
 
   return (
-    <div className="pt-3 border-t border-panel-border mt-3 space-y-4">
+    <div
+      className="pt-3 border-t border-panel-border mt-3 space-y-4"
+      {...settingsSearchSection("advanced.coordination")}
+    >
       <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
         Coordination
       </h3>

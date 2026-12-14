@@ -24,6 +24,7 @@ import {
   SettingToggleRow,
 } from "@components/shared";
 import { Icon } from "../shared/Icon";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 import { COLUMN_HEADING_CLASS } from "../shared/headingStyles";
 
 interface SecretsSectionProps {
@@ -477,11 +478,11 @@ export function SecretsSection({
   return (
     <>
       <div className="space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div
-            className="min-w-0"
-            data-settings-search-id="landmark:secrets:grants"
-          >
+        <div
+          className="flex items-start justify-between gap-3"
+          data-settings-search-id="landmark:secrets:grants"
+        >
+          <div className="min-w-0">
             <p className="text-xs text-description-fg">
               Secrets let a workflow reference a credential by name instead of
               embedding it. Reference one inline in a prompt with{" "}
@@ -522,7 +523,12 @@ export function SecretsSection({
         </div>
 
         {loading && entries.length === 0 ? (
-          <p className="text-sm text-description-fg">Loading secrets…</p>
+          <p
+            data-settings-search-ignore
+            className="text-sm text-description-fg"
+          >
+            Loading secrets…
+          </p>
         ) : entries.length === 0 ? (
           <p className="rounded-sm border border-panel-border px-3 py-4 text-sm text-description-fg">
             No managed or declared secrets found for this scope.
@@ -549,7 +555,10 @@ export function SecretsSection({
           </div>
         )}
 
-        <div className="border-t border-panel-border pt-4">
+        <div
+          className="border-t border-panel-border pt-4"
+          {...settingsSearchSection("secrets.redaction")}
+        >
           <h3 className={`${COLUMN_HEADING_CLASS} mb-3`}>Secret Redaction</h3>
           <SettingToggleRow
             settingKey="permissions.heuristicSecretRedactionEnabled"

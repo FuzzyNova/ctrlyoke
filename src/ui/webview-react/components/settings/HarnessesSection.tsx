@@ -23,6 +23,7 @@ import { SettingInputRow } from "../shared/SettingInputRow";
 import { InheritedDim } from "../shared/InheritedDim";
 import { SettingColorInput } from "../shared/SettingColorInput";
 import { getHarnessStepColorPickerValue } from "@utils/stepColor";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 
 interface Props {
   settings: FullGlobalSettings;
@@ -91,101 +92,106 @@ export function HarnessesSection({
           />
         </InheritedDim>
       </SettingInputRow>
-      <div className="border-t border-panel-border pt-4">
-        <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
-          Model & Extra Args Defaults
-        </h3>
-      </div>
-      <p className="text-xs text-description-fg -mt-2">
-        Configure the default model and additional CLI args for each harness.
-        These are used when no workflow-level override is set.
-      </p>
-      <div className="space-y-4">
-        {HARNESS_DISPLAY_ORDER.map((harnessId) => {
-          const info = HARNESS_INFO[harnessId as keyof typeof HARNESS_INFO];
-          const currentModel =
-            (models as Record<string, string | undefined>)[harnessId] ?? "";
-          const discoveredModels = getModelsForHarness(harnessId);
+      <div
+        className="space-y-4"
+        {...settingsSearchSection("workflow.harness.modelDefaults")}
+      >
+        <div className="border-t border-panel-border pt-4">
+          <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
+            Model & Extra Args Defaults
+          </h3>
+        </div>
+        <p className="text-xs text-description-fg -mt-2">
+          Configure the default model and additional CLI args for each harness.
+          These are used when no workflow-level override is set.
+        </p>
+        <div className="space-y-4">
+          {HARNESS_DISPLAY_ORDER.map((harnessId) => {
+            const info = HARNESS_INFO[harnessId as keyof typeof HARNESS_INFO];
+            const currentModel =
+              (models as Record<string, string | undefined>)[harnessId] ?? "";
+            const discoveredModels = getModelsForHarness(harnessId);
 
-          return (
-            <div
-              key={harnessId}
-              className="border border-panel-border rounded-sm p-3 space-y-2"
-            >
-              <div className="text-sm font-medium text-foreground">
-                {info.name}
-              </div>
-              <SettingInputRow
-                settingKey={`defaults.models.${harnessId}`}
-                id={`model-${harnessId}`}
-                {...rowProps}
+            return (
+              <div
+                key={harnessId}
+                className="border border-panel-border rounded-sm p-3 space-y-2"
               >
-                {discoveredModels.length > 0 ? (
-                  <CustomSelect
-                    id={`model-${harnessId}`}
-                    value={currentModel}
-                    onChange={(v) =>
-                      onUpdate(`defaults.models.${harnessId}`, v || undefined)
-                    }
-                    schemaPath={`defaults.models.${harnessId}`}
-                    options={discoveredModels}
-                  />
-                ) : (
-                  <LocalTextInput
-                    id={`model-${harnessId}`}
-                    value={currentModel}
-                    onCommit={(v) =>
-                      onUpdate(`defaults.models.${harnessId}`, v || undefined)
-                    }
-                    placeholder="Enter model ID"
-                    className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground focus:outline-hidden focus:border-focus-border"
-                  />
-                )}
-              </SettingInputRow>
-              <SettingInputRow
-                settingKey={`defaults.additionalArgs.${harnessId}`}
-                id={`extra-args-${harnessId}`}
-                {...rowProps}
-              >
-                <InheritedDim>
-                  <LocalAdditionalArgsEditor
-                    id={`extra-args-${harnessId}`}
-                    harnessId={harnessId}
-                    value={
-                      (additionalArgs as Record<string, string | undefined>)[
-                        harnessId
-                      ] ?? ""
-                    }
-                    onCommit={(v) =>
-                      onUpdate(
-                        `defaults.additionalArgs.${harnessId}`,
-                        v || undefined
-                      )
-                    }
-                    className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground focus:outline-hidden focus:border-focus-border"
-                  />
-                </InheritedDim>
-              </SettingInputRow>
-              <SettingInputRow
-                settingKey={`ui.harnessColors.byHarness.${harnessId}`}
-                id={`step-color-${harnessId}`}
-                {...rowProps}
-              >
-                <SettingColorInput
+                <div className="text-sm font-medium text-foreground">
+                  {info.name}
+                </div>
+                <SettingInputRow
+                  settingKey={`defaults.models.${harnessId}`}
+                  id={`model-${harnessId}`}
+                  {...rowProps}
+                >
+                  {discoveredModels.length > 0 ? (
+                    <CustomSelect
+                      id={`model-${harnessId}`}
+                      value={currentModel}
+                      onChange={(v) =>
+                        onUpdate(`defaults.models.${harnessId}`, v || undefined)
+                      }
+                      schemaPath={`defaults.models.${harnessId}`}
+                      options={discoveredModels}
+                    />
+                  ) : (
+                    <LocalTextInput
+                      id={`model-${harnessId}`}
+                      value={currentModel}
+                      onCommit={(v) =>
+                        onUpdate(`defaults.models.${harnessId}`, v || undefined)
+                      }
+                      placeholder="Enter model ID"
+                      className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground focus:outline-hidden focus:border-focus-border"
+                    />
+                  )}
+                </SettingInputRow>
+                <SettingInputRow
+                  settingKey={`defaults.additionalArgs.${harnessId}`}
+                  id={`extra-args-${harnessId}`}
+                  {...rowProps}
+                >
+                  <InheritedDim>
+                    <LocalAdditionalArgsEditor
+                      id={`extra-args-${harnessId}`}
+                      harnessId={harnessId}
+                      value={
+                        (additionalArgs as Record<string, string | undefined>)[
+                          harnessId
+                        ] ?? ""
+                      }
+                      onCommit={(v) =>
+                        onUpdate(
+                          `defaults.additionalArgs.${harnessId}`,
+                          v || undefined
+                        )
+                      }
+                      className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground focus:outline-hidden focus:border-focus-border"
+                    />
+                  </InheritedDim>
+                </SettingInputRow>
+                <SettingInputRow
+                  settingKey={`ui.harnessColors.byHarness.${harnessId}`}
                   id={`step-color-${harnessId}`}
-                  value={
-                    harnessColors.byHarness[harnessId] ??
-                    getHarnessStepColorPickerValue(harnessId)
-                  }
-                  onCommit={(color) =>
-                    onUpdate(`ui.harnessColors.byHarness.${harnessId}`, color)
-                  }
-                  title={`${info.name} color`}
-                />
-              </SettingInputRow>
-            </div>
-          );
-        })}
+                  {...rowProps}
+                >
+                  <SettingColorInput
+                    id={`step-color-${harnessId}`}
+                    value={
+                      harnessColors.byHarness[harnessId] ??
+                      getHarnessStepColorPickerValue(harnessId)
+                    }
+                    onCommit={(color) =>
+                      onUpdate(`ui.harnessColors.byHarness.${harnessId}`, color)
+                    }
+                    title={`${info.name} color`}
+                  />
+                </SettingInputRow>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

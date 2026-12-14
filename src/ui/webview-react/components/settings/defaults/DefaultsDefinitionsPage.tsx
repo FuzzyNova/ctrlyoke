@@ -6,6 +6,7 @@ import type {
 import { StepPresetsSection } from "../StepPresetsSection";
 import { ConditionPresetsCard } from "./ConditionPresetsCard";
 import { WorktreePresetsCard } from "./WorktreePresetsCard";
+import { settingsSearchSection } from "../settingsSearchAnchors";
 
 interface Props {
   settings: FullGlobalSettings;
@@ -21,7 +22,10 @@ interface Props {
  */
 export function DefaultsDefinitionsPage(props: Props) {
   return (
-    <div className="space-y-4">
+    <div
+      className="space-y-4"
+      {...settingsSearchSection("workflow.definitions.presets")}
+    >
       <p className="text-xs text-description-fg">
         Variables are set on each workflow.
       </p>

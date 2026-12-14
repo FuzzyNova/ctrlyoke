@@ -214,7 +214,10 @@ export function StatusLinePreview({
   return (
     <div className="rounded-sm border border-input-border bg-input-bg px-2 py-1.5">
       <p className="text-xs text-description-fg">Live preview</p>
-      <code className="mt-1 block break-all text-sm text-foreground">
+      <code
+        className="mt-1 block break-all text-sm text-foreground"
+        data-settings-search-ignore
+      >
         {renderStatusLinePreview(
           formatBrandedStatusLine(
             harness,
@@ -225,7 +228,10 @@ export function StatusLinePreview({
           )
         )}
       </code>
-      <p className="mt-1 text-xs text-description-fg">
+      <p
+        className="mt-1 text-xs text-description-fg"
+        data-settings-search-ignore
+      >
         Uses your Stats &amp; Usage percent-direction setting (
         {percentDirection}).
         {snapshot

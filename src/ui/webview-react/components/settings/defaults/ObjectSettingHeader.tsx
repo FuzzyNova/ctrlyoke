@@ -36,7 +36,7 @@ export function ObjectSettingHeader({
 
   return (
     <div className="flex items-center gap-1.5">
-      <span>{label}</span>
+      <h4>{label}</h4>
       {showSourceBadge && hasSettingSourceBadge(source) && (
         <SettingSourceBadge source={source} />
       )}

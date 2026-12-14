@@ -83,7 +83,7 @@ export function UsageCard({
   if (!snapshot) {
     return (
       <div className="rounded-sm border border-panel-border bg-panel-bg p-2 text-xs text-description-fg">
-        Usage: loading…
+        <span data-settings-search-ignore>Usage: loading…</span>
         {harnessId === HARNESS_IDS.COPILOT_CLI && (
           <div className="mt-1">
             <a

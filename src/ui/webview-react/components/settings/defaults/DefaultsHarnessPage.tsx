@@ -31,6 +31,7 @@ import { HarnessesSection } from "../HarnessesSection";
 import { WorktreeConfigEditor } from "../../shared/WorktreeConfigEditor";
 import { settingsWorktreeLibrary } from "@root/types/SettingsDefaultWorktree";
 import { SETTINGS_CATALOG } from "../settingsCatalog";
+import { settingsSearchSection } from "../settingsSearchAnchors";
 
 interface Props {
   settings: FullGlobalSettings;
@@ -64,7 +65,10 @@ export function DefaultsHarnessPage({
         onUpdate={onUpdate}
         onReset={onReset}
       />
-      <div className="border-t border-panel-border pt-4 space-y-3">
+      <div
+        className="border-t border-panel-border pt-4 space-y-3"
+        {...settingsSearchSection("workflow.harness.execution")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
           Execution Defaults
         </h3>
@@ -85,7 +89,10 @@ export function DefaultsHarnessPage({
           />
         </SettingInputRow>
       </div>
-      <div className="border-t border-panel-border pt-4 space-y-3">
+      <div
+        className="border-t border-panel-border pt-4 space-y-3"
+        {...settingsSearchSection("workflow.harness.session")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
           Session Defaults
         </h3>
@@ -119,7 +126,10 @@ export function DefaultsHarnessPage({
           </InheritedDim>
         </SettingInputRow>
       </div>
-      <div className="border-t border-panel-border pt-4 space-y-3">
+      <div
+        className="border-t border-panel-border pt-4 space-y-3"
+        {...settingsSearchSection("workflow.harness.worktree")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
           Worktree Defaults
         </h3>
@@ -164,7 +174,10 @@ export function DefaultsHarnessPage({
           )}
         </SettingInputRow>
       </div>
-      <div className="border-t border-panel-border pt-4 space-y-3">
+      <div
+        className="border-t border-panel-border pt-4 space-y-3"
+        {...settingsSearchSection("workflow.harness.agentSkill")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
           Agent & Skill Defaults
         </h3>

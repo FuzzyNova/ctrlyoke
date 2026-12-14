@@ -14,6 +14,7 @@ import {
   toSelectOptions,
 } from "@root/types/SchemaUiMetadata";
 import { settingLabel } from "./settingsCatalog";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 
 interface Props {
   settings: FullGlobalSettings;
@@ -95,7 +96,10 @@ export function ExecutionSection({
           className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground focus:outline-hidden focus:border-focus-border"
         />
       </SettingInputRow>
-      <section className="space-y-4 pt-3 border-t border-panel-border">
+      <section
+        className="space-y-4 pt-3 border-t border-panel-border"
+        {...settingsSearchSection("execution.queue")}
+      >
         <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
           Queue
         </h3>

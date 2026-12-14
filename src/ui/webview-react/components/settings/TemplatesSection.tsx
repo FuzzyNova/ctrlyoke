@@ -28,6 +28,7 @@ import { templateSelectOptions } from "@utils/templateSelectOptions";
 import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
 import { FieldDiagnostic } from "../shared/FieldDiagnostic";
 import { CommunityTemplatesPage } from "./CommunityTemplatesPage";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 
 interface Props {
   settings: FullGlobalSettings;
@@ -104,7 +105,10 @@ export function TemplatesSection(props: Props) {
 
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-      <div className="min-w-0 space-y-2">
+      <div
+        className="min-w-0 space-y-2"
+        {...settingsSearchSection("templates.defaults")}
+      >
         <h3 className={TEMPLATES_COLUMN_HEADING_CLASS}>Defaults</h3>
         <TemplateDefaultsPanel
           {...props}
@@ -112,7 +116,10 @@ export function TemplatesSection(props: Props) {
           onCardOpened={() => setOpenCardFor(null)}
         />
       </div>
-      <div className="min-w-0 space-y-2">
+      <div
+        className="min-w-0 space-y-2"
+        {...settingsSearchSection("templates.community")}
+      >
         <h3 className={TEMPLATES_COLUMN_HEADING_CLASS}>Community templates</h3>
         <CommunityTemplatesPage
           activeScope={props.activeScope}

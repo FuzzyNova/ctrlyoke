@@ -7,6 +7,7 @@ import { SETTING_PATHS, SETTING_SCOPES } from "@root/types/DashboardConstants";
 import { getSpellingWordError } from "@root/utils/SpellingWords";
 import { SettingToggleRow } from "../shared/SettingToggleRow";
 import { SettingInputRow } from "../shared/SettingInputRow";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 import {
   ChipListEditor,
   type ChipListParseResult,
@@ -46,7 +47,10 @@ export function SpellingSection({
     (activeScope === SETTING_SCOPES.USER ? spelling.words : []);
 
   return (
-    <div className="pt-3 border-t border-panel-border mt-3">
+    <div
+      className="pt-3 border-t border-panel-border mt-3"
+      {...settingsSearchSection("general.spelling")}
+    >
       <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
         Spelling
       </h3>

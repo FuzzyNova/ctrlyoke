@@ -510,6 +510,20 @@ const STATIC_SETTINGS_CATALOG = {
     tab: GLOBAL_SETTINGS_TABS.TERMINAL,
     label: "Font size",
   },
+  "terminal.lineHeight": {
+    id: "terminal.lineHeight",
+    path: "terminal.lineHeight",
+    tab: GLOBAL_SETTINGS_TABS.TERMINAL,
+    label: "Line height",
+  },
+  "terminal.scrollback": {
+    id: "terminal.scrollback",
+    path: "terminal.scrollback",
+    tab: GLOBAL_SETTINGS_TABS.TERMINAL,
+    label: "Scrollback lines",
+    description:
+      "Higher values use more memory. Changes apply to new sessions.",
+  },
   "terminal.cursorStyle": {
     id: "terminal.cursorStyle",
     path: "terminal.cursorStyle",
@@ -549,6 +563,12 @@ const STATIC_SETTINGS_CATALOG = {
     path: "terminal.wordSeparators",
     tab: GLOBAL_SETTINGS_TABS.TERMINAL,
     label: "Double-click word separators",
+  },
+  "terminal.replayBufferKb": {
+    id: "terminal.replayBufferKb",
+    path: "terminal.replayBufferKb",
+    tab: GLOBAL_SETTINGS_TABS.TERMINAL,
+    label: "Replay buffer size (KB)",
   },
   "terminal.shellExecutable.windows": {
     id: "terminal.shellExecutable.windows",
@@ -867,6 +887,14 @@ const STATIC_SETTINGS_CATALOG = {
     description:
       "Keep a running record of usage with this project's run history so totals and stats survive restarts. Off keeps usage in memory for this session only.",
     revealedBy: "usageTracking.enabled",
+  },
+  "usageTracking.warningPercentUsed": {
+    id: "usageTracking.warningPercentUsed",
+    path: "usageTracking.warningPercentUsed",
+    tab: GLOBAL_SETTINGS_TABS.STATS,
+    label: "Usage warning threshold",
+    description:
+      "Percentage of quota used at which near-limit warnings are shown.",
   },
   "usageTracking.percentDirection": {
     id: "usageTracking.percentDirection",

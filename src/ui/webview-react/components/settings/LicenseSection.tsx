@@ -23,6 +23,7 @@ import { LocalTextInput } from "../shared/LocalInputs";
 import { Button } from "../shared/Button";
 import { Modal } from "../shared/Modal";
 import { Icon } from "../shared/Icon";
+import { settingsSearchSection } from "./settingsSearchAnchors";
 
 function formatDate(value: number | string | undefined): string {
   if (!value) return "—";
@@ -303,8 +304,11 @@ export function LicenseSection({ licenseGate }: LicenseSectionProps = {}) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div data-settings-search-id="landmark:license:account">
+      <div
+        className="flex items-start justify-between gap-3"
+        data-settings-search-id="landmark:license:account"
+      >
+        <div>
           <p className="text-xs text-description-fg">
             Manage the Pro license for ctrlyoke and the machine it is activated
             on.
@@ -325,12 +329,14 @@ export function LicenseSection({ licenseGate }: LicenseSectionProps = {}) {
       <section
         className="rounded-sm border border-panel-border bg-input-bg p-3"
         aria-label="License status"
+        {...settingsSearchSection("license.status")}
       >
         <div className="flex items-center justify-between gap-2">
           <h4 className="text-sm font-semibold text-foreground">
             License status
           </h4>
           <span
+            data-settings-search-ignore
             className={`rounded-sm px-2 py-0.5 text-xs font-semibold ${licenseAccess.isPro ? "bg-pro-brand text-white" : "border border-panel-border text-description-fg"}`}
           >
             {tierLabel}
@@ -340,7 +346,12 @@ export function LicenseSection({ licenseGate }: LicenseSectionProps = {}) {
           {statusDetails.map(([label, value]) => (
             <div key={label}>
               <dt className="text-description-fg">{label}</dt>
-              <dd className="mt-0.5 text-foreground">{value}</dd>
+              <dd
+                className="mt-0.5 text-foreground"
+                data-settings-search-ignore
+              >
+                {value}
+              </dd>
             </div>
           ))}
         </dl>
@@ -359,7 +370,11 @@ export function LicenseSection({ licenseGate }: LicenseSectionProps = {}) {
           )}
       </section>
 
-      <section className="space-y-2" aria-labelledby="activate-license-heading">
+      <section
+        className="space-y-2"
+        aria-labelledby="activate-license-heading"
+        {...settingsSearchSection("license.activate")}
+      >
         <div>
           <h4
             id="activate-license-heading"
@@ -411,7 +426,11 @@ export function LicenseSection({ licenseGate }: LicenseSectionProps = {}) {
         )}
       </section>
 
-      <section className="space-y-3" aria-labelledby="import-license-heading">
+      <section
+        className="space-y-3"
+        aria-labelledby="import-license-heading"
+        {...settingsSearchSection("license.importOffline")}
+      >
         <div>
           <h4
             id="import-license-heading"
@@ -486,6 +505,7 @@ export function LicenseSection({ licenseGate }: LicenseSectionProps = {}) {
         <section
           className="space-y-2"
           aria-labelledby="license-machines-heading"
+          {...settingsSearchSection("license.machines")}
         >
           <div className="flex items-baseline justify-between gap-2">
             <div>
@@ -520,7 +540,12 @@ export function LicenseSection({ licenseGate }: LicenseSectionProps = {}) {
             </p>
           )}
           {machineListPending ? (
-            <p className="text-xs text-description-fg">Loading machines…</p>
+            <p
+              className="text-xs text-description-fg"
+              data-settings-search-ignore
+            >
+              Loading machines…
+            </p>
           ) : machines.length === 0 ? (
             <p className="text-xs text-description-fg">
               No activated machines found.
@@ -578,6 +603,7 @@ export function LicenseSection({ licenseGate }: LicenseSectionProps = {}) {
         <section
           className="space-y-2 rounded-sm border border-panel-border bg-input-bg p-3"
           aria-label="Enterprise seats"
+          {...settingsSearchSection("license.seats")}
         >
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-sm font-semibold text-foreground">Seats</h4>
@@ -600,7 +626,12 @@ export function LicenseSection({ licenseGate }: LicenseSectionProps = {}) {
           )}
           {showSeatUsage &&
             (seatUsagePending ? (
-              <p className="text-xs text-description-fg">Loading seats…</p>
+              <p
+                className="text-xs text-description-fg"
+                data-settings-search-ignore
+              >
+                Loading seats…
+              </p>
             ) : (
               seatUsage && <SeatUsageMeter usage={seatUsage} />
             ))}

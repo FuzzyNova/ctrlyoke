@@ -44,7 +44,6 @@ describe("SettingToggleRow schema labels", () => {
       "rounded-sm",
       "bg-list-hover-bg/50"
     );
-    expect(container.querySelector("mark")).toBeNull();
   });
 
   it("enables reset for the active source scope and calls onReset without toggling", () => {
