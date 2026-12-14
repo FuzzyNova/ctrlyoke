@@ -110,6 +110,10 @@ interface OutputPaneProps {
     expanded: boolean
   ) => void;
   onAttemptGroupToggle: (groupKey: string) => void;
+  /** Show/Hide on a filtered-run stub (its row key). */
+  onFilteredRunToggle?: (rowKey: string) => void;
+  /** Hide/Show on a sub-workflow attempt's latest-output label. */
+  onChildOutputToggle?: (childKey: string) => void;
   /** `target` is the element clicked, which names the row for Details. */
   onContextMenuOpen: (
     x: number,
@@ -172,6 +176,8 @@ function renderOutputRow(
     | "onScriptVerdictExpansionChange"
     | "onScriptOutputExpansionChange"
     | "onAttemptGroupToggle"
+    | "onFilteredRunToggle"
+    | "onChildOutputToggle"
     | "onDiffCollapsedChange"
     | "onDiffGapExpand"
     | "onFileUndo"
@@ -207,6 +213,8 @@ function renderOutputRow(
       onScriptVerdictExpansionChange={props.onScriptVerdictExpansionChange}
       onScriptOutputExpansionChange={props.onScriptOutputExpansionChange}
       onAttemptGroupToggle={props.onAttemptGroupToggle}
+      onFilteredRunToggle={props.onFilteredRunToggle}
+      onToggleChildOutput={props.onChildOutputToggle}
       hasHiddenActivity={props.hiddenActivityTargetKeys.has(
         getTargetKey(row.target)
       )}

@@ -1464,6 +1464,17 @@ const OutputSectionInner: React.FC = () => {
       ),
     [minimapSteps]
   );
+  const toggleExpandedHiddenRun = useUiStore((s) => s.toggleExpandedHiddenRun);
+  const toggleHiddenChildOutput = useUiStore((s) => s.toggleHiddenChildOutput);
+  const handleFilteredRunToggle = useCallback(
+    (rowKey: string) => toggleExpandedHiddenRun(outputFilterAddressKey, rowKey),
+    [outputFilterAddressKey, toggleExpandedHiddenRun]
+  );
+  const handleChildOutputToggle = useCallback(
+    (childKey: string) =>
+      toggleHiddenChildOutput(outputFilterAddressKey, childKey),
+    [outputFilterAddressKey, toggleHiddenChildOutput]
+  );
   const handleMinimapStepToggle = useCallback(
     (step: MinimapStep) => {
       toggleHiddenOutputTarget(outputFilterAddressKey, step.key);
@@ -1821,6 +1832,8 @@ const OutputSectionInner: React.FC = () => {
               }
               onScriptOutputExpansionChange={handleScriptOutputExpansionChange}
               onAttemptGroupToggle={handleAttemptGroupToggle}
+              onFilteredRunToggle={handleFilteredRunToggle}
+              onChildOutputToggle={handleChildOutputToggle}
               onContextMenuOpen={openContextMenu}
               onDiffCollapsedChange={handleDiffCollapsedChange}
               onDiffGapExpand={handleDiffGapExpandWithScrollPin}

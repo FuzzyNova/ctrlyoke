@@ -205,6 +205,11 @@ export interface OutputRowBashExpansionState {
 }
 
 const STEP_HIDDEN_ROW_HEIGHT = 40;
+/** The stub's key: its first hidden row's key, so it holds as the run grows. */
+export function filteredRunRowKey(firstHiddenRowKey: string): string {
+  return `${firstHiddenRowKey}:filtered`;
+}
+
 /** `FilteredRunRowView`'s fixed `h-7` line. */
 export const FILTERED_RUN_ROW_HEIGHT = 28;
 const HEADLESS_APPROVAL_ROW_HEIGHT = 280;
@@ -2953,7 +2958,7 @@ function buildChildOutputRows(
 }
 
 /** The structured events a message contributes (activity slice or aggregate). */
-function messageEvents(message: OutputMessage): readonly CliEvent[] {
+export function messageEvents(message: OutputMessage): readonly CliEvent[] {
   return message.isActivity
     ? (message.activityEvents ?? [])
     : ((message.data as CliOutputType).structured?.events ?? []);
@@ -3251,7 +3256,7 @@ function applyOutputRowFilters(
       row.activityFirst
     ) {
       closeRun();
-      const key = `${row.key}:filtered`;
+      const key = filteredRunRowKey(row.key);
       const expanded = input.expandedHiddenRunKeys?.has(key) ?? false;
       const stub: FilteredRunRow = {
         key,
