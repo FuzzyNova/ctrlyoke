@@ -1182,7 +1182,7 @@ ctrlyoke history search "EP.*RM" --regex
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--workflow <key...>` | Restrict to workflow lineage keys or exact workflow names                                                                                                              |
 | `--this-workflow`     | Restrict to the workflow named by `CTRLYOKE_WORKING_FILE` (set for harness and workflow-script processes)                                                              |
-| `--kind <kind...>`    | Restrict to event kinds, such as `prompt`, `response`, `thinking`, `bash`, `fileEdit`, `tool`, `script`                                                                |
+| `--kind <kind...>`    | Restrict to event kinds, such as `prompt`, `response`, `thinking`, `steer`, `question`, `terminalOutput`, `bash`, `fileEdit`, `tool`, `script`                         |
 | `--harness <id...>`   | Restrict to harnesses                                                                                                                                                  |
 | `--state <state...>`  | Restrict to run outcomes (`completed`, `error`, `stopped`, `paused`)                                                                                                   |
 | `--path <substring>`  | Restrict to events touching a file path                                                                                                                                |

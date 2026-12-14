@@ -6270,6 +6270,9 @@ export type RunFileChangeScope =
 // HISTORY SEARCH TAXONOMY - Independent event and matched-field dimensions
 // ============================================================================
 export const HISTORY_EVENT_KINDS = {
+  STEER: "steer",
+  QUESTION: "question",
+  TERMINAL_OUTPUT: "terminalOutput",
   PROMPT: "prompt",
   RESPONSE: "response",
   THINKING: "thinking",

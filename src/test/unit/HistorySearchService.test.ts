@@ -139,6 +139,26 @@ suite("HistorySearchService", () => {
           structured: {
             events: [
               {
+                type: CLI_EVENT_TYPES.USER_STEER,
+                data: { text: "steer-needle" },
+              },
+              {
+                type: CLI_EVENT_TYPES.TERMINAL_OUTPUT,
+                data: { text: "terminal-needle", reason: "test" },
+              },
+              {
+                type: CLI_EVENT_TYPES.ASK_USER_QUESTION,
+                data: {
+                  questions: [
+                    {
+                      question: "question-needle",
+                      options: [],
+                      answer: "answer-needle",
+                    },
+                  ],
+                },
+              },
+              {
                 type: CLI_EVENT_TYPES.BASH_COMMAND,
                 data: {
                   command: "echo bash-term",
@@ -184,6 +204,17 @@ suite("HistorySearchService", () => {
         }
       ),
     ]);
+
+    for (const [query, kind, field] of [
+      ["steer-needle", "steer", "content"],
+      ["terminal-needle", "terminalOutput", "content"],
+      ["question-needle", "question", "content"],
+      ["answer-needle", "question", "response"],
+    ]) {
+      const result = (await service.search(query, workspaceRoot)).results[0];
+      assert.strictEqual(result?.eventKind, kind);
+      assert.strictEqual(result?.matchField, field);
+    }
 
     const bashResults = (await service.search("bash-term", workspaceRoot))
       .results;
