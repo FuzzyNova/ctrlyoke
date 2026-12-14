@@ -188,6 +188,7 @@ Event types apply to every run, and they are saved as the
 browser dashboard too. You can also change it in **Settings → General**. Hidden
 steps, subagents and sub-workflow output apply to the run you are viewing and
 are forgotten when you switch to another run. **Clear all** clears both.
+[Copying and exporting](#copying-and-exporting) follows these filters.
 
 With a filter on, the find bar searches only what is shown. If it finds nothing,
 it says **Filtered: matches may be hidden**, with a **Clear filters** link.
@@ -212,6 +213,10 @@ Each command below is named after the step it copies from. On a script step,
     responses read in context. Tool calls, thinking and diffs are left out.
     Script steps contribute their command and output. Hidden steps are
     skipped, and the item says how many.
+  - **Copy All (filtered)**: replaces **Copy All Responses** while an
+    [event type, subagent or sub-workflow filter](#filtering-output) is on.
+    It copies only what the output shows, so anything the filters hide is left
+    out. Events you revealed with **Show** are copied.
   - **Copy Step Response** and **Copy Step Transcript**: the step under the
     pointer.
   - **Details**: when the line under the pointer started, how long it took
@@ -225,6 +230,11 @@ Each command below is named after the step it copies from. On a script step,
     separators. Clear it for a clean conversation history.
   - **Step range**: for example `1,3,5-10`. Leave it blank to export every step.
     When steps are hidden, the range starts with the visible steps.
+  - **Apply output filters**: appears when an
+    [event type, subagent or sub-workflow filter](#filtering-output) is on, and
+    is checked by default. It leaves hidden events out of the export. Events you
+    revealed with **Show** are still left out, because **Show** only changes
+    the view. Clear the box to export everything.
 
   Choose **Export** to save the markdown to a file (**Download** in the
   browser dashboard), or **Copy to Clipboard** to copy it instead.

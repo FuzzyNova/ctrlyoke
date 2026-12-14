@@ -3000,12 +3000,12 @@ export function childOutputKey(
 }
 
 /** One subagent in a row's parent chain, innermost first. */
-interface SubagentChainLink {
+export interface SubagentChainLink {
   groupKey: string;
   attribution: SubagentAttribution;
 }
 
-interface SubagentResolver {
+export interface SubagentResolver {
   /** A structured event row's subagent metadata; `showLabel` is set later. */
   metadata(
     event: CliEvent,
@@ -3024,7 +3024,7 @@ interface SubagentResolver {
  * for targets that render an attributed row, since this runs on every live
  * append.
  */
-function createSubagentResolver(
+export function createSubagentResolver(
   spawnEvents: ReadonlyMap<string, CliEvent>,
   getCliMessages: () => readonly OutputMessage[]
 ): SubagentResolver {

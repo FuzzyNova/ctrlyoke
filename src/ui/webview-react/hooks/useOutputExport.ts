@@ -32,6 +32,12 @@ import { RunViewPageLoadError } from "@utils/runViewPageFetcher";
 import { reportRunViewBodiesFailure } from "@utils/runViewPageLoader";
 import { notifyUser } from "@utils/notifyUser";
 import { reportClipboardWriteFailure } from "@utils/copyBuiltFromOutputs";
+import {
+  createOutputMessageFilter,
+  hasActiveContentFilters,
+  type OutputContentFilters,
+} from "@utils/outputMessageFilter";
+import type { CliOutput as CliOutputType } from "@/types/cliEvents";
 
 interface UseOutputExportInput {
   allMessages: OutputMessage[];
@@ -43,6 +49,8 @@ interface UseOutputExportInput {
   liveOrderedEntries?: OrderedHistoryEntry[];
   isViewingHistory: boolean;
   hiddenTargetKeys: readonly string[];
+  /** The kind, scope, subagent and child-output filters; absent when none. */
+  filters?: OutputContentFilters;
   steps: WorkflowStep[];
   totalSteps: number;
 }
@@ -81,6 +89,7 @@ export function useOutputExport({
   liveOrderedEntries,
   isViewingHistory,
   hiddenTargetKeys,
+  filters,
   steps,
   totalSteps,
 }: UseOutputExportInput) {
@@ -89,6 +98,11 @@ export function useOutputExport({
   const [includeMetadata, setIncludeMetadata] = useState(true);
   const [stepRange, setStepRange] = useState("");
   const [stepRangeError, setStepRangeError] = useState(false);
+  // null until the user touches the box, so it follows "ticked while a filter
+  // is active" as filters change.
+  const [applyFiltersChoice, setApplyFiltersChoice] = useState<boolean | null>(
+    null
+  );
   // One paged export at a time; a second click while pages load is ignored.
   const exportingRef = useRef(false);
 
@@ -106,6 +120,9 @@ export function useOutputExport({
     );
   }, [allMessages, exportOrderedEntries]);
 
+  const hasOutputFilters = hasActiveContentFilters(filters);
+  const applyOutputFilters = hasOutputFilters && (applyFiltersChoice ?? true);
+
   const visibleStepRange = useMemo(
     () => getVisibleStepRange(exportMessages, hiddenTargetKeys),
     [exportMessages, hiddenTargetKeys]
@@ -114,6 +131,7 @@ export function useOutputExport({
   const openModal = useCallback(() => {
     setStepRange(visibleStepRange);
     setStepRangeError(false);
+    setApplyFiltersChoice(null);
     setModalOpen(true);
   }, [visibleStepRange]);
 
@@ -136,24 +154,31 @@ export function useOutputExport({
     return seen.size;
   }, [exportMessages]);
 
-  const buildExportMessages = useCallback(
-    () =>
-      exportMessages.map((msg) => ({
-        type: msg.type,
-        target: msg.target,
-        timestamp: msg.timestamp,
-        sequence: msg.sequence,
-        data: msg.data,
-        prompt: msg.prompt,
-        attemptIndex: msg.attemptIndex,
-        runIndex: msg.runIndex,
-        stepName:
-          msg.type === OUTPUT_MESSAGE_TYPES.CLI
-            ? getOutputTargetStepName(msg.target, steps, finalStep)
-            : undefined,
-      })),
-    [exportMessages, finalStep, steps]
-  );
+  const buildExportMessages = useCallback(() => {
+    // Hidden events are left out of a copy of each message. Runs the user
+    // expanded with Show are view state, so they do not affect an export.
+    const filterOutput = createOutputMessageFilter(
+      exportMessages,
+      applyOutputFilters ? filters : undefined
+    );
+    return exportMessages.map((msg) => ({
+      type: msg.type,
+      target: msg.target,
+      timestamp: msg.timestamp,
+      sequence: msg.sequence,
+      data:
+        msg.type === OUTPUT_MESSAGE_TYPES.CLI
+          ? filterOutput(msg.data as CliOutputType)
+          : msg.data,
+      prompt: msg.prompt,
+      attemptIndex: msg.attemptIndex,
+      runIndex: msg.runIndex,
+      stepName:
+        msg.type === OUTPUT_MESSAGE_TYPES.CLI
+          ? getOutputTargetStepName(msg.target, steps, finalStep)
+          : undefined,
+    }));
+  }, [applyOutputFilters, exportMessages, filters, finalStep, steps]);
 
   /**
    * Build the markdown for the modal's current options, or null when the
@@ -327,14 +352,17 @@ export function useOutputExport({
   }, [withMarkdownContent, fileName]);
 
   return {
+    applyOutputFilters,
     closeModal,
     confirmExport,
     copyExport,
     includeCommand,
     includeMetadata,
+    hasOutputFilters,
     isStandaloneMode: isStandalone,
     modalOpen,
     openModal,
+    setApplyOutputFilters: setApplyFiltersChoice,
     setIncludeCommand,
     setIncludeMetadata,
     stepRange,

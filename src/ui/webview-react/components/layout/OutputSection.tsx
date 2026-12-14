@@ -14,6 +14,7 @@ import {
   type OutputScrollTarget,
 } from "@store/uiStore";
 import { useOutputEventKindFilter } from "@hooks/useOutputEventKindFilter";
+import { useOutputContentFilters } from "@hooks/useOutputContentFilters";
 import { isFindShortcut } from "@utils/findShortcut";
 import { isExecutionFinished, isWorkflowActive } from "@utils/status";
 import { useSettingsStore } from "@store/settingsStore";
@@ -652,7 +653,9 @@ const OutputSectionInner: React.FC = () => {
     onDiffViewReset: handleDiffViewReset,
   });
 
+  const outputContentFilters = useOutputContentFilters(outputFilterAddressKey);
   const outputExport = useOutputExport({
+    filters: outputContentFilters,
     allMessages,
     currentStep,
     executionState,
@@ -1710,6 +1713,7 @@ const OutputSectionInner: React.FC = () => {
   }, [rows, handleScrollToSubagent]);
 
   const { openContextMenu, outputContextMenuPortal } = useOutputContextMenu({
+    filters: outputContentFilters,
     anchorScrollFractions: stepScrollFractions,
     allMessages,
     hiddenTargetKeys:
@@ -2114,6 +2118,9 @@ const OutputSectionInner: React.FC = () => {
       {/* Export options modal — used by both VS Code and hosted web server */}
       {outputExport.modalOpen && (
         <ExportOutputModal
+          hasOutputFilters={outputExport.hasOutputFilters}
+          applyOutputFilters={outputExport.applyOutputFilters}
+          onApplyOutputFiltersChange={outputExport.setApplyOutputFilters}
           includeCommand={outputExport.includeCommand}
           includeMetadata={outputExport.includeMetadata}
           isStandaloneMode={outputExport.isStandaloneMode}

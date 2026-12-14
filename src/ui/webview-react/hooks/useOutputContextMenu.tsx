@@ -23,6 +23,15 @@ import {
   getStepCopyLabels,
 } from "@utils/outputCopyMenuLabels";
 import { isScriptOutput } from "@utils/outputRenderUtils";
+import {
+  createOutputMessageFilter,
+  hasActiveContentFilters,
+  isOutputPartHidden,
+  type OutputContentFilters,
+  type OutputMessageEventFilter,
+} from "@utils/outputMessageFilter";
+import { HISTORY_EVENT_KINDS } from "@root/types/DashboardConstants";
+import { SCRIPT_EVENT_KIND_BY_SOURCE } from "@root/utils/HistoryEventKinds";
 import type { WorkflowStep } from "@store/workflowStore";
 import {
   KEEP_OUTPUT,
@@ -52,12 +61,19 @@ function getCopyAllInput(
   return prompt ? { label: "Prompt", text: prompt } : undefined;
 }
 
+/** The output filters Copy All applies, with the decision made per output. */
+interface CopyAllFiltering {
+  filters: OutputContentFilters;
+  filterOutput: OutputMessageEventFilter;
+}
+
 function buildCopyAllText(
   allMessages: OutputMessage[],
   lastCliIndexPerStep: Map<string, number>,
   hiddenTargetKeys: readonly string[],
   { steps, finalStep }: CopyAllResponsesSteps,
-  resolveOutput: OutputResolver = KEEP_OUTPUT
+  resolveOutput: OutputResolver = KEEP_OUTPUT,
+  filtering?: CopyAllFiltering
 ): string {
   const hiddenKeys = new Set(hiddenTargetKeys);
   const seen = new Map<string, OutputMessage["target"]>();
@@ -75,7 +91,10 @@ function buildCopyAllText(
     const msg = allMessages[lastCliIdx];
     if (msg?.type !== OUTPUT_MESSAGE_TYPES.CLI) continue;
 
-    const output = resolveOutput(msg.data as CliOutputType);
+    const resolved = resolveOutput(msg.data as CliOutputType);
+    // A filtered copy is a new object, so the copy-text cache keyed by the
+    // output never hands back the unfiltered text.
+    const output = filtering ? filtering.filterOutput(resolved) : resolved;
     const isFinalStep = target.kind === FINAL_STEP_PHASES.FINAL_STEP;
 
     if (hiddenKeys.has(key)) continue;
@@ -84,8 +103,25 @@ function buildCopyAllText(
     const stepName = getOutputTargetStepName(target, steps, finalStep);
     const header = stepName ? `${stepLabel}: ${stepName}` : stepLabel;
 
-    const input = getCopyAllInput(msg, output);
-    const outputText = getStepAssistantTextForCopy(output);
+    const partKind = output.source
+      ? SCRIPT_EVENT_KIND_BY_SOURCE[output.source]
+      : undefined;
+    const inputHidden = isOutputPartHidden(
+      partKind ?? HISTORY_EVENT_KINDS.PROMPT,
+      filtering?.filters
+    );
+    // Events were filtered one by one above. What is left to decide here is
+    // text with no structured events: a script's output or a plain response.
+    const outputHidden =
+      !output.structured?.events?.length &&
+      isOutputPartHidden(
+        partKind ?? HISTORY_EVENT_KINDS.RESPONSE,
+        filtering?.filters
+      );
+    const input = inputHidden ? undefined : getCopyAllInput(msg, output);
+    const outputText = outputHidden
+      ? undefined
+      : getStepAssistantTextForCopy(output);
 
     if (input || outputText) {
       const section: string[] = [`=== ${header} ===`];
@@ -169,6 +205,8 @@ interface UseOutputContextMenuOptions {
   /** Workflow steps, used to name each section of Copy All Responses. */
   steps: readonly WorkflowStep[];
   finalStep: WorkflowStep | null;
+  /** The kind, scope, subagent and child-output filters; absent when none. */
+  filters?: OutputContentFilters;
   onOpenFind: () => void;
 }
 
@@ -181,6 +219,7 @@ export function useOutputContextMenu({
   rows,
   steps,
   finalStep,
+  filters,
   onOpenFind,
 }: UseOutputContextMenuOptions) {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -232,11 +271,23 @@ export function useOutputContextMenu({
         }
       }
 
+      // Rows the pane shows although a filter hides them are in a run the
+      // user expanded, so a filtered copy keeps them.
+      const filtering: CopyAllFiltering | undefined = hasActiveContentFilters(
+        filters
+      )
+        ? {
+            filters,
+            filterOutput: createOutputMessageFilter(allMessages, filters, rows),
+          }
+        : undefined;
       const copyAllText = buildCopyAllText(
         allMessages,
         lastCliIndexPerStep,
         hiddenTargetKeys,
-        { steps, finalStep }
+        { steps, finalStep },
+        KEEP_OUTPUT,
+        filtering
       );
       const presentTargetKeys = new Set(
         allMessages.map((message) => getTargetKey(message.target))
@@ -265,10 +316,12 @@ export function useOutputContextMenu({
           },
           { type: "divider" },
           {
-            label: formatCopyAllResponsesLabel(hiddenStepCount),
+            label: formatCopyAllResponsesLabel(hiddenStepCount, !!filtering),
             icon: "codicon-copy",
             disabled: !hasAnyOutput || copyAllText.length === 0,
-            title: OUTPUT_COPY_MENU_TITLES.ALL_RESPONSES,
+            title: filtering
+              ? OUTPUT_COPY_MENU_TITLES.ALL_RESPONSES_FILTERED
+              : OUTPUT_COPY_MENU_TITLES.ALL_RESPONSES,
             disabledTitle: "No output to copy",
             onClick: () => {
               void copyBuiltFromOutputs((resolve) =>
@@ -277,7 +330,8 @@ export function useOutputContextMenu({
                   lastCliIndexPerStep,
                   hiddenTargetKeys,
                   { steps, finalStep },
-                  resolve
+                  resolve,
+                  filtering
                 )
               );
             },
@@ -343,6 +397,7 @@ export function useOutputContextMenu({
       rows,
       steps,
       finalStep,
+      filters,
       onOpenFind,
     ]
   );

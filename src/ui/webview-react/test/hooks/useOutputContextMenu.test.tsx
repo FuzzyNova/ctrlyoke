@@ -20,6 +20,13 @@ import type { CliEvent } from "@root/types/CliOutputTypes";
 import type { WorkflowStep } from "@store/workflowStore";
 import type { OutputRenderRow, StructuredEventRow } from "@utils/outputRows";
 import { formatTimestamp } from "@utils/time";
+import type { OutputContentFilters } from "@utils/outputMessageFilter";
+import { getStepAssistantTextForCopy } from "@utils/outputUtils";
+import {
+  HISTORY_EVENT_KINDS,
+  OUTPUT_SUBAGENT_SCOPES,
+} from "@root/types/DashboardConstants";
+import type { CliOutput } from "@/types/cliEvents";
 import { extractPagedEventBody, stubPagedEvent } from "@root/utils/RunViewStub";
 import { useRunViewPagesStore } from "@store/runViewPagesStore";
 import { RUN_VIEW_PAGE_KINDS } from "@root/utils/RunViewPagedHistory";
@@ -75,11 +82,13 @@ function TestHarness({
   hiddenTargetKeys = ["queue:1"],
   steps = [],
   rows = [timedRow],
+  filters,
 }: {
   allMessages?: OutputMessage[];
   hiddenTargetKeys?: string[];
   steps?: WorkflowStep[];
   rows?: OutputRenderRow[];
+  filters?: OutputContentFilters;
 }) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const lastCliIndexPerStep = new Map(
@@ -101,6 +110,7 @@ function TestHarness({
     rows,
     steps,
     finalStep: null,
+    filters,
     onOpenFind: vi.fn(),
   });
 
@@ -160,6 +170,141 @@ describe("useOutputContextMenu", () => {
     expect(copiedText).toContain("visible output three");
     expect(copiedText).not.toContain("hidden output two");
     expect(copiedText).toContain("=== Step 3 ===");
+  });
+
+  describe("under an output filter", () => {
+    const filterOf = (
+      overrides: Partial<OutputContentFilters> = {}
+    ): OutputContentFilters => ({
+      hiddenEventKinds: new Set(),
+      subagentScope: OUTPUT_SUBAGENT_SCOPES.ALL,
+      hiddenSubagentKeys: new Set(),
+      hiddenChildOutputKeys: new Set(),
+      ...overrides,
+    });
+    const text = (value: string, subagent?: boolean): CliEvent =>
+      ({
+        type: CLI_EVENT_TYPES.TEXT,
+        data: { text: value },
+        ...(subagent ? { subagent: { parentToolCallId: "spawn-1" } } : {}),
+      }) as CliEvent;
+    const spawnCard = {
+      type: CLI_EVENT_TYPES.TOOL_CALL,
+      data: {
+        id: "spawn-1",
+        name: "Agent",
+        parameters: {},
+        subagentSpawn: { description: "helper" },
+      },
+    } as CliEvent;
+    const bash = {
+      type: CLI_EVENT_TYPES.BASH_COMMAND,
+      data: { command: "ls", status: "completed", output: "x", exitCode: 0 },
+    } as CliEvent;
+    const mixed = (): OutputMessage[] => [
+      {
+        ...makeCliMessage(0, "", 1, { prompt: "the prompt" }),
+        data: {
+          structured: {
+            events: [
+              text("main words"),
+              spawnCard,
+              bash,
+              text("child words", true),
+            ],
+            metadata: {},
+          },
+          elapsed: 1,
+          isStreaming: false,
+        } as CliOutput,
+      },
+    ];
+    const copyAll = (
+      allMessages: OutputMessage[],
+      filters?: OutputContentFilters,
+      rows?: OutputRenderRow[],
+      label = "Copy All (filtered)"
+    ) => {
+      render(
+        <TestHarness
+          allMessages={allMessages}
+          hiddenTargetKeys={[]}
+          filters={filters}
+          rows={rows}
+        />
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: label }));
+      return writeText.mock.calls[0][0] as string;
+    };
+
+    it("leaves out a hidden kind and says Copy All (filtered)", () => {
+      const copied = copyAll(
+        mixed(),
+        filterOf({ hiddenEventKinds: new Set([HISTORY_EVENT_KINDS.RESPONSE]) })
+      );
+      expect(copied).not.toContain("main words");
+      expect(copied).not.toContain("child words");
+    });
+
+    it("keeps the main agent's text under the Main agent scope", () => {
+      const copied = copyAll(
+        mixed(),
+        filterOf({ subagentScope: OUTPUT_SUBAGENT_SCOPES.MAIN })
+      );
+      expect(copied).toContain("main words");
+      expect(copied).not.toContain("child words");
+    });
+
+    it("leaves out a hidden subagent's text", () => {
+      const copied = copyAll(
+        mixed(),
+        filterOf({
+          hiddenSubagentKeys: new Set([JSON.stringify(["spawn-1", null])]),
+        })
+      );
+      expect(copied).toContain("main words");
+      expect(copied).not.toContain("child words");
+    });
+
+    it("copies the text of a run the user expanded", () => {
+      const messagesWithText = mixed();
+      const events = (messagesWithText[0].data as CliOutput).structured!
+        .events as CliEvent[];
+      const expandedRow: StructuredEventRow = {
+        ...timedRow,
+        key: "expanded-text",
+        event: events[0],
+      };
+      const copied = copyAll(
+        messagesWithText,
+        filterOf({ hiddenEventKinds: new Set([HISTORY_EVENT_KINDS.RESPONSE]) }),
+        [expandedRow]
+      );
+      expect(copied).toContain("main words");
+      expect(copied).not.toContain("child words");
+    });
+
+    it("never serves the cached unfiltered text for a filtered copy", () => {
+      const allMessages = mixed();
+      // Warm the per-output cache with the unfiltered text first.
+      expect(
+        getStepAssistantTextForCopy(allMessages[0].data as CliOutput)
+      ).toContain("main words");
+      const copied = copyAll(
+        allMessages,
+        filterOf({ hiddenEventKinds: new Set([HISTORY_EVENT_KINDS.RESPONSE]) })
+      );
+      expect(copied).not.toContain("main words");
+    });
+
+    it("keeps the plain label when only a step is hidden", () => {
+      render(<TestHarness filters={undefined} />);
+      fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+      expect(
+        screen.queryByRole("menuitem", { name: "Copy All (filtered)" })
+      ).toBeNull();
+    });
   });
 
   it("copies assistant text and the full single-step export from the hovered step", () => {
