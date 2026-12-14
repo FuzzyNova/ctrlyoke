@@ -503,13 +503,16 @@ export function getOutputFilterEntry(
   return filters[address] ?? EMPTY_OUTPUT_FILTER;
 }
 
+/**
+ * Whether any per-address dimension filters rows (the header badge and pill).
+ * Expanded stubs only reveal rows, so they do not count.
+ */
 export function hasActiveOutputFilters(entry: OutputFilterEntry): boolean {
   return (
     entry.hiddenTargetKeys.length > 0 ||
     entry.subagentScope !== OUTPUT_SUBAGENT_SCOPES.ALL ||
     entry.hiddenSubagentKeys.length > 0 ||
-    entry.hiddenChildOutputKeys.length > 0 ||
-    entry.expandedHiddenRunKeys.length > 0
+    entry.hiddenChildOutputKeys.length > 0
   );
 }
 
@@ -527,7 +530,12 @@ function withOutputFilter(
     );
   }
   return {
-    outputFilters: hasActiveOutputFilters(entry) ? { [address]: entry } : {},
+    // Expanded stub keys alone still keep the entry: a kind filter (a setting,
+    // not part of the entry) can be what made those stubs.
+    outputFilters:
+      hasActiveOutputFilters(entry) || entry.expandedHiddenRunKeys.length > 0
+        ? { [address]: entry }
+        : {},
     outputFilterVersion: state.outputFilterVersion + 1,
   };
 }

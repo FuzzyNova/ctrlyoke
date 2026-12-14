@@ -1137,7 +1137,7 @@ Wrap long lines in code views: the workspace file editor, script and condition e
 
 ### `ui.outputHiddenEventKinds` {#ui-outputhiddeneventkinds}
 
-- **Type:** array of `"steer" | "question" | "terminalOutput" | "prompt" | "response" | "thinking" | "bash" | "fileRead" | "fileWrite" | "fileEdit" | "fileDelete" | "tool" | "mcpTool" | "webSearch" | "compaction" | "cliCommand" | "status" | "script" | "preCondition" | "endCondition"`
+- **Type:** array of `"prompt" | "response" | "thinking" | "steer" | "question" | "bash" | "terminalOutput" | "fileRead" | "fileWrite" | "fileEdit" | "fileDelete" | "tool" | "mcpTool" | "webSearch" | "compaction" | "cliCommand" | "status" | "script" | "preCondition" | "endCondition"`
 - **Default:** `[]`
 
 Event types the Output pane hides in every run. Hidden rows collapse into a one-line stub that you can open in place. Errors, approvals, and unanswered questions always stay visible. Edit this from the Output pane's Filter drawer.

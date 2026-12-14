@@ -60,9 +60,9 @@ describe("ParallelGroupHeaderRowView", () => {
     render(<OutputRow row={buildHeaderRow()} isExecutionActive={true} />);
 
     fireEvent.click(screen.getByRole("button", { name: "2 database" }));
-    expect(useUiStore.getState().outputFilters._shell?.hiddenTargetKeys).toEqual([
-      "queue:0",
-    ]);
+    expect(
+      useUiStore.getState().outputFilters._shell?.hiddenTargetKeys
+    ).toEqual(["queue:0"]);
 
     fireEvent.click(screen.getByRole("button", { name: "All" }));
     expect(useUiStore.getState().outputFilters).toEqual({});

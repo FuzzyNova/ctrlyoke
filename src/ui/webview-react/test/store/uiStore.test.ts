@@ -322,6 +322,15 @@ describe("hidden output targets", () => {
   const runKey = workflowViewAddressKey(runAddress);
   const otherRunKey = workflowViewAddressKey(otherRunAddress);
 
+  it("keeps an expanded stub without counting it as an active filter", () => {
+    store().toggleExpandedHiddenRun(runKey, "stub:filtered");
+    const entry = getOutputFilterEntry(store().outputFilters, runKey);
+    expect(entry.expandedHiddenRunKeys).toEqual(["stub:filtered"]);
+    expect(hasActiveOutputFilters(entry)).toBe(false);
+    store().toggleExpandedHiddenRun(runKey, "stub:filtered");
+    expect(store().outputFilters).toEqual({});
+  });
+
   it("updates each filter dimension independently and clears them together", () => {
     const empty = getOutputFilterEntry(store().outputFilters, otherRunKey);
     expect(hasActiveOutputFilters(empty)).toBe(false);

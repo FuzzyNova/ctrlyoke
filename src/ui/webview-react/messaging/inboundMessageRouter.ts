@@ -3207,7 +3207,11 @@ export function createMessageHandlers(
       const targetKey = getTargetKey(
         toOutputMessageTarget(pendingNavigation.target)
       );
-      if (ui.outputFilters[filterWorkflowKey]?.hiddenTargetKeys.includes(targetKey)) {
+      if (
+        ui.outputFilters[filterWorkflowKey]?.hiddenTargetKeys.includes(
+          targetKey
+        )
+      ) {
         // History search is explicit navigation intent. Restore the target
         // before arming find so the preferred match is present in the rows.
         ui.toggleHiddenOutputTarget(filterWorkflowKey, targetKey);

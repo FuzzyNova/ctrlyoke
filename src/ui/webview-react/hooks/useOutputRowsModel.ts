@@ -172,7 +172,8 @@ export function useOutputRowsModel({
     [displayedViewAddress]
   );
   const hiddenTargetKeys = useMemo(
-    () => new Set(outputFilters[hiddenOutputAddressKey]?.hiddenTargetKeys ?? []),
+    () =>
+      new Set(outputFilters[hiddenOutputAddressKey]?.hiddenTargetKeys ?? []),
     [hiddenOutputAddressKey, outputFilters]
   );
   const [diffCollapseState, setDiffCollapseState] = useState<

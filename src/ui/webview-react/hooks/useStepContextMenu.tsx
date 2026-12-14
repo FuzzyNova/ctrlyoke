@@ -180,7 +180,8 @@ export function useStepContextMenu({
     ? workflowViewAddressKey(displayedViewAddress)
     : SHELL_WORKFLOW_ID;
   const hiddenOutputKeys =
-    outputFilters[outputFilterWorkflowKey]?.hiddenTargetKeys ?? EMPTY_TARGET_KEYS;
+    outputFilters[outputFilterWorkflowKey]?.hiddenTargetKeys ??
+    EMPTY_TARGET_KEYS;
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [setPositionIndex, setSetPositionIndex] = useState<number | null>(null);
   const [pendingDeleteIndices, setPendingDeleteIndices] = useState<

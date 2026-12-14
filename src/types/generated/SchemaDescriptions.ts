@@ -8996,13 +8996,13 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "vscode"
   ],
   "ui.outputHiddenEventKinds[]": [
-    "steer",
-    "question",
-    "terminalOutput",
     "prompt",
     "response",
     "thinking",
+    "steer",
+    "question",
     "bash",
+    "terminalOutput",
     "fileRead",
     "fileWrite",
     "fileEdit",

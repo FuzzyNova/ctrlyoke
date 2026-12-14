@@ -900,13 +900,13 @@
           "items": {
             "type": "string",
             "enum": [
-              "steer",
-              "question",
-              "terminalOutput",
               "prompt",
               "response",
               "thinking",
+              "steer",
+              "question",
               "bash",
+              "terminalOutput",
               "fileRead",
               "fileWrite",
               "fileEdit",

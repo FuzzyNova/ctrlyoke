@@ -641,7 +641,8 @@ const OutputSectionInner: React.FC = () => {
     finalStep,
     historyOrderedEntries: historyOutputs?.orderedEntries,
     liveOrderedEntries,
-    hiddenTargetKeys: hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
+    hiddenTargetKeys:
+      hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
     isViewingHistory,
     steps,
     totalSteps,
@@ -1434,7 +1435,8 @@ const OutputSectionInner: React.FC = () => {
     anchorRowIndexByTarget,
     firstRowIndexByTarget,
     hiddenAtMs: hiddenOutputEntry?.hiddenAtMs ?? EMPTY_HIDDEN_AT_MS,
-    hiddenTargetKeys: hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
+    hiddenTargetKeys:
+      hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
     historyOutputs,
     isViewingHistory,
     lastCliIndexPerStep,
@@ -1485,7 +1487,8 @@ const OutputSectionInner: React.FC = () => {
   const { openContextMenu, outputContextMenuPortal } = useOutputContextMenu({
     anchorScrollFractions: stepScrollFractions,
     allMessages,
-    hiddenTargetKeys: hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
+    hiddenTargetKeys:
+      hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
     stepScrollFractions,
     lastCliIndexPerStep,
     rows,

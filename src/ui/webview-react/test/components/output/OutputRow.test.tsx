@@ -910,9 +910,9 @@ describe("OutputRow hidden steps", () => {
     expect(showButtons).toHaveLength(2);
 
     fireEvent.click(showButtons[0]);
-    expect(useUiStore.getState().outputFilters._shell?.hiddenTargetKeys).toEqual([
-      "queue:2",
-    ]);
+    expect(
+      useUiStore.getState().outputFilters._shell?.hiddenTargetKeys
+    ).toEqual(["queue:2"]);
     fireEvent.click(showButtons[1]);
     expect(useUiStore.getState().outputFilters).toEqual({});
   });
