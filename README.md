@@ -4,7 +4,7 @@
 
 # ctrlyoke
 
-**One interface for every CLI coding agent.** Have a conversation with Claude Code, Codex, or Copilot CLI in a prompt editor that understands your project. Or hand one a whole spec and let a workflow run it until it's done.
+**One interface for every CLI coding agent.** Have a conversation with your coding agent (Claude Code, Codex, Copilot CLI, and more) in a prompt editor that understands your project. Or hand it a whole spec and let a workflow run it until it's done.
 
 ctrlyoke is a VS Code extension and a standalone `ctrlyoke` CLI for Claude Code, Codex, Copilot CLI, OpenCode, Qwen Code, and Antigravity. Each CLI coding agent you run through ctrlyoke is a _harness_. ctrlyoke doesn't bundle or replace any of these CLIs: it calls the ones you've installed and signed in to. Use it for one prompt at a time, the way you'd use the CLI on its own, with a better editor, one searchable history, and undo around every session. When a task is bigger than a conversation, turn it into a workflow that picks a harness and model for each step and keeps going without you re-prompting each one. Build it visually in the dashboard or write it as YAML or JSON, whichever you prefer; either way it's a plain file you can version and share. No VS Code? `ctrlyoke server` opens the same dashboard in a browser, and the CLI runs workflows from a terminal or CI.
 

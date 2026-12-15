@@ -4,7 +4,7 @@ layout: home
 hero:
   name: ctrlyoke
   text: One interface for every CLI coding agent
-  tagline: Have a conversation with Claude Code, Codex, or Copilot CLI in a prompt editor that understands your project. Or hand one a whole spec and let a workflow run it until it's done.
+  tagline: Have a conversation with your coding agent (Claude Code, Codex, Copilot CLI, and more) in a prompt editor that understands your project. Or hand it a whole spec and let a workflow run it until it's done.
   actions:
     - theme: brand
       text: Quick start

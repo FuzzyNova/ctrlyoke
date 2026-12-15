@@ -14,7 +14,7 @@
 
 ### Recommended supporting line
 
-> Have a conversation with Claude Code, Codex, or Copilot CLI in a prompt editor that understands your project. Or hand one a whole spec and let a workflow run it until it's done.
+> Have a conversation with your coding agent (Claude Code, Codex, Copilot CLI, and more) in a prompt editor that understands your project. Or hand it a whole spec and let a workflow run it until it's done.
 
 The headline says what ctrlyoke is for every user: the interface in front of every coding agent. The supporting line covers both modes in one sentence: a **conversation** (the everyday, one-prompt-at-a-time use most people start with) and a **whole spec run by a workflow** (the Large Spec Loop end of the range). It names three CLIs so a reader knows within one line that "coding agent" means the tools they already use; the harness strip lower on the page shows all six.
 
@@ -58,7 +58,7 @@ ctrlyoke is a tool that **calls** the coding-agent CLIs a user has already insta
 
 **Primary copy (landing page, under the harness deck):**
 
-> **Your CLI. Your account. ctrlyoke just calls it.** ctrlyoke doesn't replace Claude Code, Codex, or Copilot CLI. It launches the copy you installed, signed in the way you signed it in.
+> **Your CLI. Your account. ctrlyoke just calls it.** ctrlyoke doesn't replace Claude Code, Codex, Copilot CLI, or any other CLI it calls. It launches the copy you installed, signed in the way you signed it in.
 
 **Supporting line, when space allows:**
 
@@ -324,7 +324,7 @@ These are important supporting benefits even when they do not lead the page:
 
 1. **Badge:** VS Code Extension, placed directly above the headline.
 2. **Hero:** One interface for every CLI coding agent.
-3. **Subhead:** Have a conversation with Claude Code, Codex, or Copilot CLI in a prompt editor that understands your project. Or hand one a whole spec and let a workflow run it until it's done.
+3. **Subhead:** Have a conversation with your coding agent (Claude Code, Codex, Copilot CLI, and more) in a prompt editor that understands your project. Or hand it a whole spec and let a workflow run it until it's done.
 4. **Harness strip:** Show the supported harnesses early as proof of breadth.
 5. **Bring your own CLI:** Immediately after the strip, state that ctrlyoke calls the CLI the user installed and signed in to, and never signs in for them (see [Relationship to harness vendors](#relationship-to-harness-vendors)).
 6. **Three primary promises:** One prompt language; one rich output view; one reusable toolkit.
@@ -353,6 +353,7 @@ This order corrects the impression that users must first become YAML workflow au
 - **Never position ctrlyoke as using the user's AI account.** Say "calls / launches / drives the CLI you installed", "your CLI, your account", "the IDE layer around your coding agent", or "works with". Never say "uses your Claude/ChatGPT/Copilot subscription", "connect / sign in with your account", "powered by Claude", "includes Claude Code", or anything implying ctrlyoke talks to a model provider itself. List supported CLIs as things ctrlyoke _works with_, never as things it _includes_. See [Relationship to harness vendors](#relationship-to-harness-vendors).
 - Avoid **"IDE"** as a headline claim for `ctrlyoke server`; "browser dashboard" or "browser workspace" is accurate. "IDE space" is fine in positioning discussions.
 - **Don't define ctrlyoke as a workflow engine.** In a first sentence, a tagline, a meta description, or a package description, ctrlyoke is an _interface_ for coding agents that _includes_ a workflow engine. Lead feature lists with the everyday features (prompt editor, one interface across harnesses, history, undo, toolkit manager) and group workflow features under automation.
+- **Naming harnesses in short copy:** in headlines, subheads, and meta descriptions, name three well-known CLIs and signal that the list continues: "your coding agent (Claude Code, Codex, Copilot CLI, and more)". Where there is room, as in body copy, list every supported harness. Never write three names joined by "or" with nothing after them: it reads as the complete list and tells users of the other harnesses that ctrlyoke doesn't support them.
 - **Writing YAML is an option, not a prerequisite.** Present the dashboard and the file as two equal ways to build the same workflow: build it visually (add steps, pick a harness per step, start from a template) or write the YAML or JSON yourself, and switch between them whenever you like. Never imply that a workflow requires hand-writing a file, or that it must be started in the dashboard. Never call Markdown a workflow format: a Markdown (`.prompt.md`) file is always a single prompt. See [Why "interface" and not "workflow engine"](#why-interface-and-not-workflow-engine).
 - **CLI vs. harness:** Use **"CLI coding agent"** in the primary hero tagline and other headline-scale copy where scope precision matters most — it makes the CLI-only, no-GUI-harness boundary explicit without extra qualification. Use **"harness"** everywhere else (body copy, feature descriptions, campaign lines) — it is the established, more specific product term and is still accurate since every current harness is a CLI. Do not treat this as a wholesale terminology swap; only the tagline changed. Where a public page first moves from "coding agent" to "harness", bridge the two with **"Each CLI coding agent you run through ctrlyoke is a harness."** Avoid phrasings like "ctrlyoke calls them harnesses", which make the term sound like a renaming rather than a definition.
 
