@@ -880,6 +880,13 @@ export async function activate(context: vscode.ExtensionContext) {
       void context.globalState.update(GETTING_STARTED_SHOWN_KEY, true);
     }
 
+    if (IS_DEV_MODE) {
+      const { shouldRevealDashboard } = require("./dev/RevealDashboard");
+      if (shouldRevealDashboard()) {
+        void vscode.commands.executeCommand("ctrlyoke.dashboard.focus");
+      }
+    }
+
     Log.info("[Extension] ctrlyoke: Extension activated successfully!");
   } catch (error) {
     void showErrorMessageFor(error, `ctrlyoke: Activation failed: ${error}`);

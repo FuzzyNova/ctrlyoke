@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { TimelineFile } from "../lib/timeline.ts";
 import {
   cameraAt,
+  edgeToEdge,
   frameBox,
   planEdit,
   pointerAt,
@@ -103,6 +104,14 @@ test("frames a box with a margin, inside the frame and within the zoom cap", () 
     cx: 500,
     cy: 250,
   });
+});
+
+test("frames an edge-to-edge box on exactly its bounds' width", () => {
+  const bounds = { x: 200, y: 300, w: 625, h: 100 };
+  const camera = frameBox(edgeToEdge(bounds), VIEWPORT);
+  assert.ok(Math.abs(camera.zoom - VIEWPORT.width / bounds.w) < 1e-9);
+  const left = camera.cx - VIEWPORT.width / camera.zoom / 2;
+  assert.ok(Math.abs(left - bounds.x) < 1e-9);
 });
 
 test("eases the camera from the previous cut's framing", () => {

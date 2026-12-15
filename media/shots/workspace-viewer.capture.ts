@@ -53,7 +53,7 @@ export const workspaceViewer: Shot = {
           );
           // The menu lists the symbol actions only once the TypeScript server
           // has reported what it can do, which takes a while on a fresh host.
-          const references = page.getByRole("button", {
+          const references = page.getByRole("menuitem", {
             name: "Find All References",
           });
           const deadline = Date.now() + LANGUAGE_SERVER_TIMEOUT_MS;
@@ -71,6 +71,8 @@ export const workspaceViewer: Shot = {
           await page
             .getByText(/^\d+ results in \d+ files$/)
             .waitFor({ timeout: LANGUAGE_SERVER_TIMEOUT_MS });
+          // The right-click left the editor's own cursor in the symbol.
+          await blur(page);
         }),
         still("workspace-viewer-commit-2560x1600.png", async (page) => {
           await waitForDashboard(page);

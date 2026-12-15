@@ -38,7 +38,7 @@
  * replaced by a temp directory exposing only those tools.
  */
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -109,6 +109,9 @@ const MODES = {
     ctrlyokeHome: undefined,
     home: MEDIA_HOME,
     isolatedSecrets: true,
+    // Captures switch themes through the panel's webview, which VS Code only
+    // starts once the panel is opened.
+    revealDashboard: true,
     // The capture workspace's .ctrlyoke/settings.json turns on
     // server.autoStart, a setting that needs the user's approval, and the
     // media home is recreated before every start, so approve it each time.
@@ -284,7 +287,9 @@ function compile() {
  * Without it the host asks in a notification and the server never starts.
  */
 function trustWorkspaceSettings(mode, environment) {
-  const result = spawnShimSync(
+  // node.exe is a real executable, not an npm .cmd shim: spawn it directly so
+  // a path with spaces ("C:\Program Files\nodejs") is not split by the shell.
+  const result = spawnSync(
     process.execPath,
     [
       path.join(REPO_ROOT, "out", "cli.js"),
@@ -412,6 +417,12 @@ function buildEnvironment(mode, { noHarnesses }) {
     environment.CTRLYOKE_DEV_ISOLATED_SECRETS = "1";
   } else {
     delete environment.CTRLYOKE_DEV_ISOLATED_SECRETS;
+  }
+  if (mode.revealDashboard) {
+    // Keep in sync with REVEAL_DASHBOARD_ENV in src/dev/RevealDashboard.ts.
+    environment.CTRLYOKE_DEV_REVEAL_DASHBOARD = "1";
+  } else {
+    delete environment.CTRLYOKE_DEV_REVEAL_DASHBOARD;
   }
   delete environment[HIDDEN_PATH_ENTRIES_ENV];
   if (noHarnesses) stripHarnessesFromPath(environment);

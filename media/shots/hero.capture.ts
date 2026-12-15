@@ -10,6 +10,7 @@ import {
   waitForDashboard,
   WORKFLOWS_DIR,
 } from "../lib/dashboard.ts";
+import { edgeToEdge } from "../compositions/edit.ts";
 import { FIXTURES_DIR } from "../lib/paths.ts";
 import type { Timeline } from "../lib/timeline.ts";
 import { complete, typeProse } from "../lib/typing.ts";
@@ -99,8 +100,9 @@ async function pickProperty(
 /**
  * The conversation's opening frame: a new workflow set to Claude Code with
  * Sonnet, as the recording was (headless, so the output streams into the
- * Output pane), the properties panel closed for width, and notes.ts open in
- * the workspace viewer with the selection in view.
+ * Output pane), the properties panel left open (it balances the wide frame,
+ * as in the workflow take), and notes.ts open in the workspace viewer with
+ * the selection in view.
  */
 async function prepareConversation(page: Page): Promise<void> {
   await waitForDashboard(page);
@@ -115,9 +117,6 @@ async function prepareConversation(page: Page): Promise<void> {
     /^Execution Mode, property executionMode/,
     "Headless, executionMode: headless"
   );
-  await page
-    .getByRole("button", { name: "Collapse workflow properties" })
-    .click();
   await resetPageScroll(page);
   const editor = await openWorkspaceFile(page, SELECTED_FILE);
   // The whole GET /notes handler above the selection, the response below it.
@@ -165,8 +164,11 @@ async function recordConversation(
   await timeline.hold(0.4);
   await timeline.clickAt(last.end, TALK.SELECT_END, { shift: true });
   await timeline.hold(0.6);
+  // Right-click in the middle line's indentation: over a word, the editor's
+  // hover tooltip can open before the menu does, and at the line's right end
+  // the menu opens past the edge of the zoom.
   await timeline.clickAt(
-    { x: first.start.x + 240, y: (first.start.y + last.end.y) / 2 },
+    { x: first.start.x + 8, y: (first.start.y + last.end.y) / 2 },
     TALK.MENU,
     { button: "right" }
   );
@@ -191,8 +193,14 @@ async function recordConversation(
     .boundingBox();
   const box = await prompt.boundingBox();
   if (!header || !box) throw new Error("the prompt editor is not visible");
+  // The middle column edge to edge, so the zoom's frame ends on the borders
+  // of the steps and Workflow Properties panels instead of cutting through.
+  const column = await page
+    .getByRole("region", { name: "Output", exact: true })
+    .boundingBox();
+  if (!column) throw new Error("the output pane is not visible");
   timeline.focusArea(
-    { x: box.x - 8, y: header.y - 4, w: box.width + 16, h: 150 },
+    edgeToEdge({ x: column.x, y: header.y - 4, w: column.width, h: 150 }),
     TALK.EDITOR
   );
   await page.mouse.move(0, 0);
@@ -306,8 +314,9 @@ export const hero: VideoShot = {
     h264: { file: "hero-h264-1350x900.mp4", width: 1350 },
     // The conversation's answer streaming, so the poster alone says what it is.
     poster: { file: "hero-poster-2700x1800.webp", atSeconds: 14 },
-    // The Marketplace README can't play video: the opening as a GIF.
-    gif: { file: "readme-demo-900x600.gif", width: 900, seconds: 10, fps: 6 },
+    // The Marketplace README can't play video: the opening as a GIF, long
+    // enough to show the prompt sent and the answer starting to stream.
+    gif: { file: "readme-demo-900x600.gif", width: 900, seconds: 16, fps: 6 },
   },
   takes: [
     {

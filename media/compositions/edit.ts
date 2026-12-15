@@ -88,6 +88,23 @@ const MAX_ZOOM = 1.8;
 const FOCUS_MARGIN = 0.12;
 const DEFAULT_CAMERA_MOVE = 0.6;
 
+/**
+ * The focus box whose framing, margin included, spans exactly `bounds`'s
+ * width: for a pane whose frame should end on its own borders rather than on
+ * a sliver of the panels beside it. Holds while the zoom stays under maxZoom.
+ */
+export function edgeToEdge(bounds: Box): Box {
+  const margin = 1 + FOCUS_MARGIN * 2;
+  const w = bounds.w / margin;
+  const h = bounds.h / margin;
+  return {
+    x: bounds.x + (bounds.w - w) / 2,
+    y: bounds.y + (bounds.h - h) / 2,
+    w,
+    h,
+  };
+}
+
 function findBeat(timeline: TimelineFile, label: string): Beat {
   const beat = timeline.beats.find((candidate) => candidate.label === label);
   if (!beat) {

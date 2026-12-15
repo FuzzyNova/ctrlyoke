@@ -108,8 +108,16 @@ function writeVsCodeUserSettings(theme: ThemeName): void {
  * fixtures/home/ seeds the home (e.g. the user MCP server the MCP tab shows).
  */
 function resetHostState(): void {
-  rmSync(VSCODE_USER_DATA_DIR, { recursive: true, force: true });
-  rmSync(HOME_DIR, { recursive: true, force: true });
+  // On Windows the previous host's extension host can hold its log open for a
+  // moment after the window closes (EBUSY); rmSync retries through that.
+  const remove = {
+    recursive: true,
+    force: true,
+    maxRetries: 20,
+    retryDelay: 250,
+  } as const;
+  rmSync(VSCODE_USER_DATA_DIR, remove);
+  rmSync(HOME_DIR, remove);
   cpSync(path.join(FIXTURES_DIR, "home"), HOME_DIR, { recursive: true });
   linkMacKeychains();
   writeVsCodeUserSettings(DEFAULT_THEME);

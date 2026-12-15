@@ -17,8 +17,11 @@ const PROPERTIES = "media-properties.ctrlyoke.yaml";
 const NAMED_WORKTREE = "media-properties-named-worktree.ctrlyoke.yaml";
 const NO_VALIDATION = "media-properties-no-validation.ctrlyoke.yaml";
 
-/** 400 CSS px wide; 880 tall leaves the panel 800 tall below the header. */
-const VIEWPORT = { width: 400, height: 880 };
+/**
+ * 400 CSS px wide; 888 tall leaves the panel 800 tall between the header and
+ * the narrow layout's bottom toolbar.
+ */
+const VIEWPORT = { width: 400, height: 888 };
 
 function tabStill(
   file: string,
@@ -36,6 +39,14 @@ function tabStill(
       return stripFrom(page, drawer);
     },
   };
+}
+
+/**
+ * The Harness tab's last section is Worktree; Session and Prior Context push
+ * it below the fold, so scroll down to show its fields.
+ */
+async function scrollToWorktree(page: Page): Promise<void> {
+  await scrollToEnd(page.getByRole("region", { name: "Workflow Properties" }));
 }
 
 export const propertiesTabs: Shot = {
@@ -56,12 +67,14 @@ export const propertiesTabs: Shot = {
         tabStill(
           "harness-tab-managed-worktree-800x1600.png",
           PROPERTIES,
-          "Harness"
+          "Harness",
+          scrollToWorktree
         ),
         tabStill(
           "harness-tab-named-worktree-800x1600.png",
           NAMED_WORKTREE,
-          "Harness"
+          "Harness",
+          scrollToWorktree
         ),
         tabStill("definitions-tab-800x1600.png", PROPERTIES, "Definitions"),
         tabStill(

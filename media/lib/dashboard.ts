@@ -105,8 +105,9 @@ export async function waitForStableBox(element: Locator): Promise<void> {
 }
 
 /**
- * The full-width strip from the element's top edge to the bottom of the
- * viewport. Side-panel crops use it so the panel's own 1px border stays in.
+ * The full-width strip the element spans vertically. Side-panel crops use it
+ * so the panel's own 1px border stays in, and the dashboard's narrow-layout
+ * toolbar below the panel stays out.
  */
 export async function stripFrom(page: Page, element: Locator): Promise<Clip> {
   const box = await element.boundingBox();
@@ -116,7 +117,7 @@ export async function stripFrom(page: Page, element: Locator): Promise<Clip> {
     x: 0,
     y: box.y,
     width: viewport.width,
-    height: viewport.height - box.y,
+    height: box.height,
   };
 }
 

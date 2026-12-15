@@ -69,10 +69,10 @@ async function searchHistory(page: Page): Promise<Locator> {
   await page
     .getByRole("searchbox", { name: "Search workflow history" })
     .fill(QUERY);
-  await page.getByRole("button", { name: /^History search filters/ }).click();
+  // The filters sit in a row under the search box; the first picks event kinds.
   await page.locator("#history-event-kind-filter").click();
-  const kinds = page.getByRole("listbox").filter({ hasText: "Conversation" });
-  await kinds.getByText("All", { exact: true }).click();
+  const kinds = page.locator("#history-event-kind-filter-listbox");
+  await kinds.getByRole("checkbox", { name: /^All \(/ }).click();
   await kinds.getByRole("button", { name: "Response", exact: true }).click();
   await page.keyboard.press("Escape");
   // Opening the filter dropdown scrolls the document; the dashboard never does.
@@ -129,6 +129,11 @@ export const history: Shot = {
             // Opening a result arms the output find bar with the query.
             await page.getByText(/^1 of \d+$/).waitFor();
             await page.getByRole("button", { name: /^Step 3$/ }).waitFor();
+            // Until the harness's model list arrives, the Model field warns
+            // that the run's model isn't available.
+            await page
+              .getByText(/^Model ".*" is not available for /)
+              .waitFor({ state: "hidden" });
           }
         ),
       ],
