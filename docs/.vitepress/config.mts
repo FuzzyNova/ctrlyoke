@@ -16,7 +16,7 @@ const SOCIAL_PREVIEW_URL = `${SITE_URL}/assets/social-preview.png`;
 
 export default defineConfig({
   title: "ctrlyoke",
-  description: "One workflow engine for every CLI coding agent.",
+  description: "One interface for every CLI coding agent.",
   base,
   cleanUrls: true,
   // Hand-written sections that scripts/generate-schema-docs.mjs inlines into

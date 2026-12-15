@@ -4,7 +4,9 @@
 
 # ctrlyoke
 
-ctrlyoke is a workflow engine for CLI coding agents — Claude Code, Codex, Copilot CLI, OpenCode, Qwen Code, and Antigravity — available as a VS Code extension and as a standalone `ctrlyoke` CLI. The CLI runs workflows from a terminal or CI, and `ctrlyoke server` opens the same dashboard in a browser, no VS Code required. Each CLI coding agent you run through ctrlyoke is a _harness_. ctrlyoke doesn't bundle or replace any of these CLIs: it calls the ones you've installed and signed in to. Prompt, steer, automate, and revisit sessions with any supported harness: send a single prompt, or define a structured YAML/JSON/Markdown workflow that keeps working through its steps without you re-prompting each one.
+**One interface for every CLI coding agent.** Have a conversation with Claude Code, Codex, or Copilot CLI in a prompt editor that understands your project. Or hand one a whole spec and let a workflow run it until it's done.
+
+ctrlyoke is a VS Code extension and a standalone `ctrlyoke` CLI for Claude Code, Codex, Copilot CLI, OpenCode, Qwen Code, and Antigravity. Each CLI coding agent you run through ctrlyoke is a _harness_. ctrlyoke doesn't bundle or replace any of these CLIs: it calls the ones you've installed and signed in to. Use it for one prompt at a time, the way you'd use the CLI on its own, with a better editor, one searchable history, and undo around every session. When a task is bigger than a conversation, turn it into a workflow that picks a harness and model for each step and keeps going without you re-prompting each one. Build it visually in the dashboard or write it as YAML or JSON, whichever you prefer; either way it's a plain file you can version and share. No VS Code? `ctrlyoke server` opens the same dashboard in a browser, and the CLI runs workflows from a terminal or CI.
 
 ![A six-step workflow running in the ctrlyoke dashboard, each step on a different harness, with output streaming beside the step list](https://ctrlyoke.dev/docs/screenshots/readme-demo-900x600.gif)
 
@@ -14,19 +16,27 @@ ctrlyoke is a workflow engine for CLI coding agents — Claude Code, Codex, Copi
 
 ## What it does
 
-- **Sequential prompt execution** — define prompts in a YAML or JSON workflow file; ctrlyoke sends them one at a time, waits for each to finish, and advances automatically
-- **Script-based validation** — attach an end condition script to any prompt; by default the step passes when the script exits 0, and you can instead compare its stdout/stderr with an explicit operator. Otherwise the AI retries with a configurable retry prompt
-- **Harness-agnostic** — switch between six AI harnesses with one setting; the workflow format, permissions, agent/skill injection, and the output dashboard stay the same
-- **Dynamic workflows** — include `"ctrlyoke"` in `mcpServers` to let the AI append steps to the running workflow with ctrlyoke's [MCP tools](https://ctrlyoke.dev/docs/reference/mcp-tools)
-- **User-defined hooks** — attach shell commands to harness lifecycle events (`sessionStart`, `userPromptSubmit`, `preToolUse`, `postToolUse`, `permissionRequest`, `notification`, `stop`, `error`) per prompt, per workflow, or globally in settings
-- **Universal agents and skills** — define agent instruction files once; ctrlyoke discovers them from standard locations (`.github/agents/`, `.claude/agents/`, `.ctrlyoke/agents/`) and injects content into prompts regardless of harness
-- **Dashboard with embedded terminal** — a secondary side bar UI with a CodeMirror prompt editor, live xterm.js terminal running the AI CLI directly, streaming output with tool-call visualization, file diff views, undo/redo for workspace changes, and per-run output history
+### Every day, with any harness
+
+- **A prompt editor that knows your project** — a CodeMirror editor with completions for files, folders, symbols, selections, commits, staged and working-tree changes, earlier steps' output, secrets, skills, and MCP servers. It validates each reference, estimates tokens including the attached context, pastes images, and checks your spelling
+- **One interface for six harnesses** — switch harnesses with one setting, or pick one per prompt; the editor, permissions, agents and skills, output view, and controls stay the same
+- **Native terminal, structured output** — watch and steer the real interactive CLI in an embedded xterm.js terminal while ctrlyoke streams its output beside it, with tool calls, file diffs, and token details
+- **Undo for every edit** — every file change shows up as a diff, whichever harness made it; undo a single edit, a file, or everything a run changed
+- **Searchable run history** — every run is kept and searchable (prompts, responses, shell commands, file paths and diffs, tool calls); reopen a run, continue its session, export it as Markdown, or run it again
+- **Your toolkit in one place** — browse the public MCP Registry and skills.sh, import MCP servers from your existing configs, and manage agents, skills, MCP servers, and hooks once, then export them to any harness's native config. Agent and skill files are discovered from standard locations (`.github/agents/`, `.claude/agents/`, `.ctrlyoke/agents/`) and injected into prompts regardless of harness
+- **Usage and quota across harnesses** — tokens, estimated cost, and each harness's quota where it reports one, shown beside every harness in the pickers; the usage guard pauses a run when a quota window is nearly used up and resumes it after the reset
+- **Favorites, templates, and re-runs** — star the workflows you come back to, start from built-in or custom templates, and run any of them again with another harness
+- **Browser dashboard and workspace viewer** — serve the dashboard to a browser tab or phone to browse and edit files with language servers, review and commit changes, answer prompts, and steer the live terminal (see [Browser dashboard](#browser-dashboard))
+
+### When you want to automate
+
+- **Workflows, built visually or as YAML** — add, reorder, and configure steps in the dashboard, start from a built-in or custom template, or write the YAML or JSON file yourself with completions and validation; ctrlyoke sends the steps one at a time, waits for each to finish, and advances automatically. Both ways produce the same ordinary file, so you can switch between them at any time. A single prompt can also live in a Markdown `.prompt.md` file
+- **Mixed harnesses** — pick a different harness and model per step in the same run (for example plan with one, implement with another, review with a third)
+- **Script-based validation** — attach an end condition script to any prompt; by default the step passes when the script exits 0, and you can instead compare its stdout/stderr with an explicit operator. Otherwise the AI retries with a configurable retry prompt. Pre-conditions gate a step with a script before it runs
+- **Dynamic workflows** — include `"ctrlyoke"` in `mcpServers` to let the AI append steps to the running workflow with ctrlyoke's [MCP tools](https://ctrlyoke.dev/docs/reference/mcp-tools); the built-in Large Spec Loop template uses this to review, plan, and queue a big spec one round at a time
 - **Parallel steps and worktrees** — run independent steps concurrently with a `parallel` group, and run a workflow in its own managed Git worktree so it never touches your working checkout
 - **Script steps and secrets** — run a script as a workflow step, and grant steps managed secrets as environment variables without putting values in prompts
-- **Pre-conditions and mixed harnesses** — gate a step with a script before it runs, and pick a different harness and model per step in the same run (for example plan with one, implement with another, review with a third)
-- **Searchable run history** — every run is kept and searchable (prompts, responses, shell commands, file paths and diffs, tool calls); reopen a run, export it as Markdown, or re-run its workflow
-- **Visual workflow building** — create, reorder, and edit steps in the dashboard, start from built-in or custom templates, and save the result as an ordinary YAML or JSON file
-- **Browser dashboard and workspace viewer** — serve the dashboard to a browser tab or phone to browse and edit files, review and commit changes, answer prompts, and steer the live terminal (see [Browser dashboard](#browser-dashboard))
+- **User-defined hooks** — attach shell commands to harness lifecycle events (`sessionStart`, `userPromptSubmit`, `preToolUse`, `postToolUse`, `permissionRequest`, `notification`, `stop`, `error`) per prompt, per workflow, or globally in settings
 - **CLI and CI** — the `ctrlyoke` command runs workflows from a terminal or CI, with no VS Code required
 
 ![The output pane showing a file edit as a side-by-side diff, with find-in-output and the output minimap](https://ctrlyoke.dev/docs/screenshots/output-pane-find-diff-1600x1000.png)
