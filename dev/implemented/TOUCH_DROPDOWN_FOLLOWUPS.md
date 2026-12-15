@@ -28,14 +28,16 @@ would stack sooner on phones).
 - **UndoRedoControl's history list**: hovering a row highlights every step it
   would undo, which no shared primitive does.
 
-## Still to check
+## Checked, left as is
 
-- **Other surfaces without touch text**: the collapsed `StepChipRail` is not
-  a `.cy-touch-text` scope. Check it on a phone before adding it: text should
-  grow only where the controls around it did. (The Steps panel and the
-  workspace viewer are scopes; the Steps panel's constraints for the planned
-  virtualization are in `WORKFLOW_STEP_PANEL_IMPROVEMENTS.md`, "Touch
-  sizing".)
+- **Collapsed `StepChipRail`** is deliberately not a `.cy-touch-text` scope.
+  Checked with touch emulation (`pointer: coarse`) on 2026-12-14: it does not
+  render at phone width at all, and on a tablet it is a fixed 32px column
+  whose rows are already about 59px tall with 14px slot numbers. Growing the
+  text would overflow that column for 3- and 4-digit slot numbers. (The Steps
+  panel and the workspace viewer are scopes; the Steps panel's constraints for
+  the planned virtualization are in `WORKFLOW_STEP_PANEL_IMPROVEMENTS.md`,
+  "Touch sizing".)
 - **Hover-only row controls**: the steps panel's set-start-position button
   and drag grabber appear only on hover, so a phone shows them only after a
   tap. That is acceptable because the step's long-press menu
