@@ -550,6 +550,7 @@ export const WorkflowList = React.forwardRef<
       <WorkflowDropdownHeader
         icon="codicon-checklist"
         title="Workflows"
+        compact={isCompactRow(tier)}
         onClose={onClose}
         searchValue={searchValue}
         onSearchChange={onSearchChange}

@@ -17,6 +17,11 @@ interface WorkflowDropdownHeaderProps {
   filterControls?: React.ReactNode;
   /** Lets a picker focus the search field when it opens. */
   searchInputRef?: React.Ref<HTMLInputElement>;
+  /**
+   * The list is at its compact width: the icon and title give their room to
+   * the search field (the title stays for screen readers).
+   */
+  compact?: boolean;
 }
 
 export const WorkflowDropdownHeader: React.FC<WorkflowDropdownHeaderProps> = ({
@@ -32,14 +37,26 @@ export const WorkflowDropdownHeader: React.FC<WorkflowDropdownHeaderProps> = ({
   onToggleFilters,
   filterControls,
   searchInputRef,
+  compact = false,
 }) => {
+  const showTitle = !compact && Boolean(icon || title);
   return (
     <div className="workflow-menu-header px-3 py-2 text-xs font-semibold text-description-fg uppercase tracking-wider border-b border-dropdown-border bg-editor-bg shrink-0">
-      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
-        <div className="flex items-center gap-1.5">
-          {icon && <Icon name={icon} className="text-sm" />}
-          {title && <span className="whitespace-nowrap">{title}</span>}
-        </div>
+      <div
+        className={`grid items-center gap-2 ${
+          showTitle
+            ? "grid-cols-[auto_minmax(0,1fr)_auto]"
+            : "grid-cols-[minmax(0,1fr)_auto]"
+        }`}
+      >
+        {showTitle ? (
+          <div className="flex items-center gap-1.5">
+            {icon && <Icon name={icon} className="text-sm" />}
+            {title && <span className="whitespace-nowrap">{title}</span>}
+          </div>
+        ) : (
+          title && <span className="sr-only">{title}</span>
+        )}
 
         {showSearch && onSearchChange ? (
           <div className="flex w-full max-w-[360px] justify-self-center items-center gap-1">

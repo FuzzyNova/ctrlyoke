@@ -1958,6 +1958,25 @@ button .cy-lucide-icon {
     outline-offset: -1px;
   }
 
+  /* A filter pill: a rounded trigger in a single scrolling row of filters
+     (Search History). Its height is the select trigger's, so it grows on a
+     touchscreen like every other select. A pill whose filter narrows the
+     results adds `cy-filter-pill-active`, colored like a pressed find-widget
+     toggle; an inset shadow rather than a border or outline draws its edge,
+     so it composes with the trigger's border utility and focus outline. */
+  .cy-filter-pill {
+    @apply inline-flex h-(--cy-select-trigger-height) max-w-56 shrink-0 items-center
+           gap-1 whitespace-nowrap rounded-full border border-dropdown-border
+           bg-dropdown-bg px-3 text-xs text-dropdown-fg focus:outline-hidden
+           focus-visible:border-focus-border;
+  }
+  .cy-filter-pill-active {
+    @apply font-medium;
+    color: var(--color-input-option-active-fg);
+    background-color: var(--color-input-option-active-bg);
+    box-shadow: inset 0 0 0 1px var(--color-input-option-active-border);
+  }
+
   /* Shared elevated surface for custom dropdown popups rendered in portals. */
   .cy-dropdown-popup {
     @apply rounded-sm overflow-hidden;

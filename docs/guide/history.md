@@ -25,9 +25,9 @@ Each result shows:
 - which step it came from, and a snippet around the match.
 
 Each result is one matching event, not one occurrence. A response that mentions
-your search term ten times is one result. The count is marked with `+` (for
-example **74+ results**) while ctrlyoke has not scanned far enough to know the
-exact total; scrolling down loads more.
+your search term ten times is one result; the ⓘ beside the count says so too.
+The count is marked with `+` (for example **74+ results**) while ctrlyoke has
+not scanned far enough to know the exact total; scrolling down loads more.
 
 ### Opening a result
 
@@ -43,28 +43,31 @@ From the opened run you can use the run controls as usual, for example
 
 ### Filters
 
-Click the filter button beside the search box to show the filter row. A number
-on the button counts the active filters, and the clear button at the end of the
-row resets them.
+The filters sit in one row of buttons under the search box. On a narrow screen
+the row scrolls sideways. A filter that is narrowing the results is
+highlighted, and **Clear** at the end of the row resets them all.
 
-| Filter                 | What it limits                                                                                                                                                                                                       |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Events**             | Event kinds, grouped as File (read, write, edit, delete), Execution (Bash, CLI command, terminal output, tool, MCP tool, web search), Conversation (including steer messages and questions), Script, and Run status. |
-| **Harnesses**          | The harness that ran the step.                                                                                                                                                                                       |
-| **Outcomes**           | The run's state, such as completed, stopped or error.                                                                                                                                                                |
-| **File path contains** | Events that touched a file whose path contains this text.                                                                                                                                                            |
-| **Only _workflow_**    | Just the workflow you are viewing. Shown only while a run is open.                                                                                                                                                   |
-| Date range             | **Any time**, **Last 7 days**, **Last 30 days**, **Last month** or a **Custom range**.                                                                                                                               |
+| Filter              | What it limits                                                                                                                                                                                                       |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Events**          | Event kinds, grouped as File (read, write, edit, delete), Execution (Bash, CLI command, terminal output, tool, MCP tool, web search), Conversation (including steer messages and questions), Script, and Run status. |
+| **Harnesses**       | The harness that ran the step.                                                                                                                                                                                       |
+| **Outcomes**        | The run's state, such as completed, stopped or error.                                                                                                                                                                |
+| Date                | **Any time**, **Last 7 days**, **Last 30 days**, **Last month** or a **Custom range**.                                                                                                                               |
+| **Path**            | Events that touched a file whose path contains this text.                                                                                                                                                            |
+| **Only _workflow_** | Just the workflow you are viewing. Shown only while a run is open.                                                                                                                                                   |
 
 ### Deep search and regex
 
-- **Deep search (slower)**: by default, search looks at the first 2,000
-  characters of each event's text. A term that only appears later in a long
-  output can be missed. Deep search re-reads the matching runs from disk to
-  find it.
-- **Regex search (potentially slower)**: treats the search as a
-  case-insensitive regular expression. The output find bar searches for plain
-  text, so when you open a regex result it may not highlight the matches.
+Two toggles at the right end of the search box change how it searches. Both
+can make a search slower.
+
+- **Regex search** (`.*`): treats the search as a case-insensitive regular
+  expression. The output find bar searches for plain text, so when you open a
+  regex result it may not highlight the matches.
+- **Deep search** (the database icon): by default, search looks at the first
+  2,000 characters of each event's text. A term that only appears later in a
+  long output can be missed. Deep search re-reads the matching runs from disk
+  to find it.
 
 ### The search index
 

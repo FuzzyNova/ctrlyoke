@@ -441,8 +441,6 @@ const CUSTOM_SELECT_ALLOWLIST: Readonly<Record<string, string>> = {
     "Selects a workflow condition preset's usedAs; a workflow-schema enum, not a global setting.",
   "shared/CreateScriptModal.tsx#0":
     "Selects the script creation mode in a UI-only modal.",
-  "shared/DateRangeFilterControls.tsx#0":
-    "Selects a date range preset for a history filter, not a setting.",
   "shared/DryRunModal.tsx#0":
     "Selects a section of the dry-run preview, not a workflow property.",
   "shared/ModelPricingEditor.tsx#0":

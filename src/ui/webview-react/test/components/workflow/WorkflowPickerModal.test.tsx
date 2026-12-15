@@ -96,8 +96,22 @@ describe("WorkflowPickerModal", () => {
   it("filters to favorites only", () => {
     renderPicker();
     fireEvent.click(screen.getByRole("button", { name: "Filter workflows" }));
-    fireEvent.click(screen.getByRole("button", { name: "Favorites only" }));
+    expect(
+      screen.queryByRole("button", { name: "Clear workflow filters" })
+    ).not.toBeInTheDocument();
+    const favorites = screen.getByRole("button", { name: "Favorites only" });
+    expect(favorites).not.toHaveClass("cy-filter-pill-active");
+
+    fireEvent.click(favorites);
     expect(rowNames()).toEqual(["Starred flow"]);
+    expect(favorites).toHaveAttribute("aria-pressed", "true");
+    expect(favorites).toHaveClass("cy-filter-pill-active");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Clear workflow filters" })
+    );
+    expect(rowNames()).toContain("Bug triage");
+    expect(favorites).not.toHaveClass("cy-filter-pill-active");
   });
 
   it("picks the clicked workflow", () => {

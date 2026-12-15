@@ -1,8 +1,6 @@
-import type { HistoryEventKind } from "@root/types/WorkflowTimelineTypes";
 import {
   EVENT_KIND_LABELS,
   EVENT_KIND_BADGES,
-  EVENT_KIND_OPTIONS,
 } from "@utils/historyEventKindOptions";
 import {
   useCallback,
@@ -16,7 +14,6 @@ import {
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import {
-  ALL_HISTORY_EVENT_KINDS,
   createDefaultHistorySearchFilters,
   getHistorySearchActiveFilterCount,
   toHistorySearchFilters,
@@ -37,20 +34,12 @@ import { isRunShown, topInlineFrameMode } from "@utils/viewAddress";
 import { formatRelativeTimeVerbose } from "@utils/time";
 import { formatSearchResultCount, truncateSnippet } from "@utils/string";
 import {
-  ALL_WORKFLOW_HARNESSES,
-  ALL_WORKFLOW_STATES,
-  WORKFLOW_HARNESS_OPTIONS,
-  WORKFLOW_STATE_OPTIONS,
-} from "@utils/dateRangeFilter";
-import {
-  DateRangeFilterControls,
   ExitButton,
-  MultiCheckboxDropdown,
   VirtualizedPagedList,
   type VirtualizedListRange,
 } from "@components/shared";
-import { formatMultiFilterLabel } from "@utils/filterLabels";
 import { Icon } from "../shared/Icon";
+import { HistorySearchFilterPills } from "./HistorySearchFilterPills";
 
 const RESULT_LIMIT = 50;
 const HISTORY_RESULT_ESTIMATE = 108;
@@ -157,7 +146,7 @@ export function HistorySearchDrawer() {
   // re-fetching it.
   const requestedOffsetsRef = useRef(new Set<number>());
   const pathSearchPendingRef = useRef(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [resultNoteOpen, setResultNoteOpen] = useState(false);
   const trimmedQuery = query.trim();
   const activeFilterCount =
     getHistorySearchActiveFilterCount(historySearchFilters);
@@ -601,9 +590,14 @@ export function HistorySearchDrawer() {
     isRunShown(displayedViewAddress, inlineFrameMode) &&
     Boolean(workflowKey && workflowName);
 
+  // `overflow-hidden` is what keeps a closed drawer fully hidden: it is closed
+  // by translating it up exactly its own height, so any content taller than
+  // the drawer (the filter header on a short, keyboard-shrunk phone viewport)
+  // would otherwise spill past its bottom edge and stay painted over the panel
+  // below.
   return (
     <div
-      className={`cy-touch-text absolute inset-0 z-drawer flex flex-col bg-panel-bg border-t border-panel-border
+      className={`cy-touch-text absolute inset-0 z-drawer flex flex-col overflow-hidden bg-panel-bg border-t border-panel-border
         transition-transform duration-200 ease-out
         ${isOpen ? "translate-y-0" : "-translate-y-full pointer-events-none"}`}
       aria-hidden={!isOpen}
@@ -626,48 +620,55 @@ export function HistorySearchDrawer() {
         />
       </div>
 
-      <div className="border-b border-panel-border px-4 py-3 shrink-0">
+      {/* The header may shrink and scroll rather than push the result list
+          to nothing: the list below keeps at least 40% of the drawer, so
+          open filters on a short viewport still leave results in view. */}
+      <div className="min-h-0 shrink overflow-y-auto border-b border-panel-border px-4 py-3">
         <div className={CONTENT_COLUMN_CLASS}>
-          <div className="flex items-center gap-2">
-            <div className="relative min-w-0 flex-1">
-              <Icon
-                name="search"
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-description-fg"
-              />
-              <input
-                ref={inputRef}
-                type="search"
-                value={query}
-                onChange={(event) => setHistorySearchQuery(event.target.value)}
-                onKeyDown={handleInputKeyDown}
-                aria-describedby={
-                  historySearchError ? "history-search-error" : undefined
-                }
-                aria-invalid={historySearchError ? true : undefined}
-                placeholder="Search workflow history..."
-                aria-label="Search workflow history"
-                className="h-9 w-full rounded-sm border border-input-border bg-input-bg pl-9 pr-3 text-sm text-input-fg outline-hidden focus:border-focus-border"
-              />
+          {/* Regex and Deep search sit inside the field as option toggles, the
+              way VS Code's find widget shows them, rather than as a row of
+              labeled checkboxes under it. */}
+          <div className="relative">
+            <Icon
+              name="search"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-description-fg"
+            />
+            <input
+              ref={inputRef}
+              type="search"
+              value={query}
+              onChange={(event) => setHistorySearchQuery(event.target.value)}
+              onKeyDown={handleInputKeyDown}
+              aria-describedby={
+                historySearchError ? "history-search-error" : undefined
+              }
+              aria-invalid={historySearchError ? true : undefined}
+              placeholder="Search workflow history..."
+              aria-label="Search workflow history"
+              className="h-9 w-full rounded-sm border border-input-border bg-input-bg pl-9 pr-[calc(2*var(--cy-exit-button-size)+0.75rem)] text-sm text-input-fg outline-hidden focus:border-focus-border pointer-coarse:h-(--cy-touch-target)"
+            />
+            <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+              <button
+                type="button"
+                className="icon-btn cy-find-widget-button cy-find-widget-toggle"
+                onClick={() => handleRegexSearchChange(!regexSearch)}
+                title="Use regular expression (case-insensitive; may be slower)"
+                aria-label="Regex search (potentially slower; case-insensitive regular expression)"
+                aria-pressed={regexSearch}
+              >
+                <Icon name="regex" />
+              </button>
+              <button
+                type="button"
+                className="icon-btn cy-find-widget-button cy-find-widget-toggle"
+                onClick={() => handleDeepSearchChange(!deepSearch)}
+                title="Deep search: re-read run history from disk (slower than the index)"
+                aria-label="Deep search (slower; re-reads run history from disk)"
+                aria-pressed={deepSearch}
+              >
+                <Icon name="database" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setFiltersOpen((open) => !open)}
-              aria-label={`History search filters${activeFilterCount > 0 ? ` (${activeFilterCount} active)` : ""}`}
-              aria-expanded={filtersOpen}
-              aria-controls="history-search-filters"
-              title="History search filters"
-              className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-btn-border bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-            >
-              <Icon name="filter" className="text-sm" />
-              {activeFilterCount > 0 && (
-                <span
-                  aria-hidden="true"
-                  className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-btn-bg px-1 text-xxs font-semibold text-btn-fg"
-                >
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
           </div>
 
           {historySearchError && (
@@ -680,146 +681,21 @@ export function HistorySearchDrawer() {
             </p>
           )}
 
-          {filtersOpen && (
-            <div
-              id="history-search-filters"
-              className="mt-2 flex min-w-0 items-start gap-2"
-            >
-              <div className="flex min-w-0 flex-1 flex-wrap items-start gap-2">
-                <div className="shrink-0 text-xs text-description-fg">
-                  <MultiCheckboxDropdown
-                    id="history-event-kind-filter"
-                    selectedValues={historySearchFilters.eventKinds}
-                    onChange={(eventKinds) =>
-                      handleFilterChange({
-                        ...historySearchFilters,
-                        eventKinds: eventKinds as HistoryEventKind[],
-                      })
-                    }
-                    options={EVENT_KIND_OPTIONS}
-                    placeholder="No Events"
-                    buttonLabel={formatMultiFilterLabel(
-                      historySearchFilters.eventKinds,
-                      ALL_HISTORY_EVENT_KINDS,
-                      "Events",
-                      EVENT_KIND_OPTIONS
-                    )}
-                    className="w-fit min-w-[112px]"
-                    dropdownMaxHeight="260px"
-                    dropdownMinWidth={180}
-                  />
-                </div>
-
-                <div className="shrink-0 text-xs text-description-fg">
-                  <MultiCheckboxDropdown
-                    id="history-harness-filter"
-                    selectedValues={historySearchFilters.harnesses}
-                    onChange={(harnesses) =>
-                      handleFilterChange({
-                        ...historySearchFilters,
-                        harnesses,
-                      })
-                    }
-                    options={WORKFLOW_HARNESS_OPTIONS}
-                    placeholder="No Harnesses"
-                    buttonLabel={formatMultiFilterLabel(
-                      historySearchFilters.harnesses,
-                      ALL_WORKFLOW_HARNESSES,
-                      "Harnesses",
-                      WORKFLOW_HARNESS_OPTIONS
-                    )}
-                    className="w-fit min-w-[116px]"
-                    dropdownMaxHeight="260px"
-                    dropdownMinWidth={170}
-                  />
-                </div>
-
-                <div className="shrink-0 text-xs text-description-fg">
-                  <MultiCheckboxDropdown
-                    id="history-outcome-filter"
-                    selectedValues={historySearchFilters.executionStates}
-                    onChange={(executionStates) =>
-                      handleFilterChange({
-                        ...historySearchFilters,
-                        executionStates,
-                      })
-                    }
-                    options={WORKFLOW_STATE_OPTIONS}
-                    placeholder="No Outcomes"
-                    buttonLabel={formatMultiFilterLabel(
-                      historySearchFilters.executionStates,
-                      ALL_WORKFLOW_STATES,
-                      "Outcomes",
-                      WORKFLOW_STATE_OPTIONS
-                    )}
-                    className="w-fit min-w-[96px]"
-                    dropdownMaxHeight="260px"
-                  />
-                </div>
-
-                <div className="relative w-full shrink-0 sm:w-[170px]">
-                  <Icon
-                    name="search"
-                    className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xxs text-description-fg"
-                  />
-                  <input
-                    type="text"
-                    value={historySearchFilters.pathContains}
-                    onChange={(event) =>
-                      handlePathContainsChange(event.target.value)
-                    }
-                    placeholder="File path contains..."
-                    aria-label="File path contains"
-                    className="h-(--cy-input-height) w-full rounded-sm border border-input-border bg-input-bg pl-7 pr-2 text-xs text-input-fg outline-hidden focus:border-focus-border"
-                  />
-                </div>
-
-                {workflowScopeAvailable && workflowName && (
-                  <label className="flex h-(--cy-input-height) shrink-0 items-center gap-1.5 rounded-sm border border-input-border bg-input-bg px-2 text-xs text-input-fg">
-                    <input
-                      type="checkbox"
-                      checked={historySearchFilters.workflowOnly}
-                      onChange={(event) =>
-                        handleFilterChange({
-                          ...historySearchFilters,
-                          workflowOnly: event.target.checked,
-                        })
-                      }
-                      aria-label={`This workflow only: ${workflowName}`}
-                      className="h-3 w-3 accent-focus-border"
-                    />
-                    <span className="max-w-[110px] truncate sm:max-w-[180px]">
-                      Only {workflowName}
-                    </span>
-                  </label>
-                )}
-
-                <DateRangeFilterControls
-                  value={historySearchFilters.dateRange}
-                  onChange={(dateRange) =>
-                    handleFilterChange({
-                      ...historySearchFilters,
-                      dateRange,
-                    })
-                  }
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                disabled={activeFilterCount === 0}
-                title="Clear history search filters"
-                aria-label="Clear history search filters"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-btn-border bg-btn-secondary-bg text-btn-secondary-fg transition-colors hover:bg-btn-secondary-hover disabled:cursor-default disabled:opacity-50 disabled:hover:bg-btn-secondary-bg"
-              >
-                <Icon name="clear-all" className="text-xxs" />
-              </button>
-            </div>
-          )}
+          <div className="mt-2">
+            <HistorySearchFilterPills
+              filters={historySearchFilters}
+              onFilterChange={handleFilterChange}
+              onPathContainsChange={handlePathContainsChange}
+              scopeWorkflowName={
+                workflowScopeAvailable && workflowName ? workflowName : null
+              }
+              activeFilterCount={activeFilterCount}
+              onReset={handleResetFilters}
+            />
+          </div>
 
           {trimmedQuery.length >= 2 && (
-            <div className="mt-2 flex h-5 items-center justify-between gap-3 text-sm text-description-fg">
+            <div className="mt-2 flex min-h-5 items-center justify-between gap-3 text-sm text-description-fg">
               <span className="flex items-center gap-1.5">
                 {summaryLabel}
                 {/* Once rows have started arriving, the full-page spinner
@@ -832,6 +708,19 @@ export function HistorySearchDrawer() {
                     aria-label="Still searching"
                   />
                 )}
+                {summaryLabel && (
+                  <button
+                    type="button"
+                    onClick={() => setResultNoteOpen((open) => !open)}
+                    aria-expanded={resultNoteOpen}
+                    aria-controls="history-search-result-note"
+                    title="What counts as a result"
+                    aria-label="What counts as a result"
+                    className="icon-btn cy-touch-hit flex shrink-0 items-center text-description-fg hover:text-foreground"
+                  >
+                    <Icon name="info" className="text-xs" />
+                  </button>
+                )}
               </span>
               <span>
                 {indexState === HISTORY_SEARCH_INDEX_STATES.BUILDING
@@ -843,61 +732,34 @@ export function HistorySearchDrawer() {
             </div>
           )}
 
-          {/* Kept in the sticky header rather than under the list: the list is
-              virtualized and thousands of rows long, so a footer would never
-              be read. It exists because history search counts one result per
-              matching event/field while the output find bar counts one per
-              literal occurrence, and a user comparing the two numbers
-              otherwise concludes results are missing (see
-              dev/implemented/HISTORY_SEARCH_TRUNCATED_TEXT_MATCH_PLAN.md, where
-              that comparison is what surfaced a real bug alongside this
-              non-bug). The remedy named here is automatic: opening a result
-              arms the output find bar with this same query. */}
-          {trimmedQuery.length >= 2 && (
-            <div className="mt-1 flex items-start justify-between gap-3">
-              <p className="text-xs text-description-fg/80">
-                {regexSearch
-                  ? "Each result is one matching event, not one occurrence — open a result to inspect the matching output."
-                  : "Each result is one matching event, not one occurrence — open a result to highlight every occurrence in that run’s output."}
-              </p>
-              <label
-                className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-description-fg"
-                title="Deep search re-reads run history from disk and is slower than the indexed query"
-              >
-                <input
-                  type="checkbox"
-                  checked={deepSearch}
-                  onChange={(event) =>
-                    handleDeepSearchChange(event.target.checked)
-                  }
-                  aria-label="Deep search (slower; re-reads run history from disk)"
-                  className="h-3 w-3 accent-focus-border"
-                />
-                <span>Deep search (slower)</span>
-              </label>
-              <label
-                className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-description-fg"
-                title="Interpret the query as a case-insensitive regular expression; it may be slower than substring search"
-              >
-                <input
-                  type="checkbox"
-                  checked={regexSearch}
-                  onChange={(event) =>
-                    handleRegexSearchChange(event.target.checked)
-                  }
-                  aria-label="Regex search (potentially slower; case-insensitive regular expression)"
-                  className="h-3 w-3 accent-focus-border"
-                />
-                <span>Regex search (potentially slower)</span>
-              </label>
-            </div>
+          {/* Behind the ⓘ beside the count rather than always shown, so it
+              costs no rows until asked for. It exists because history search
+              counts one result per matching event/field while the output find
+              bar counts one per literal occurrence, and a user comparing the
+              two numbers otherwise concludes results are missing (see
+              dev/implemented/HISTORY_SEARCH_TRUNCATED_TEXT_MATCH_PLAN.md,
+              where that comparison is what surfaced a real bug alongside this
+              non-bug). It stays in the sticky header, not under the list: the
+              list is virtualized and thousands of rows long, so a footer would
+              never be read. The remedy named here is automatic: opening a
+              result arms the output find bar with this same query. */}
+          {summaryLabel && resultNoteOpen && (
+            <p
+              id="history-search-result-note"
+              className="mt-1 text-xs text-description-fg/80"
+            >
+              {regexSearch
+                ? "Each result is one matching event, not one occurrence — open a result to inspect the matching output."
+                : "Each result is one matching event, not one occurrence — open a result to highlight every occurrence in that run’s output."}
+            </p>
           )}
         </div>
       </div>
 
       <div
         ref={resultsScrollContainerRef}
-        className="min-h-0 flex-1 overflow-y-auto px-4 py-2"
+        data-history-search-results="true"
+        className="min-h-[40%] flex-1 overflow-y-auto overflow-x-hidden px-4 py-2"
       >
         {trimmedQuery.length === 1 && !loading && (
           <div className="px-3 py-6 text-center text-sm text-description-fg">

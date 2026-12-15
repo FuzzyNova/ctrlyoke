@@ -26,9 +26,12 @@ import {
 
 const postMessage = vi.mocked(window.vscodeApi!.postMessage);
 
+// The result list's scroller. Not `.overflow-y-auto`: the header above it
+// scrolls too when filters outgrow a short viewport.
+const RESULTS_SCROLLER = '[data-history-search-results="true"]';
+
 stubElementLayoutForFile({
-  height: (element) =>
-    element.classList.contains("overflow-y-auto") ? 100 : 20,
+  height: (element) => (element.matches(RESULTS_SCROLLER) ? 100 : 20),
   width: () => 400,
 });
 
@@ -112,7 +115,7 @@ describe("HistorySearchDrawer filters", () => {
       });
     });
     const scroller =
-      view.container.querySelector<HTMLElement>(".overflow-y-auto");
+      view.container.querySelector<HTMLElement>(RESULTS_SCROLLER);
     expect(scroller).not.toBeNull();
     if (!scroller) return;
 
@@ -157,7 +160,7 @@ describe("HistorySearchDrawer filters", () => {
   it("sends deep search on the initial query and on paged requests", () => {
     const view = renderSearch();
     fireEvent.click(
-      screen.getByRole("checkbox", {
+      screen.getByRole("button", {
         name: "Deep search (slower; re-reads run history from disk)",
       })
     );
@@ -177,7 +180,7 @@ describe("HistorySearchDrawer filters", () => {
       });
     });
     const scroller =
-      view.container.querySelector<HTMLElement>(".overflow-y-auto");
+      view.container.querySelector<HTMLElement>(RESULTS_SCROLLER);
     expect(scroller).not.toBeNull();
     if (!scroller) return;
 
@@ -200,7 +203,7 @@ describe("HistorySearchDrawer filters", () => {
   it("sends regex search on the initial query and on paged requests", () => {
     const view = renderSearch();
     fireEvent.click(
-      screen.getByRole("checkbox", {
+      screen.getByRole("button", {
         name: "Regex search (potentially slower; case-insensitive regular expression)",
       })
     );
@@ -220,7 +223,7 @@ describe("HistorySearchDrawer filters", () => {
       });
     });
     const scroller =
-      view.container.querySelector<HTMLElement>(".overflow-y-auto");
+      view.container.querySelector<HTMLElement>(RESULTS_SCROLLER);
     expect(scroller).not.toBeNull();
     if (!scroller) return;
 
@@ -256,7 +259,7 @@ describe("HistorySearchDrawer filters", () => {
     expect(substringListingId).toContain(":substring");
 
     fireEvent.click(
-      screen.getByRole("checkbox", {
+      screen.getByRole("button", {
         name: "Regex search (potentially slower; case-insensitive regular expression)",
       })
     );
@@ -301,7 +304,7 @@ describe("HistorySearchDrawer filters", () => {
     });
 
     fireEvent.click(
-      screen.getByRole("checkbox", {
+      screen.getByRole("button", {
         name: "Deep search (slower; re-reads run history from disk)",
       })
     );
@@ -327,10 +330,6 @@ describe("HistorySearchDrawer filters", () => {
         totalCount: 2450,
       });
     });
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "History search filters" })
-    );
     fireEvent.click(screen.getByRole("button", { name: "All Events" }));
     expect(screen.getByRole("button", { name: "Steer Message" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Question" })).toBeTruthy();
@@ -366,7 +365,7 @@ describe("HistorySearchDrawer filters", () => {
     });
 
     const scroller =
-      view.container.querySelector<HTMLElement>(".overflow-y-auto");
+      view.container.querySelector<HTMLElement>(RESULTS_SCROLLER);
     expect(scroller).not.toBeNull();
     if (!scroller) return;
 
@@ -403,7 +402,7 @@ describe("HistorySearchDrawer filters", () => {
     });
 
     const scroller =
-      view.container.querySelector<HTMLElement>(".overflow-y-auto");
+      view.container.querySelector<HTMLElement>(RESULTS_SCROLLER);
     expect(scroller).not.toBeNull();
     if (!scroller) return;
 
@@ -434,8 +433,27 @@ describe("HistorySearchDrawer filters", () => {
     // Without this, a user comparing the drawer's count against the output
     // find bar's occurrence count concludes results are missing. It lives in
     // the sticky header because the result list is virtualized and thousands
-    // of rows long, so anything below it is never read.
+    // of rows long, so anything below it is never read; it waits behind the
+    // ⓘ beside the count so it costs no rows until asked for.
     renderSearch();
+    expect(
+      screen.queryByRole("button", { name: "What counts as a result" })
+    ).not.toBeInTheDocument();
+    act(() => {
+      useUiStore.getState().setHistorySearchResults(results(5), false, {
+        totalCount: 5,
+      });
+    });
+    expect(
+      screen.queryByText(/one matching event, not one occurrence/)
+    ).not.toBeInTheDocument();
+    const info = screen.getByRole("button", {
+      name: "What counts as a result",
+    });
+    expect(info).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(info);
+    expect(info).toHaveAttribute("aria-expanded", "true");
     expect(
       screen.getByText(/one matching event, not one occurrence/)
     ).toBeInTheDocument();
@@ -467,7 +485,7 @@ describe("HistorySearchDrawer filters", () => {
     });
 
     const scroller =
-      view.container.querySelector<HTMLElement>(".overflow-y-auto");
+      view.container.querySelector<HTMLElement>(RESULTS_SCROLLER);
     expect(scroller).not.toBeNull();
     if (!scroller) return;
 
@@ -608,9 +626,6 @@ describe("HistorySearchDrawer filters", () => {
 
   it("re-issues immediately when the harness filter changes", () => {
     renderSearch();
-    fireEvent.click(
-      screen.getByRole("button", { name: "History search filters" })
-    );
     fireEvent.click(screen.getByRole("button", { name: "All Harnesses" }));
     fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
 
@@ -629,9 +644,6 @@ describe("HistorySearchDrawer filters", () => {
 
   it("re-issues immediately when the run outcome filter changes", () => {
     renderSearch();
-    fireEvent.click(
-      screen.getByRole("button", { name: "History search filters" })
-    );
     fireEvent.click(screen.getByRole("button", { name: "All Outcomes" }));
     fireEvent.click(
       screen.getByRole("button", { name: EXECUTION_STATES.ERROR })
@@ -652,9 +664,7 @@ describe("HistorySearchDrawer filters", () => {
 
   it("debounces file path changes", () => {
     renderSearch();
-    fireEvent.click(
-      screen.getByRole("button", { name: "History search filters" })
-    );
+    fireEvent.click(screen.getByRole("button", { name: "File path contains" }));
     const pathInput = screen.getByRole("textbox", {
       name: "File path contains",
     });
@@ -683,11 +693,8 @@ describe("HistorySearchDrawer filters", () => {
 
   it("hides workflow scope without a lineage and sends its key when checked", () => {
     renderSearch();
-    fireEvent.click(
-      screen.getByRole("button", { name: "History search filters" })
-    );
     expect(
-      screen.queryByRole("checkbox", { name: /This workflow only/ })
+      screen.queryByRole("button", { name: /This workflow only/ })
     ).not.toBeInTheDocument();
 
     act(() => {
@@ -702,7 +709,7 @@ describe("HistorySearchDrawer filters", () => {
     });
 
     fireEvent.click(
-      screen.getByRole("checkbox", {
+      screen.getByRole("button", {
         name: "This workflow only: Search Workflow",
       })
     );
@@ -718,17 +725,51 @@ describe("HistorySearchDrawer filters", () => {
     });
   });
 
-  it("shows the number of non-default active filters", () => {
+  it("highlights exactly the pills whose filters narrow the results", () => {
     renderSearch({
       ...DEFAULT_HISTORY_SEARCH_FILTERS,
       eventKinds: ALL_HISTORY_EVENT_KINDS.slice(0, -1),
       pathContains: "src/ui",
     });
 
-    const filterButton = screen.getByRole("button", {
-      name: "History search filters (2 active)",
-    });
-    expect(filterButton).toHaveTextContent("2");
+    const pill = (name: string) => screen.getByRole("button", { name });
+    expect(pill(`${ALL_HISTORY_EVENT_KINDS.length - 1} Events`)).toHaveClass(
+      "cy-filter-pill-active"
+    );
+    expect(pill("File path contains")).toHaveClass("cy-filter-pill-active");
+    expect(pill("File path contains")).toHaveTextContent("Path: src/ui");
+    expect(pill("All Harnesses")).not.toHaveClass("cy-filter-pill-active");
+    expect(pill("Workflow date range")).not.toHaveClass(
+      "cy-filter-pill-active"
+    );
+    expect(pill("Clear history search filters")).toBeInTheDocument();
+  });
+
+  it("offers Clear only while a filter is active", () => {
+    renderSearch();
+    expect(
+      screen.queryByRole("button", { name: "Clear history search filters" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("sets a date preset from the date pill's popup", () => {
+    renderSearch();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Workflow date range" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Last 7 days" }));
+
+    expect(useUiStore.getState().historySearchFilters.dateRange.preset).toBe(
+      "last7"
+    );
+    expect(
+      screen.getByRole("button", { name: "Workflow date range" })
+    ).toHaveTextContent("Last 7 days");
+    expect(postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        filters: expect.objectContaining({ since: expect.any(Number) }),
+      })
+    );
   });
 
   it("resets filters with clear-all and re-issues the default search", () => {
@@ -750,9 +791,6 @@ describe("HistorySearchDrawer filters", () => {
         totalCount: 2450,
       });
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: "History search filters (6 active)" })
-    );
 
     fireEvent.click(
       screen.getByRole("button", { name: "Clear history search filters" })

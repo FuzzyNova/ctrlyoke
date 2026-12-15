@@ -97,6 +97,34 @@ export function constrainPopupToViewport({
   };
 }
 
+/**
+ * Widen a trigger-anchored popup to at least `minWidth`, for triggers
+ * narrower than their popup's content (a short button label, a filter pill),
+ * keeping it inside the viewport. Without `minWidth` the popup keeps the
+ * trigger's width.
+ */
+export function withPopupMinWidth(
+  pos: PopupPosition | null,
+  minWidth: number | undefined
+): PopupPosition | null {
+  if (!pos || !minWidth) return pos;
+  const constrained = constrainPopupToViewport({
+    left: pos.left,
+    width: pos.width,
+    minWidth: Math.max(pos.width ?? 0, minWidth),
+    preferredWidth: minWidth,
+  });
+  return {
+    top: pos.top,
+    bottom: pos.bottom,
+    left: constrained.left,
+    width: constrained.width,
+    minWidth: constrained.minWidth,
+    maxWidth: constrained.maxWidth,
+    maxHeight: pos.maxHeight,
+  };
+}
+
 /** The state of one option row in a select's open list. */
 export interface DropdownOptionRowState {
   /** The row is the current value (or a checked item of a multi-select). */

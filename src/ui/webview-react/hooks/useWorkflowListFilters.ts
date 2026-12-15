@@ -10,8 +10,10 @@ import {
   DEFAULT_DATE_RANGE_FILTER,
   getDateEndMs,
   getDateStartMs,
+  isDateRangeFilterActive,
   type DateRangeFilter,
 } from "../utils/dateRangeFilter";
+import { isMultiFilterActive } from "../utils/filterLabels";
 import { upcomingScheduleRunAt } from "@utils/workflowScheduleDisplay";
 
 /** Favorites first, then most recently modified. */
@@ -114,11 +116,13 @@ export function useWorkflowListFilters(
   }, []);
 
   const filtersActive =
-    selectedStates.length !== ALL_WORKFLOW_STATES.length ||
-    selectedScheduleStates.length !== ALL_WORKFLOW_SCHEDULE_FILTERS.length ||
-    selectedHarnesses.length !== ALL_WORKFLOW_HARNESSES.length ||
-    dateFilter.from.length > 0 ||
-    dateFilter.to.length > 0 ||
+    isMultiFilterActive(selectedStates, ALL_WORKFLOW_STATES) ||
+    isMultiFilterActive(
+      selectedScheduleStates,
+      ALL_WORKFLOW_SCHEDULE_FILTERS
+    ) ||
+    isMultiFilterActive(selectedHarnesses, ALL_WORKFLOW_HARNESSES) ||
+    isDateRangeFilterActive(dateFilter) ||
     favoritesOnly;
   const normalizedSearch = search.trim().toLowerCase();
   const isFiltering = normalizedSearch.length > 0 || filtersActive;

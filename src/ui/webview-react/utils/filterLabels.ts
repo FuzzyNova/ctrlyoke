@@ -17,3 +17,11 @@ export function formatMultiFilterLabel(
 
   return `${selectedValues.length} ${pluralLabel}`;
 }
+
+/** A multi-select filter narrows results once anything is left unselected. */
+export function isMultiFilterActive(
+  selectedValues: readonly string[],
+  allValues: readonly string[]
+): boolean {
+  return selectedValues.length !== allValues.length;
+}

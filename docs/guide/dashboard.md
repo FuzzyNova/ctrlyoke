@@ -352,7 +352,10 @@ Click the workflow name in the header to open the **Workflows** menu.
   buttons on each row. Click a row to switch to it.
 - Below it are your recent workflows. Starred workflows sort to the top. Click
   the star to add or remove a favorite.
-- Search by name, or filter by state, harness or **Favorites only**.
+- Search by name, or click the filter button for a row of filters: state,
+  schedule, harness, date and **Favorites**. On a narrow screen the row scrolls
+  sideways. A filter that is narrowing the list is highlighted, and **Clear** at
+  the end of the row resets them.
 - **Scheduled** lists workflows whose schedule has a run still to come.
   Starred workflows come first, then the soonest next run. Use the clock to edit
   or pause a schedule. A paused schedule shows a dimmed clock.

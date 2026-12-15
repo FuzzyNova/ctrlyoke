@@ -6,9 +6,9 @@ import { useHideableOptions } from "@hooks/useHideableOptions";
 import { DropdownPortal } from "./DropdownPortal";
 import { DropdownHiddenToggle } from "./DropdownHiddenToggle";
 import {
-  constrainPopupToViewport,
   DROPDOWN_OPTION_CONTENT_CLASS,
   dropdownOptionRowClass,
+  withPopupMinWidth,
 } from "@utils/dropdownUtils";
 import {
   dropdownBorderClass,
@@ -55,6 +55,12 @@ export interface MultiCheckboxDropdownProps extends HideableProps {
   lockedValues?: readonly string[];
   /** Schema property the selected values are written to; adds its help to each row tooltip. */
   schemaPath?: string;
+  /**
+   * Classes for the closed trigger, replacing the standard select box
+   * (`cy-select-trigger`), e.g. a filter pill. Keep `cy-dropdown-row` in
+   * them for the high-contrast hover outline.
+   */
+  triggerClassName?: string;
 }
 
 /**
@@ -86,6 +92,7 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
   warning,
   triggerAriaLabel,
   lockedValues = [],
+  triggerClassName = "cy-select-trigger cy-dropdown-row",
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const listboxId = `${id}-listbox`;
@@ -106,26 +113,7 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
     isOpen,
     dropdownMaxHeight
   );
-  const popupPos =
-    rawPos && dropdownMinWidth
-      ? (() => {
-          const constrained = constrainPopupToViewport({
-            left: rawPos.left,
-            width: rawPos.width,
-            minWidth: Math.max(rawPos.width ?? 0, dropdownMinWidth),
-            preferredWidth: dropdownMinWidth,
-          });
-          return {
-            top: rawPos.top,
-            bottom: rawPos.bottom,
-            left: constrained.left,
-            width: constrained.width,
-            minWidth: constrained.minWidth,
-            maxWidth: constrained.maxWidth,
-            maxHeight: rawPos.maxHeight,
-          };
-        })()
-      : rawPos;
+  const popupPos = withPopupMinWidth(rawPos, dropdownMinWidth);
   useClickOutside([buttonRef, popupRef], isOpen, () => {
     setIsOpen(false);
     setShowHidden(false);
@@ -344,7 +332,7 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
         aria-haspopup="listbox"
         aria-controls={listboxId}
         aria-label={triggerAriaLabel}
-        className={`cy-select-trigger cy-dropdown-row ${dropdownBorderClass(warning)}`}
+        className={`${triggerClassName} ${dropdownBorderClass(warning)}`}
       >
         <span className="truncate">
           {visibleSelected.length === 0 ? (

@@ -102,8 +102,10 @@ import {
   DEFAULT_DATE_RANGE_FILTER,
   getDateEndMs,
   getDateStartMs,
+  isDateRangeFilterActive,
   type DateRangeFilter,
 } from "@utils/dateRangeFilter";
+import { isMultiFilterActive } from "@utils/filterLabels";
 
 let runViewRequestSequence = 0;
 let toastSequence = 0;
@@ -641,13 +643,11 @@ export function getHistorySearchActiveFilterCount(
   filters: HistorySearchFilterState
 ): number {
   return [
-    filters.eventKinds.length !== ALL_HISTORY_EVENT_KINDS.length,
-    filters.harnesses.length !== ALL_WORKFLOW_HARNESSES.length,
-    filters.executionStates.length !== ALL_WORKFLOW_STATES.length,
+    isMultiFilterActive(filters.eventKinds, ALL_HISTORY_EVENT_KINDS),
+    isMultiFilterActive(filters.harnesses, ALL_WORKFLOW_HARNESSES),
+    isMultiFilterActive(filters.executionStates, ALL_WORKFLOW_STATES),
     filters.pathContains.trim().length > 0,
-    filters.dateRange.preset !== DEFAULT_DATE_RANGE_FILTER.preset ||
-      filters.dateRange.from.length > 0 ||
-      filters.dateRange.to.length > 0,
+    isDateRangeFilterActive(filters.dateRange),
     filters.workflowOnly,
   ].filter(Boolean).length;
 }

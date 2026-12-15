@@ -172,9 +172,14 @@ export {
 export type { VirtualizedListRange } from "./VirtualizedListFoundation";
 export { ToastViewport } from "./ToastViewport";
 export {
-  DateRangeFilterControls,
-  type DateRangeFilterControlsProps,
-} from "./DateRangeFilterControls";
+  ClearFiltersPill,
+  DateRangeFilterPill,
+  FilterPillRow,
+  MultiSelectFilterPill,
+  PopoverFilterPill,
+  ToggleFilterPill,
+  filterPillClass,
+} from "./FilterPills";
 export { SchemaFormField, type SchemaFormFieldProps } from "./SchemaFormField";
 export {
   WorktreeConfigEditor,
