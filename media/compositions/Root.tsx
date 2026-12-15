@@ -1,12 +1,12 @@
 import type React from "react";
 import { Composition } from "remotion";
-import { HERO_TAKE } from "../shots/hero.beats.ts";
+import { CONVERSATION_TAKE, HERO_TAKE } from "../shots/hero.beats.ts";
 import { PROMPT_EDITOR_TAKE } from "../shots/prompt-editor.beats.ts";
 import { VISUAL_TAKE, YAML_TAKE } from "../shots/visual-or-yaml.beats.ts";
 import type { TimelineFile } from "../lib/timeline.ts";
 import { editFrames, takeOf, type EditProps } from "./Edit.tsx";
 import type { EditSpec } from "./edit.ts";
-import { Hero, HERO_EDIT } from "./Hero.tsx";
+import { Hero, heroMetadata } from "./Hero.tsx";
 import { PromptEditor, PROMPT_EDITOR_EDIT } from "./PromptEditor.tsx";
 import { sideBySideMetadata } from "./SideBySide.tsx";
 import { VisualOrYaml, visualOrYamlPanes } from "./VisualOrYaml.tsx";
@@ -49,8 +49,10 @@ export const Root: React.FC = () => (
     <Composition
       id="Hero"
       component={Hero}
-      defaultProps={placeholder(HERO_TAKE)}
-      calculateMetadata={fromTake(HERO_EDIT, HERO_TAKE)}
+      defaultProps={placeholder(CONVERSATION_TAKE, HERO_TAKE)}
+      calculateMetadata={({ props }: { props: EditProps }) =>
+        heroMetadata(props, FPS)
+      }
     />
     <Composition
       id="PromptEditor"

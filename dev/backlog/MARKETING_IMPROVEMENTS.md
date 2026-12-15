@@ -26,6 +26,8 @@ Re-record so the first beat is a conversation and the second is a workflow:
 
 An alternative is a two-tab hero ("A conversation" / "A whole spec") using `ScreenshotTabs`-style switching over two `DemoVideo`s. Either way the capture belongs in `npm run media` (`media/README.md`), and the README GIF should follow the same sequence.
 
+**Decided 2026-12-15, in progress (capture status and Windows handoff: "Retake pass for the December UI" in [`SCREENSHOTS_AND_MEDIA_PLAN.md`](SCREENSHOTS_AND_MEDIA_PLAN.md)):** one continuous clip, both halves replayed, so retakes cost nothing. First a conversation with Claude Code (`media/fixtures/runs/conversation`, recorded once live in the capture host): a selection chip, a pasted screenshot and a file reference, the answer streaming at real speed so the output's fade-in and scroll show, then "Looks good, commit it." Then a card ("…or hand it a whole workflow") and the existing six-harness hero workflow, sped up, with one minimap jump. The Large Spec Loop was set aside for the hero: replay can't reproduce its `append_step` calls (the MCP server never runs under replay, so no steps get queued), its defaults put one harness on every step, and a pass is mostly review text. It suits a clip of its own once replay re-creates appended steps. The undo beat was dropped: Undo opens a confirmation dialog that prints absolute paths, and the "Every result, with undo" section already shows it.
+
 ## 2. A "What your CLI doesn't do" section
 
 Gather the features the native CLIs lack into one comparison on the landing page, right after the harness deck and the "Your CLI and your account" strip. Today they are spread across six sections, and a reader skimming for "why not just use the CLI?" never sees them side by side.

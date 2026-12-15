@@ -32,6 +32,13 @@ export interface Take {
    * one host start the same workflow file from different states.
    */
   workflows?: Record<string, string>;
+  /**
+   * The run fixture this take replays, when it differs from the shot's: the
+   * host restarts for it, on that run's start tag (replay arms one run per
+   * host).
+   */
+  run?: string;
+  replay?: Omit<ReplayOptions, "bundleDir">;
   /** Gets the dashboard to the opening frame. Not recorded. */
   prepare(page: Page): Promise<void>;
   /** Performs the take, recording each beat through `timeline`. */
@@ -56,7 +63,7 @@ export interface VideoShot {
   workflows?: string[];
   /** Extra environment variables for the host. */
   env?: Record<string, string>;
-  /** Recorded in order on one host. */
+  /** Recorded in order, on one host unless a take names its own `run`. */
   takes: Take[];
   /** Remotion composition id in compositions/Root.tsx. */
   composition: string;
@@ -79,17 +86,32 @@ function timelineFile(take: Take): string {
   return `${take.id}.timeline.json`;
 }
 
-/** Starts the host the shot needs and returns the dashboard URL. */
-async function startShotHost(shot: VideoShot): Promise<string> {
-  if (!shot.run) {
+/** What a take's host replays: its own run, or the shot's. */
+interface HostReplay {
+  run?: string;
+  replay?: Omit<ReplayOptions, "bundleDir">;
+}
+
+function hostReplayOf(shot: VideoShot, take: Take): HostReplay {
+  return take.run
+    ? { run: take.run, replay: take.replay }
+    : { run: shot.run, replay: shot.replay };
+}
+
+/** Starts the host a take needs and returns the dashboard URL. */
+async function startTakeHost(
+  shot: VideoShot,
+  { run, replay }: HostReplay
+): Promise<string> {
+  if (!run) {
     prepareDemoApp(shot.workflows ?? []);
     return startHost({ env: shot.env });
   }
-  const fixture = findRunFixture(shot.run);
+  const fixture = findRunFixture(run);
   prepareDemoApp(shot.workflows ?? [], fixture.startTag);
   return startHost({
     env: shot.env,
-    replay: { bundleDir: fixture.bundleDir, ...shot.replay },
+    replay: { bundleDir: fixture.bundleDir, ...replay },
   });
 }
 
@@ -152,21 +174,30 @@ async function recordTake(
   }
 }
 
-/** Records every take of the shot on one host. */
+/**
+ * Records every take of the shot, starting the host again whenever a take
+ * replays a different run from the one before it.
+ */
 async function recordTakes(shot: VideoShot): Promise<void> {
   mkdirSync(shotDir(shot), { recursive: true });
-  const url = await startShotHost(shot);
+  const browser = await chromium.launch({ args: RECORDING_LAUNCH_ARGS });
+  let hostKey: string | undefined;
+  let url = "";
   try {
-    const browser = await chromium.launch({ args: RECORDING_LAUNCH_ARGS });
-    try {
-      for (const take of shot.takes) {
-        await recordTake(shot, take, browser, url);
+    for (const take of shot.takes) {
+      const replay = hostReplayOf(shot, take);
+      const key = JSON.stringify(replay);
+      if (key !== hostKey) {
+        if (hostKey !== undefined) stopHost();
+        hostKey = undefined;
+        url = await startTakeHost(shot, replay);
+        hostKey = key;
       }
-    } finally {
-      await browser.close();
+      await recordTake(shot, take, browser, url);
     }
   } finally {
-    stopHost();
+    await browser.close();
+    if (hostKey !== undefined) stopHost();
   }
 }
 

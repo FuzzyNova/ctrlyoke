@@ -42,7 +42,7 @@ function ensureHeroRun(page: Page): Promise<void> {
       .click();
     // "6 steps" shows before the run starts as well as after it ends.
     await stepCount(page)
-      .getByText(new RegExp(`^Completed \\d+ of ${HERO_STEP_COUNT}$`))
+      .getByText(new RegExp(`^\\d+/${HERO_STEP_COUNT} done$`))
       .waitFor({ timeout: RUN_TIMEOUT_MS });
     await stepCount(page)
       .getByText(`${HERO_STEP_COUNT} steps`, { exact: true })
@@ -126,7 +126,7 @@ export const fileChanges: Shot = {
         still("file-changes-output-pane-1596x1148.png", async (page) => {
           await showOutputEdit(page);
           // The section comes first; a pane inside it shares the name.
-          return page.getByRole("region", { name: "Output" }).first();
+          return page.getByRole("region", { name: "Output", exact: true });
         }),
         still("file-changes-workflow-2560x1600.png", async (page) => {
           await openHeroRun(page);

@@ -45,7 +45,15 @@ because stills render headless at 2×. `quantize` shots (media that ships in the
    fresh VS Code profile and a fresh user home (`USERPROFILE`/`HOME` = `.work/home`, seeded from
    `fixtures/home/`), so your own `~/.ctrlyoke` settings, MCP servers and skills never show up.
    Its secrets and license go to a file in that home instead of the OS credential store
-   (`CTRLYOKE_DEV_ISOLATED_SECRETS`), so your own license never shows up either.
+   (`CTRLYOKE_DEV_ISOLATED_SECRETS`), so your own license never shows up either. The home has
+   a demo git identity (`fixtures/home/.gitconfig`), so a commit made in a live take isn't
+   yours. On macOS its `Library/Keychains` links to yours: the keychain is found through
+   `$HOME`, and without it VS Code asks for a "Code" keychain and Claude Code reads as signed
+   out. That also lets harnesses reach your accounts, so the home's user settings turn off
+   provider quota refreshes: your real quotas would otherwise fill the usage readouts and raise
+   quota-warning toasts mid-take. Before launching, dev-host approves the clone's workspace
+   settings that need approval (`server.autoStart`) in that home, since the home is new every
+   time.
 3. Each still opens a fresh page at the shot's viewport, drives the dashboard to its state,
    and screenshots it. A theme switch rewrites the host's VS Code settings and waits until the
    dashboard serves the new theme.
@@ -59,7 +67,8 @@ Remotion composition and encoded. A shot that shows a run replays a recorded one
 others drive the dashboard directly. `npm run media -- <video>` runs all three stages:
 
 1. **Takes.** The host starts once, on the run's start tag with replay armed if the shot has a
-   `run`, with the shot's `workflows` fixtures and `env`. Each take then gets a fresh page: its
+   `run`, with the shot's `workflows` fixtures and `env`. Replay arms one run per host, so a
+   take with its own `run` (the hero's conversation, then its workflow) restarts the host. Each take then gets a fresh page: its
    own `workflows` are installed (so two takes can start one file from different states), its
    `prepare` gets the dashboard to the opening frame unrecorded, and `record` performs it through
    a `Timeline` (`lib/timeline.ts`): `click`, `clickAt` (a point, with shift or the right
@@ -82,8 +91,10 @@ others drive the dashboard directly. `npm run media -- <video>` runs all three s
    `lib/colorCheck.ts` decodes one frame in Chromium and in ffmpeg and fails the shot if the
    colours differ.
 
-Videos need `ffmpeg` with `libsvtav1` on `PATH`. A hero take replays the whole run, so it takes
-about four minutes before rendering starts. The browser context always uses Dark 2026's colour
+Videos need `ffmpeg` with `libsvtav1` on `PATH`, and for posters either an ffmpeg with `libwebp`
+or libwebp's `cwebp` (Homebrew's ffmpeg 9 has no WebP encoder; `brew install webp`). The hero
+replays a conversation and then the whole workflow run, so it takes about six minutes before
+rendering starts. The browser context always uses Dark 2026's colour
 scheme: the hosted dashboard picks its theme from `prefers-color-scheme` when it loads, so a
 browser left on light (the Playwright MCP's default) shows light whatever VS Code uses.
 
@@ -114,6 +125,11 @@ ctrlyoke export --cwd <demo-app checkout> --workflow <key> --run <ref> --with-sn
 Snapshots carry the file contents replay applies, so keep `--with-snapshots`. Check the export
 summary for paths outside the workspace and the redaction count, then grep the bundle for your user
 name before committing it.
+
+A run can also be recorded live in the capture host itself (the hero's `conversation` was): start
+the host on the start tag without replay, drive the take by hand or with Playwright, and export
+before the next capture resets the home. That run's history is in the capture home, so export with
+`HOME=media/.work/home` (`USERPROFILE` on Windows) and `--cwd media/.work/demo-app`.
 
 ## Run history
 

@@ -71,6 +71,73 @@ this doc stays the shot list). All assets are in `images/screenshots/`.
      (only `license-activate` is there). Needs a key-activated license (`dev/test_keys.md`); blur
      the key.
 
+## Retake pass for the December UI (started 2026-12-15) — handoff
+
+The UI changed enough since October that nearly every scripted shot needs retaking. Shoot the whole
+pass on **Windows**: Mac renders fonts differently (don't mix OSes in one set), and on Mac the
+output's CLI command row prints `/Users/<name>/…/media/.work/demo-app`, while on Windows it is
+`c:/dev/…`. The Mac fixes below stay in the code and are no-ops on Windows.
+
+**Hero (#6), done on Mac as a preview, to be retaken on Windows.** It is now one 46 s clip in
+two halves, as [`MARKETING_IMPROVEMENTS.md`](MARKETING_IMPROVEMENTS.md) item 1 asked:
+
+1. A conversation with Claude Code (Sonnet, headless) on demo-app. The take selects `notes.ts`
+   lines 88–90 in the workspace viewer, adds them as a selection chip, pastes a rendered terminal
+   screenshot (`media/fixtures/paste/notes-sort-ignored.html`) and references `@notes.test.ts`, then
+   sends. The answer plays at real speed from the first event for about 6 s, to show the output's
+   fade-in and scroll, then speeds up. A follow-up turn, "Looks good, commit it.", ends that half.
+   It replays `media/fixtures/runs/conversation.ctrlyokerun`, recorded live once in the capture
+   host on 2026-12-15 (the export command is in `media/README.md`, "Recorded runs"). The commit
+   author was rewritten to the demo identity and `run.json`'s `sourceRoot` to `/Users/demo/demo-app`.
+2. A 1.6 s card, "…or hand it a whole workflow".
+3. The existing six-harness `hero` replay, sped up, ending on one minimap jump (`implement`).
+
+Each take names its own `run` (`Take.run` in `media/lib/video.ts`), so the host restarts between
+them. Replay arms one run per host. Composition: `media/compositions/Hero.tsx`; capture:
+`media/shots/hero.capture.ts`; beats: `media/shots/hero.beats.ts`. The Large Spec Loop was
+rejected for the hero because replay can't reproduce `append_step` (MARKETING_IMPROVEMENTS.md
+item 1 has the reasons).
+
+**On Windows, next:**
+
+1. `git pull`, `npm install`, `npm run compile`, then
+   `npm run media -- hero --out media/.work/preview` (about 10 minutes). Review the preview,
+   then run it without `--out` to write `images/screenshots/hero-*` and
+   `readme-demo-900x600.gif`. Check that the GIF's first 10 s still read well: it now opens on the
+   conversation, not the workflow. Also look at the poster frame (`posterAt` 14 s, in the
+   conversation half) and move it if it's a weak frame.
+2. Ignore VS Code's **"Reload and Enable Extensions"** notice in the capture window. It comes
+   from `--disable-extensions` (which keeps installed extensions out of frame); ctrlyoke loads
+   anyway as the development extension, and clicking it reloads the window mid-take.
+   Possible fix: `--extensions-dir=<empty folder>` instead of `--disable-extensions` in
+   `scripts/dev-host.mjs`'s `media` mode.
+3. Retake the rest: `properties-tabs`, `walkthrough`, `prompt-editor`, `visual-or-yaml`,
+   `history`, `workspace-viewer`, `license`, `file-changes`, then the phone shots. Expect selector
+   breakages like the hero's (below); fix each shot's script as it fails, preview with `--out`,
+   then write the real assets.
+
+**What broke, and what fixed it (2026-12-15):**
+
+- The steps counter moved out of the **Collapse steps** button into a row labelled
+  `Step status`: "6 steps" when idle or done, "2/6 done" while running. `stepCount()` and
+  `stepsDone()` in `hero.capture.ts` (also used by `file-changes`) read it.
+- `getByRole("region", { name: "Output" })` also matches the new **Workflow output** region, so
+  use `exact: true`.
+- Diffs start collapsed, and **Expand all diffs** only appears with the first output, reading
+  "Collapse all diffs" until a collapsed diff exists. `expandAllDiffs()` in
+  `media/lib/dashboard.ts` handles it.
+- `server.autoStart` in workspace settings now needs approval (`dbfc49ecf`), and the media home is
+  new every start, so `dev-host.mjs` runs `ctrlyoke trust-workspace-settings --yes` for `media`
+  mode before launching. Without it the hosted server never starts.
+- The capture home's user settings (`media/fixtures/home/.ctrlyoke/settings.json`) turn off
+  provider quota refreshes. Harnesses can reach your real accounts, so a real quota-warning toast
+  appeared mid-take. The home also has a demo git identity (`fixtures/home/.gitconfig`) for live
+  recordings that commit.
+- Mac only: `Library/Keychains` in the fake home links to the real one (`linkMacKeychains` in
+  `media/lib/devHost.ts`), and posters fall back to `cwebp` when ffmpeg has no `libwebp`
+  (Homebrew's ffmpeg 9). `lib/phone.ts`'s animated WebP (`libwebp_anim`) has no such fallback,
+  which is another reason to shoot on Windows.
+
 ## Goal
 
 Build a real asset library of screenshots and GIFs of the ctrlyoke dashboard, and use it to revamp
@@ -298,6 +365,8 @@ Each item: what to capture, what prep it needs, where it's used.
   shown as concise summaries and Antigravity's "stream was interrupted" rows removed (edits to
   the fixture, see its `fixtures.json` entry), the readable name "Notes Tagging and Search API",
   and colours fixed for browsers (limited-range BT.709).
+  **Reworked 2026-12-15** into a conversation, a card and then the workflow (46 s); see "Retake pass
+  for the December UI" above. Not yet written to `images/screenshots/`.
 
 ### 7. Built-in mobile editor section, plus the QR-scan/PWA-install walkthrough (iOS & Android)
 

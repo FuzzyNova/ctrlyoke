@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 2,
+  "kind": "ctrlyoke.run.bundle",
+  "exportedAt": "2026-12-15T17:09:37.786Z",
+  "exportedByVersion": "0.12.2",
+  "sourceRoot": "/Users/demo/demo-app",
+  "lineage": {
+    "workflowName": "New Workflow"
+  },
+  "provenance": {
+    "workflowKey": "new-workflow-2026-12-15T17-04-23-242",
+    "runRef": "run-2026-12-15T17-05-36-919Z",
+    "runId": 1,
+    "steps": [
+      {
+        "stepIndex": 0,
+        "harness": "claude-cli",
+        "model": "sonnet",
+        "sessionId": "0f39f87f-84e7-4889-b414-a09b7a4e94ce"
+      },
+      {
+        "stepIndex": 1,
+        "harness": "claude-cli",
+        "model": "sonnet",
+        "sessionId": "0f39f87f-84e7-4889-b414-a09b7a4e94ce"
+      }
+    ]
+  },
+  "includesSnapshots": true,
+  "includesStreamDeltas": true,
+  "redaction": {
+    "policy": "secrets-v1",
+    "removedCount": 0,
+    "byRule": {},
+    "byFile": {}
+  },
+  "externalPaths": [],
+  "assets": [
+    {
+      "path": "assets/pasted-image-e11e036e5f3c.png",
+      "sha256": "e11e036e5f3c35a94a9b3dab367d37510918f738781e53d1a4da3ce88675497f",
+      "bytes": 53414
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 2,
+  "name": "New Workflow",
+  "harness": "claude-cli",
+  "model": "sonnet",
+  "executionMode": "headless",
+  "agent": null,
+  "skills": [],
+  "resumeSession": true,
+  "mcpServers": [],
+  "hooks": [],
+  "endCondition": null,
+  "preCondition": null,
+  "errorBehavior": null,
+  "priorContext": "none",
+  "additionalArgs": "",
+  "toolPermissions": {
+    "mode": "allowAll",
+    "allowedTools": [
+      "write",
+      "shell(git status:*)",
+      "shell(git diff:*)",
+      "shell(git show:*)",
+      "shell(git log:*)",
+      "shell(git add:*)",
+      "shell(git commit:*)",
+      "shell(git mv:*)",
+      "shell(git rm:*)",
+      "shell(npm:*)",
+      "shell(yarn:*)",
+      "shell(pnpm:*)",
+      "shell(node:*)",
+      "shell(npx:*)"
+    ],
+    "deniedTools": [
+      "shell(sudo:*)",
+      "shell(git push:*)",
+      "shell(git reset --hard:*)",
+      "shell(git checkout:*)",
+      "shell(git restore:*)",
+      "shell(git clean:*)",
+      "shell(npm publish:*)",
+      "shell(yarn publish:*)",
+      "shell(pnpm publish:*)",
+      "shell(kubectl delete:*)"
+    ]
+  },
+  "usageGuard": null,
+  "steps": [
+    {
+      "prompt": "#selection:src/routes/notes.ts:88-90  ignores sort and order: @./assets/pasted-image-e11e036e5f3c.png \nSupport sort=createdAt|title and order=asc|desc, validated like page, with tests in @tests/notes.test.ts."
+    },
+    {
+      "prompt": "Looks good, commit it."
+    }
+  ]
+}

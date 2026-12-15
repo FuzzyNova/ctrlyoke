@@ -4,8 +4,10 @@ import {
   mkdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { run } from "./exec.ts";
@@ -109,7 +111,27 @@ function resetHostState(): void {
   rmSync(VSCODE_USER_DATA_DIR, { recursive: true, force: true });
   rmSync(HOME_DIR, { recursive: true, force: true });
   cpSync(path.join(FIXTURES_DIR, "home"), HOME_DIR, { recursive: true });
+  linkMacKeychains();
   writeVsCodeUserSettings(DEFAULT_THEME);
+}
+
+/**
+ * macOS finds the login keychain through `$HOME`, so under the fake home VS
+ * Code asks for a "Code" keychain that isn't there and harness CLIs that keep
+ * their sign-in in the keychain (Claude Code) read as signed out. Windows'
+ * credential store doesn't depend on the home, so this is macOS only.
+ * ctrlyoke's own secrets and license stay isolated in a file
+ * (CTRLYOKE_DEV_ISOLATED_SECRETS); `rmSync` above removes the link, not the
+ * keychains.
+ */
+function linkMacKeychains(): void {
+  if (process.platform !== "darwin") return;
+  const library = path.join(HOME_DIR, "Library");
+  mkdirSync(library, { recursive: true });
+  symlinkSync(
+    path.join(os.homedir(), "Library", "Keychains"),
+    path.join(library, "Keychains")
+  );
 }
 
 /**

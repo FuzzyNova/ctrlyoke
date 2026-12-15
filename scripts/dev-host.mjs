@@ -109,6 +109,10 @@ const MODES = {
     ctrlyokeHome: undefined,
     home: MEDIA_HOME,
     isolatedSecrets: true,
+    // The capture workspace's .ctrlyoke/settings.json turns on
+    // server.autoStart, a setting that needs the user's approval, and the
+    // media home is recreated before every start, so approve it each time.
+    trustWorkspaceSettings: true,
     disableExtensions: true,
     name: "media",
     resetTempDir: false,
@@ -274,6 +278,25 @@ function compile() {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
+/**
+ * Approves the workspace's settings that need approval (such as
+ * server.autoStart) in the host's own home, through the CLI just compiled.
+ * Without it the host asks in a notification and the server never starts.
+ */
+function trustWorkspaceSettings(mode, environment) {
+  const result = spawnShimSync(
+    process.execPath,
+    [
+      path.join(REPO_ROOT, "out", "cli.js"),
+      "trust-workspace-settings",
+      "--yes",
+    ],
+    { cwd: mode.workspaceRoot, env: environment, stdio: "inherit" }
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
 function getMode(rawMode) {
   const normalizedMode = rawMode?.replace(/^--mode=/, "").replace(/^--/, "");
   const modeName = normalizedMode
@@ -410,6 +433,7 @@ async function start(mode, launchOptions) {
   if (mode.resetTempDir) resetOnboardingTempDir();
 
   compile();
+  if (mode.trustWorkspaceSettings) trustWorkspaceSettings(mode, environment);
 
   const serverUrlFile = path.join(
     mode.workspaceRoot,

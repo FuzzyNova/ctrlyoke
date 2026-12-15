@@ -1,0 +1,6 @@
+; The capture host's git identity, the one demo-app's own commits and tags
+; use. Without it, a commit made in a live take is authored by the machine's
+; user and hostname, and that lands in the recorded run.
+[user]
+	name = ctrlyoke demo
+	email = demo@ctrlyoke.dev

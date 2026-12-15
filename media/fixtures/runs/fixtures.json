@@ -1,4 +1,9 @@
 {
+  "conversation": {
+    "bundle": "conversation.ctrlyokerun",
+    "startTag": "hero-end",
+    "description": "Hero opening (#6): one Claude Code (Sonnet) conversation on top of the hero run's output. Turn 1 adds sort and order to GET /notes from a selection, a pasted screenshot and a file reference; turn 2 is 'Looks good, commit it.' Recorded 2026-12-15 in the media host; the commit author was edited to the demo identity."
+  },
   "hero": {
     "bundle": "hero.ctrlyokerun",
     "startTag": "hero-start",

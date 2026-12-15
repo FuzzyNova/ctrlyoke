@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 3,
+  "storageKind": "timeline",
+  "startedAt": 1797354336917,
+  "executionState": "completed",
+  "definitionRevision": 2,
+  "initialDefinition": {
+    "workflowName": "New Workflow",
+    "steps": [
+      {
+        "prompt": "#selection:src/routes/notes.ts:88-90  ignores sort and order: @.ctrlyoke/attachments/pasted-image-e11e036e5f3c.png \nSupport sort=createdAt|title and order=asc|desc, validated like page, with tests in @tests/notes.test.ts."
+      }
+    ]
+  },
+  "stepCount": 2,
+  "eventCount": 48,
+  "nextSequence": 49,
+  "lastUpdatedAt": 1797354527363,
+  "tokenTotals": {
+    "total": 82757,
+    "coverage": "complete",
+    "reportedAttemptCount": 2,
+    "attemptCount": 2,
+    "isFinal": true,
+    "costUsd": 0.4570898,
+    "costSources": [
+      "harness-reported"
+    ],
+    "byHarness": {
+      "claude-cli": {
+        "input": 32,
+        "output": 10989,
+        "cachedInput": 601918,
+        "cacheCreated": 71736,
+        "total": 82757,
+        "coverage": "complete",
+        "reportedAttemptCount": 2,
+        "attemptCount": 2,
+        "costUsd": 0.4570898,
+        "costSources": [
+          "harness-reported"
+        ]
+      }
+    },
+    "byLocalDay": {
+      "2026-12-15": {
+        "claude-cli": {
+          "input": 32,
+          "output": 10989,
+          "cachedInput": 601918,
+          "cacheCreated": 71736,
+          "total": 82757,
+          "coverage": "complete",
+          "reportedAttemptCount": 2,
+          "attemptCount": 2,
+          "costUsd": 0.4570898,
+          "costSources": [
+            "harness-reported"
+          ]
+        }
+      }
+    }
+  },
+  "completedAt": 1797354527363,
+  "activeExecutionMs": 64650
+}

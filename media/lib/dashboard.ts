@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import type { Locator, Page } from "playwright";
 import type { Clip } from "./shot.ts";
 import type { Point } from "./timeline.ts";
@@ -234,4 +235,111 @@ export async function editorLine(
   if (!found)
     throw new Error(`the editor shows no line ${JSON.stringify(line)}`);
   return found;
+}
+
+/**
+ * Scrolls a CodeMirror editor so `line` (1-based) sits `margin` lines below
+ * its top. CodeMirror only draws the lines in view, so a line further down
+ * can't be found to scroll to; this steps by the rendered line height until
+ * the line's gutter number is at the wanted place. Unwrapped lines assumed.
+ */
+export async function scrollEditorToLine(
+  editor: Locator,
+  line: number,
+  margin = 2
+): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const done = await editor.evaluate(
+      (content, [wanted, linesAbove]) => {
+        const scroller = content.closest(".cm-scroller");
+        const first = content.querySelector(":scope > .cm-line");
+        if (!scroller || !first) throw new Error("the editor has no lines");
+        const lineHeight = first.getBoundingClientRect().height;
+        const number = [
+          ...(content
+            .closest(".cm-editor")
+            ?.querySelectorAll(".cm-lineNumbers .cm-gutterElement") ?? []),
+        ].find((gutter) => gutter.textContent === String(wanted));
+        const top = scroller.getBoundingClientRect().top;
+        const target = top + linesAbove * lineHeight;
+        if (number) {
+          const offset = number.getBoundingClientRect().top - target;
+          if (Math.abs(offset) < 2) return true;
+          scroller.scrollTop += offset;
+          return false;
+        }
+        scroller.scrollTop = (wanted - 1 - linesAbove) * lineHeight;
+        return false;
+      },
+      [line, margin] as const
+    );
+    if (done) return;
+    // Let CodeMirror draw the lines it has scrolled to.
+    await editor.page().waitForTimeout(150);
+  }
+  throw new Error(`the editor never scrolled to line ${line}`);
+}
+
+/**
+ * Pastes an image into a CodeMirror editor the way Ctrl/Cmd+V does: a paste
+ * event carrying a PNG. The image is `htmlFile`'s `.window` element rendered
+ * at 2× in a page of its own, so the picture is part of the source tree, not
+ * a binary.
+ */
+export async function pasteRenderedImage(
+  page: Page,
+  editor: Locator,
+  htmlFile: string
+): Promise<void> {
+  const browser = page.context().browser();
+  if (!browser) throw new Error("the page has no browser to render in");
+  const renderer = await browser.newPage({ deviceScaleFactor: 2 });
+  let png: Buffer;
+  try {
+    await renderer.goto(pathToFileURL(htmlFile).href);
+    png = await renderer
+      .locator(".window")
+      .screenshot({ omitBackground: true });
+  } finally {
+    await renderer.close();
+  }
+  const chips = editor.getByTitle(/pasted-image-/);
+  const before = await chips.count();
+  await editor.evaluate((content, base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const data = new DataTransfer();
+    data.items.add(new File([bytes], "image.png", { type: "image/png" }));
+    content.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+  }, png.toString("base64"));
+  // The chip replaces a placeholder once the host has saved the image.
+  await chips.nth(before).waitFor();
+}
+
+/**
+ * Makes every diff in the output show expanded, including ones that arrive
+ * later: diffs start collapsed, a per-tab preference a fresh page can't be
+ * seeded with. The toggle appears with the first output and reads "Collapse
+ * all diffs" until a collapsed diff exists, so it may take a Collapse first;
+ * either click sets the preference for diffs to come.
+ */
+export async function expandAllDiffs(page: Page): Promise<void> {
+  const header = page.getByRole("region", { name: "Output", exact: true });
+  const expand = header.getByRole("button", {
+    name: "Expand all diffs",
+    exact: true,
+  });
+  const collapse = header.getByRole("button", {
+    name: "Collapse all diffs",
+    exact: true,
+  });
+  await expand.or(collapse).waitFor();
+  if (await collapse.isVisible()) await collapse.click();
+  await expand.click();
+  await collapse.waitFor();
 }

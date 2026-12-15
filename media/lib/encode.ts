@@ -196,24 +196,7 @@ export function encodeVideoOutputs(
     outDir
   );
   const poster = path.join(outDir, outputs.poster.file);
-  run(
-    "ffmpeg",
-    [
-      ...FFMPEG_QUIET,
-      "-ss",
-      String(posterAt),
-      "-i",
-      edit,
-      "-frames:v",
-      "1",
-      "-c:v",
-      "libwebp",
-      "-quality",
-      "82",
-      poster,
-    ],
-    outDir
-  );
+  writeWebpFrame(edit, posterAt, poster, outDir);
   const written = [av1, h264, poster];
   if (outputs.gif) {
     const gif = path.join(outDir, outputs.gif.file);
@@ -225,6 +208,52 @@ export function encodeVideoOutputs(
     console.log(`encoded ${path.basename(file)} (${kb} KB)`);
   }
   return posterAt;
+}
+
+const encoderSupport = new Map<string, boolean>();
+
+/** Whether the ffmpeg on PATH was built with `encoder`. */
+export function ffmpegHasEncoder(encoder: string): boolean {
+  let supported = encoderSupport.get(encoder);
+  if (supported === undefined) {
+    const result = spawnSync("ffmpeg", ["-hide_banner", "-encoders"], {
+      encoding: "utf8",
+    });
+    supported = new RegExp(`^\\s*\\S+\\s+${encoder}\\s`, "m").test(
+      result.stdout ?? ""
+    );
+    encoderSupport.set(encoder, supported);
+  }
+  return supported;
+}
+
+/**
+ * Writes the frame of `video` at `seconds` as a WebP at quality 82. Some
+ * ffmpeg builds have no WebP encoder (Homebrew's ffmpeg 9 dropped libwebp);
+ * those write a PNG and convert it with `cwebp` from libwebp's tools.
+ */
+function writeWebpFrame(
+  video: string,
+  seconds: number,
+  output: string,
+  cwd: string
+): void {
+  const grab = ["-ss", String(seconds), "-i", video, "-frames:v", "1"];
+  if (ffmpegHasEncoder("libwebp")) {
+    run(
+      "ffmpeg",
+      [...FFMPEG_QUIET, ...grab, "-c:v", "libwebp", "-quality", "82", output],
+      cwd
+    );
+    return;
+  }
+  const png = `${output}.frame.png`;
+  try {
+    run("ffmpeg", [...FFMPEG_QUIET, ...grab, png], cwd);
+    run("cwebp", ["-quiet", "-q", "82", png, "-o", output], cwd);
+  } finally {
+    rmSync(png, { force: true });
+  }
 }
 
 /**
