@@ -10,6 +10,13 @@ export const COLLAPSE_ANIMATION_DURATION_MS = 300;
  */
 export const DROPDOWN_ANIMATION_DURATION_MS = 150;
 
+/**
+ * Exit duration of a panel that slides down over the area below a header
+ * (`animate-modal-enter` / `animate-modal-exit`: the workspace viewer and the
+ * output Filter drawer) — mirrors `--animate-modal-exit` in globals.css.
+ */
+export const SLIDE_DOWN_PANEL_EXIT_DURATION_MS = 220;
+
 /** Default panel animation duration — mirrors the fallback in globals.css. */
 export const PANEL_ANIMATION_DURATION_MS = 200;
 

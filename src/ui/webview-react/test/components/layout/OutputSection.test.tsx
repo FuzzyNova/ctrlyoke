@@ -346,15 +346,23 @@ vi.mock("@components/output/OutputFilterDrawer", () => ({
   OutputFilterDrawer: ({
     contentRowCount,
     visibleContentRowCount,
+    closing,
+    onAnimationEnd,
     onClose,
     onScrollToSubagent,
   }: {
     contentRowCount: number;
     visibleContentRowCount: number;
+    closing?: boolean;
+    onAnimationEnd?: React.AnimationEventHandler<HTMLElement>;
     onClose: () => void;
     onScrollToSubagent: (groupKey: string) => void;
   }) => (
-    <div data-testid="output-filter-drawer">
+    <div
+      data-testid="output-filter-drawer"
+      data-closing={closing ? "true" : undefined}
+      onAnimationEnd={onAnimationEnd}
+    >
       {visibleContentRowCount} of {contentRowCount}
       <button type="button" onClick={onClose}>
         Close drawer
@@ -365,6 +373,25 @@ vi.mock("@components/output/OutputFilterDrawer", () => ({
     </div>
   ),
 }));
+
+/**
+ * Ends an animation on `element` as React sees it. jsdom has no
+ * `AnimationEvent`, so React listens for the prefixed `webkitAnimationEnd`
+ * there, and `fireEvent.animationEnd` (an unprefixed `animationend`) never
+ * reaches an `onAnimationEnd` handler.
+ */
+function endAnimation(element: HTMLElement): void {
+  act(() => {
+    element.dispatchEvent(new Event("webkitAnimationEnd", { bubbles: true }));
+  });
+}
+
+/** Plays the drawer's slide-up exit to its end, which unmounts it. */
+function finishFilterDrawerExit(): void {
+  const drawer = screen.getByTestId("output-filter-drawer");
+  expect(drawer).toHaveAttribute("data-closing", "true");
+  endAnimation(drawer);
+}
 
 vi.mock("@components/layout/output-section/OutputPane", () => ({
   OutputPane: ({
@@ -413,7 +440,8 @@ vi.mock("@components/layout/output-section/OutputUndoDialogs", () => ({
   OutputUndoDialogs: () => null,
 }));
 
-vi.mock("@utils/panelAnimation", () => ({
+vi.mock("@utils/panelAnimation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@utils/panelAnimation")>()),
   triggerPanelAnimation: vi.fn(),
 }));
 
@@ -613,11 +641,32 @@ describe("OutputSection", () => {
     expect(filterButton).toHaveAttribute("aria-pressed", "true");
 
     fireEvent.click(filterButton);
+    expect(filterButton).toHaveAttribute("aria-pressed", "false");
+    finishFilterDrawerExit();
     expect(screen.queryByTestId("output-filter-drawer")).toBeNull();
 
     fireEvent.click(filterButton);
     fireEvent.click(screen.getByRole("button", { name: "Close drawer" }));
+    finishFilterDrawerExit();
     expect(screen.queryByTestId("output-filter-drawer")).toBeNull();
+  });
+
+  it("keeps the drawer through its exit and cancels the exit on reopen", () => {
+    render(<OutputSection />);
+    const filterButton = screen.getByRole("button", { name: "Filter output" });
+    fireEvent.click(filterButton);
+    fireEvent.click(filterButton);
+    expect(screen.getByTestId("output-filter-drawer")).toHaveAttribute(
+      "data-closing",
+      "true"
+    );
+
+    fireEvent.click(filterButton);
+    const drawer = screen.getByTestId("output-filter-drawer");
+    expect(drawer).not.toHaveAttribute("data-closing");
+    // An animation end while open (its enter) does not unmount it.
+    endAnimation(drawer);
+    expect(screen.getByTestId("output-filter-drawer")).toBeInTheDocument();
   });
 
   it("does not compute facets until the drawer opens", () => {
@@ -629,6 +678,9 @@ describe("OutputSection", () => {
     expect(facetsEnabledCalls[facetsEnabledCalls.length - 1]).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+    // Facets stay while the drawer slides away, so it keeps its content.
+    expect(facetsEnabledCalls[facetsEnabledCalls.length - 1]).toBe(true);
+    finishFilterDrawerExit();
     expect(facetsEnabledCalls[facetsEnabledCalls.length - 1]).toBe(false);
   });
 
@@ -642,6 +694,7 @@ describe("OutputSection", () => {
         .getState()
         .setActiveOutputTab(SHELL_WORKFLOW_ID, OUTPUT_TABS.TERMINAL);
     });
+    finishFilterDrawerExit();
     expect(screen.queryByTestId("output-filter-drawer")).toBeNull();
 
     act(() => {

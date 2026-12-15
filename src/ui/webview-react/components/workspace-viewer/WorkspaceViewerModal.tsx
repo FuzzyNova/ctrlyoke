@@ -7,8 +7,7 @@ import { WorkspaceSourceControlPane } from "./WorkspaceSourceControlPane";
 import { WorkspaceSearchPane } from "./WorkspaceSearchPane";
 import { WorkspaceLanguageReferencesPanel } from "./WorkspaceLanguageReferencesPanel";
 import { WORKSPACE_VIEWER_TABS } from "@root/types/DashboardConstants";
-
-const EXIT_DURATION_MS = 220;
+import { SLIDE_DOWN_PANEL_EXIT_DURATION_MS } from "@utils/panelAnimation";
 
 /**
  * The workspace viewer: Explorer, Source Control and Search over the
@@ -56,7 +55,7 @@ export const WorkspaceViewerModal: React.FC = () => {
       timerRef.current = setTimeout(() => {
         setClosing(false);
         timerRef.current = null;
-      }, EXIT_DURATION_MS);
+      }, SLIDE_DOWN_PANEL_EXIT_DURATION_MS);
     }
   }, [isOpen, everOpened]);
 

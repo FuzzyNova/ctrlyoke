@@ -25,6 +25,8 @@ import {
   useElementTier,
 } from "@hooks/useElementNarrow";
 import { useOutputExport } from "@hooks/useOutputExport";
+import { usePresence } from "@hooks/usePresence";
+import { SLIDE_DOWN_PANEL_EXIT_DURATION_MS } from "@utils/panelAnimation";
 import { usePanelShortcuts } from "@hooks/usePanelShortcuts";
 import { useTouchTap } from "@hooks/useTouchTap";
 import { announceLastResponse } from "@hooks/useOutputAnnouncer";
@@ -1609,11 +1611,17 @@ const OutputSectionInner: React.FC = () => {
     isFilterDrawerOpen &&
     !outputCollapsed &&
     activeOutputTab === OUTPUT_TABS.OUTPUT;
+  // The drawer slides down to open and back up to close, so it stays
+  // mounted (with its facets) until its exit animation ends.
+  const filterDrawerPresence = usePresence(
+    showFilterDrawer,
+    SLIDE_DOWN_PANEL_EXIT_DURATION_MS
+  );
   const filterFacets = useOutputFilterFacets(
     allMessages,
     steps,
     childRunRows,
-    showFilterDrawer
+    filterDrawerPresence.rendered
   );
   const handleCloseFilterDrawer = useCallback(() => {
     setIsFilterDrawerOpen(false);
@@ -2010,8 +2018,10 @@ const OutputSectionInner: React.FC = () => {
         >
           <TerminalView workflowId={terminalWorkflowId} />
         </div>
-        {showFilterDrawer && (
+        {filterDrawerPresence.rendered && (
           <OutputFilterDrawer
+            closing={filterDrawerPresence.closing}
+            onAnimationEnd={filterDrawerPresence.onAnimationEnd}
             addressKey={outputFilterAddressKey}
             facets={filterFacets}
             steps={filterDrawerSteps}

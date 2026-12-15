@@ -43,6 +43,10 @@ export interface OutputFilterDrawerProps {
   /** The output header is narrow: take the whole pane width. */
   isNarrow: boolean;
   onClose: () => void;
+  /** Playing its exit animation: inert, and gone when the animation ends. */
+  closing?: boolean;
+  /** From `usePresence`: unmounts the drawer when its exit animation ends. */
+  onAnimationEnd?: React.AnimationEventHandler<HTMLElement>;
   /** Scroll to a subagent's spawn card. */
   onScrollToSubagent: (groupKey: string) => void;
 }
@@ -216,6 +220,8 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
   visibleContentRowCount,
   isNarrow,
   onClose,
+  closing = false,
+  onAnimationEnd,
   onScrollToSubagent,
 }) => {
   const entry = useUiStore((s) =>
@@ -237,13 +243,13 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
   // drawer first and a second press leaves focus mode.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!isDrawerEscape(event)) return;
+      if (closing || !isDrawerEscape(event)) return;
       event.preventDefault();
       onClose();
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [onClose]);
+  }, [closing, onClose]);
 
   const drawerRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -308,335 +314,354 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
   const hasActiveFilter =
     countActiveOutputFilterDimensions(entry, hiddenEventKinds.length) > 0;
 
+  // The outer box holds the drawer's place and clips it, so the slide down
+  // from above (the workspace viewer's modal-enter/-exit) never paints over
+  // the output header.
   return (
-    <aside
-      ref={drawerRef}
-      tabIndex={-1}
-      aria-label="Output filters"
-      className={`cy-touch-text absolute inset-y-0 z-drawer flex flex-col border-l border-panel-border bg-panel-bg outline-hidden ${
+    <div
+      className={`absolute inset-y-0 z-drawer overflow-hidden ${
         isNarrow ? "inset-x-0" : "right-(--cy-output-minimap-width) w-70"
       }`}
     >
-      <div className="cy-panel-header justify-between px-2">
-        <div className="flex items-center gap-1 text-description-fg">
-          <Icon name="filter" className="text-sm" />
-          <span className="ml-0.5 text-sm font-semibold uppercase tracking-wide">
-            Filter output
-          </span>
-        </div>
-        <ExitButton
-          onClick={onClose}
-          title="Close output filters"
-          aria-label="Close output filters"
-        />
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2 text-sm">
-        <section aria-labelledby="output-filter-kinds" className="mb-3">
-          <div className="flex items-center justify-between">
-            <h3 id="output-filter-kinds" className={SECTION_HEADING_CLASS}>
-              Event types
-            </h3>
-            {hiddenEventKinds.length > 0 && (
-              <button
-                type="button"
-                onClick={clear}
-                className="cy-touch-hit text-xxs text-link-fg hover:underline"
-              >
-                Reset
-              </button>
-            )}
+      <aside
+        ref={drawerRef}
+        tabIndex={-1}
+        aria-label="Output filters"
+        inert={closing}
+        onAnimationEnd={onAnimationEnd}
+        className={`cy-touch-text flex h-full flex-col border-l border-panel-border bg-panel-bg outline-hidden ${
+          closing
+            ? "animate-modal-exit motion-reduce:invisible"
+            : "motion-safe:animate-modal-enter"
+        }`}
+      >
+        <div className="cy-panel-header justify-between px-2">
+          <div className="flex items-center gap-1 text-description-fg">
+            <Icon name="filter" className="text-sm" />
+            <span className="ml-0.5 text-sm font-semibold uppercase tracking-wide">
+              Filter output
+            </span>
           </div>
-          <p className="mb-1 text-xxs text-description-fg">
-            These apply to every run. They are saved as the
-            ui.outputHiddenEventKinds setting.
-          </p>
-          {[...kindGroups].map(([group, kinds]) => {
-            const shown = kinds.filter((kind) => !hiddenKinds.has(kind));
-            return (
-              <div key={group} className="mb-1.5">
-                <label
-                  className={`${ROW_CLASS} text-xs font-medium text-description-fg`}
+          <ExitButton
+            onClick={onClose}
+            title="Close output filters"
+            aria-label="Close output filters"
+          />
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2 text-sm">
+          <section aria-labelledby="output-filter-kinds" className="mb-3">
+            <div className="flex items-center justify-between">
+              <h3 id="output-filter-kinds" className={SECTION_HEADING_CLASS}>
+                Event types
+              </h3>
+              {hiddenEventKinds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clear}
+                  className="cy-touch-hit text-xxs text-link-fg hover:underline"
                 >
-                  <GroupCheckbox
-                    label={`${group} events`}
-                    checkedCount={shown.length}
-                    total={kinds.length}
-                    onChange={() => toggleKindGroup(kinds)}
-                  />
-                  {group}
-                </label>
-                {EVENT_KIND_OPTIONS.filter(
-                  (option) => option.group === group
-                ).map((option) => {
-                  const count = facets.kinds.get(option.value)?.total ?? 0;
-                  const id = `output-filter-kind-${option.value}`;
+                  Reset
+                </button>
+              )}
+            </div>
+            <p className="mb-1 text-xxs text-description-fg">
+              These apply to every run. They are saved as the
+              ui.outputHiddenEventKinds setting.
+            </p>
+            {[...kindGroups].map(([group, kinds]) => {
+              const shown = kinds.filter((kind) => !hiddenKinds.has(kind));
+              return (
+                <div key={group} className="mb-1.5">
+                  <label
+                    className={`${ROW_CLASS} text-xs font-medium text-description-fg`}
+                  >
+                    <GroupCheckbox
+                      label={`${group} events`}
+                      checkedCount={shown.length}
+                      total={kinds.length}
+                      onChange={() => toggleKindGroup(kinds)}
+                    />
+                    {group}
+                  </label>
+                  {EVENT_KIND_OPTIONS.filter(
+                    (option) => option.group === group
+                  ).map((option) => {
+                    const count = facets.kinds.get(option.value)?.total ?? 0;
+                    const id = `output-filter-kind-${option.value}`;
+                    return (
+                      <div
+                        key={option.value}
+                        className={`group ${ROW_CLASS} pl-4 ${count === 0 ? "opacity-50" : ""}`}
+                        data-dimmed={count === 0 ? "true" : undefined}
+                      >
+                        <input
+                          id={id}
+                          type="checkbox"
+                          checked={!hiddenKinds.has(option.value)}
+                          onChange={() => toggle(option.value)}
+                          aria-label={option.label}
+                          aria-describedby={`${id}-count`}
+                          className={CHECKBOX_CLASS}
+                        />
+                        <label
+                          htmlFor={id}
+                          className={`min-w-0 flex-1 truncate rounded-full px-2 py-0.5 text-xxs font-medium pointer-coarse:py-1 ${option.badgeClassName}`}
+                        >
+                          {option.label}
+                        </label>
+                        <span
+                          id={`${id}-count`}
+                          className="text-xxs tabular-nums text-description-fg"
+                          title={`${count} ${count === 1 ? "event" : "events"}`}
+                        >
+                          {count}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => solo(option.value)}
+                          aria-label={`Show only ${option.label}`}
+                          className={ONLY_BUTTON_CLASS}
+                        >
+                          Only
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </section>
+
+          {facets.subagents.length > 0 && (
+            <section aria-labelledby="output-filter-subagents" className="mb-3">
+              <h3
+                id="output-filter-subagents"
+                className={SECTION_HEADING_CLASS}
+              >
+                Subagents
+              </h3>
+              <div
+                role="radiogroup"
+                aria-label="Subagent scope"
+                className="my-1 flex overflow-hidden rounded-sm border border-btn-border"
+              >
+                {SCOPE_OPTIONS.map((option) => {
+                  const selected = entry.subagentScope === option.value;
                   return (
-                    <div
+                    <button
                       key={option.value}
-                      className={`group ${ROW_CLASS} pl-4 ${count === 0 ? "opacity-50" : ""}`}
-                      data-dimmed={count === 0 ? "true" : undefined}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setSubagentScope(addressKey, option.value)}
+                      className={`flex-1 px-2 py-0.5 text-xs pointer-coarse:min-h-8 ${
+                        selected
+                          ? "bg-btn-bg text-btn-fg"
+                          : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
+                      }`}
                     >
-                      <input
-                        id={id}
-                        type="checkbox"
-                        checked={!hiddenKinds.has(option.value)}
-                        onChange={() => toggle(option.value)}
-                        aria-label={option.label}
-                        aria-describedby={`${id}-count`}
-                        className={CHECKBOX_CLASS}
-                      />
-                      <label
-                        htmlFor={id}
-                        className={`min-w-0 flex-1 truncate rounded-full px-2 py-0.5 text-xxs font-medium pointer-coarse:py-1 ${option.badgeClassName}`}
-                      >
-                        {option.label}
-                      </label>
-                      <span
-                        id={`${id}-count`}
-                        className="text-xxs tabular-nums text-description-fg"
-                        title={`${count} ${count === 1 ? "event" : "events"}`}
-                      >
-                        {count}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => solo(option.value)}
-                        aria-label={`Show only ${option.label}`}
-                        className={ONLY_BUTTON_CLASS}
-                      >
-                        Only
-                      </button>
-                    </div>
+                      {option.label}
+                    </button>
                   );
                 })}
               </div>
-            );
-          })}
-        </section>
+              {subagentsByStep.map((group) => (
+                <div key={group[0].targetKey} className="mb-1">
+                  <div className="text-xs font-medium text-description-fg pointer-coarse:pt-1">
+                    {group[0].stepLabel}
+                  </div>
+                  {group.map((subagent) => {
+                    const id = `output-filter-subagent-${subagent.groupKey}`;
+                    // Hiding a subagent hides its descendants (Decision 2).
+                    const hiddenWithParent = subagentAncestorKeys(
+                      facets.subagents,
+                      subagent
+                    ).some((key) => hiddenSubagents.has(key));
+                    return (
+                      <CheckRow
+                        key={subagent.groupKey}
+                        id={id}
+                        checked={
+                          !hiddenWithParent &&
+                          !hiddenSubagents.has(subagent.groupKey)
+                        }
+                        disabled={hiddenWithParent}
+                        title={
+                          hiddenWithParent
+                            ? "Hidden with its parent subagent"
+                            : undefined
+                        }
+                        label={`Show output of subagent ${subagent.name}`}
+                        onChange={() =>
+                          toggleHiddenSubagent(addressKey, subagent.groupKey)
+                        }
+                        indent={subagent.depth}
+                      >
+                        <span
+                          role="img"
+                          aria-label={
+                            SUBAGENT_STATE_LABELS[
+                              subagent.state ?? SUBAGENT_SPAWN_STATES.RUNNING
+                            ]
+                          }
+                          title={
+                            SUBAGENT_STATE_LABELS[
+                              subagent.state ?? SUBAGENT_SPAWN_STATES.RUNNING
+                            ]
+                          }
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            STATE_DOT_CLASS[
+                              subagent.state ?? SUBAGENT_SPAWN_STATES.RUNNING
+                            ]
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => onScrollToSubagent(subagent.groupKey)}
+                          title={`Go to ${subagent.name}`}
+                          aria-label={`Go to subagent ${subagent.name}`}
+                          className="min-w-0 flex-1 self-stretch truncate text-left hover:underline"
+                        >
+                          {subagent.name}
+                          <span className="ml-1 text-xxs text-description-fg">
+                            {formatSubagentShortHandle(subagent.ordinal)}
+                          </span>
+                        </button>
+                        <span
+                          className="text-xxs tabular-nums text-description-fg"
+                          title={`${subagent.rowCount} events`}
+                        >
+                          {subagent.rowCount}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            soloSubagent(
+                              addressKey,
+                              subagent.groupKey,
+                              allSubagentKeys
+                            )
+                          }
+                          aria-label={`Show only subagent ${subagent.name}`}
+                          className={ONLY_BUTTON_CLASS}
+                        >
+                          Only
+                        </button>
+                      </CheckRow>
+                    );
+                  })}
+                </div>
+              ))}
+            </section>
+          )}
 
-        {facets.subagents.length > 0 && (
-          <section aria-labelledby="output-filter-subagents" className="mb-3">
-            <h3 id="output-filter-subagents" className={SECTION_HEADING_CLASS}>
-              Subagents
-            </h3>
-            <div
-              role="radiogroup"
-              aria-label="Subagent scope"
-              className="my-1 flex overflow-hidden rounded-sm border border-btn-border"
-            >
-              {SCOPE_OPTIONS.map((option) => {
-                const selected = entry.subagentScope === option.value;
+          {facets.childAttempts.length > 0 && (
+            <section aria-labelledby="output-filter-children" className="mb-3">
+              <div className={ROW_CLASS}>
+                <GroupCheckbox
+                  label="All sub-workflow output"
+                  checkedCount={shownChildCount}
+                  total={childKeys.length}
+                  onChange={() =>
+                    setHiddenChildOutputs(
+                      addressKey,
+                      childKeys,
+                      shownChildCount === childKeys.length
+                    )
+                  }
+                />
+                <h3
+                  id="output-filter-children"
+                  className={SECTION_HEADING_CLASS}
+                >
+                  Sub-workflows
+                </h3>
+              </div>
+              {facets.childAttempts.map((attempt) => {
+                const state = childStateDisplay(attempt.state);
                 return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => setSubagentScope(addressKey, option.value)}
-                    className={`flex-1 px-2 py-0.5 text-xs pointer-coarse:min-h-8 ${
-                      selected
-                        ? "bg-btn-bg text-btn-fg"
-                        : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-                    }`}
-                  >
-                    {option.label}
-                  </button>
+                  <div key={attempt.key} className={ROW_CLASS}>
+                    <input
+                      id={`output-filter-child-${attempt.key}`}
+                      type="checkbox"
+                      checked={!hiddenChildKeys.has(attempt.key)}
+                      onChange={() =>
+                        toggleHiddenChildOutput(addressKey, attempt.key)
+                      }
+                      aria-label={`Show output of ${attempt.name}, ${attempt.stepHandle}, attempt ${attempt.attempt}`}
+                      className={CHECKBOX_CLASS}
+                    />
+                    <span
+                      role="img"
+                      aria-label={state.label}
+                      title={state.label}
+                      className={`h-2 w-2 shrink-0 rounded-full ${state.dotClass}`}
+                    />
+                    <label
+                      htmlFor={`output-filter-child-${attempt.key}`}
+                      className="min-w-0 flex-1 truncate pointer-coarse:py-2"
+                    >
+                      {attempt.stepHandle} · {attempt.name}
+                      <span className="ml-1 text-xxs text-description-fg">
+                        attempt {attempt.attempt} · {state.label}
+                      </span>
+                    </label>
+                  </div>
                 );
               })}
-            </div>
-            {subagentsByStep.map((group) => (
-              <div key={group[0].targetKey} className="mb-1">
-                <div className="text-xs font-medium text-description-fg pointer-coarse:pt-1">
-                  {group[0].stepLabel}
-                </div>
-                {group.map((subagent) => {
-                  const id = `output-filter-subagent-${subagent.groupKey}`;
-                  // Hiding a subagent hides its descendants (Decision 2).
-                  const hiddenWithParent = subagentAncestorKeys(
-                    facets.subagents,
-                    subagent
-                  ).some((key) => hiddenSubagents.has(key));
-                  return (
-                    <CheckRow
-                      key={subagent.groupKey}
-                      id={id}
-                      checked={
-                        !hiddenWithParent &&
-                        !hiddenSubagents.has(subagent.groupKey)
-                      }
-                      disabled={hiddenWithParent}
-                      title={
-                        hiddenWithParent
-                          ? "Hidden with its parent subagent"
-                          : undefined
-                      }
-                      label={`Show output of subagent ${subagent.name}`}
-                      onChange={() =>
-                        toggleHiddenSubagent(addressKey, subagent.groupKey)
-                      }
-                      indent={subagent.depth}
-                    >
-                      <span
-                        role="img"
-                        aria-label={
-                          SUBAGENT_STATE_LABELS[
-                            subagent.state ?? SUBAGENT_SPAWN_STATES.RUNNING
-                          ]
-                        }
-                        title={
-                          SUBAGENT_STATE_LABELS[
-                            subagent.state ?? SUBAGENT_SPAWN_STATES.RUNNING
-                          ]
-                        }
-                        className={`h-2 w-2 shrink-0 rounded-full ${
-                          STATE_DOT_CLASS[
-                            subagent.state ?? SUBAGENT_SPAWN_STATES.RUNNING
-                          ]
-                        }`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => onScrollToSubagent(subagent.groupKey)}
-                        title={`Go to ${subagent.name}`}
-                        aria-label={`Go to subagent ${subagent.name}`}
-                        className="min-w-0 flex-1 self-stretch truncate text-left hover:underline"
-                      >
-                        {subagent.name}
-                        <span className="ml-1 text-xxs text-description-fg">
-                          {formatSubagentShortHandle(subagent.ordinal)}
-                        </span>
-                      </button>
-                      <span
-                        className="text-xxs tabular-nums text-description-fg"
-                        title={`${subagent.rowCount} events`}
-                      >
-                        {subagent.rowCount}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          soloSubagent(
-                            addressKey,
-                            subagent.groupKey,
-                            allSubagentKeys
-                          )
-                        }
-                        aria-label={`Show only subagent ${subagent.name}`}
-                        className={ONLY_BUTTON_CLASS}
-                      >
-                        Only
-                      </button>
-                    </CheckRow>
-                  );
-                })}
-              </div>
-            ))}
-          </section>
-        )}
+            </section>
+          )}
 
-        {facets.childAttempts.length > 0 && (
-          <section aria-labelledby="output-filter-children" className="mb-3">
-            <div className={ROW_CLASS}>
-              <GroupCheckbox
-                label="All sub-workflow output"
-                checkedCount={shownChildCount}
-                total={childKeys.length}
-                onChange={() =>
-                  setHiddenChildOutputs(
-                    addressKey,
-                    childKeys,
-                    shownChildCount === childKeys.length
-                  )
-                }
-              />
-              <h3 id="output-filter-children" className={SECTION_HEADING_CLASS}>
-                Sub-workflows
+          {steps.length > 0 && (
+            <section aria-labelledby="output-filter-steps" className="mb-3">
+              <h3 id="output-filter-steps" className={SECTION_HEADING_CLASS}>
+                Steps
               </h3>
-            </div>
-            {facets.childAttempts.map((attempt) => {
-              const state = childStateDisplay(attempt.state);
-              return (
-                <div key={attempt.key} className={ROW_CLASS}>
-                  <input
-                    id={`output-filter-child-${attempt.key}`}
-                    type="checkbox"
-                    checked={!hiddenChildKeys.has(attempt.key)}
-                    onChange={() =>
-                      toggleHiddenChildOutput(addressKey, attempt.key)
-                    }
-                    aria-label={`Show output of ${attempt.name}, ${attempt.stepHandle}, attempt ${attempt.attempt}`}
-                    className={CHECKBOX_CLASS}
-                  />
-                  <span
-                    role="img"
-                    aria-label={state.label}
-                    title={state.label}
-                    className={`h-2 w-2 shrink-0 rounded-full ${state.dotClass}`}
-                  />
-                  <label
-                    htmlFor={`output-filter-child-${attempt.key}`}
-                    className="min-w-0 flex-1 truncate pointer-coarse:py-2"
-                  >
-                    {attempt.stepHandle} · {attempt.name}
-                    <span className="ml-1 text-xxs text-description-fg">
-                      attempt {attempt.attempt} · {state.label}
-                    </span>
-                  </label>
-                </div>
-              );
-            })}
-          </section>
-        )}
+              {steps.map((step) => {
+                const id = `output-filter-step-${step.key}`;
+                return (
+                  <div key={step.key} className={ROW_CLASS}>
+                    <input
+                      id={id}
+                      type="checkbox"
+                      checked={!step.hidden}
+                      onChange={() =>
+                        toggleHiddenOutputTarget(addressKey, step.key)
+                      }
+                      aria-label={`Show ${step.label}`}
+                      className={CHECKBOX_CLASS}
+                    />
+                    <label
+                      htmlFor={id}
+                      className="min-w-0 flex-1 truncate pointer-coarse:py-2"
+                    >
+                      {step.label}
+                    </label>
+                  </div>
+                );
+              })}
+            </section>
+          )}
+        </div>
 
-        {steps.length > 0 && (
-          <section aria-labelledby="output-filter-steps" className="mb-3">
-            <h3 id="output-filter-steps" className={SECTION_HEADING_CLASS}>
-              Steps
-            </h3>
-            {steps.map((step) => {
-              const id = `output-filter-step-${step.key}`;
-              return (
-                <div key={step.key} className={ROW_CLASS}>
-                  <input
-                    id={id}
-                    type="checkbox"
-                    checked={!step.hidden}
-                    onChange={() =>
-                      toggleHiddenOutputTarget(addressKey, step.key)
-                    }
-                    aria-label={`Show ${step.label}`}
-                    className={CHECKBOX_CLASS}
-                  />
-                  <label
-                    htmlFor={id}
-                    className="min-w-0 flex-1 truncate pointer-coarse:py-2"
-                  >
-                    {step.label}
-                  </label>
-                </div>
-              );
-            })}
-          </section>
-        )}
-      </div>
-
-      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-panel-border px-3 py-2 text-xs text-description-fg">
-        <span>
-          Showing {visibleContentRowCount} of {contentRowCount} events
-          {hiddenStepCount > 0
-            ? ` · ${hiddenStepCount} ${hiddenStepCount === 1 ? "step" : "steps"} hidden`
-            : ""}
-        </span>
-        <button
-          type="button"
-          onClick={() => clearAll(addressKey)}
-          disabled={!hasActiveFilter}
-          className={`${SECONDARY_BUTTON_CLASS} px-2 py-0.5 disabled:cursor-default disabled:opacity-50 pointer-coarse:h-8 pointer-coarse:px-3`}
-        >
-          Clear all
-        </button>
-      </div>
-    </aside>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-panel-border px-3 py-2 text-xs text-description-fg">
+          <span>
+            Showing {visibleContentRowCount} of {contentRowCount} events
+            {hiddenStepCount > 0
+              ? ` · ${hiddenStepCount} ${hiddenStepCount === 1 ? "step" : "steps"} hidden`
+              : ""}
+          </span>
+          <button
+            type="button"
+            onClick={() => clearAll(addressKey)}
+            disabled={!hasActiveFilter}
+            className={`${SECONDARY_BUTTON_CLASS} px-2 py-0.5 disabled:cursor-default disabled:opacity-50 pointer-coarse:h-8 pointer-coarse:px-3`}
+          >
+            Clear all
+          </button>
+        </div>
+      </aside>
+    </div>
   );
 };

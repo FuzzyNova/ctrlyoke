@@ -505,6 +505,32 @@ describe("OutputFilterDrawer", () => {
       expect(props.onClose).toHaveBeenCalledTimes(1);
       expect(entry().hiddenTargetKeys).toEqual(["queue:1"]);
     });
+
+    it("slides down on open, unless the user prefers reduced motion", () => {
+      renderDrawer();
+      const drawer = screen.getByRole("complementary", {
+        name: "Output filters",
+      });
+      expect(drawer).toHaveClass("motion-safe:animate-modal-enter");
+      expect(drawer).not.toHaveAttribute("inert");
+      // The outer box clips the slide so it never covers the output header.
+      expect(drawer.parentElement).toHaveClass("overflow-hidden");
+    });
+
+    it("slides back up while closing, inert and ignoring Escape", () => {
+      const { props } = renderDrawer({ closing: true });
+      const drawer = screen.getByRole("complementary", {
+        name: "Output filters",
+        hidden: true,
+      });
+      expect(drawer).toHaveClass(
+        "animate-modal-exit",
+        "motion-reduce:invisible"
+      );
+      expect(drawer).toHaveAttribute("inert");
+      fireEvent.keyDown(document.body, { key: KEYBOARD_KEYS.ESCAPE });
+      expect(props.onClose).not.toHaveBeenCalled();
+    });
   });
 
   it("names the drawer for assistive tech", () => {
