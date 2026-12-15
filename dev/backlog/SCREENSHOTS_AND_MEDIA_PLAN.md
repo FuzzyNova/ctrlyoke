@@ -78,8 +78,9 @@ pass on **Windows**: Mac renders fonts differently (don't mix OSes in one set), 
 output's CLI command row prints `/Users/<name>/…/media/.work/demo-app`, while on Windows it is
 `c:/dev/…`. The Mac fixes below stay in the code and are no-ops on Windows.
 
-**Hero (#6), done on Mac as a preview, to be retaken on Windows.** It is now one 46 s clip in
-two halves, as [`MARKETING_IMPROVEMENTS.md`](MARKETING_IMPROVEMENTS.md) item 1 asked:
+**Hero (#6), retaken on Windows and written to `images/screenshots/` (2026-12-15).** It is now
+one 49 s clip in two halves, as [`MARKETING_IMPROVEMENTS.md`](MARKETING_IMPROVEMENTS.md) item 1
+asked:
 
 1. A conversation with Claude Code (Sonnet, headless) on demo-app. The take selects `notes.ts`
    lines 88–90 in the workspace viewer, adds them as a selection chip, pastes a rendered terminal
@@ -98,23 +99,23 @@ them. Replay arms one run per host. Composition: `media/compositions/Hero.tsx`; 
 rejected for the hero because replay can't reproduce `append_step` (MARKETING_IMPROVEMENTS.md
 item 1 has the reasons).
 
+The Workflow Properties drawer stays open in both halves: it balances the wide frame. The
+README GIF is the opening 16 s at 6 fps (about 1 MB), so it reaches the send and the answer
+starting to stream; 10 s ended mid-prompt. The poster stays at 14 s (a Claude Code diff).
+
 **On Windows, next:**
 
-1. `git pull`, `npm install`, `npm run compile`, then
-   `npm run media -- hero --out media/.work/preview` (about 10 minutes). Review the preview,
-   then run it without `--out` to write `images/screenshots/hero-*` and
-   `readme-demo-900x600.gif`. Check that the GIF's first 10 s still read well: it now opens on the
-   conversation, not the workflow. Also look at the poster frame (`posterAt` 14 s, in the
-   conversation half) and move it if it's a weak frame.
-2. Ignore VS Code's **"Reload and Enable Extensions"** notice in the capture window. It comes
+1. Ignore VS Code's **"Reload and Enable Extensions"** notice in the capture window. It comes
    from `--disable-extensions` (which keeps installed extensions out of frame); ctrlyoke loads
    anyway as the development extension, and clicking it reloads the window mid-take.
    Possible fix: `--extensions-dir=<empty folder>` instead of `--disable-extensions` in
    `scripts/dev-host.mjs`'s `media` mode.
-3. Retake the rest: `properties-tabs`, `walkthrough`, `prompt-editor`, `visual-or-yaml`,
-   `history`, `workspace-viewer`, `license`, `file-changes`, then the phone shots. Expect selector
-   breakages like the hero's (below); fix each shot's script as it fails, preview with `--out`,
-   then write the real assets.
+2. Retake the rest. Done 2026-12-15: every still shot (`properties-tabs`,
+   `walkthrough-verify-harness`, `history`, `workspace-viewer`, `license`, `file-changes`) and
+   the `prompt-editor` and `visual-or-yaml` videos (no script changes needed). Left: the phone
+   shots (`media/phone/SHOOTING_SCRIPT.md`; they need screen recordings from a phone). Expect selector
+   breakages like the ones below; fix each shot's script as it fails, preview with `--out`, then
+   write the real assets.
 
 **What broke, and what fixed it (2026-12-15):**
 
@@ -133,6 +134,29 @@ item 1 has the reasons).
   provider quota refreshes. Harnesses can reach your real accounts, so a real quota-warning toast
   appeared mid-take. The home also has a demo git identity (`fixtures/home/.gitconfig`) for live
   recordings that commit.
+- Windows only: `dev-host.mjs` ran the settings approval through `spawnShimSync`, whose shell
+  split `C:\Program Files\nodejs\node.exe` at the space. It now uses plain `spawnSync`.
+- With the drawer open, the editor zoom cut through both side panels. `edgeToEdge` in
+  `media/compositions/edit.ts` sizes a focus box so its framing, margin included, ends exactly
+  on a pane's borders. The selection's right-click now lands in line 89's indentation: over a
+  word it raised a hover tooltip, and at the line's end the menu ran off the zoom.
+- `properties-tabs`: the dashboard header shrank and a bottom toolbar appears at 400 px wide, so
+  `stripFrom` now crops to the drawer's own height and the viewport is 888 tall for an 800 px
+  panel. Session and Prior Context push Worktree below the fold, so both worktree stills scroll
+  to the end. The new `definitions-tab-800x1600.png` replaced the stale `context-tab` still in
+  `docs/workflows/properties-panel.md`.
+- `walkthrough-verify-harness`: theme switches never reached the hosted page, which takes its
+  colors from the ctrlyoke panel's webview, and VS Code only starts that webview once the panel
+  is opened (a fresh host shows Getting Started instead). `media` mode now sets
+  `CTRLYOKE_DEV_REVEAL_DASHBOARD`, and the extension opens the panel at activation
+  (`src/dev/RevealDashboard.ts`).
+- Windows: a closing host can hold its `exthost.log` for a moment, so the next shot's reset hit
+  `EBUSY`; `resetHostState` in `media/lib/devHost.ts` now retries its `rmSync`.
+- `history`: the search filters are an always-visible row, not a toggle; the event-kind list is
+  `#history-event-kind-filter-listbox`. The reopened run waits out a transient "Model … is not
+  available" warning shown until the harness's model list arrives.
+- `workspace-viewer`: editor context-menu entries are `menuitem`s, not buttons; the shot blurs
+  the editor afterwards so the right-click's cursor doesn't show.
 - Mac only: `Library/Keychains` in the fake home links to the real one (`linkMacKeychains` in
   `media/lib/devHost.ts`), and posters fall back to `cwebp` when ffmpeg has no `libwebp`
   (Homebrew's ffmpeg 9). `lib/phone.ts`'s animated WebP (`libwebp_anim`) has no such fallback,
@@ -365,8 +389,8 @@ Each item: what to capture, what prep it needs, where it's used.
   shown as concise summaries and Antigravity's "stream was interrupted" rows removed (edits to
   the fixture, see its `fixtures.json` entry), the readable name "Notes Tagging and Search API",
   and colours fixed for browsers (limited-range BT.709).
-  **Reworked 2026-12-15** into a conversation, a card and then the workflow (46 s); see "Retake pass
-  for the December UI" above. Not yet written to `images/screenshots/`.
+  **Reworked 2026-12-15** into a conversation, a card and then the workflow (49 s), retaken on
+  Windows and written to `images/screenshots/`; see "Retake pass for the December UI" above.
 
 ### 7. Built-in mobile editor section, plus the QR-scan/PWA-install walkthrough (iOS & Android)
 

@@ -85,7 +85,7 @@ preset a reference still uses.
 
 ## Definitions
 
-![Earlier Context page capture showing session controls and a workflow variable; session controls now appear under Harness](/screenshots/context-tab-800x1600.png){.panel-shot}
+![Definitions tab with a planDocument variable and the collapsed condition, worktree, and step preset sections](/screenshots/definitions-tab-800x1600.png){.panel-shot}
 
 **Variables** are workflow-level <code v-pre>{{name}}</code> values. Use **Bulk
 edit** to paste several `name=value` lines at once. Session controls, including
@@ -130,7 +130,7 @@ Enable **End Condition** to run a script after each prompt and decide whether th
 work passed. **Pass when** compares the script's exit code or output against an
 expected value, and **On Pass** / **On Fail** decide what happens next.
 
-![Validation tab with an npm test end condition that passes when stdout contains "passed", retrying on failure](/screenshots/validation-tab-end-condition-with-script-800x1600.png){.panel-shot}
+![Validation tab with an npm test end condition that passes when stdout contains "passed"](/screenshots/validation-tab-end-condition-with-script-800x1600.png){.panel-shot}
 
 When **On Fail** is **Retry**, the **Retry Prompt** tells the harness what went
 wrong. Condition-output references such as `$endCondition:stdout` insert the
