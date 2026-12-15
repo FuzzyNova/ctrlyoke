@@ -19,6 +19,7 @@ vi.mock("@utils/notifyUser", () => ({ notifyUser: notifyUserMock }));
 vi.mock("@components/editor/CodeMirrorEditor", () => ({
   CodeMirrorEditor: ({
     id,
+    "aria-label": ariaLabel,
     value,
     onChange,
     onBlur,
@@ -29,6 +30,7 @@ vi.mock("@components/editor/CodeMirrorEditor", () => ({
     className,
   }: {
     id?: string;
+    "aria-label"?: string;
     value: string;
     onChange: (value: string) => void;
     onBlur?: () => void;
@@ -40,6 +42,7 @@ vi.mock("@components/editor/CodeMirrorEditor", () => ({
   }) => (
     <textarea
       id={id}
+      aria-label={ariaLabel}
       value={value}
       onChange={(event) => onChange(event.currentTarget.value)}
       onBlur={onBlur}
@@ -56,6 +59,7 @@ vi.mock("@components/editor/CodeMirrorEditor", () => ({
 vi.mock("@components/shared/ScriptCommandEditor", () => ({
   ScriptCommandEditor: ({
     id,
+    "aria-label": ariaLabel,
     value,
     onChange,
     onBlur,
@@ -65,6 +69,7 @@ vi.mock("@components/shared/ScriptCommandEditor", () => ({
     multiline,
   }: {
     id: string;
+    "aria-label"?: string;
     value: string;
     onChange: (value: string) => void;
     onBlur?: () => void;
@@ -76,6 +81,7 @@ vi.mock("@components/shared/ScriptCommandEditor", () => ({
     <input
       type="text"
       id={id}
+      aria-label={ariaLabel}
       value={value}
       onChange={(event) => onChange(event.currentTarget.value)}
       onBlur={onBlur}
@@ -149,7 +155,7 @@ describe("ScriptConditionEditor", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByLabelText("Script")).toHaveValue(
+      expect(screen.getByLabelText(/^Script, /)).toHaveValue(
         "C:\\workspace\\.ctrlyoke\\scripts\\check_condition.js"
       );
     });
@@ -365,7 +371,7 @@ describe("ScriptConditionEditor", () => {
       />
     );
 
-    const editor = screen.getByLabelText("Pass Retry Prompt");
+    const editor = screen.getByLabelText(/^Pass Retry Prompt, /);
     expect(editor).toHaveAttribute("data-mode", "endCondition");
     expect(editor).toHaveAttribute("data-surface", "input");
     expect(editor).toHaveValue("Keep strengthening the test");
@@ -373,7 +379,7 @@ describe("ScriptConditionEditor", () => {
       "placeholder",
       expect.stringContaining("condition still holds")
     );
-    expect(screen.queryByLabelText("Retry Prompt")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Retry Prompt, /)).not.toBeInTheDocument();
 
     fireEvent.change(editor, {
       target: { value: "Continue until the condition fails" },
@@ -429,7 +435,7 @@ describe("ScriptConditionEditor", () => {
         name: "Retry, property endCondition.onFail",
       })
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("Retry Prompt")).toHaveValue(
+    expect(screen.getByLabelText(/^Retry Prompt, /)).toHaveValue(
       "You left uncommitted changes."
     );
   });
@@ -449,7 +455,7 @@ describe("ScriptConditionEditor", () => {
         name: "Stop Workflow, property endCondition.onFail",
       })
     ).toBeInTheDocument();
-    expect(screen.queryByLabelText("Retry Prompt")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Retry Prompt, /)).not.toBeInTheDocument();
   });
 
   it("edits retryPrompt through the end condition CodeMirror mode", () => {
@@ -469,7 +475,7 @@ describe("ScriptConditionEditor", () => {
       />
     );
 
-    const editor = screen.getByLabelText("Retry Prompt");
+    const editor = screen.getByLabelText(/^Retry Prompt, /);
     expect(editor).toHaveAttribute("data-mode", "endCondition");
     expect(editor).toHaveAttribute("data-surface", "input");
     expect(

@@ -455,7 +455,6 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
                 <SchemaFormField
                   label="Directory"
                   schemaPath="worktree.directory"
-                  htmlFor={ids.directory}
                   description="Long-lived worktree directory: an existing one to reuse, or a new name (created as exactly that folder under the worktree root) or path. Empty derives the directory from the branch."
                 >
                   <WorktreeDirectoryEditor
@@ -472,7 +471,6 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
                 <SchemaFormField
                   label="Branch"
                   schemaPath="worktree.branch"
-                  htmlFor={ids.branch}
                   description="Existing or new local Git branch. With a directory set, the branch can differ from the directory's name; ctrlyoke switches the directory to it when the directory is clean."
                 >
                   <BranchNameEditor
@@ -499,7 +497,6 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
             <SchemaFormField
               label="Base"
               schemaPath="worktree.base"
-              htmlFor={ids.base}
               description="Optional Git ref used as the starting point for a new worktree."
             >
               <BranchNameEditor
@@ -516,7 +513,6 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
             <SchemaFormField
               label="Setup"
               schemaPath="worktree.setup"
-              htmlFor={ids.setup}
               description={worktreeSettingDescription(
                 mode === WORKTREE_MODES.NAMED
                   ? WORKTREE_MODES.NAMED

@@ -531,13 +531,12 @@ const CustomScriptConditionEditor: React.FC<
     <div className="space-y-3">
       {/* Script (full width) */}
       <div className="flex flex-col gap-1">
-        <label
-          htmlFor={`${idPrefix}-script`}
+        <span
           className="text-xs font-medium text-foreground"
           title={schemaTitle(`${schemaPath}.script`)}
         >
           {scriptLabel}
-        </label>
+        </span>
         <ScriptCommandEditor
           id={`${idPrefix}-script`}
           aria-label={schemaAriaLabel(scriptLabel, `${schemaPath}.script`)}
@@ -945,15 +944,18 @@ const CustomScriptConditionEditor: React.FC<
         <>
           {hasPassRetry && (
             <div className="flex flex-col gap-1">
-              <label
-                htmlFor={`${idPrefix}-pass-retry-prompt`}
+              <span
                 title={schemaTitle(`${schemaPath}.passRetryPrompt`)}
                 className="text-xs font-medium text-foreground"
               >
                 Pass Retry Prompt
-              </label>
+              </span>
               <CodeMirrorEditor
                 id={`${idPrefix}-pass-retry-prompt`}
+                aria-label={schemaAriaLabel(
+                  "Pass Retry Prompt",
+                  `${schemaPath}.passRetryPrompt`
+                )}
                 value={passRetryPromptInput}
                 onChange={setPassRetryPromptInput}
                 onBlur={() => update({ passRetryPrompt: passRetryPromptInput })}
@@ -980,15 +982,18 @@ const CustomScriptConditionEditor: React.FC<
 
           {hasFailRetry && (
             <div className="flex flex-col gap-1">
-              <label
-                htmlFor={`${idPrefix}-retry-prompt`}
+              <span
                 title={schemaTitle(`${schemaPath}.retryPrompt`)}
                 className="text-xs font-medium text-foreground"
               >
                 Retry Prompt
-              </label>
+              </span>
               <CodeMirrorEditor
                 id={`${idPrefix}-retry-prompt`}
+                aria-label={schemaAriaLabel(
+                  "Retry Prompt",
+                  `${schemaPath}.retryPrompt`
+                )}
                 value={retryPromptInput}
                 onChange={setRetryPromptInput}
                 onBlur={() => update({ retryPrompt: retryPromptInput })}

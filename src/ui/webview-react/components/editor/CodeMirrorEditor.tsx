@@ -165,6 +165,12 @@ type CodeMirrorEditorSurface = "editor" | "input";
 
 interface CodeMirrorEditorProps {
   id?: string;
+  /**
+   * Accessible name of the editable content; read once at mount. Defaults to
+   * "Prompt editor". A field label cannot supply it: `<label for>` cannot
+   * target CodeMirror's contenteditable (see `SchemaFormField`'s `htmlFor`).
+   */
+  "aria-label"?: string;
   /** Stable identity for the prompt document when this editor is reused across prompts. */
   documentKey?: string;
   value: string;
@@ -1303,7 +1309,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
         EditorView.contentAttributes.of({
           autocorrect: "on",
           autocapitalize: "sentences",
-          "aria-label": "Prompt editor",
+          "aria-label": props["aria-label"] ?? "Prompt editor",
         }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {

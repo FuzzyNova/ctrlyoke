@@ -2194,7 +2194,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
               <FormField
                 label="Additional Args"
                 schemaPath="additionalArgs"
-                htmlFor="settings-append-args"
                 description="Extra CLI flags appended to ctrlyoke's standard argument set. Only applies to CLI harnesses."
                 setAsDefaultButton={
                   <SetAsDefaultButton
@@ -3556,7 +3555,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     <FormField
                       label="Allowed Tools"
                       schemaPath="toolPermissions.allowedTools"
-                      htmlFor="settings-allowed-tools"
                       description="Tool patterns to allow (one per line). Currently supported by Copilot CLI, Claude CLI, Qwen Code, and OpenCode; Qwen is inline and OpenCode uses OPENCODE_CONFIG_CONTENT."
                       className="flex-1 min-h-0"
                       setAsDefaultButton={
@@ -3627,7 +3625,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     <FormField
                       label="Denied Tools"
                       schemaPath="toolPermissions.deniedTools"
-                      htmlFor="settings-denied-tools"
                       description="Tool patterns to deny (one per line, takes precedence over allow list). Codex and Antigravity do not enforce these lists."
                       className="flex-1 min-h-0"
                       setAsDefaultButton={

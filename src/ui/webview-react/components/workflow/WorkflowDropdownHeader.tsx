@@ -68,6 +68,8 @@ export const WorkflowDropdownHeader: React.FC<WorkflowDropdownHeaderProps> = ({
               <input
                 ref={searchInputRef}
                 type="search"
+                name="workflow-search"
+                autoComplete="off"
                 aria-label="Search workflows"
                 placeholder="Search workflows"
                 value={searchValue}

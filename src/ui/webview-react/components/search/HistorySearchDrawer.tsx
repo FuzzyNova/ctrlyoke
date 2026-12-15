@@ -636,6 +636,8 @@ export function HistorySearchDrawer() {
             <input
               ref={inputRef}
               type="search"
+              name="history-search"
+              autoComplete="off"
               value={query}
               onChange={(event) => setHistorySearchQuery(event.target.value)}
               onKeyDown={handleInputKeyDown}

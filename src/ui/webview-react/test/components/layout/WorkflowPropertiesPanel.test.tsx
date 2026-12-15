@@ -1476,7 +1476,7 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
 
     expect(screen.getByLabelText("Worktree base")).toHaveTextContent("main");
     expect(screen.getByLabelText("Worktree setup")).toHaveTextContent("npm ci");
-    expect(screen.getByText("Setup", { selector: "label" })).toHaveAttribute(
+    expect(screen.getByText("Setup", { selector: "span" })).toHaveAttribute(
       "title",
       expect.stringContaining("after creating a managed worktree")
     );
@@ -1588,7 +1588,7 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
     chooseWorktreeMode("Named");
 
     const setup = screen.getByLabelText("Worktree setup");
-    expect(screen.getByText("Setup", { selector: "label" })).toHaveAttribute(
+    expect(screen.getByText("Setup", { selector: "span" })).toHaveAttribute(
       "title",
       expect.stringContaining("at the start of every run")
     );
@@ -1598,6 +1598,30 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
     expect(setup).toHaveTextContent("npm ci");
     expect(setup).not.toHaveTextContent("\n");
     expect(setup).not.toHaveFocus();
+  });
+
+  // `<label for>` can only target a labelable element; one aimed at a
+  // CodeMirror editor's contenteditable is what Chrome reports as "Incorrect
+  // use of <label for=FORM_ELEMENT>" (Additional Args, the tool lists, and
+  // the worktree fields all did).
+  it("points every label for= at a labelable form control", () => {
+    useSettingsStore.getState().updateGlobalSetting("worktree", {
+      mode: WORKTREE_MODES.NAMED,
+      branch: "ui-work",
+    });
+
+    const { container } = render(<WorkflowPropertiesPanel />);
+    chooseWorktreeMode("Named");
+
+    const labels = [...container.querySelectorAll("label[for]")];
+    expect(labels.length).toBeGreaterThan(0);
+    const unlabelable = labels
+      .map((label) => label.getAttribute("for") ?? "")
+      .filter((id) => {
+        const target = document.getElementById(id);
+        return !target?.matches("input, select, textarea, button");
+      });
+    expect(unlabelable).toEqual([]);
   });
 
   it("surfaces an empty named branch as a field diagnostic", () => {
