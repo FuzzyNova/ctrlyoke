@@ -23,9 +23,7 @@
     "attemptCount": 2,
     "isFinal": true,
     "costUsd": 0.4570898,
-    "costSources": [
-      "harness-reported"
-    ],
+    "costSources": ["harness-reported"],
     "byHarness": {
       "claude-cli": {
         "input": 32,
@@ -37,9 +35,7 @@
         "reportedAttemptCount": 2,
         "attemptCount": 2,
         "costUsd": 0.4570898,
-        "costSources": [
-          "harness-reported"
-        ]
+        "costSources": ["harness-reported"]
       }
     },
     "byLocalDay": {
@@ -54,9 +50,7 @@
           "reportedAttemptCount": 2,
           "attemptCount": 2,
           "costUsd": 0.4570898,
-          "costSources": [
-            "harness-reported"
-          ]
+          "costSources": ["harness-reported"]
         }
       }
     }
