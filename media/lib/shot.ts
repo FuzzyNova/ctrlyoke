@@ -37,6 +37,8 @@ export interface Still {
    * region to capture, or nothing for the whole viewport.
    */
   setup(page: Page): Promise<Locator | Clip | void>;
+  /** Runs after the capture, pass or fail: stops what setup started outside the host. */
+  teardown?(): void | Promise<void>;
 }
 
 /** One dev host start and the stills captured from it. */

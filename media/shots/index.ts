@@ -1,5 +1,6 @@
 import type { Shot } from "../lib/shot.ts";
 import type { VideoShot } from "../lib/video.ts";
+import { cliRun } from "./cli-run.capture.ts";
 import { dashboardDocs } from "./dashboard-docs.capture.ts";
 import { fileChanges } from "./file-changes.capture.ts";
 import { hero } from "./hero.capture.ts";
@@ -27,5 +28,6 @@ export const SHOTS: Shot[] = [
   promptEditorDocs,
   workflowDocs,
   onboarding,
+  cliRun,
 ];
 export const VIDEOS: VideoShot[] = [hero, promptEditor, visualOrYaml];

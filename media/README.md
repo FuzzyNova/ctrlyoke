@@ -27,6 +27,7 @@ npm run media -- workspace-viewer       # the workspace viewer's editor and Sour
 npm run media -- license                # Settings → License, ready to activate (docs/pro)
 npm run media -- file-changes           # an edit with Undo, the Workflow changes dialog (#11)
 npm run media -- onboarding             # the missing-harness panel and the Initialize prompt
+npm run media -- cli-run                # a `ctrlyoke run` mirrored read-only in the dashboard
 npm run media -- snapshot-history       # refresh fixtures/history/ from your demo-app history
 npm run media -- snapshot-usage         # refresh fixtures/usage/ from your quota readings
 npm run media -- phone take-control rec1.MOV --sheet  # contact sheet to pick times from

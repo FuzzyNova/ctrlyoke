@@ -96,6 +96,7 @@ async function captureStill(
       `${still.file} failed: ${error instanceof Error ? error.message : error}`
     );
   } finally {
+    await still.teardown?.();
     await context.close();
   }
 }

@@ -27,7 +27,8 @@ this doc stays the shot list). All assets are in `images/screenshots/`.
 - **Walkthrough #13:** all six steps use four-theme `image` media in `package.json`, completion
   events (`onContext:ctrlyoke.harnessDetected`, `HARNESS_DETECTED` in `DashboardConstants.ts`;
   `onLink`), `featuredFor`, and the `.vscodeignore` allowlist.
-- **Captured but not slotted:** #8 (`template-yaml-snippet-1792x1594.png`).
+- **Deleted, never slotted:** #8 (`template-yaml-snippet-1792x1594.png`) was deleted 2026-12-16
+  because nothing used it.
 
 **Remaining:**
 
@@ -48,9 +49,9 @@ this doc stays the shot list). All assets are in `images/screenshots/`.
    `docs/guide/installation.md#walkthrough`). The missing-harness still is settled: retaken
    2026-12-16 from the current `HarnessPreflightPanel.tsx` (High Contrast Light fix included) as
    `harness-preflight-missing-800x1600.png` (`npm run media -- onboarding`).
-7. Slotting still open: #4/#5/#8 on landing; #9 in `docs/workflows/context-files.md`; #14 in
-   `docs/workflows/yaml-format.md`; #15's 2× stills in `docs/guide/history.md` (still the 1×
-   `history-search-1180x813.png`).
+7. Slotting still open: #4/#5 on landing; #9 in `docs/workflows/context-files.md`; #14 in
+   `docs/workflows/yaml-format.md`. (#8 was deleted 2026-12-16; #15's 2× search still replaced
+   the 1× one in `docs/guide/history.md` the same day.)
 8. **Docs shots handed over from
    [`DOCUMENTATION_GAPS_PLAN.md`](../implemented/DOCUMENTATION_GAPS_PLAN.md) (2026-10-28).**
    That plan is closed; its §5.2 table has each shot's prep notes. Pages with a `<!-- SHOT -->`
@@ -201,9 +202,13 @@ Groups, in working order:
 7. **`output-pane-find-diff`** (`docs/guide/output.md`). Done 2026-12-16, in the `file-changes`
    shot (hero replay at speed 0, `downscaleTo` 1600×1000): steps and properties collapsed, the
    find bar on "pagination" stepped to the README.md edit's match, with its diff and Undo.
-8. **`history`**: point `docs/guide/history.md` at the 2× `history-search-2560x1600.png` and
-   delete `history-search-1180x813.png` (no capture needed).
-9. **`cli-run-read-only-banner`**: a `ctrlyoke run` started beside the dashboard.
+8. **`history`**. Done 2026-12-16: `docs/guide/history.md` uses the 2× `history-search-2560x1600.png`
+   with new alt text, and `history-search-1180x813.png` is deleted (no capture needed).
+9. **`cli-run-read-only-banner`**. Done 2026-12-16, as the `cli-run` shot (`media/shots/cli-run.capture.ts`):
+   the dashboard has `docs-cli-run` open, `lib/cliRun.ts` starts the repo's built `out/cli.js` with
+   the capture home's `USERPROFILE`/`HOME` in demo-app, and the shot picks the run from the
+   Workflows menu's Running list. Now `cli-run-read-only-banner-3200x1500.png` (2×), replacing the
+   1600×750 still in `docs/guide/history.md` and `docs/troubleshooting/common-errors.md`.
 10. **`terminal-ai-and-shell-tabs`**: Claude Code's own TUI in the Terminal tab. Replay has no PTY,
     so this needs a live step; the WebGL terminal needs `deviceScaleFactor: 1`. The host option
     `claude: true` (`media/lib/devHost.ts`) signs Claude Code in from a `claude setup-token`
@@ -214,9 +219,8 @@ Groups, in working order:
 13. **VS Code itself**: `walkthrough-{open-panel,create-workflow,get-help,install-cli}` in four
     themes and `walkthrough-run-workflow-dark-1200x750.gif`. Needs the workbench driven over CDP
     (`CTRLYOKE_DEV_HOST_RENDERER_PORT`), not the hosted page.
-14. `template-yaml-snippet-1792x1594.png`: referenced nowhere, so delete it (decided
-    2026-12-16: an asset nothing references is deleted, not retaken). #8's landing slot is
-    dropped with it.
+14. `template-yaml-snippet-1792x1594.png`: referenced nowhere. Done 2026-12-16: deleted (an asset
+    nothing references is deleted, not retaken). #8's landing slot is dropped with it.
 
 **Staging (2026-12-16).** Groups 4-14 are queued as one workflow, one session per row, in this
 order: 4a (`script-step-editor`, `end-condition-retry`, `dynamic-workflow-append`,
@@ -234,6 +238,13 @@ and `workspace-viewer-source-control-1600x1000.png` keep their names and sizes w
 
 **What broke, and what fixed it (2026-12-15):**
 
+- (2026-12-16) `cli-run`: the dashboard doesn't follow a `ctrlyoke run` by itself. Open the workflow,
+  start the CLI, wait a few seconds, and pick the run from the Workflows menu's Running list (the
+  menu trigger is "Open workflow menu" until a workflow is loaded). The CLI must use the host's
+  `USERPROFILE`/`HOME` and no `CTRLYOKE_HOME`. The banner text also appears in the editor's status
+  line, so match with `.first()`. A step's `console.log` line doesn't show in the output until the
+  step ends, so wait on "1/2 done", not the streamed line. Windows needs `taskkill /T` to stop the
+  run's script children (`Still.teardown`).
 - (2026-12-16) Playwright's `isVisible()` is true for an element scrolled out of its pane, so
   stepping the output find bar to a match checks `boundingBox()` against the pane's span.
   Search results load in two passes ("6+ results" and skeleton rows first): wait for the
@@ -658,10 +669,8 @@ Each item: what to capture, what prep it needs, where it's used.
 - **Use:** new landing "Templates" section; `docs/workflows/templates.md` itself currently has no
   visual treatment of its own code blocks beyond plain markdown.
 - **Dimensions:** category F — see "Target dimensions" above.
-- **Status — done 2026-10-14** as `template-yaml-snippet-1792x1594.png` (see the note at the
-  top). Landing use is still open. To change it, render a one-off HTML page with the landing
-  code-window markup in Playwright at `deviceScaleFactor: 2`, and screenshot the card with
-  `omitBackground: true`.
+- **Status — dropped.** Captured 2026-10-14 as `template-yaml-snippet-1792x1594.png`, never
+  slotted, and deleted 2026-12-16 because nothing used it.
 
 ### 9. GIF: prompt editor context-expansion, all trigger types
 
@@ -971,8 +980,8 @@ line, where it renders as a button. Descriptions support `code`, **bold** and li
   (`npm run media -- snapshot-history`; see `media/README.md`). The favorited script-only
   workflows in it were run repeatedly for their run counts. The `docs-*` workflows are left out
   of these shots by name, and the browser clock is fixed at 2026-10-15 so relative times hold.
-- **Use:** landing "Every session, searchable" (tabbed). Candidate for a docs page on history
-  and search, which today uses the 1× `history-search-1180x813.png`.
+- **Use:** landing "Every session, searchable" (tabbed), and `docs/guide/history.md` (the 2×
+  search still since 2026-12-16).
 - **Status — captured and slotted 2026-10-19** by `npm run media -- history`:
   `history-workflows-2560x1600.png`, `history-search-2560x1600.png`,
   `history-reopened-run-2560x1600.png`.
@@ -990,14 +999,14 @@ line, where it renders as a button. Descriptions support `code`, **bold** and li
 | New: Statistics/telemetry section                                  | #4, #5                                                        |
 | "Your project, in any browser" (was the `🗂` card)                  | #10 (done)                                                    |
 | "Every session, searchable" (was the `🔍` card)                    | #15 (done)                                                    |
-| New: Templates section                                             | #8                                                            |
+| New: Templates section                                             | #8 (dropped 2026-12-16)                                       |
 | New: Mobile section                                                | #3, #7                                                        |
 | Pro callout (`Code from anywhere`)                                 | #3, #7 (non-Pro-UI parts only — see Non-goals)                |
 
 | Docs page (existing or new)                                       | Asset(s) |
 | ----------------------------------------------------------------- | -------- |
 | `docs/workflows/context-files.md`                                 | #9       |
-| `docs/workflows/templates.md`                                     | #8       |
+| `docs/workflows/templates.md`                                     | #8 (dropped 2026-12-16) |
 | `docs/workflows/index.md` / `your-first-workflow.md`              | #6, #11  |
 | `docs/reference/settings.md`                                      | #4, #5   |
 | `docs/pro/index.md`                                               | #3, #7   |

@@ -70,7 +70,7 @@ workflow, and only the process that owns the run can change it. You can still wa
 and the header's **Stop** button stops the run in the process that owns it. Once the run ends, the lock goes away and you can edit the
 workflow again. See [Runs started somewhere else](/guide/history#external-runs).
 
-![A two-step script workflow started with ctrlyoke run, mirrored in the dashboard. A banner under the header reads "Read-only — workflow is running via ctrlyoke CLI", step 1 has passed, and step 2's output is streaming](/screenshots/cli-run-read-only-banner-1600x750.png)
+![A two-step script workflow started with ctrlyoke run, mirrored in the dashboard. A salmon banner under the header reads "Read-only — workflow is running via ctrlyoke CLI", step 1 (Build) has passed, step 2 (Integration tests) is running, and the editing controls are greyed out](/screenshots/cli-run-read-only-banner-3200x1500.png)
 
 **"Read-only — managed automatically by commit message generation"**. This is the
 `commit-message-generation` workflow, which ctrlyoke writes each time it generates a commit

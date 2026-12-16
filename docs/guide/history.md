@@ -11,7 +11,7 @@ Open the **Search History** drawer with the magnifier button in the header,
 **ctrlyoke: Search ctrlyoke History** command. It searches every run in this
 workspace's history.
 
-![The Search History drawer searching for "pagination", with the filter row open showing All Events, All Harnesses, All Outcomes, a File path contains box, an Only hero-gif checkbox and Any time. Below it, "74+ results", the Deep search and Regex search checkboxes, and results from docs-worktree, docs-steer, docs-tour and health-endpoint, each with a Script, Response or File Edit badge](/screenshots/history-search-1180x813.png)
+![The Search History drawer searching for "per IP". The filter row shows Response, All Harnesses, All Outcomes, Any time, Path, and an "Only notes tagging and search api" scope, with a Clear button. Below it, "8 results (filtered)" lists responses from the rate limiter middleware runs on Claude Code, Qwen Code, OpenCode, and Codex, each with a Response badge and a snippet around the match](/screenshots/history-search-2560x1600.png)
 
 Type at least two characters. Results update as you type.
 
@@ -114,7 +114,7 @@ is running via ctrlyoke CLI** (or **ctrlyoke server**, or **another ctrlyoke
 window**), and the editing controls are disabled. The header's **Stop** button
 still works: it stops the run in the process that owns it.
 
-![A two-step script workflow started with ctrlyoke run, mirrored in the dashboard. A banner under the header reads "Read-only — workflow is running via ctrlyoke CLI", step 1 has passed, and step 2's output is streaming](/screenshots/cli-run-read-only-banner-1600x750.png)
+![A two-step script workflow started with ctrlyoke run, mirrored in the dashboard. A salmon banner under the header reads "Read-only — workflow is running via ctrlyoke CLI", step 1 (Build) has passed, step 2 (Integration tests) is running, and the editing controls are greyed out](/screenshots/cli-run-read-only-banner-3200x1500.png)
 
 ## Where runs are stored
 
