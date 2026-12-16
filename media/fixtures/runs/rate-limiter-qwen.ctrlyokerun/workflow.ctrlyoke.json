@@ -3,7 +3,7 @@
   "harness": "qwen-cli",
   "model": "qwen3.5-plus",
   "executionMode": "interactive",
-  "agent": "senior-developer",
+  "agent": null,
   "skills": [],
   "resumeSession": true,
   "mcpServers": [],
@@ -45,13 +45,6 @@
       "shell(docker rmi:*)",
       "shell(kubectl delete:*)"
     ]
-  },
-  "worktree": {
-    "mode": "managed",
-    "base": "",
-    "setup": "npm ci",
-    "merge": false,
-    "keep": true
   },
   "steps": [
     {

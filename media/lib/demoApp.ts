@@ -6,7 +6,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { git } from "./exec.ts";
+import { git, run } from "./exec.ts";
 import { DEMO_APP_DIR, FIXTURES_DIR, MEDIA_DIR } from "./paths.ts";
 import { mergeSettingsFile, type SettingsPatch } from "./settings.ts";
 
@@ -93,14 +93,14 @@ export function prepareDemoApp(
   if (changesFrom) {
     // The files `changesFrom` changed, as uncommitted edits: what an agent
     // leaves behind for review. Only those paths, so settings stay as above.
-    const changed = git(
-      DEMO_APP_DIR,
-      "diff",
-      "--name-only",
-      start,
-      changesFrom
-    ).split("\n");
-    git(DEMO_APP_DIR, "checkout", changesFrom, "--", ...changed);
+    const changed = git(DEMO_APP_DIR, "diff", "--name-only", start, changesFrom)
+      .split("\n")
+      .filter(Boolean);
+    // None when `changesFrom` is the start itself: a project with a clean
+    // tree, on a branch and without the capture's tags.
+    if (changed.length > 0) {
+      git(DEMO_APP_DIR, "checkout", changesFrom, "--", ...changed);
+    }
     // `checkout <tree> -- <paths>` stages them; leave them as working-tree changes.
     git(DEMO_APP_DIR, "reset", "--quiet");
     parkTags();
@@ -126,6 +126,15 @@ export function installWorkflowFixture(fixture: string, as = fixture): void {
     path.join(WORKFLOW_FIXTURES_DIR, fixture),
     path.join(DEMO_APP_DIR, ".ctrlyoke", "workflows", as)
   );
+}
+
+/**
+ * Installs demo-app's dependencies if the clone has none, for a shot whose live
+ * run executes its tests. `prepareDemoApp` keeps an installed node_modules.
+ */
+export function ensureDemoAppDependencies(): void {
+  if (existsSync(path.join(DEMO_APP_DIR, "node_modules", "supertest"))) return;
+  run("npm", ["ci"], DEMO_APP_DIR);
 }
 
 /**

@@ -445,7 +445,7 @@ every new folder: **This workspace requests N external file root(s)** or
 untick one to keep it blocked, then click **Confirm**. **Ask me later**, or
 closing the prompt, records nothing and asks again next time.
 
-![The approval prompt titled "This workflow requests 2 external file root(s)", listing C:/dev/shared-specs ticked and C:/dev/design-assets unticked, with Ask me later and Confirm buttons](/screenshots/external-roots-approval-560x370.png)
+![The approval prompt titled "This workflow requests 2 external file root(s)", listing C:/dev/shared-specs ticked and C:/dev/design-assets unticked, with Ask me later and Confirm buttons](/screenshots/external-roots-approval-896x592.png)
 
 VS Code asks about a workspace's roots only after you have trusted the
 workspace in VS Code itself. A workflow's roots are asked about when the

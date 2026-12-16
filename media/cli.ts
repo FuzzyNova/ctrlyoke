@@ -14,6 +14,8 @@ import { findRunFixture, listRunFixtures } from "./lib/runs.ts";
 import {
   outputFiles,
   selectStills,
+  stageFiles,
+  stageHost,
   type CaptureOptions,
   type Shot,
 } from "./lib/shot.ts";
@@ -69,6 +71,12 @@ function findShot(id: string): Shot {
   return shot;
 }
 
+/** Every file a video shot writes. */
+function videoFiles({ outputs }: VideoShot): string[] {
+  const { av1, h264, poster, gif } = outputs;
+  return [av1, h264.file, poster.file, ...(gif ? [gif.file] : [])];
+}
+
 function findVideo(id: string): VideoShot | undefined {
   return VIDEOS.find((candidate) => candidate.id === id);
 }
@@ -79,8 +87,27 @@ async function capture(ids: string[], options: CaptureOptions): Promise<void> {
       "media dependencies are missing. Run `npm run media -- setup`."
     );
   }
-  const videos = ids.map(findVideo).filter((video) => video !== undefined);
-  const shots = ids.filter((id) => !findVideo(id)).map(findShot);
+  // A video and a still shot may share an id (server-setup): both run, unless
+  // --only names a file of just one of them.
+  const unique = [...new Set(ids)];
+  const videos = unique
+    .map(findVideo)
+    .filter((video) => video !== undefined)
+    .filter(
+      (video) =>
+        !options.only ||
+        !SHOTS.some((shot) => shot.id === video.id) ||
+        videoFiles(video).includes(options.only)
+    );
+  const shots = unique
+    .filter((id) => SHOTS.some((shot) => shot.id === id) || !findVideo(id))
+    .map(findShot)
+    .filter(
+      (shot) =>
+        !options.only ||
+        !findVideo(shot.id) ||
+        outputFiles(shot).includes(options.only)
+    );
   if (videos.length) {
     // Loaded lazily, like the stills below; only videos need Remotion.
     const { captureVideo } = await import("./lib/video.ts");
@@ -91,14 +118,14 @@ async function capture(ids: string[], options: CaptureOptions): Promise<void> {
   for (const shot of shots) {
     const files = selectStills(shot, options.only);
     for (const stage of shot.stages) {
-      if (!stage.stills.some((still) => files.has(still.file))) continue;
+      if (!stageFiles(stage).some((file) => files.has(file))) continue;
       prepareDemoApp(
         stage.workflows ?? [],
         stage.startTag,
         stage.changesFrom,
         stage.workspaceSettings
       );
-      const url = await startHost(stage.host);
+      const url = await startHost(stageHost(stage));
       try {
         await captureStage(stage, url, files, options);
       } finally {
@@ -129,13 +156,7 @@ function list(): void {
   }
   for (const video of VIDEOS) {
     console.log(`${video.id.padEnd(20)} ${video.description}`);
-    const { av1, h264, poster, gif } = video.outputs;
-    for (const file of [
-      av1,
-      h264.file,
-      poster.file,
-      ...(gif ? [gif.file] : []),
-    ])
+    for (const file of videoFiles(video))
       console.log(`${"".padEnd(21)}${file}`);
   }
   console.log("\nrecorded runs (replay <run>):");
@@ -206,7 +227,7 @@ async function main(): Promise<void> {
         stage?.changesFrom,
         stage?.workspaceSettings
       );
-      console.log(await startHost(stage?.host));
+      console.log(await startHost(stageHost(stage)));
       return;
     }
     case "phone": {

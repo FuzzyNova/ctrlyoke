@@ -5,7 +5,7 @@ capability details and version-scoped evidence.
 
 `antigravity-cli` integrates Google's Antigravity CLI (`agy`) into ctrlyoke.
 
-![The dashboard after a three-step demo workflow ran on Antigravity with Gemini 3.8 Flash (Low)](/screenshots/rate-limiter-agy-1200x800.png)
+![The dashboard after a three-step demo workflow ran on Antigravity with the gemini-3.6-flash-low model](/screenshots/rate-limiter-agy-2400x1600.png)
 
 ## Good fit
 

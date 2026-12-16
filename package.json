@@ -605,12 +605,12 @@
             "description": "ctrlyoke runs AI coding CLIs through multi-step workflows. Everything happens in one dashboard: your steps, live output, the prompt editor and workflow settings.\n[Open ctrlyoke Panel](command:ctrlyoke.openPanel)",
             "media": {
               "image": {
-                "dark": "images/screenshots/walkthrough-open-panel-dark-2400x1500.png",
-                "light": "images/screenshots/walkthrough-open-panel-light-2400x1500.png",
-                "hc": "images/screenshots/walkthrough-open-panel-hc-2400x1500.png",
-                "hcLight": "images/screenshots/walkthrough-open-panel-hclight-2400x1500.png"
+                "dark": "images/screenshots/walkthrough-open-panel-dark-1800x1125.png",
+                "light": "images/screenshots/walkthrough-open-panel-light-1800x1125.png",
+                "hc": "images/screenshots/walkthrough-open-panel-hc-1800x1125.png",
+                "hcLight": "images/screenshots/walkthrough-open-panel-hclight-1800x1125.png"
               },
-              "altText": "The ctrlyoke dashboard in VS Code's bottom panel after a finished run: the step list, streamed output, the prompt editor and the workflow properties."
+              "altText": "The ctrlyoke dashboard in VS Code's side bar after a finished six-step run: the step list, streamed output, the prompt editor and the workflow properties."
             },
             "completionEvents": [
               "onView:ctrlyoke.dashboard"
@@ -622,10 +622,10 @@
             "description": "ctrlyoke doesn't bundle an AI CLI. It drives one you install and sign in to: Copilot CLI, Claude Code, Codex, OpenCode, Qwen Code or Antigravity. If none is found, the dashboard lists the install command for each, with a copy button.\n[Installation guide](https://ctrlyoke.dev/docs/guide/installation#install-a-harness)",
             "media": {
               "image": {
-                "dark": "images/screenshots/walkthrough-verify-harness-dark-2400x1380.png",
-                "light": "images/screenshots/walkthrough-verify-harness-light-2400x1380.png",
-                "hc": "images/screenshots/walkthrough-verify-harness-hc-2400x1380.png",
-                "hcLight": "images/screenshots/walkthrough-verify-harness-hclight-2400x1380.png"
+                "dark": "images/screenshots/walkthrough-verify-harness-dark-1800x1035.png",
+                "light": "images/screenshots/walkthrough-verify-harness-light-1800x1035.png",
+                "hc": "images/screenshots/walkthrough-verify-harness-hc-1800x1035.png",
+                "hcLight": "images/screenshots/walkthrough-verify-harness-hclight-1800x1035.png"
               },
               "altText": "Two panels side by side. Left: a warning that no CLI coding agent is available, listing an install command for each of the six harnesses. Right: the harness picker open, with the detected harnesses marked available."
             },
@@ -639,12 +639,12 @@
             "description": "A template builds a multi-step workflow from a few variables you fill in.\n[New Workflow from Template](command:ctrlyoke.newWorkflow)",
             "media": {
               "image": {
-                "dark": "images/screenshots/walkthrough-create-workflow-dark-2400x1500.png",
-                "light": "images/screenshots/walkthrough-create-workflow-light-2400x1500.png",
-                "hc": "images/screenshots/walkthrough-create-workflow-hc-2400x1500.png",
-                "hcLight": "images/screenshots/walkthrough-create-workflow-hclight-2400x1500.png"
+                "dark": "images/screenshots/walkthrough-create-workflow-dark-1800x1125.png",
+                "light": "images/screenshots/walkthrough-create-workflow-light-1800x1125.png",
+                "hc": "images/screenshots/walkthrough-create-workflow-hc-1800x1125.png",
+                "hcLight": "images/screenshots/walkthrough-create-workflow-hclight-1800x1125.png"
               },
-              "altText": "The Create Workflow from Template dialog with the Simple Feature template selected, a feature description filled in, and the workflow named Notes API."
+              "altText": "The Create Workflow from Template dialog with the Simple Feature template selected, a feature description filled in, and the workflow named Edit notes."
             },
             "completionEvents": [
               "onCommand:ctrlyoke.newWorkflow"
@@ -661,7 +661,7 @@
                 "hc": "images/screenshots/walkthrough-run-workflow-dark-1200x750.gif",
                 "hcLight": "images/screenshots/walkthrough-run-workflow-dark-1200x750.gif"
               },
-              "altText": "A short recording: Run is clicked on the Notes API workflow, the plan step streams its output, then the implement step starts and writes package.json, server.js and .gitignore."
+              "altText": "A short recording: Run is clicked on the Notes Tagging and Search API workflow, the research step streams its output, the plan step writes its plan and passes its end condition, then the plan-review step starts."
             },
             "completionEvents": [
               "onCommand:ctrlyoke.run"
@@ -673,10 +673,10 @@
             "description": "The `ctrlyoke` command already works in VS Code's terminals. For other shells and CI, install the matching version from npm (needs Node.js 22.12 or later).\n[Install CLI](command:ctrlyoke.installCli)",
             "media": {
               "image": {
-                "dark": "images/screenshots/walkthrough-install-cli-dark-2400x1500.png",
-                "light": "images/screenshots/walkthrough-install-cli-light-2400x1500.png",
-                "hc": "images/screenshots/walkthrough-install-cli-hc-2400x1500.png",
-                "hcLight": "images/screenshots/walkthrough-install-cli-hclight-2400x1500.png"
+                "dark": "images/screenshots/walkthrough-install-cli-dark-1800x1125.png",
+                "light": "images/screenshots/walkthrough-install-cli-light-1800x1125.png",
+                "hc": "images/screenshots/walkthrough-install-cli-hc-1800x1125.png",
+                "hcLight": "images/screenshots/walkthrough-install-cli-hclight-1800x1125.png"
               },
               "altText": "VS Code's integrated terminal running ctrlyoke --version, then ctrlyoke --help, which lists the available commands."
             },
@@ -690,10 +690,10 @@
             "description": "Pick the **ctrlyoke-tech-support** agent in the Agent picker and ask it anything about the dashboard, workflow files or harnesses.\n[Open the docs](https://ctrlyoke.dev/docs)",
             "media": {
               "image": {
-                "dark": "images/screenshots/walkthrough-get-help-dark-2400x1500.png",
-                "light": "images/screenshots/walkthrough-get-help-light-2400x1500.png",
-                "hc": "images/screenshots/walkthrough-get-help-hc-2400x1500.png",
-                "hcLight": "images/screenshots/walkthrough-get-help-hclight-2400x1500.png"
+                "dark": "images/screenshots/walkthrough-get-help-dark-1800x1125.png",
+                "light": "images/screenshots/walkthrough-get-help-light-1800x1125.png",
+                "hc": "images/screenshots/walkthrough-get-help-hc-1800x1125.png",
+                "hcLight": "images/screenshots/walkthrough-get-help-hclight-1800x1125.png"
               },
               "altText": "The Agent picker open with Ctrlyoke Tech Support highlighted, beside its answer to a question about attaching files in the prompt editor."
             },

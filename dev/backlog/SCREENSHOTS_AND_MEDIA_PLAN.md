@@ -1,11 +1,13 @@
 # Marketing & Docs Media Plan — Screenshots and GIFs
 
-## Status (2026-10-26)
+## Status (2026-12-16)
 
 Partial. Everything release-blocking shipped with 0.2.0 (README/Marketplace media, the VS Code
 walkthrough, the mobile-setup docs); what is left is post-launch polish. Scripted retakes live in
 `media/` ([`MEDIA_CAPTURE_AUTOMATION_PLAN.md`](MEDIA_CAPTURE_AUTOMATION_PLAN.md) is the "how";
-this doc stays the shot list). All assets are in `images/screenshots/`.
+this doc stays the shot list). All assets are in `images/screenshots/`. Every shipped asset outside
+the phone set is now scripted (see "Scripting the hand-taken shots"); the December retake pass
+is done.
 
 **Shipped:**
 
@@ -15,7 +17,7 @@ this doc stays the shot list). All assets are in `images/screenshots/`.
   `https://ctrlyoke.dev/docs/screenshots/` URLs; `scripts/sync-docs-screenshots.mjs` scans
   `README.md`.
 - **Landing (`landing/src/pages/index.astro`):** hero video #6 (`hero-av1-2700x1800.mp4`, H.264
-  fallback, WebP poster); #1 as the `HarnessDeck.astro` card deck (`rate-limiter-*-1200x800.png`);
+  fallback, WebP poster); #1 as the `HarnessDeck.astro` card deck (`rate-limiter-*-2400x1600.png`);
   #7's take-control video (`ctrlyoke-take-control-1080p.mp4`, also covers #3 in motion); #9
   (`prompt-editor-*`), #14 (`visual-or-yaml-*`), #15 (`history-*-2560x1600.png`) and #10's desktop
   stills (`workspace-viewer-{references,commit}-2560x1600.png`) as their own sections.
@@ -26,8 +28,11 @@ this doc stays the shot list). All assets are in `images/screenshots/`.
   License still in `docs/pro/index.md` (`npm run media -- license`).
 - **Walkthrough #13:** all six steps use four-theme `image` media in `package.json`, completion
   events (`onContext:ctrlyoke.harnessDetected`, `HARNESS_DETECTED` in `DashboardConstants.ts`;
-  `onLink`), `featuredFor`, and the `.vscodeignore` allowlist.
-- **Captured but not slotted:** #8 (`template-yaml-snippet-1792x1594.png`).
+  `onLink`), `featuredFor`, and the `.vscodeignore` allowlist. All 21 files (20 stills at 1.5×,
+  `1800x1125`/`1800x1035`, and the GIF) are scripted in `media/shots/walkthrough.capture.ts`
+  (2026-12-16): `npm run media -- walkthrough-<step>`.
+- **Deleted, never slotted:** #8 (`template-yaml-snippet-1792x1594.png`) was deleted 2026-12-16
+  because nothing used it.
 
 **Remaining:**
 
@@ -45,12 +50,12 @@ this doc stays the shot list). All assets are in `images/screenshots/`.
 4. #3 still composite, only if a page needs a still rather than the video.
 5. #12: add #13a (`walkthrough-open-panel-*`) to the top of `docs/workflows/properties-panel.md`.
 6. #13: D9's walkthrough-page capture (`<!-- SHOT D9 -->` marker in
-   `docs/guide/installation.md#walkthrough`); check whether `harness-preflight-missing-660x1270.png`
-   (captured 2026-10-15, before the 2026-10-16 High Contrast Light fix to
-   `HarnessPreflightPanel.tsx`) still matches.
-7. Slotting still open: #4/#5/#8 on landing; #9 in `docs/workflows/context-files.md`; #14 in
-   `docs/workflows/yaml-format.md`; #15's 2× stills in `docs/guide/history.md` (still the 1×
-   `history-search-1180x813.png`).
+   `docs/guide/installation.md#walkthrough`). The missing-harness still is settled: retaken
+   2026-12-16 from the current `HarnessPreflightPanel.tsx` (High Contrast Light fix included) as
+   `harness-preflight-missing-800x1600.png` (`npm run media -- onboarding`).
+7. Slotting still open: #4/#5 on landing; #9 in `docs/workflows/context-files.md`; #14 in
+   `docs/workflows/yaml-format.md`. (#8 was deleted 2026-12-16; #15's 2× search still replaced
+   the 1× one in `docs/guide/history.md` the same day.)
 8. **Docs shots handed over from
    [`DOCUMENTATION_GAPS_PLAN.md`](../implemented/DOCUMENTATION_GAPS_PLAN.md) (2026-10-28).**
    That plan is closed; its §5.2 table has each shot's prep notes. Pages with a `<!-- SHOT -->`
@@ -124,8 +129,8 @@ command away from fresh docs. The phone set (`ios-pwa-setup-*`, `android-pwa-set
 `ctrlyoke-take-control-1080p.mp4`) stays manual. Groups, in working order; each becomes one shot
 (or extends one) and is retaken at 2× unless the name must stay.
 
-**Handoff (end of 2026-12-15): groups 1-3 are done and committed; start at group 4.** For each
-group:
+**Done (2026-12-16): every group, 1-14, is scripted and committed.** The steps each group
+followed, for a new shot:
 
 1. Read the old asset in `images/screenshots/` and the doc line that shows it, including the
    alt text.
@@ -178,32 +183,209 @@ Groups, in working order:
    `docs-secrets` workflows, with Claude Code and Haiku as the workspace defaults.
    `selectCompletion` and `pickCompletion` in `media/lib/typing.ts` drive a completion without
    a video timeline.
-4. **`workflow-docs`**: `script-step-editor`, `end-condition-retry`, `dynamic-workflow-append`,
-   `external-roots-approval`, both `template-modal-*`, `dry-run-overview`, `dry-run-command`.
-5. **`onboarding`**: `harness-preflight-missing`, `initialize-prompt` (an uninitialized workspace).
-6. **`workspace-viewer`**: add the five 1× docs stills (`-explorer-references`, `-editor-menu`,
-   `-search`, `-source-control`, `-commit-diff`).
-7. **`output-pane-find-diff`** (`docs/guide/output.md`).
-8. **`history`**: point `docs/guide/history.md` at the 2× `history-search-2560x1600.png` and
-   delete `history-search-1180x813.png` (no capture needed).
-9. **`cli-run-read-only-banner`**: a `ctrlyoke run` started beside the dashboard.
-10. **`terminal-ai-and-shell-tabs`**: Claude Code's own TUI in the Terminal tab. Replay has no PTY,
-    so this needs a live step; the WebGL terminal needs `deviceScaleFactor: 1`. The host option
-    `claude: true` (`media/lib/devHost.ts`) signs Claude Code in from a `claude setup-token`
-    token in `CTRLYOKE_MEDIA_CLAUDE_TOKEN`, without touching the real `~/.claude`; OpenCode's
-    free model may do instead, as it did for `run-menu-steer`.
-11. **`harness-deck`**: the six `rate-limiter-*-1200x800.png` from the `rate-limiter-*` replays.
-12. **`server-setup`**: the five `desktop-server-setup-*` stills and the 1300×1000 video.
+4. **`workflow-docs`**. 4a done 2026-12-16: `script-step-editor`, `end-condition-retry` (a live
+   run of `docs-script` on OpenCode's free model, cropped to a fixed height ending on the
+   retry line), `dynamic-workflow-append` (a live run of `docs-dynamic`; the shot's own
+   fixture runs it on OpenCode instead of Claude Code, so no sign-in) and
+   `external-roots-approval`. 4b done 2026-12-16: both `template-modal-*` (the built-in Full
+   Feature Pipeline and demo-app's committed Bug Fix template, in a 1280×1400 viewport so the
+   dialog doesn't scroll inside) and both `dry-run-*` (the hero workflow's Dry Run after a
+   replayed run, from its name's context menu). **Group 4 is done (2026-12-16).**
+5. **`onboarding`**. Done 2026-12-16: `harness-preflight-missing-800x1600.png` (a
+   `noHarnesses` host on demo-app; Windows install commands) and `initialize-prompt-800x1600.png`
+   (`host.uninitialized`: a fresh Git repository in `media/.work/empty-workspace`, opened through
+   dev-host's new `--workspace=<folder>`), both the whole 400×800 dashboard at 2×. They replace
+   the 660×1270 stills in `docs/guide/installation.md`.
+6. **`workspace-viewer`**. Done 2026-12-16: the five docs stills, at 2× from a 1600×1000 viewport
+   (`-explorer-references-3200x2000`, `-editor-menu-3200x2000`, `-search-3200x1040`,
+   `-commit-diff-3200x2000`). `workspace-viewer-source-control-1600x1000.png` keeps its name and
+   size (README.md links it): `Still.downscaleTo` scales the 2× capture down. The commit diff
+   comes from a second stage on `hero-end` with `changesFrom: "hero-end"`, so main sits on the
+   commit with a clean tree and no tags. The Search pane header shows
+   `c:\dev\ctrlyoke\media\.work\demo-app`, the same kind of path the old still had.
+7. **`output-pane-find-diff`** (`docs/guide/output.md`). Done 2026-12-16, in the `file-changes`
+   shot (hero replay at speed 0, `downscaleTo` 1600×1000): steps and properties collapsed, the
+   find bar on "pagination" stepped to the README.md edit's match, with its diff and Undo.
+8. **`history`**. Done 2026-12-16: `docs/guide/history.md` uses the 2× `history-search-2560x1600.png`
+   with new alt text, and `history-search-1180x813.png` is deleted (no capture needed).
+9. **`cli-run-read-only-banner`**. Done 2026-12-16, as the `cli-run` shot (`media/shots/cli-run.capture.ts`):
+   the dashboard has `docs-cli-run` open, `lib/cliRun.ts` starts the repo's built `out/cli.js` with
+   the capture home's `USERPROFILE`/`HOME` in demo-app, and the shot picks the run from the
+   Workflows menu's Running list. Now `cli-run-read-only-banner-3200x1500.png` (2×), replacing the
+   1600×750 still in `docs/guide/history.md` and `docs/troubleshooting/common-errors.md`.
+10. **`terminal-ai-and-shell-tabs`**. Done 2026-12-16, as the `terminal` shot
+    (`media/shots/terminal.capture.ts`): a live interactive run of the shot's own
+    `docs-terminal` fixture on OpenCode's free model (no `CTRLYOKE_MEDIA_CLAUDE_TOKEN` was set,
+    so not Claude Code), a pwsh shell opened with **New Terminal**, and the step's terminal
+    shown again, steps and properties collapsed. The WebGL terminal needs
+    `deviceScaleFactor: 1`, so the still sets the new `Still.scale: 1` and uses
+    `terminal.fontSize` 16 to stay legible: `terminal-ai-and-shell-tabs-1112x614.png` (the
+    output panel of a 1180×840 viewport) replaces the 1118×774 Claude Code still, and the alt
+    text in `docs/guide/terminal.md` now names OpenCode. `claude: true` remains for a Claude
+    Code retake.
+11. **`harness-deck`**. Done 2026-12-16: the six `rate-limiter-<harness>-2400x1600.png` (a 1200×800
+    viewport at 2×, so the deck's 1200×800 CSS size is unchanged), one stage per harness because
+    replay arms one run per host (`media/shots/harness-deck.capture.ts`). Each runs its
+    `rate-limiter-*` replay at speed 0 and shows the finished run at the implement step's first
+    source-file edit (README.md edits are skipped), with the harness in the picker. Antigravity's
+    first source edit is in its review step, since its implement step only edits README.md.
+12. **`server-setup`**. Done 2026-12-16, as one id for both the stills
+    (`media/shots/server-setup.capture.ts`) and the video (same file, `ServerSetup.tsx`, beats in
+    `server-setup.beats.ts`; `npm run media -- server-setup` runs both, and the CLI now lets a
+    still shot and a video share an id). Both are the _hosted_ dashboard's Server tab in the Workspace
+    scope, a 650 px wide page: the stills are 2× crops (`desktop-server-setup-01…05-*-1300x<h>.png`),
+    and the video is a 650×500 page at 2×, so it is exactly 1300×1000 at the doc's 650 px width. It is
+    now 18 s (the old one was 31 s) and ships as AV1 + H.264 + poster like the other videos, embedded
+    with `<source>` elements in `docs/pro/mobile-setup.md`. **Privacy:** `media/lib/serverDemo.ts`
+    proxies the dashboard's WebSocket (`page.routeWebSocket`) and rewrites what the page receives, so
+    this machine's real LAN addresses, hostname and token never reach it. Connect via, the server
+    link, the QR code and the certificate's address list show demo values (192.168.1.42, 10.0.0.15, a
+    made-up token), every `sans` list and the Windows user folder in any frame is replaced, and
+    `licenseAccess` is rewritten to Pro, since HTTPS and LAN access are Pro features and the capture
+    home is always Free. A real restart on all interfaces over HTTPS would cut the capture off from
+    its own host, so "Restart server" is answered with the `serverStarted` message a restart would
+    send; nothing else is faked. The page is checked with an in-page text scan for this machine's
+    hostname, user name and addresses. The hosted page has no **Start server** or **Stop server**
+    (only **Restart server**; the VS Code panel has all three), so the doc's step 4 now says Restart
+    first. Stills share one host, so each repeats the earlier steps it needs.
 13. **VS Code itself**: `walkthrough-{open-panel,create-workflow,get-help,install-cli}` in four
     themes and `walkthrough-run-workflow-dark-1200x750.gif`. Needs the workbench driven over CDP
-    (`CTRLYOKE_DEV_HOST_RENDERER_PORT`), not the hosted page.
-14. `template-yaml-snippet-1792x1594.png`: referenced nowhere; script it or delete it.
+    (`CTRLYOKE_DEV_HOST_RENDERER_PORT`), not the hosted page. 13a done 2026-12-16: the driver is
+    `media/lib/workbench.ts` (`WorkbenchStill`s, "VS Code itself" in `media/README.md`), and
+    `walkthrough-open-panel` and `walkthrough-create-workflow` are scripted in
+    `walkthrough.capture.ts` (renamed to 1.5× sizes after 13b, see Budget). 13b done 2026-12-16: `walkthrough-get-help`
+    (a live OpenCode answer from `ctrlyoke-tech-support`, then the Agent picker reopened over
+    it), `walkthrough-install-cli` (the integrated terminal) and `walkthrough-run-workflow`, the
+    GIF, recorded from the workbench's screencast as a `WorkbenchClip` over a hero replay and
+    cut to 7 s with fast-forwarded stretches. **Budget:** 3.26 MB after 13a at 2× even with the
+    palette at 128 colors, and 4.2 MB with 13b, so every still now ships at 1.5×
+    (`1800x1125`, verify-harness `1800x1035`), renamed with `package.json` in one commit, and
+    palette PNGs are written without a row filter (`-pred none`, 11% smaller). All 21 files
+    total 3.05 MB (2.91 MiB): stills 2.37 MB, the GIF 0.68 MB.
+14. `template-yaml-snippet-1792x1594.png`: referenced nowhere. Done 2026-12-16: deleted (an asset
+    nothing references is deleted, not retaken). #8's landing slot is dropped with it.
+
+**Staging (2026-12-16, all done).** Groups 4-14 ran as one workflow, one session per row, in this
+order: 4a (`script-step-editor`, `end-condition-retry`, `dynamic-workflow-append`,
+`external-roots-approval`), 4b (both `template-modal-*`, both `dry-run-*`, extending the same
+`workflow-docs` shot), 5, 6+7, 8+9+14, 10, 11, 12, 13a (the CDP workbench driver plus
+`walkthrough-open-panel` and `walkthrough-create-workflow`), 13b (`walkthrough-get-help`,
+`walkthrough-install-cli` and the `walkthrough-run-workflow` GIF). They run one at a time:
+every capture shares the one `media` dev host and the `media/.work/demo-app` clone. Before
+retaking an asset, check something still references it (`git grep -F <file> -- . ':!dev/'`);
+if nothing does, delete it instead.
 
 **Names in `README.md` can't change:** a published VSIX's README links
 `https://ctrlyoke.dev/docs/screenshots/<file>` forever, so `output-pane-find-diff-1600x1000.png`
 and `workspace-viewer-source-control-1600x1000.png` keep their names and sizes when retaken.
 
 **What broke, and what fixed it (2026-12-15):**
+
+- (2026-12-16) `walkthrough-get-help`/`-install-cli`/`-run-workflow` (13b): the capture host
+  read the real user's `%APPDATA%\Code\User\prompts` (the Agent picker listed four personal
+  `.chatmode`/`.agent.md` files), because the media home only moved `USERPROFILE`/`HOME`;
+  dev-host's `media` mode now points `APPDATA` into the home on Windows, which also hides VS
+  Code's user `mcp.json`. A live OpenCode step's CLI command row starts with the executable's
+  real path (`C:\Users\<name>\AppData\Roaming\npm\…`, global npm isn't moved) and wraps a
+  dozen lines of temp paths between the question and the answer, so the shot hides CLI Command
+  rows with the output's own filter and fails if the user name is anywhere in the dashboard's
+  text. The status row reads "1 step" again once a run ends, never "1/1 done". Wheeling the
+  output past its top scrolls the dashboard document; `resetPageScroll` after. A locator's
+  `hasText` reads `textContent`, which runs xterm's rows together, so terminal waits match
+  `innerText`; the capture host's terminal uses the DOM renderer so its text exists at all.
+  `ctrlyoke --help` grew past one screen at 14 px, so that shot sets the terminal to 12 px
+  (`host.vscodeSettings`). The workbench enforces Trusted Types, so the drawn pointer is built
+  without `innerHTML`; the screencast shows no system cursor at all. With the hero's six steps
+  the walkthrough was 4.2 MB at 2×, so every still now ships at 1.5× (renamed, `package.json`
+  updated).
+
+- (2026-12-16) `walkthrough-open-panel`/`-create-workflow` (the CDP workbench driver):
+  Playwright's `page.screenshot` over `connectOverCDP` ignores the emulated device scale and
+  came out 1200×750, so `Workbench.screenshot` calls `Page.captureScreenshot` itself. The
+  dashboard's inner frame is named `pending-frame` until VS Code renames it `active-frame`, and
+  Playwright keeps the old name, so `dashboard()` matches the parent frame's URL
+  (`extensionId=fuzzynova.ctrlyoke&purpose=webviewView`) instead. On a fresh window the palette
+  can open after the first `fill` and drop it, or close under a loading webview, and Enter
+  takes the first fuzzy row (it once ran "Move Panel Views To Secondary Side Bar"): `pick` checks
+  the filter and the focused row, and `runCommand` starts over. The editor area can't go below
+  220 px, and hiding it forces the panel open and maximized, so the frame keeps an empty editor
+  at the right. The side bar title reads "Ctrlyoke" (VS Code capitalizes it). The first "Clear
+  All Notifications" after startup can miss, so it retries. ctrlyoke opens its walkthrough in
+  the editor area on first activation, after an early Close All Editors, so editors close once
+  the dashboard has loaded. Git's spinner badge and ctrlyoke's "Complete" status item changed
+  between theme stills: `waitForStableChrome` and `waitForStatusBarItem`. The panel has its own
+  workflow tabs (a run started from the hosted page doesn't show), and a replay serves one run
+  per host, so the hero runs inside the panel's frame, once.
+
+- (2026-12-16) `server-setup`: `page.routeWebSocket` only affects sockets opened after it is
+  installed, and a still's `setup` runs after the first `goto`, so `openServerTab` goes to
+  `about:blank`, installs the proxy, and loads the URL again (a plain `reload()` crashed the
+  page). In a 500 px tall page the Bind address select starts below the fold, and
+  `timeline.click` clicks the box's centre without scrolling, so the click did nothing: scroll
+  each target into view first (`glideTo`). The host sends the certificate's real addresses again
+  inside `globalSettingsLoaded`, not only in `serverCertGenerated`, so the proxy replaces every
+  `sans` key. The settings page ends early with HTTPS off, so the Bind address crop can't scroll to
+  the top; it starts at the Server port label instead.
+
+- (2026-12-16) `harness-deck`: the Qwen bundle's `workflow.ctrlyoke.json` carried an `agent`
+  (`senior-developer`) and a managed worktree that the other five and the run's own
+  `initialDefinition` lack, so the loaded workflow had no plain Run button; both are stripped from the
+  fixture. A 3-step run's minimap has no "Step 2" group, so the shot wheels the output to the first
+  source edit (the output follows a run's end and ignores `scrollTop`). The Model field warns "not
+  available" until the harness's model list arrives, which Antigravity's never does without its CLI,
+  so `hideModelWarning` removes just that row. The replayed workflow's name carries the harness
+  ("rate limiter middleware - claude"), so the card titles differ by that suffix.
+
+- (2026-12-16) `terminal`: every still rendered at 2×, which the WebGL terminal can't. `Still.scale`
+  (default 2) lets a terminal still render at 1×. OpenCode's TUI hides nothing personal at this
+  width: its header shows the temp prompt file's name and its footer `c:\dev\ctrlyoke\media\.work\demo-app`.
+  A terminal rail entry's `title` is its full label ("1. Describe the project") whether the rail is
+  wide or narrow, so select it with `getByTitle`.
+
+- (2026-12-16) `cli-run`: the dashboard doesn't follow a `ctrlyoke run` by itself. Open the workflow,
+  start the CLI, wait a few seconds, and pick the run from the Workflows menu's Running list (the
+  menu trigger is "Open workflow menu" until a workflow is loaded). The CLI must use the host's
+  `USERPROFILE`/`HOME` and no `CTRLYOKE_HOME`. The banner text also appears in the editor's status
+  line, so match with `.first()`. A step's `console.log` line doesn't show in the output until the
+  step ends, so wait on "1/2 done", not the streamed line. Windows needs `taskkill /T` to stop the
+  run's script children (`Still.teardown`).
+- (2026-12-16) Playwright's `isVisible()` is true for an element scrolled out of its pane, so
+  stepping the output find bar to a match checks `boundingBox()` against the pane's span.
+  Search results load in two passes ("6+ results" and skeleton rows first): wait for the
+  "Still searching" label to go. Source Control's History reads "detached" until it loads.
+  A stage with `startTag` and no `changesFrom` leaves a detached HEAD, the capture's tags and
+  `.ctrlyoke/settings.json` staged; use `changesFrom` equal to `startTag` for a clean branch
+  (`prepareDemoApp` now accepts an empty change list).
+- (2026-12-16) `media` mode always opened the demo-app clone, which has a `.ctrlyoke/`, so the
+  Initialize prompt never showed. `node scripts/dev-host.mjs start media --workspace=<folder>`
+  opens another folder, and `startHost` reads the server URL from that folder. The empty folder
+  needs its own `git init`: inside `media/.work/` it would otherwise resolve to ctrlyoke's own
+  repository. It has no workspace settings to start the server, so `host.uninitialized` puts
+  demo-app's `server` values in the User scope. The dev build's `server-url.txt` then creates
+  `.ctrlyoke/dev/` in that folder, which would read as initialized on a later activation; the
+  prompt still shows because the decision is made once at activation, before the server starts,
+  and the folder is recreated every start.
+
+- (2026-12-16) `host.usage` without `host.history` left a project state folder with no
+  `project.json`, and activation failed ("Project state directory is non-empty but has no
+  project metadata"): the host then timed out waiting for its URL. A stage that only wants usage
+  passes `history: { exclude: /./ }`, and `seedHistory` now creates the empty `.runs` folder.
+- (2026-12-16) A Dry Run of the hero workflow at `hero-start` or `hero-end` lists "could not be
+  attached" diagnostics, because the plan file exists only after step 2 runs (it is untracked,
+  and `prepareDemoApp` cleans it). Replay the run first (`openHeroRun`), then open the Dry Run.
+- (2026-12-16) The Dry Run prints the Claude executable's real path (`C:\Users\<name>\.local\bin`),
+  which the capture home can't change. `maskHomeFolder` in `workflow-docs.capture.ts` shows the
+  folder as "demo" in the page's text before the shot. Run it again after switching tabs.
+- (2026-12-16) Dropdown options (`CustomSelect`) are buttons, not `option`s. A template's
+  harness and model now share one boxed row.
+
+- (2026-12-16) demo-app's clone has no `node_modules`, so a live `npm test` step failed on
+  `supertest`: `ensureDemoAppDependencies()` in `media/lib/demoApp.ts` runs `npm ci` once.
+- A live OpenCode reply changes length every take, so a crop measured from it changes size
+  and `checkSize` fails: crop to a fixed height from the line below it (`end-condition-retry`).
+  The free model also sometimes never appends the step; rerun `dynamic-workflow-append`.
+- The output pane follows a run's end and ignores `scrollTop` and `scrollIntoView`; wheel it
+  (`dynamic-workflow-append`). `scrollIntoView` also pushes the pane's header out of view.
 
 - The steps counter moved out of the **Collapse steps** button into a row labelled
   `Step status`: "6 steps" when idle or done, "2/6 done" while running. `stepCount()` and
@@ -396,8 +578,9 @@ Each item: what to capture, what prep it needs, where it's used.
 - **Use:** landing hero or the "One interface, six harnesses" feature card
   (`landing/src/pages/index.astro` `features` array, `⚡` entry) — replace/augment the icon-only card.
 - **Dimensions:** category B — see "Target dimensions" above.
-- **Status — done in a different form:** `rate-limiter-{copilot,claude,codex,opencode,qwen,agy}-1200x800.png`
-  (`ab676ee45`), shown on landing as the `HarnessDeck.astro` card deck, not a flattened composite.
+- **Status — done in a different form:** `rate-limiter-{claude,codex,copilot,opencode,qwen,agy}-2400x1600.png`,
+  retaken 2026-12-16 by `npm run media -- harness-deck` (first taken in `ab676ee45` at 1200×800), shown on
+  landing as the `HarnessDeck.astro` card deck, not a flattened composite.
 
 ### 2. Composite: one dashboard, multiple VS Code themes
 
@@ -542,12 +725,13 @@ Each item: what to capture, what prep it needs, where it's used.
       the device frame) and `android-pwa-setup-390x626.webp` (57s, 15 fps, 1.6 MB). The recording
       starts in ctrlyoke's Server settings, so the QR scan and certificate-warning steps are text
       only.
-  - **The desktop setup recording — done:** the shared first part of the guide, Server settings →
-    bind to `0.0.0.0` → Enable HTTPS → generate the self-signed certificate → Start server → QR
-    code. No transparency needed, so it's a plain MP4 (`desktop-server-setup-1300x1000.mp4`, 31s,
-    1.2 MB, embedded as a `<video>`) plus five panel crops
-    (`desktop-server-setup-01-…-05-*-628x*.png`). Record in that order: a certificate generated
-    before switching to All interfaces covers only localhost, and the cert summary line shows it.
+  - **The desktop setup recording — done, scripted (2026-12-16):** the shared first part of the
+    guide, Server settings → bind to `0.0.0.0` → Enable HTTPS → generate the self-signed
+    certificate → Restart server → QR code. It is now the `server-setup` capture (see "Scripting
+    the hand-taken shots", group 12): `desktop-server-setup-av1-1300x1000.mp4` (18 s, plus H.264 and
+    poster) and five 2× crops (`desktop-server-setup-01-…-05-*-1300x*.png`), all with demo
+    addresses. The order matters: a certificate generated before switching to All interfaces covers
+    only localhost, and the cert summary line shows it.
 
   The iOS and Android install walkthroughs together are the release-blocking PWA-setup tutorial's
   centerpiece asset — the hard requirement is documented Android + iOS install instructions in
@@ -591,10 +775,8 @@ Each item: what to capture, what prep it needs, where it's used.
 - **Use:** new landing "Templates" section; `docs/workflows/templates.md` itself currently has no
   visual treatment of its own code blocks beyond plain markdown.
 - **Dimensions:** category F — see "Target dimensions" above.
-- **Status — done 2026-10-14** as `template-yaml-snippet-1792x1594.png` (see the note at the
-  top). Landing use is still open. To change it, render a one-off HTML page with the landing
-  code-window markup in Playwright at `deviceScaleFactor: 2`, and screenshot the card with
-  `omitBackground: true`.
+- **Status — dropped.** Captured 2026-10-14 as `template-yaml-snippet-1792x1594.png`, never
+  slotted, and deleted 2026-12-16 because nothing used it.
 
 ### 9. GIF: prompt editor context-expansion, all trigger types
 
@@ -637,7 +819,8 @@ Each item: what to capture, what prep it needs, where it's used.
   mobile section. Neither is a VS Code sidebar capture — see "Window size" in Capture setup.
 - **Status:** wide desktop stills done and slotted (2026-10-11) into `docs/guide/workspace-viewer.md`
   and `docs/guide/source-control.md`: `workspace-viewer-explorer-references`, `-editor-menu`,
-  `-search-1600x830`, `-source-control` and `-commit-diff`. Still to capture: the iPhone set.
+  `-search`, `-source-control` and `-commit-diff`, all retaken as scripted 2× stills on
+  2026-12-16 (retake pass, group 6). Still to capture: the iPhone set.
 - **Scripted 2026-10-19** as `npm run media -- workspace-viewer`, for landing:
   `workspace-viewer-references-2560x1600.png` (notesStore.ts with the language server's
   References panel for `normalizeTag`) and `workspace-viewer-commit-2560x1600.png` (the hero
@@ -714,13 +897,23 @@ below: `verifyHarness` ships as `walkthrough-verify-harness-<theme>-2400x1380.pn
 crops side by side, so the window chrome isn't duplicated down the middle); stills were compressed
 with ffmpeg's `palettegen`/`paletteuse` (`dither=none`, 256 colours), because no pngquant package
 exists for winget, scoop or choco, and the result matched the original at 100%; `runWorkflow` shows
-step-to-step progress, not an end condition, because Simple Feature has none. Still open: the
-`harness-preflight-missing-660x1270.png` docs screenshot predates the new "No CLI coding agent is
-available" title, and D9's walkthrough-page capture (see "Wiring" step 7). **2026-10-18:**
+step-to-step progress, not an end condition, because Simple Feature has none. Still open: D9's
+walkthrough-page capture (see "Wiring" step 7). The missing-harness docs still is scripted
+(`npm run media -- onboarding`, `harness-preflight-missing-800x1600.png`, 2026-12-16).
+**2026-10-18:**
 `verifyHarness` is scripted (`npm run media -- walkthrough-verify-harness`, all four themes,
 palette-compressed). It now shows a fresh install's defaults, so the picker has Antigravity CLI
 auto-detected rather than Claude Code. The other walkthrough stills frame VS Code itself, so the
 rest of this section stays as the manual capture runbook for them.
+**2026-12-16:** `openPanel` and `createWorkflow` are scripted too (`npm run media --
+walkthrough-open-panel walkthrough-create-workflow`), driving the VS Code window over CDP
+(`media/lib/workbench.ts`). `openPanel` replays the hero run (six steps, six harnesses) in the
+ctrlyoke view moved to its own activity-bar entry and widened to the wide layout; `createWorkflow`
+fills Simple Feature for a PATCH route on demo-app. **2026-12-16 (later):** the rest is scripted:
+`npm run media -- walkthrough-get-help walkthrough-install-cli walkthrough-run-workflow`. The GIF
+now replays the hero, so it shows step 2's end condition passing. Every still ships at 1.5×
+(`1800x1125`, `1800x1035`) to fit the budget below; the walkthrough is fully scripted, and the
+rest of this section is history.
 
 The walkthrough (`package.json` → `contributes.walkthroughs`, id `ctrlyoke.gettingStarted`) has six
 steps: `openPanel`, `verifyHarness`, `createWorkflow`, `runWorkflow`, `installCli`, `getHelp`, each
@@ -754,7 +947,7 @@ frame VS Code itself; "Wiring" steps 1-6 are done.
   (20 stills plus the GIF) under ~3 MB after pngquant. High-contrast captures are mostly flat
   colour and compress far better than the others. If the total is over, first lower pngquant's
   quality floor, then scale every still to 1.5x (1800×1125, from the 2x captures). Don't drop a
-  theme without asking Nathan.
+  theme without asking Nathan. **Done 2026-12-16:** the stills ship at 1.5×, 3.05 MB in all.
 - **Naming:** `walkthrough-<step>-<theme>-<w>x<h>.<ext>` in `images/screenshots/`, with `<theme>`
   one of `dark`, `light`, `hc`, `hclight`, e.g. `walkthrough-open-panel-hc-2400x1500.png`.
 
@@ -902,8 +1095,8 @@ line, where it renders as a button. Descriptions support `code`, **bold** and li
   (`npm run media -- snapshot-history`; see `media/README.md`). The favorited script-only
   workflows in it were run repeatedly for their run counts. The `docs-*` workflows are left out
   of these shots by name, and the browser clock is fixed at 2026-10-15 so relative times hold.
-- **Use:** landing "Every session, searchable" (tabbed). Candidate for a docs page on history
-  and search, which today uses the 1× `history-search-1180x813.png`.
+- **Use:** landing "Every session, searchable" (tabbed), and `docs/guide/history.md` (the 2×
+  search still since 2026-12-16).
 - **Status — captured and slotted 2026-10-19** by `npm run media -- history`:
   `history-workflows-2560x1600.png`, `history-search-2560x1600.png`,
   `history-reopened-run-2560x1600.png`.
@@ -921,20 +1114,20 @@ line, where it renders as a button. Descriptions support `code`, **bold** and li
 | New: Statistics/telemetry section                                  | #4, #5                                                        |
 | "Your project, in any browser" (was the `🗂` card)                  | #10 (done)                                                    |
 | "Every session, searchable" (was the `🔍` card)                    | #15 (done)                                                    |
-| New: Templates section                                             | #8                                                            |
+| New: Templates section                                             | #8 (dropped 2026-12-16)                                       |
 | New: Mobile section                                                | #3, #7                                                        |
 | Pro callout (`Code from anywhere`)                                 | #3, #7 (non-Pro-UI parts only — see Non-goals)                |
 
-| Docs page (existing or new)                                       | Asset(s) |
-| ----------------------------------------------------------------- | -------- |
-| `docs/workflows/context-files.md`                                 | #9       |
-| `docs/workflows/templates.md`                                     | #8       |
-| `docs/workflows/index.md` / `your-first-workflow.md`              | #6, #11  |
-| `docs/reference/settings.md`                                      | #4, #5   |
-| `docs/pro/index.md`                                               | #3, #7   |
-| `docs/pro/mobile-setup.md` (new — Android + iOS PWA install)      | #7, #10  |
-| `docs/guide/concepts.md` or new editor page                       | #10      |
-| New/expanded workflow-properties + permissions + MCP + hooks docs | #12      |
+| Docs page (existing or new)                                       | Asset(s)                |
+| ----------------------------------------------------------------- | ----------------------- |
+| `docs/workflows/context-files.md`                                 | #9                      |
+| `docs/workflows/templates.md`                                     | #8 (dropped 2026-12-16) |
+| `docs/workflows/index.md` / `your-first-workflow.md`              | #6, #11                 |
+| `docs/reference/settings.md`                                      | #4, #5                  |
+| `docs/pro/index.md`                                               | #3, #7                  |
+| `docs/pro/mobile-setup.md` (new — Android + iOS PWA install)      | #7, #10                 |
+| `docs/guide/concepts.md` or new editor page                       | #10                     |
+| New/expanded workflow-properties + permissions + MCP + hooks docs | #12                     |
 
 | VS Code surface                                  | Asset(s)                                |
 | ------------------------------------------------ | --------------------------------------- |

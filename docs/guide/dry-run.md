@@ -6,7 +6,7 @@ ctrlyoke would write along the way, and any problems it can already see. Use it
 to check a workflow before you spend tokens on it, or to copy a step's command
 and run it yourself.
 
-![The Dry Run Overview for a six-step workflow on six harnesses. The Workflow summary lists 6 steps, 86.1K payload bytes, a 21.7K token estimate, 23 workspace mutations, the harnesses and the source path; Workflow diagnostics reads "No workflow diagnostics"; and the Workflow timeline shows step 1's payload, its internal changes, a highlighted workspace-wide write-or-update of .qwen/settings.json, and its command](/screenshots/dry-run-overview-1600x1000.png)
+![The Dry Run Overview for a six-step workflow on six harnesses. The Workflow summary lists 6 steps, 88.6K payload bytes, a 23.4K token estimate, 21 workspace mutations, the harnesses and the source path; Workflow diagnostics reads "No workflow diagnostics"; and the Workflow timeline shows step 1's payload, its internal changes, a highlighted workspace-wide write-or-update of .qwen/settings.json, and its command](/screenshots/dry-run-overview-2560x1600.png)
 
 The preview uses the workflow as it is in the dashboard, including edits you
 haven't saved. If you change the workflow while the Dry Run is open, a banner
@@ -81,7 +81,7 @@ Its header shows the step's name, harness and number, above four tabs:
 A badge on the **Summary** tab marks the step's most severe diagnostic, and a
 shield on the **Command** tab is coloured by the step's permission mode.
 
-![The Command tab of step 2, "plan", on Claude Code. PowerShell is selected over Command Prompt, the full command line starts the Claude executable with the prompt file, model, working directory, settings file and permission flag, and below it are the Executable, Working directory and Arguments rows](/screenshots/dry-run-command-1600x515.png)
+![The Command tab of step 2, "plan", on Claude Code. PowerShell is selected over Command Prompt, the full command line starts the Claude executable with its settings file, model, working directory and permission flag, a note says the prompt is read from stdin, and below it are the Executable, Working directory, Arguments, Environment keys and Native permission arguments rows](/screenshots/dry-run-command-2560x1008.png)
 
 On Windows, the **Command** tab can show the command for **PowerShell** or
 **Command Prompt**; pick one before you copy it. On macOS and Linux it shows

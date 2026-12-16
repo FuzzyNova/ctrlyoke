@@ -45,7 +45,7 @@ Open the **Create Workflow from Template** dialog in any of these ways:
 - the **ctrlyoke: New Workflow from Template** command (`Ctrl+Shift+N`, or
   `Cmd+Shift+N` on macOS) in the dashboard.
 
-![The Create Workflow from Template dialog with Full Feature Pipeline selected and Set as Default beside the Template label. Under its description, the Variables form has featureDescription in a multi-line box, planDocument ".ctrlyoke/plans/plan.md", reviewHarness set to Codex in a harness picker, testCommand changed to "npm run test:unit" with Save as Default beside its label, and formatCommand "npm run format", each with helper text. Workflow Name is "notes-tags", and the footer has Cancel, Create and Create & Run](/screenshots/template-modal-full-feature-840x1119.png)
+![The Create Workflow from Template dialog with Full Feature Pipeline selected and Set as Default beside the Template label. Under its description, the Variables form has featureDescription in a multi-line box, planDocument ".ctrlyoke/plans/plan.md", reviewHarness (Codex) and reviewModel (GPT-6.1-Sol) side by side in one box, testCommand changed to "npm run test:unit" with Save as Default beside its label, and formatCommand "npm run format", each with helper text. Workflow Name is "notes-tags", and the footer has Cancel, Create and Create & Run](/screenshots/template-modal-full-feature-1344x1904.png)
 
 1. Pick a template under **Template**. The list groups templates under
    **Built-in**, **Custom (Workspace)** and **Custom (User)**. It starts on your
@@ -248,7 +248,7 @@ steps:
     prompt: Review the fix in $previous and run the tests.
 ```
 
-![The Create Workflow from Template dialog for the Bug Fix template: a severity dropdown set to medium, an area directory field with Browse…, a required bugReport box marked with an asterisk, and reviewHarness (Codex) beside reviewModel (GPT 6 Luna)](/screenshots/template-modal-variable-types-840x965.png)
+![The Create Workflow from Template dialog for the Bug Fix template: a required bugReport box marked with an asterisk, an area directory field with Browse…, a severity dropdown set to medium, and reviewHarness (Codex) beside reviewModel (GPT-6-Luna)](/screenshots/template-modal-variable-types-1344x1528.png)
 
 ## Defaults and blank fields
 

@@ -5,7 +5,7 @@ the harness's own terminal UI for each interactive step, and any shells you
 open yourself. Interactive steps run there so you can watch the harness work,
 answer its questions, and type to it mid-step.
 
-![The Terminal tab showing Claude Code's own terminal UI after an interactive step answered a question about the project, with its status line at the bottom. The tab rail on the right lists the step's AI terminal, marked with the Claude icon and step number 1, and a pwsh shell](/screenshots/terminal-ai-and-shell-tabs-1118x774.png)
+![The Terminal tab showing OpenCode's own terminal UI after an interactive step answered a question about the project, with its prompt box and status line at the bottom. The tab rail on the right lists the step's AI terminal, marked with the OpenCode icon and step number 1, and a pwsh shell](/screenshots/terminal-ai-and-shell-tabs-1112x614.png)
 
 ## Interactive and headless {#interactive-and-headless}
 

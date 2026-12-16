@@ -5,7 +5,7 @@ capability details and version-scoped evidence.
 
 `codex-cli` lets ctrlyoke drive Codex-based workflows from the same schema used by the other CLI harnesses.
 
-![The dashboard after a three-step demo workflow ran on Codex, with Codex selected in the harness picker](/screenshots/rate-limiter-codex-1200x800.png)
+![The dashboard after a three-step demo workflow ran on Codex, with Codex selected in the harness picker](/screenshots/rate-limiter-codex-2400x1600.png)
 
 ## Good fit
 

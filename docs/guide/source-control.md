@@ -6,7 +6,7 @@ reviewing changes, staging, committing (with an AI-written message if you
 like), pushing and pulling, and browsing history. Like the rest of the viewer,
 it's in the [browser dashboard](/guide/remote-dashboard) only.
 
-![The Source Control tab: Push and Pull, the commit message box with the generate button, Commit, the Staged and Changes lists with settings.json selected, its diff on the right, and the History graph below](/screenshots/workspace-viewer-source-control-1600x1000.png)
+![The Source Control tab: Push and Pull, the commit message box with the generate button, Commit, the Staged and Changes lists with README.md selected, its side-by-side diff on the right, and the History graph below](/screenshots/workspace-viewer-source-control-1600x1000.png)
 
 The left side has, from top to bottom: the sync buttons, the commit box, your
 changes, and the commit history. The right side shows whatever you selected: a
@@ -64,7 +64,7 @@ There are no fetch, branch-switch or merge buttons. Use a terminal for those.
 
 ## History
 
-![A commit opened from History: Commit 61af34a with 5 files and Download, the commit message, README.md collapsed and notes.ts expanded as a side-by-side diff](/screenshots/workspace-viewer-commit-diff-1600x1000.png)
+![A commit opened from History: Commit 2cdbcd5 with 5 files, the commit message, and README.md and notes.ts expanded as side-by-side diffs](/screenshots/workspace-viewer-commit-diff-3200x2000.png)
 
 **History**, at the bottom left, is a commit graph of the current branch, with
 branch and tag labels on the commits they point to. The heading names the

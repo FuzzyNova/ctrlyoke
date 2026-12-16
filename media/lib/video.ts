@@ -147,8 +147,8 @@ async function recordTake(
       );
     }
     const recorder = await Recorder.start(
-      context,
-      page,
+      await context.newCDPSession(page),
+      take.viewport,
       path.join(dir, `${take.id}-frames`)
     );
     const timeline = new Timeline(page, () => recorder.now());

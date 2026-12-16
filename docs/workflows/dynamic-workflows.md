@@ -64,7 +64,7 @@ and model, and prompts. **Raw** shows the call's full response.
 The **Final Step** bar counts the passes, so **Pass 2** means the final step has
 run again after the steps it appended.
 
-![A finished dynamic workflow: the steps panel lists the authored Run tests script step and the appended Summarize test results step, and the output pane shows the final step's workflow_status table and its "Appended 1 step at #2 (end)" row](/screenshots/dynamic-workflow-append-1600x1000.png)
+![A finished dynamic workflow: the steps panel lists the authored Run tests script step and the appended Summarize test results step, and the output pane shows the final step's workflow_status table and its "Appended 1 step at #2 (end)" row](/screenshots/dynamic-workflow-append-2560x1600.png)
 
 Appended steps are saved to the run like authored ones, so they appear in the
 run's history and can be rerun, edited, or reordered afterwards.

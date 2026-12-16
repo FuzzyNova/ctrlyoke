@@ -1,0 +1,13 @@
+# Docs capture: one interactive step whose harness TUI answers a short question
+# about the project in the Terminal tab (docs/guide/terminal.md). Read-only, and
+# on OpenCode's free model so a capture needs no sign-in.
+executionMode: interactive
+resumeSession: false
+
+steps:
+  - name: Describe the project
+    harness: opencode-cli
+    model: opencode/big-pickle
+    prompt: |
+      Read package.json, then describe this project in two short sentences.
+      Do not read any other file and do not change any files.

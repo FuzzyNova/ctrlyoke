@@ -10,10 +10,11 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { run } from "./exec.ts";
+import { git, run } from "./exec.ts";
 import { seedHistory, type HistoryOptions } from "./history.ts";
 import {
   DEMO_APP_DIR,
+  EMPTY_WORKSPACE_DIR,
   FIXTURES_DIR,
   HOME_DIR,
   REPO_ROOT,
@@ -44,6 +45,50 @@ export interface HostOptions {
    * (lib/usage.ts). The capture home never refreshes them from the providers.
    */
   usage?: boolean;
+  /**
+   * Open a fresh empty folder (a new Git repository with no `.ctrlyoke/`)
+   * instead of demo-app, so the dashboard asks "Initialize ctrlyoke here?".
+   * The stage's demo-app fixtures and workspace settings don't reach it.
+   */
+  uninitialized?: boolean;
+  /**
+   * Open the renderer's debugging port, so lib/workbench.ts can drive and
+   * capture the VS Code window itself. `stageHost` sets it for a stage with
+   * workbench stills.
+   */
+  workbench?: boolean;
+  /** Merged into the host's VS Code user settings, e.g. a terminal font size. */
+  vscodeSettings?: Record<string, unknown>;
+}
+
+/**
+ * demo-app's committed workspace settings start the hosted server. A folder
+ * with no `.ctrlyoke/` has none, so an uninitialized host gets the same values
+ * in the User scope.
+ */
+const SERVER_USER_SETTINGS: SettingsPatch = {
+  server: {
+    autoStart: true,
+    bindAddress: "127.0.0.1",
+    port: 4749,
+    tls: { enabled: false },
+  },
+};
+
+/**
+ * Recreates EMPTY_WORKSPACE_DIR as a new Git repository. It sits inside
+ * ctrlyoke's own checkout (media/.work/), so without its own repository Git
+ * would resolve it to ctrlyoke's, and so would the host.
+ */
+function prepareEmptyWorkspace(): void {
+  rmSync(EMPTY_WORKSPACE_DIR, {
+    recursive: true,
+    force: true,
+    maxRetries: 20,
+    retryDelay: 250,
+  });
+  mkdirSync(EMPTY_WORKSPACE_DIR, { recursive: true });
+  git(EMPTY_WORKSPACE_DIR, "init", "--quiet");
 }
 
 /** The user environment variable holding a token from `claude setup-token`. */
@@ -111,12 +156,16 @@ function replayEnvironment(replay: ReplayOptions): Record<string, string> {
 }
 
 const DEV_HOST_SCRIPT = path.join(REPO_ROOT, "scripts", "dev-host.mjs");
-const SERVER_URL_FILE = path.join(
-  DEMO_APP_DIR,
-  ".ctrlyoke",
-  "dev",
-  "server-url.txt"
-);
+
+/** The renderer debugging port a workbench stage's host opens (lib/workbench.ts). */
+export const WORKBENCH_RENDERER_PORT = 9333;
+/** Read by scripts/dev-host.mjs, which passes it on as --remote-debugging-port. */
+const RENDERER_PORT_ENV = "CTRLYOKE_DEV_HOST_RENDERER_PORT";
+
+/** Where the dev build mirrors the hosted server URL for `workspace`. */
+function serverUrlFile(workspace: string): string {
+  return path.join(workspace, ".ctrlyoke", "dev", "server-url.txt");
+}
 const VSCODE_USER_SETTINGS_FILE = path.join(
   VSCODE_USER_DATA_DIR,
   "User",
@@ -132,6 +181,9 @@ const VSCODE_USER_SETTINGS = {
   "chat.disableAIFeatures": true,
   "extensions.ignoreRecommendations": true,
   "security.workspace.trust.enabled": false,
+  // The DOM renderer keeps the integrated terminal's text in the page, so a
+  // workbench capture can wait for it, and draws it right at an emulated 2×.
+  "terminal.integrated.gpuAcceleration": "off",
   "telemetry.telemetryLevel": "off",
   "update.mode": "none",
   "window.restoreWindows": "none",
@@ -139,11 +191,15 @@ const VSCODE_USER_SETTINGS = {
   "workbench.tips.enabled": false,
 };
 
+/** The running host's `HostOptions.vscodeSettings`, kept through theme switches. */
+let stageVsCodeSettings: Record<string, unknown> = {};
+
 /** VS Code applies an edited user settings file live, theme included. */
 function writeVsCodeUserSettings(theme: ThemeName): void {
   mkdirSync(path.dirname(VSCODE_USER_SETTINGS_FILE), { recursive: true });
   const settings = {
     ...VSCODE_USER_SETTINGS,
+    ...stageVsCodeSettings,
     "workbench.colorTheme": THEMES[theme].id,
   };
   writeFileSync(
@@ -198,26 +254,37 @@ function linkMacKeychains(): void {
  * shows the current source.
  */
 export async function startHost(options: HostOptions = {}): Promise<string> {
+  stageVsCodeSettings = options.vscodeSettings ?? {};
   resetHostState();
+  const userSettingsFile = path.join(HOME_DIR, ".ctrlyoke", "settings.json");
+  if (options.uninitialized) {
+    mergeSettingsFile(userSettingsFile, SERVER_USER_SETTINGS);
+  }
   if (options.userSettings) {
-    mergeSettingsFile(
-      path.join(HOME_DIR, ".ctrlyoke", "settings.json"),
-      options.userSettings
-    );
+    mergeSettingsFile(userSettingsFile, options.userSettings);
   }
   if (options.history) seedHistory(options.history);
   if (options.usage) seedUsage();
+  const workspace = options.uninitialized ? EMPTY_WORKSPACE_DIR : DEMO_APP_DIR;
   const args = [DEV_HOST_SCRIPT, "start", "media"];
   if (options.noHarnesses) args.push("--no-harnesses");
+  if (options.uninitialized) {
+    prepareEmptyWorkspace();
+    args.push(`--workspace=${workspace}`);
+  }
   run(process.execPath, args, REPO_ROOT, {
     ...options.env,
     ...(options.claude ? signInClaude() : {}),
     ...(options.replay ? replayEnvironment(options.replay) : {}),
+    ...(options.workbench
+      ? { [RENDERER_PORT_ENV]: String(WORKBENCH_RENDERER_PORT) }
+      : {}),
   });
-  if (!existsSync(SERVER_URL_FILE)) {
-    throw new Error(`dev host started but ${SERVER_URL_FILE} is missing`);
+  const urlFile = serverUrlFile(workspace);
+  if (!existsSync(urlFile)) {
+    throw new Error(`dev host started but ${urlFile} is missing`);
   }
-  const url = readFileSync(SERVER_URL_FILE, "utf8").trim();
+  const url = readFileSync(urlFile, "utf8").trim();
   await waitForTheme(url, DEFAULT_THEME);
   return url;
 }
