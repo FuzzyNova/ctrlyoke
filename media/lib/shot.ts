@@ -17,8 +17,14 @@ export interface Still {
    * against the captured PNG, so a layout change can't silently resize it.
    */
   file: string;
-  /** CSS viewport; the PNG is captured at 2× this. */
+  /** CSS viewport; the PNG is captured at `scale` times this. */
   viewport: { width: number; height: number };
+  /**
+   * Device scale factor, 2 when omitted. A still showing the WebGL terminal
+   * needs 1: at any other scale headless Chromium draws its canvas too large
+   * and stops repainting it.
+   */
+  scale?: 1 | 2;
   /** VS Code color theme the dashboard mirrors; the host's default (Dark 2026) when omitted. */
   theme?: ThemeName;
   /**

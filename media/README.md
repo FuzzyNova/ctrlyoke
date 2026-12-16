@@ -28,6 +28,7 @@ npm run media -- license                # Settings → License, ready to activat
 npm run media -- file-changes           # an edit with Undo, the Workflow changes dialog (#11)
 npm run media -- onboarding             # the missing-harness panel and the Initialize prompt
 npm run media -- cli-run                # a `ctrlyoke run` mirrored read-only in the dashboard
+npm run media -- terminal               # a live interactive step's TUI and a shell, at 1×
 npm run media -- snapshot-history       # refresh fixtures/history/ from your demo-app history
 npm run media -- snapshot-usage         # refresh fixtures/usage/ from your quota readings
 npm run media -- phone take-control rec1.MOV --sheet  # contact sheet to pick times from
@@ -36,7 +37,8 @@ npm run media -- phone take-control rec1.MOV --desktop desktop.mp4  # framed sti
 
 Each capture compiles the extension, so it shows the current source. Stop any running dev host
 first (`npm run dev:host:stop`): only one can run at a time. Your display scaling doesn't matter,
-because stills render headless at 2×. `quantize` shots (media that ships in the VSIX) need
+because stills render headless at 2×. A still that shows the WebGL terminal sets `scale: 1`: at
+any other scale headless Chromium draws its canvas too large and stops repainting it. `quantize` shots (media that ships in the VSIX) need
 `ffmpeg` on `PATH`.
 
 ## How a capture runs

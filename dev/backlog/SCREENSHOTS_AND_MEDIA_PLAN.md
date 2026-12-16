@@ -125,7 +125,7 @@ command away from fresh docs. The phone set (`ios-pwa-setup-*`, `android-pwa-set
 `ctrlyoke-take-control-1080p.mp4`) stays manual. Groups, in working order; each becomes one shot
 (or extends one) and is retaken at 2× unless the name must stay.
 
-**Handoff (2026-12-16): groups 1-7 are done and committed; start at group 8.** For each
+**Handoff (2026-12-16): groups 1-10 and 14 are done and committed; start at group 11.** For each
 group:
 
 1. Read the old asset in `images/screenshots/` and the doc line that shows it, including the
@@ -209,11 +209,16 @@ Groups, in working order:
    the capture home's `USERPROFILE`/`HOME` in demo-app, and the shot picks the run from the
    Workflows menu's Running list. Now `cli-run-read-only-banner-3200x1500.png` (2×), replacing the
    1600×750 still in `docs/guide/history.md` and `docs/troubleshooting/common-errors.md`.
-10. **`terminal-ai-and-shell-tabs`**: Claude Code's own TUI in the Terminal tab. Replay has no PTY,
-    so this needs a live step; the WebGL terminal needs `deviceScaleFactor: 1`. The host option
-    `claude: true` (`media/lib/devHost.ts`) signs Claude Code in from a `claude setup-token`
-    token in `CTRLYOKE_MEDIA_CLAUDE_TOKEN`, without touching the real `~/.claude`; OpenCode's
-    free model may do instead, as it did for `run-menu-steer`.
+10. **`terminal-ai-and-shell-tabs`**. Done 2026-12-16, as the `terminal` shot
+    (`media/shots/terminal.capture.ts`): a live interactive run of the shot's own
+    `docs-terminal` fixture on OpenCode's free model (no `CTRLYOKE_MEDIA_CLAUDE_TOKEN` was set,
+    so not Claude Code), a pwsh shell opened with **New Terminal**, and the step's terminal
+    shown again, steps and properties collapsed. The WebGL terminal needs
+    `deviceScaleFactor: 1`, so the still sets the new `Still.scale: 1` and uses
+    `terminal.fontSize` 16 to stay legible: `terminal-ai-and-shell-tabs-1112x614.png` (the
+    output panel of a 1180×840 viewport) replaces the 1118×774 Claude Code still, and the alt
+    text in `docs/guide/terminal.md` now names OpenCode. `claude: true` remains for a Claude
+    Code retake.
 11. **`harness-deck`**: the six `rate-limiter-*-1200x800.png` from the `rate-limiter-*` replays.
 12. **`server-setup`**: the five `desktop-server-setup-*` stills and the 1300×1000 video.
 13. **VS Code itself**: `walkthrough-{open-panel,create-workflow,get-help,install-cli}` in four
@@ -237,6 +242,12 @@ if nothing does, delete it instead.
 and `workspace-viewer-source-control-1600x1000.png` keep their names and sizes when retaken.
 
 **What broke, and what fixed it (2026-12-15):**
+
+- (2026-12-16) `terminal`: every still rendered at 2×, which the WebGL terminal can't. `Still.scale`
+  (default 2) lets a terminal still render at 1×. OpenCode's TUI hides nothing personal at this
+  width: its header shows the temp prompt file's name and its footer `c:\dev\ctrlyoke\media\.work\demo-app`.
+  A terminal rail entry's `title` is its full label ("1. Describe the project") whether the rail is
+  wide or narrow, so select it with `getByTitle`.
 
 - (2026-12-16) `cli-run`: the dashboard doesn't follow a `ctrlyoke run` by itself. Open the workflow,
   start the CLI, wait a few seconds, and pick the run from the Workflows menu's Running list (the
@@ -1003,16 +1014,16 @@ line, where it renders as a button. Descriptions support `code`, **bold** and li
 | New: Mobile section                                                | #3, #7                                                        |
 | Pro callout (`Code from anywhere`)                                 | #3, #7 (non-Pro-UI parts only — see Non-goals)                |
 
-| Docs page (existing or new)                                       | Asset(s) |
-| ----------------------------------------------------------------- | -------- |
-| `docs/workflows/context-files.md`                                 | #9       |
+| Docs page (existing or new)                                       | Asset(s)                |
+| ----------------------------------------------------------------- | ----------------------- |
+| `docs/workflows/context-files.md`                                 | #9                      |
 | `docs/workflows/templates.md`                                     | #8 (dropped 2026-12-16) |
-| `docs/workflows/index.md` / `your-first-workflow.md`              | #6, #11  |
-| `docs/reference/settings.md`                                      | #4, #5   |
-| `docs/pro/index.md`                                               | #3, #7   |
-| `docs/pro/mobile-setup.md` (new — Android + iOS PWA install)      | #7, #10  |
-| `docs/guide/concepts.md` or new editor page                       | #10      |
-| New/expanded workflow-properties + permissions + MCP + hooks docs | #12      |
+| `docs/workflows/index.md` / `your-first-workflow.md`              | #6, #11                 |
+| `docs/reference/settings.md`                                      | #4, #5                  |
+| `docs/pro/index.md`                                               | #3, #7                  |
+| `docs/pro/mobile-setup.md` (new — Android + iOS PWA install)      | #7, #10                 |
+| `docs/guide/concepts.md` or new editor page                       | #10                     |
+| New/expanded workflow-properties + permissions + MCP + hooks docs | #12                     |
 
 | VS Code surface                                  | Asset(s)                                |
 | ------------------------------------------------ | --------------------------------------- |

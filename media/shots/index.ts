@@ -11,6 +11,7 @@ import { promptEditorDocs } from "./prompt-editor-docs.capture.ts";
 import { promptEditor } from "./prompt-editor.capture.ts";
 import { propertiesTabs } from "./properties-tabs.capture.ts";
 import { settingsDocs } from "./settings-docs.capture.ts";
+import { terminal } from "./terminal.capture.ts";
 import { visualOrYaml } from "./visual-or-yaml.capture.ts";
 import { walkthroughVerifyHarness } from "./walkthrough.capture.ts";
 import { workflowDocs } from "./workflow-docs.capture.ts";
@@ -29,5 +30,6 @@ export const SHOTS: Shot[] = [
   workflowDocs,
   onboarding,
   cliRun,
+  terminal,
 ];
 export const VIDEOS: VideoShot[] = [hero, promptEditor, visualOrYaml];

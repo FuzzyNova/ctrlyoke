@@ -58,7 +58,7 @@ async function captureStill(
 ): Promise<void> {
   const context = await browser.newContext({
     viewport: still.viewport,
-    deviceScaleFactor: DEVICE_SCALE_FACTOR,
+    deviceScaleFactor: still.scale ?? DEVICE_SCALE_FACTOR,
     colorScheme: THEMES[still.theme ?? DEFAULT_THEME].colorScheme,
   });
   try {
