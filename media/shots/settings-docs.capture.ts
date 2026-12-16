@@ -21,6 +21,8 @@ import { blur } from "./history.capture.ts";
 const WIDE = { width: 900, height: 700 };
 /** Tall enough that a long page fits without scrolling. */
 const TALL = { width: 900, height: 1600 };
+/** Stats & Usage is about 2,550 px; anything shorter scrolls the document. */
+const STATS = { width: 900, height: 2800 };
 const DUMMY_SECRET = "demo-value-not-real";
 /** demo-app's script-only managed-worktree workflow; it keeps its worktree. */
 const WORKTREE_WORKFLOW = "docs-worktree.ctrlyoke.yaml";
@@ -207,6 +209,80 @@ async function worktreesTab(page: Page): Promise<Locator> {
   return content;
 }
 
+/** The content column from the top of `first` to the bottom of `last`. */
+async function columnBetween(
+  column: Locator,
+  first: Locator,
+  last: Locator
+): Promise<Clip> {
+  await resetPageScroll(column.page());
+  await waitForStableBox(column);
+  const { x, width } = await boxOf(column);
+  const top = await boxOf(first);
+  const bottom = await boxOf(last);
+  const y = Math.round(top.y - MARGIN * 2);
+  return {
+    x,
+    y,
+    width,
+    height: Math.round(bottom.y + bottom.height + MARGIN * 2) - y,
+  };
+}
+
+async function statsUsageCollection(page: Page): Promise<Clip> {
+  const content = await openSettings(page, "Stats & Usage");
+  return columnBetween(
+    content,
+    content.getByText("Usage collection", { exact: true }),
+    content.getByText(/^Choose whether usage percentages/)
+  );
+}
+
+/** Workspace statistics down to the last Harness share row. */
+async function statsUsageWorkspace(page: Page): Promise<Clip> {
+  const content = await openSettings(page, "Stats & Usage");
+  const shareRows = content.getByText(/^\d+ steps? · /);
+  await shareRows.first().waitFor();
+  return columnBetween(
+    content,
+    content.getByText("Workspace statistics", { exact: true }),
+    shareRows.last()
+  );
+}
+
+/** The last element in `matches` that starts above `y`. */
+async function lastAbove(matches: Locator, y: number): Promise<Locator> {
+  let found: Locator | undefined;
+  for (const match of await matches.all()) {
+    const box = await match.boundingBox();
+    if (box && box.y < y) found = match;
+  }
+  if (!found) throw new Error("nothing matched above the card");
+  return found;
+}
+
+/**
+ * The Copilot CLI and Claude Code sections, the two with quota readings: each
+ * is a harness heading over a bordered usage card.
+ */
+async function statsUsageHarnessCards(page: Page): Promise<Clip> {
+  const content = await openSettings(page, "Stats & Usage");
+  const live = content.getByText(/^Quota source: live from provider/);
+  await live.nth(1).waitFor();
+  // Workspace statistics load later, above the cards, and push them down.
+  await content
+    .getByText(/^\d+ steps? · /)
+    .first()
+    .waitFor();
+  await waitForStableBox(card(live.nth(1)));
+  const firstCard = await boxOf(card(live.nth(0)));
+  const heading = await lastAbove(
+    content.getByText("Copilot CLI", { exact: true }),
+    firstCard.y
+  );
+  return columnBetween(content, heading, card(live.nth(1)));
+}
+
 function still(
   file: string,
   viewport: Still["viewport"],
@@ -221,9 +297,28 @@ export const settingsDocs: Shot = {
     "Settings pages in the docs: scopes, Notifications, Status Line, Secrets, Worktrees",
   stages: [
     {
+      // The recorded quota readings and demo-app's history and token totals.
+      host: { history: { exclude: /^docs-/ }, usage: true },
+      stills: [
+        still(
+          "stats-usage-workspace-1344x1456.png",
+          STATS,
+          statsUsageWorkspace
+        ),
+        still(
+          "stats-usage-harness-cards-1344x988.png",
+          STATS,
+          statsUsageHarnessCards
+        ),
+      ],
+    },
+    {
       workspaceSettings: { ui: { stepColorMode: "harness" } },
       host: {
         userSettings: {
+          // The capture home turns quota refresh off; the collection still
+          // shows the default.
+          usageTracking: { providerRefreshEnabled: null },
           notifications: {
             browser: { mode: "push" },
             events: {
@@ -250,6 +345,12 @@ export const settingsDocs: Shot = {
         still("notifications-tab-1344x3050.png", TALL, notificationsTab),
         still("status-line-tab-1344x1978.png", TALL, statusLineTab),
         still("secrets-tab-1296x588.png", WIDE, secretsTab),
+        // Here, where quota refresh is on as it is by default.
+        still(
+          "stats-usage-collection-1344x1036.png",
+          STATS,
+          statsUsageCollection
+        ),
         // Last: the run's worktree stays.
         still("worktrees-tab-1344x1408.png", TALL, worktreesTab),
       ],

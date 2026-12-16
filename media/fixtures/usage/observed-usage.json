@@ -1,0 +1,473 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": 1792002672142,
+  "runs": {
+    "new-feature-brainstorm-2026-10-01T18-52-42-179/run-2026-10-01T19-05-38-182Z": {
+      "workflowKey": "new-feature-brainstorm-2026-10-01T18-52-42-179",
+      "runRef": "run-2026-10-01T19-05-38-182Z",
+      "updatedAt": 1790883073254,
+      "byLocalDay": {
+        "2026-10-01": {
+          "claude-cli": {
+            "input": 36,
+            "cachedInput": 1259527,
+            "cacheCreated": 56577,
+            "output": 17998,
+            "total": 18034,
+            "costUsd": 0.8948944,
+            "costSources": [
+              "price-table"
+            ]
+          }
+        }
+      }
+    },
+    "health-endpoint-2026-10-01T20-20-45-288/run-2026-10-01T21-35-28-768Z": {
+      "workflowKey": "health-endpoint-2026-10-01T20-20-45-288",
+      "runRef": "run-2026-10-01T21-35-28-768Z",
+      "updatedAt": 1791230458670,
+      "byLocalDay": {
+        "2026-10-01": {
+          "claude-cli": {
+            "input": 6,
+            "cachedInput": 128640,
+            "cacheCreated": 21163,
+            "output": 1777,
+            "total": 1783,
+            "costUsd": 0.09641750000000002,
+            "costSources": [
+              "price-table"
+            ]
+          }
+        },
+        "2026-10-05": {
+          "claude-cli": {
+            "input": 4,
+            "cachedInput": 82894,
+            "cacheCreated": 23609,
+            "output": 282,
+            "total": 286,
+            "costUsd": 0.07842930000000001,
+            "costSources": [
+              "price-table"
+            ]
+          }
+        }
+      }
+    },
+    "just-say-hi-2026-10-10T19-41-00-782/run-2026-10-10T20-24-07-672Z": {
+      "workflowKey": "just-say-hi-2026-10-10T19-41-00-782",
+      "runRef": "run-2026-10-10T20-24-07-672Z",
+      "updatedAt": 1791663863631,
+      "byLocalDay": {
+        "2026-10-10": {
+          "copilot-cli": {
+            "input": 3,
+            "cacheCreated": 16939,
+            "output": 6,
+            "total": 9,
+            "costUsd": 0.0042425499999999994,
+            "costSources": [
+              "price-table"
+            ]
+          }
+        }
+      }
+    },
+    "docs-tour-2026-10-11T14-40-15-748/run-2026-10-11T14-40-25-167Z": {
+      "workflowKey": "docs-tour-2026-10-11T14-40-15-748",
+      "runRef": "run-2026-10-11T14-40-25-167Z",
+      "updatedAt": 1791729743930,
+      "byLocalDay": {
+        "2026-10-11": {
+          "opencode-cli": {
+            "input": 45262,
+            "cachedInput": 144531,
+            "output": 2205,
+            "reasoningOutput": 3092,
+            "total": 50559,
+            "costSources": [
+              "harness-reported"
+            ]
+          }
+        }
+      }
+    },
+    "docs-steer-2026-10-11T14-44-23-402/run-2026-10-11T14-44-25-254Z": {
+      "workflowKey": "docs-steer-2026-10-11T14-44-23-402",
+      "runRef": "run-2026-10-11T14-44-25-254Z",
+      "updatedAt": 1791729893242,
+      "byLocalDay": {
+        "2026-10-11": {
+          "opencode-cli": {
+            "input": 13279,
+            "cachedInput": 49792,
+            "output": 832,
+            "reasoningOutput": 157,
+            "total": 14268,
+            "costSources": [
+              "harness-reported"
+            ]
+          }
+        }
+      }
+    },
+    "docs-script-2026-10-11T14-49-02-739/run-2026-10-11T14-49-04-603Z": {
+      "workflowKey": "docs-script-2026-10-11T14-49-02-739",
+      "runRef": "run-2026-10-11T14-49-04-603Z",
+      "updatedAt": 1791730170113,
+      "byLocalDay": {
+        "2026-10-11": {
+          "opencode-cli": {
+            "input": 1559,
+            "cachedInput": 38400,
+            "output": 112,
+            "reasoningOutput": 164,
+            "total": 1835,
+            "costSources": [
+              "harness-reported"
+            ]
+          }
+        }
+      }
+    },
+    "new-workflow-2026-10-11T22-38-33-881/run-2026-10-11T22-39-21-208Z": {
+      "workflowKey": "new-workflow-2026-10-11T22-38-33-881",
+      "runRef": "run-2026-10-11T22-39-21-208Z",
+      "updatedAt": 1791758370649,
+      "byLocalDay": {
+        "2026-10-11": {
+          "claude-cli": {
+            "input": 4,
+            "cachedInput": 53699,
+            "cacheCreated": 17921,
+            "output": 664,
+            "total": 668,
+            "costPartial": true
+          }
+        }
+      }
+    },
+    "new-workflow-2026-10-11T22-38-33-881/run-2026-10-11T22-40-57-071Z": {
+      "workflowKey": "new-workflow-2026-10-11T22-38-33-881",
+      "runRef": "run-2026-10-11T22-40-57-071Z",
+      "updatedAt": 1791758468731,
+      "byLocalDay": {
+        "2026-10-11": {
+          "claude-cli": {
+            "input": 4,
+            "cachedInput": 56340,
+            "cacheCreated": 15304,
+            "output": 760,
+            "total": 764,
+            "costPartial": true
+          }
+        }
+      }
+    },
+    "new-workflow-2026-10-11T22-38-33-881/run-2026-10-12T18-55-51-158Z": {
+      "workflowKey": "new-workflow-2026-10-11T22-38-33-881",
+      "runRef": "run-2026-10-12T18-55-51-158Z",
+      "updatedAt": 1791831360152,
+      "byLocalDay": {
+        "2026-10-12": {
+          "claude-cli": {
+            "input": 4,
+            "cachedInput": 53698,
+            "cacheCreated": 17928,
+            "output": 499,
+            "total": 503,
+            "costPartial": true
+          }
+        }
+      }
+    },
+    "docs-quota-warmup-2026-10-14T18-23-08-724/run-2026-10-14T18-23-11-155Z": {
+      "workflowKey": "docs-quota-warmup-2026-10-14T18-23-08-724",
+      "runRef": "run-2026-10-14T18-23-11-155Z",
+      "updatedAt": 1792002197996,
+      "byLocalDay": {
+        "2026-10-14": {
+          "claude-cli": {
+            "input": 2,
+            "cachedInput": 30963,
+            "cacheCreated": 14548,
+            "output": 80,
+            "total": 82,
+            "costUsd": 0.00216833,
+            "costSources": [
+              "price-table"
+            ]
+          }
+        }
+      }
+    },
+    "docs-append-2026-10-14T18-28-59-665/run-2026-10-14T18-29-02-081Z": {
+      "workflowKey": "docs-append-2026-10-14T18-28-59-665",
+      "runRef": "run-2026-10-14T18-29-02-081Z",
+      "updatedAt": 1792002579374,
+      "byLocalDay": {
+        "2026-10-14": {
+          "claude-cli": {
+            "input": 18,
+            "cachedInput": 248161,
+            "cacheCreated": 50276,
+            "output": 1223,
+            "total": 1241,
+            "costUsd": 0.013150110000000001,
+            "costSources": [
+              "harness-reported"
+            ]
+          }
+        }
+      }
+    },
+    "docs-dynamic-2026-10-14T18-30-35-727/run-2026-10-14T18-30-38-159Z": {
+      "workflowKey": "docs-dynamic-2026-10-14T18-30-35-727",
+      "runRef": "run-2026-10-14T18-30-38-159Z",
+      "updatedAt": 1792002672142,
+      "byLocalDay": {
+        "2026-10-14": {
+          "claude-cli": {
+            "input": 20,
+            "cachedInput": 286179,
+            "cacheCreated": 46208,
+            "output": 1438,
+            "total": 1458,
+            "costUsd": 0.01282439,
+            "costSources": [
+              "harness-reported"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "buckets": {
+    "daily": {
+      "2026-10-01": {
+        "claude-cli": {
+          "input": 42,
+          "output": 19775,
+          "total": 19817,
+          "cachedInput": 1388167,
+          "cacheCreated": 77740,
+          "costUsd": 0.9913119,
+          "costSources": [
+            "price-table"
+          ],
+          "costPartial": false,
+          "partial": false,
+          "since": 1790830800000
+        }
+      },
+      "2026-10-05": {
+        "claude-cli": {
+          "input": 4,
+          "output": 282,
+          "total": 286,
+          "cachedInput": 82894,
+          "cacheCreated": 23609,
+          "costUsd": 0.07842930000000001,
+          "costSources": [
+            "price-table"
+          ],
+          "costPartial": false,
+          "partial": false,
+          "since": 1791176400000
+        }
+      },
+      "2026-10-10": {
+        "copilot-cli": {
+          "input": 3,
+          "output": 6,
+          "total": 9,
+          "cacheCreated": 16939,
+          "costUsd": 0.0042425499999999994,
+          "costSources": [
+            "price-table"
+          ],
+          "costPartial": false,
+          "partial": false,
+          "since": 1791608400000
+        }
+      },
+      "2026-10-11": {
+        "opencode-cli": {
+          "input": 60100,
+          "output": 3149,
+          "total": 66662,
+          "cachedInput": 232723,
+          "reasoningOutput": 3413,
+          "costSources": [
+            "harness-reported"
+          ],
+          "costPartial": false,
+          "partial": false,
+          "since": 1791694800000
+        },
+        "claude-cli": {
+          "input": 8,
+          "output": 1424,
+          "total": 1432,
+          "cachedInput": 110039,
+          "cacheCreated": 33225,
+          "costPartial": true,
+          "partial": false,
+          "since": 1791694800000
+        }
+      },
+      "2026-10-12": {
+        "claude-cli": {
+          "input": 4,
+          "output": 499,
+          "total": 503,
+          "cachedInput": 53698,
+          "cacheCreated": 17928,
+          "costPartial": true,
+          "partial": false,
+          "since": 1791781200000
+        }
+      },
+      "2026-10-14": {
+        "claude-cli": {
+          "input": 40,
+          "output": 2741,
+          "total": 2781,
+          "cachedInput": 565303,
+          "cacheCreated": 111032,
+          "costUsd": 0.02814283,
+          "costSources": [
+            "harness-reported",
+            "price-table"
+          ],
+          "costPartial": false,
+          "partial": false,
+          "since": 1791954000000
+        }
+      }
+    },
+    "weekly": {
+      "2026-09-28": {
+        "claude-cli": {
+          "input": 42,
+          "output": 19775,
+          "total": 19817,
+          "cachedInput": 1388167,
+          "cacheCreated": 77740,
+          "costUsd": 0.9913119,
+          "costSources": [
+            "price-table"
+          ],
+          "costPartial": false,
+          "partial": false,
+          "since": 1790571600000
+        }
+      },
+      "2026-10-05": {
+        "claude-cli": {
+          "input": 12,
+          "output": 1706,
+          "total": 1718,
+          "cachedInput": 192933,
+          "cacheCreated": 56834,
+          "costUsd": 0.07842930000000001,
+          "costSources": [
+            "price-table"
+          ],
+          "costPartial": true,
+          "partial": false,
+          "since": 1791176400000
+        },
+        "copilot-cli": {
+          "input": 3,
+          "output": 6,
+          "total": 9,
+          "cacheCreated": 16939,
+          "costUsd": 0.0042425499999999994,
+          "costSources": [
+            "price-table"
+          ],
+          "costPartial": false,
+          "partial": false,
+          "since": 1791176400000
+        },
+        "opencode-cli": {
+          "input": 60100,
+          "output": 3149,
+          "total": 66662,
+          "cachedInput": 232723,
+          "reasoningOutput": 3413,
+          "costSources": [
+            "harness-reported"
+          ],
+          "costPartial": false,
+          "partial": false,
+          "since": 1791176400000
+        }
+      },
+      "2026-10-12": {
+        "claude-cli": {
+          "input": 44,
+          "output": 3240,
+          "total": 3284,
+          "cachedInput": 619001,
+          "cacheCreated": 128960,
+          "costUsd": 0.02814283,
+          "costSources": [
+            "harness-reported",
+            "price-table"
+          ],
+          "costPartial": true,
+          "partial": false,
+          "since": 1791781200000
+        }
+      }
+    },
+    "monthly": {
+      "2026-10-01": {
+        "claude-cli": {
+          "input": 98,
+          "output": 24721,
+          "total": 24819,
+          "cachedInput": 2200101,
+          "cacheCreated": 263534,
+          "costUsd": 1.09788403,
+          "costSources": [
+            "harness-reported",
+            "price-table"
+          ],
+          "costPartial": true,
+          "partial": false,
+          "since": 1790830800000
+        },
+        "copilot-cli": {
+          "input": 3,
+          "output": 6,
+          "total": 9,
+          "cacheCreated": 16939,
+          "costUsd": 0.0042425499999999994,
+          "costSources": [
+            "price-table"
+          ],
+          "costPartial": false,
+          "partial": false,
+          "since": 1790830800000
+        },
+        "opencode-cli": {
+          "input": 60100,
+          "output": 3149,
+          "total": 66662,
+          "cachedInput": 232723,
+          "reasoningOutput": 3413,
+          "costSources": [
+            "harness-reported"
+          ],
+          "costPartial": false,
+          "partial": false,
+          "since": 1790830800000
+        }
+      }
+    }
+  }
+}

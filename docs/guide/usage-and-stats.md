@@ -37,7 +37,7 @@ Open **Settings → Stats & Usage**.
 
 ### Usage collection
 
-![The Usage collection section: Track harness usage, Refresh quota from provider and Save usage history are all checked, Usage warning threshold is 80, and Quota percent direction is set to Used](/screenshots/stats-usage-collection-850x603.png)
+![The Usage collection section: Track harness usage, Refresh quota from provider and Save usage history are all checked, Usage warning threshold is 80, and Quota percent direction is set to Used](/screenshots/stats-usage-collection-1344x1036.png)
 
 | Setting                         | What it does                                                                                                                                                                                           |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -49,7 +49,7 @@ Open **Settings → Stats & Usage**.
 
 ### Workspace statistics
 
-![Workspace statistics for one workspace: tiles for 17 workflows (27 runs), 48 AI steps, 2.3M total tokens, an estimated cost of at least $7.10, 1h 23m executing and 27 run outcomes, then a Harness share bar ranked by AI steps with Claude Code at 31.3%, OpenCode 22.9%, Copilot CLI 12.5%, Antigravity CLI 12.5%, Codex 10.4% and Qwen Code 10.4%](/screenshots/stats-usage-workspace-850x785.png)
+![Workspace statistics for one workspace: tiles for 12 workflows (21 runs), 36 AI steps, 2.2M total tokens, an estimated cost of at least $6.37, 1h 15m executing and 21 run outcomes (19 completed and 2 stopped), then a Harness share bar ranked by AI steps with Claude Code at 33.3%, Copilot CLI 16.7%, Codex 13.9%, Qwen Code 13.9%, OpenCode 11.1% and Antigravity CLI 11.1%](/screenshots/stats-usage-workspace-1344x1456.png)
 
 These totals cover the current workspace's run history:
 
@@ -65,7 +65,7 @@ Markdown** or **Download JSON**.
 
 ### Usage per harness
 
-![Usage cards for Copilot CLI and Claude Code. Copilot's quota source is "live from provider · updated just now", with daily, weekly and monthly tokens, an AI credits bar at 3 of 1500, and Chat and Completions unlimited. Claude Code's is "live from provider · updated 15 minutes ago", with daily, weekly and monthly tokens and bars for a 5h window at 6% and a week window at 1%](/screenshots/stats-usage-harness-cards-850x659.png)
+![Usage cards for Copilot CLI and Claude Code. Copilot's quota source is "live from provider · updated 1 minute ago", with daily, weekly and monthly tokens, a note that Copilot bills in AI credits or premium requests, and an AI credits bar at 6594 of 7000. Claude Code's is "live from provider · updated 16 minutes ago", with daily, weekly and monthly tokens and bars for a 5h window at 9% and a week window at 13%, each with its reset time](/screenshots/stats-usage-harness-cards-1344x988.png)
 
 Each harness has a card with the tokens ctrlyoke observed today, this week and
 this month, and a bar for each quota window it reports, with its reset time.

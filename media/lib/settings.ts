@@ -1,6 +1,10 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
-/** A ctrlyoke settings.json fragment, merged over what the file already holds. */
+/**
+ * A ctrlyoke settings.json fragment, merged over what the file already holds.
+ * `null` removes a key, so a setting the capture home fixes goes back to its
+ * default.
+ */
 export type SettingsPatch = Record<string, unknown>;
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -14,6 +18,10 @@ function merge(
   const result = { ...base };
   for (const [key, value] of Object.entries(patch)) {
     const current = result[key];
+    if (value === null) {
+      delete result[key];
+      continue;
+    }
     result[key] =
       isObject(current) && isObject(value) ? merge(current, value) : value;
   }

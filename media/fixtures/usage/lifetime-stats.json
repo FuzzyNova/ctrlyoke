@@ -1,0 +1,1004 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": 1792002672142,
+  "totals": {
+    "input": 3782355,
+    "output": 271603,
+    "total": 2327916,
+    "attemptCount": 58,
+    "reportedAttemptCount": 58,
+    "cachedInput": 16384847,
+    "cacheCreated": 1137292,
+    "costUsd": 7.130507099999999,
+    "costSources": [
+      "harness-reported",
+      "price-table"
+    ],
+    "costPartial": true,
+    "reasoningOutput": 18815
+  },
+  "byHarness": {
+    "claude-cli": {
+      "input": 1754,
+      "output": 182642,
+      "total": 184396,
+      "attemptCount": 25,
+      "reportedAttemptCount": 25,
+      "cachedInput": 12403837,
+      "cacheCreated": 938007,
+      "costUsd": 5.178503429999999,
+      "costSources": [
+        "harness-reported",
+        "price-table"
+      ],
+      "costPartial": true
+    },
+    "antigravity-cli": {
+      "input": 25298,
+      "output": 3522,
+      "total": 28820,
+      "attemptCount": 6,
+      "reportedAttemptCount": 6,
+      "cachedInput": 154298,
+      "costPartial": true
+    },
+    "copilot-cli": {
+      "input": 1660104,
+      "output": 34882,
+      "total": 1694986,
+      "attemptCount": 6,
+      "reportedAttemptCount": 6,
+      "cachedInput": 1477590,
+      "cacheCreated": 199285,
+      "costUsd": 0.44413495,
+      "costSources": [
+        "price-table"
+      ]
+    },
+    "codex-cli": {
+      "input": 1050396,
+      "output": 35093,
+      "total": 160945,
+      "attemptCount": 5,
+      "reportedAttemptCount": 5,
+      "cachedInput": 924544,
+      "reasoningOutput": 15402,
+      "costUsd": 1.1309347200000002,
+      "costSources": [
+        "price-table"
+      ],
+      "costPartial": true
+    },
+    "opencode-cli": {
+      "input": 136968,
+      "output": 9714,
+      "total": 150095,
+      "attemptCount": 11,
+      "reportedAttemptCount": 11,
+      "cachedInput": 619667,
+      "reasoningOutput": 3413,
+      "costSources": [
+        "harness-reported"
+      ]
+    },
+    "qwen-cli": {
+      "input": 907835,
+      "output": 5750,
+      "total": 108674,
+      "attemptCount": 5,
+      "reportedAttemptCount": 5,
+      "cachedInput": 804911,
+      "costUsd": 0.37693400000000005,
+      "costSources": [
+        "price-table"
+      ]
+    }
+  },
+  "outcomes": {
+    "completed": 30,
+    "stopped": 8,
+    "error": 0
+  },
+  "runCount": 38,
+  "totalActiveExecutionMs": 5163274,
+  "wallClockDurationRunCount": 0,
+  "skippedRunCount": 0,
+  "lineages": {
+    "marketing-script-2026-08-29T04-44-53-373": {
+      "subtotal": {
+        "input": 9413,
+        "output": 38460,
+        "total": 47873,
+        "attemptCount": 5,
+        "reportedAttemptCount": 5,
+        "cachedInput": 2870950,
+        "cacheCreated": 209614,
+        "costUsd": 0.7296251,
+        "costSources": [
+          "price-table"
+        ],
+        "costPartial": true
+      },
+      "byHarness": {
+        "claude-cli": {
+          "input": 528,
+          "output": 36808,
+          "total": 37336,
+          "attemptCount": 3,
+          "reportedAttemptCount": 3,
+          "cachedInput": 2830396,
+          "cacheCreated": 209614,
+          "costUsd": 0.7296251,
+          "costSources": [
+            "price-table"
+          ]
+        },
+        "antigravity-cli": {
+          "input": 8885,
+          "output": 1652,
+          "total": 10537,
+          "attemptCount": 2,
+          "reportedAttemptCount": 2,
+          "cachedInput": 40554,
+          "costPartial": true
+        }
+      },
+      "runCount": 2,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 1,
+        "error": 0
+      },
+      "activeExecutionMs": 344765,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-08-29T05-02-29-300Z",
+      "countedThrough": "run-2026-08-29T13-42-22-176Z",
+      "dirMtimeMs": 1788011117050.6821
+    },
+    "rate-limiter-middleware-agy-2026-09-01T03-40-52-321": {
+      "subtotal": {
+        "input": 10786,
+        "output": 945,
+        "total": 11731,
+        "attemptCount": 3,
+        "reportedAttemptCount": 3,
+        "cachedInput": 56684,
+        "costPartial": true
+      },
+      "byHarness": {
+        "antigravity-cli": {
+          "input": 10786,
+          "output": 945,
+          "total": 11731,
+          "attemptCount": 3,
+          "reportedAttemptCount": 3,
+          "cachedInput": 56684,
+          "costPartial": true
+        }
+      },
+      "runCount": 1,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 72921,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-09-01T03-41-39-935Z",
+      "countedThrough": "run-2026-09-01T03-41-39-935Z",
+      "dirMtimeMs": 1788234173003.2646
+    },
+    "rate-limiter-middleware-copilot-2026-09-01T03-44-39-544": {
+      "subtotal": {
+        "input": 950538,
+        "output": 12197,
+        "total": 962735,
+        "attemptCount": 3,
+        "reportedAttemptCount": 3,
+        "cachedInput": 851992,
+        "cacheCreated": 98447,
+        "costUsd": 0.24147324,
+        "costSources": [
+          "price-table"
+        ]
+      },
+      "byHarness": {
+        "copilot-cli": {
+          "input": 950538,
+          "output": 12197,
+          "total": 962735,
+          "attemptCount": 3,
+          "reportedAttemptCount": 3,
+          "cachedInput": 851992,
+          "cacheCreated": 98447,
+          "costUsd": 0.24147324,
+          "costSources": [
+            "price-table"
+          ]
+        }
+      },
+      "runCount": 1,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 197492,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-09-01T03-45-03-138Z",
+      "countedThrough": "run-2026-09-01T03-45-03-138Z",
+      "dirMtimeMs": 1788234500772.1367
+    },
+    "rate-limiter-middleware-codex-2026-09-01T03-49-29-041": {
+      "subtotal": {
+        "input": 598255,
+        "output": 14462,
+        "total": 77421,
+        "attemptCount": 3,
+        "reportedAttemptCount": 3,
+        "cachedInput": 535296,
+        "reasoningOutput": 6405,
+        "costUsd": 0.00291572,
+        "costSources": [
+          "price-table"
+        ],
+        "costPartial": true
+      },
+      "byHarness": {
+        "codex-cli": {
+          "input": 598255,
+          "output": 14462,
+          "total": 77421,
+          "attemptCount": 3,
+          "reportedAttemptCount": 3,
+          "cachedInput": 535296,
+          "reasoningOutput": 6405,
+          "costUsd": 0.00291572,
+          "costSources": [
+            "price-table"
+          ],
+          "costPartial": true
+        }
+      },
+      "runCount": 1,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 201334,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-09-01T03-49-47-678Z",
+      "countedThrough": "run-2026-09-01T03-49-47-678Z",
+      "dirMtimeMs": 1788234789179.3137
+    },
+    "rate-limiter-middleware-opencode-2026-09-01T03-53-58-638": {
+      "subtotal": {
+        "input": 57919,
+        "output": 6127,
+        "total": 64046,
+        "attemptCount": 3,
+        "reportedAttemptCount": 3,
+        "cachedInput": 333696,
+        "costSources": [
+          "harness-reported"
+        ]
+      },
+      "byHarness": {
+        "opencode-cli": {
+          "input": 57919,
+          "output": 6127,
+          "total": 64046,
+          "attemptCount": 3,
+          "reportedAttemptCount": 3,
+          "cachedInput": 333696,
+          "costSources": [
+            "harness-reported"
+          ]
+        }
+      },
+      "runCount": 1,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 216411,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-09-01T03-54-15-517Z",
+      "countedThrough": "run-2026-09-01T03-54-15-517Z",
+      "dirMtimeMs": 1788235072082.61
+    },
+    "rate-limiter-middleware-qwen-2026-09-01T03-58-49-074": {
+      "subtotal": {
+        "input": 791386,
+        "output": 4762,
+        "total": 49224,
+        "attemptCount": 3,
+        "reportedAttemptCount": 3,
+        "cachedInput": 746924,
+        "costUsd": 0.32798320000000003,
+        "costSources": [
+          "price-table"
+        ]
+      },
+      "byHarness": {
+        "qwen-cli": {
+          "input": 791386,
+          "output": 4762,
+          "total": 49224,
+          "attemptCount": 3,
+          "reportedAttemptCount": 3,
+          "cachedInput": 746924,
+          "costUsd": 0.32798320000000003,
+          "costSources": [
+            "price-table"
+          ]
+        }
+      },
+      "runCount": 1,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 152909,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-09-01T03-59-10-633Z",
+      "countedThrough": "run-2026-09-01T03-59-10-633Z",
+      "dirMtimeMs": 1788235303703.8386
+    },
+    "rate-limiter-middleware-claude-2026-09-01T04-07-35-475": {
+      "subtotal": {
+        "input": 1098,
+        "output": 81129,
+        "total": 82227,
+        "attemptCount": 6,
+        "reportedAttemptCount": 6,
+        "cachedInput": 6837313,
+        "cacheCreated": 400040,
+        "costUsd": 1.5905243,
+        "costSources": [
+          "price-table"
+        ]
+      },
+      "byHarness": {
+        "claude-cli": {
+          "input": 1098,
+          "output": 81129,
+          "total": 82227,
+          "attemptCount": 6,
+          "reportedAttemptCount": 6,
+          "cachedInput": 6837313,
+          "cacheCreated": 400040,
+          "costUsd": 1.5905243,
+          "costSources": [
+            "price-table"
+          ]
+        }
+      },
+      "runCount": 2,
+      "outcomes": {
+        "completed": 2,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 379356,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-09-01T04-07-59-522Z",
+      "countedThrough": "run-2026-09-11T20-11-51-425Z",
+      "dirMtimeMs": 1789157736601.6987
+    },
+    "hero-gif-2026-09-03T03-48-14-807": {
+      "subtotal": {
+        "input": 1302759,
+        "output": 85645,
+        "total": 941169,
+        "attemptCount": 10,
+        "reportedAttemptCount": 10,
+        "cachedInput": 1719168,
+        "costUsd": 3.13585896,
+        "costSources": [
+          "harness-reported",
+          "price-table"
+        ],
+        "cacheCreated": 148718,
+        "reasoningOutput": 8997,
+        "costPartial": true
+      },
+      "byHarness": {
+        "qwen-cli": {
+          "input": 116449,
+          "output": 988,
+          "total": 59450,
+          "attemptCount": 2,
+          "reportedAttemptCount": 2,
+          "cachedInput": 57987,
+          "costUsd": 0.0489508,
+          "costSources": [
+            "price-table"
+          ]
+        },
+        "claude-cli": {
+          "input": 30,
+          "output": 39984,
+          "total": 40014,
+          "attemptCount": 2,
+          "reportedAttemptCount": 2,
+          "cachedInput": 536027,
+          "cacheCreated": 64819,
+          "costUsd": 1.7604700000000002,
+          "costSources": [
+            "harness-reported",
+            "price-table"
+          ]
+        },
+        "codex-cli": {
+          "input": 452141,
+          "output": 20631,
+          "total": 83524,
+          "attemptCount": 2,
+          "reportedAttemptCount": 2,
+          "cachedInput": 389248,
+          "reasoningOutput": 8997,
+          "costUsd": 1.128019,
+          "costSources": [
+            "price-table"
+          ]
+        },
+        "copilot-cli": {
+          "input": 709563,
+          "output": 22679,
+          "total": 732242,
+          "attemptCount": 2,
+          "reportedAttemptCount": 2,
+          "cachedInput": 625598,
+          "cacheCreated": 83899,
+          "costUsd": 0.19841915999999998,
+          "costSources": [
+            "price-table"
+          ]
+        },
+        "antigravity-cli": {
+          "input": 5627,
+          "output": 925,
+          "total": 6552,
+          "attemptCount": 1,
+          "reportedAttemptCount": 1,
+          "cachedInput": 57060,
+          "costPartial": true
+        },
+        "opencode-cli": {
+          "input": 18949,
+          "output": 438,
+          "total": 19387,
+          "attemptCount": 1,
+          "reportedAttemptCount": 1,
+          "cachedInput": 53248,
+          "costSources": [
+            "harness-reported"
+          ]
+        }
+      },
+      "runCount": 2,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 1,
+        "error": 0
+      },
+      "activeExecutionMs": 3007361,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-09-03T14-02-06-723Z",
+      "countedThrough": "run-2026-09-08T03-14-04-220Z",
+      "dirMtimeMs": 1791830410487.081,
+      "backfillComplete": true
+    },
+    "new-feature-brainstorm-2026-10-01T18-52-42-179": {
+      "subtotal": {
+        "input": 36,
+        "output": 17998,
+        "total": 18034,
+        "attemptCount": 2,
+        "reportedAttemptCount": 2,
+        "cachedInput": 1259527,
+        "cacheCreated": 56577,
+        "costUsd": 0.8948944,
+        "costSources": [
+          "price-table"
+        ]
+      },
+      "byHarness": {
+        "claude-cli": {
+          "input": 36,
+          "output": 17998,
+          "total": 18034,
+          "attemptCount": 2,
+          "reportedAttemptCount": 2,
+          "cachedInput": 1259527,
+          "cacheCreated": 56577,
+          "costUsd": 0.8948944,
+          "costSources": [
+            "price-table"
+          ]
+        }
+      },
+      "runCount": 1,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 183571,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-01T19-05-38-182Z",
+      "countedThrough": "run-2026-10-01T19-05-38-182Z",
+      "dirMtimeMs": 1790883073251.04
+    },
+    "health-endpoint-2026-10-01T20-20-45-288": {
+      "subtotal": {
+        "input": 10,
+        "output": 2059,
+        "total": 2069,
+        "attemptCount": 2,
+        "reportedAttemptCount": 2,
+        "cachedInput": 211534,
+        "cacheCreated": 44772,
+        "costUsd": 0.17484680000000002,
+        "costSources": [
+          "price-table"
+        ]
+      },
+      "byHarness": {
+        "claude-cli": {
+          "input": 10,
+          "output": 2059,
+          "total": 2069,
+          "attemptCount": 2,
+          "reportedAttemptCount": 2,
+          "cachedInput": 211534,
+          "cacheCreated": 44772,
+          "costUsd": 0.17484680000000002,
+          "costSources": [
+            "price-table"
+          ]
+        }
+      },
+      "runCount": 1,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 35956,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-01T21-35-28-768Z",
+      "countedThrough": "run-2026-10-01T21-35-28-768Z",
+      "dirMtimeMs": 1791230458668.7441
+    },
+    "just-say-hi-2026-10-10T19-41-00-782": {
+      "subtotal": {
+        "input": 3,
+        "output": 6,
+        "total": 9,
+        "attemptCount": 1,
+        "reportedAttemptCount": 1,
+        "cacheCreated": 16939,
+        "costUsd": 0.0042425499999999994,
+        "costSources": [
+          "price-table"
+        ]
+      },
+      "byHarness": {
+        "copilot-cli": {
+          "input": 3,
+          "output": 6,
+          "total": 9,
+          "attemptCount": 1,
+          "reportedAttemptCount": 1,
+          "cacheCreated": 16939,
+          "costUsd": 0.0042425499999999994,
+          "costSources": [
+            "price-table"
+          ]
+        }
+      },
+      "runCount": 2,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 1,
+        "error": 0
+      },
+      "activeExecutionMs": 51005,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-10T19-41-12-351Z",
+      "countedThrough": "run-2026-10-10T20-24-07-672Z",
+      "dirMtimeMs": 1791663863620.528
+    },
+    "docs-tour-2026-10-11T14-40-15-748": {
+      "subtotal": {
+        "input": 45262,
+        "output": 2205,
+        "total": 50559,
+        "attemptCount": 4,
+        "reportedAttemptCount": 4,
+        "cachedInput": 144531,
+        "reasoningOutput": 3092,
+        "costSources": [
+          "harness-reported"
+        ]
+      },
+      "byHarness": {
+        "opencode-cli": {
+          "input": 45262,
+          "output": 2205,
+          "total": 50559,
+          "attemptCount": 4,
+          "reportedAttemptCount": 4,
+          "cachedInput": 144531,
+          "reasoningOutput": 3092,
+          "costSources": [
+            "harness-reported"
+          ]
+        }
+      },
+      "runCount": 1,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 118540,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-11T14-40-25-167Z",
+      "countedThrough": "run-2026-10-11T14-40-25-167Z",
+      "dirMtimeMs": 1791730487879.7124,
+      "backfillComplete": true
+    },
+    "docs-steer-2026-10-11T14-44-23-402": {
+      "subtotal": {
+        "input": 13279,
+        "output": 832,
+        "total": 14268,
+        "attemptCount": 1,
+        "reportedAttemptCount": 1,
+        "cachedInput": 49792,
+        "reasoningOutput": 157,
+        "costSources": [
+          "harness-reported"
+        ]
+      },
+      "byHarness": {
+        "opencode-cli": {
+          "input": 13279,
+          "output": 832,
+          "total": 14268,
+          "attemptCount": 1,
+          "reportedAttemptCount": 1,
+          "cachedInput": 49792,
+          "reasoningOutput": 157,
+          "costSources": [
+            "harness-reported"
+          ]
+        }
+      },
+      "runCount": 1,
+      "outcomes": {
+        "completed": 0,
+        "stopped": 1,
+        "error": 0
+      },
+      "activeExecutionMs": 26465,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-11T14-44-25-254Z",
+      "countedThrough": "run-2026-10-11T14-44-25-254Z",
+      "dirMtimeMs": 1791729893241.9402
+    },
+    "docs-worktree-2026-10-11T14-46-32-604": {
+      "subtotal": {
+        "input": 0,
+        "output": 0,
+        "total": 0,
+        "attemptCount": 0,
+        "reportedAttemptCount": 0
+      },
+      "byHarness": {},
+      "runCount": 1,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 9412,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-11T14-46-34-553Z",
+      "countedThrough": "run-2026-10-11T14-46-34-553Z",
+      "backfillComplete": true,
+      "dirMtimeMs": 1791730008786.0522
+    },
+    "docs-script-2026-10-11T14-49-02-739": {
+      "subtotal": {
+        "input": 1559,
+        "output": 112,
+        "total": 1835,
+        "attemptCount": 2,
+        "reportedAttemptCount": 2,
+        "cachedInput": 38400,
+        "reasoningOutput": 164,
+        "costSources": [
+          "harness-reported"
+        ]
+      },
+      "byHarness": {
+        "opencode-cli": {
+          "input": 1559,
+          "output": 112,
+          "total": 1835,
+          "attemptCount": 2,
+          "reportedAttemptCount": 2,
+          "cachedInput": 38400,
+          "reasoningOutput": 164,
+          "costSources": [
+            "harness-reported"
+          ]
+        }
+      },
+      "runCount": 1,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 25324,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-11T14-49-04-603Z",
+      "countedThrough": "run-2026-10-11T14-49-04-603Z",
+      "dirMtimeMs": 1791730170094.6294
+    },
+    "lint-and-format-2026-10-11T22-16-19-919": {
+      "subtotal": {
+        "input": 0,
+        "output": 0,
+        "total": 0,
+        "attemptCount": 0,
+        "reportedAttemptCount": 0
+      },
+      "byHarness": {},
+      "runCount": 5,
+      "outcomes": {
+        "completed": 5,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 9329,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-11T22-16-49-175Z",
+      "countedThrough": "run-2026-10-11T22-17-00-399Z",
+      "backfillComplete": true,
+      "dirMtimeMs": 1791757024695.265
+    },
+    "bug-drain-2026-10-11T22-15-57-561": {
+      "subtotal": {
+        "input": 0,
+        "output": 0,
+        "total": 0,
+        "attemptCount": 0,
+        "reportedAttemptCount": 0
+      },
+      "byHarness": {},
+      "runCount": 3,
+      "outcomes": {
+        "completed": 3,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 3910,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-11T22-17-31-296Z",
+      "countedThrough": "run-2026-10-11T22-17-35-193Z",
+      "backfillComplete": true,
+      "dirMtimeMs": 1791757056789.339
+    },
+    "new-workflow-2026-10-11T22-38-33-881": {
+      "subtotal": {
+        "input": 12,
+        "output": 1923,
+        "total": 1935,
+        "attemptCount": 3,
+        "reportedAttemptCount": 3,
+        "cachedInput": 163737,
+        "cacheCreated": 51153,
+        "costPartial": true
+      },
+      "byHarness": {
+        "claude-cli": {
+          "input": 12,
+          "output": 1923,
+          "total": 1935,
+          "attemptCount": 3,
+          "reportedAttemptCount": 3,
+          "cachedInput": 163737,
+          "cacheCreated": 51153,
+          "costPartial": true
+        }
+      },
+      "runCount": 3,
+      "outcomes": {
+        "completed": 3,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 28664,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-11T22-39-21-208Z",
+      "countedThrough": "run-2026-10-12T18-55-51-158Z",
+      "dirMtimeMs": 1791831360130.8037
+    },
+    "docs-cli-run-2026-10-12T18-57-20-285": {
+      "subtotal": {
+        "input": 0,
+        "output": 0,
+        "total": 0,
+        "attemptCount": 0,
+        "reportedAttemptCount": 0
+      },
+      "byHarness": {},
+      "runCount": 1,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 0,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-12T18-57-20-318Z",
+      "countedThrough": "run-2026-10-12T18-57-20-318Z",
+      "backfillComplete": true,
+      "dirMtimeMs": 1791831565603.1758
+    },
+    "docs-quota-2026-10-14T18-21-49-243": {
+      "subtotal": {
+        "input": 0,
+        "output": 0,
+        "total": 0,
+        "attemptCount": 0,
+        "reportedAttemptCount": 0
+      },
+      "byHarness": {},
+      "runCount": 4,
+      "outcomes": {
+        "completed": 0,
+        "stopped": 4,
+        "error": 0
+      },
+      "activeExecutionMs": 21372,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-14T18-21-56-581Z",
+      "countedThrough": "run-2026-10-14T18-27-12-772Z",
+      "backfillComplete": true,
+      "dirMtimeMs": 1792002438493.7607
+    },
+    "docs-quota-warmup-2026-10-14T18-23-08-724": {
+      "subtotal": {
+        "input": 2,
+        "output": 80,
+        "total": 82,
+        "attemptCount": 1,
+        "reportedAttemptCount": 1,
+        "cachedInput": 30963,
+        "cacheCreated": 14548,
+        "costUsd": 0.00216833,
+        "costSources": [
+          "price-table"
+        ]
+      },
+      "byHarness": {
+        "claude-cli": {
+          "input": 2,
+          "output": 80,
+          "total": 82,
+          "attemptCount": 1,
+          "reportedAttemptCount": 1,
+          "cachedInput": 30963,
+          "cacheCreated": 14548,
+          "costUsd": 0.00216833,
+          "costSources": [
+            "price-table"
+          ]
+        }
+      },
+      "runCount": 1,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 6585,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-14T18-23-11-155Z",
+      "countedThrough": "run-2026-10-14T18-23-11-155Z",
+      "dirMtimeMs": 1792002197977.7969
+    },
+    "docs-append-2026-10-14T18-28-59-665": {
+      "subtotal": {
+        "input": 18,
+        "output": 1223,
+        "total": 1241,
+        "attemptCount": 3,
+        "reportedAttemptCount": 3,
+        "cachedInput": 248161,
+        "cacheCreated": 50276,
+        "costUsd": 0.013150110000000001,
+        "costSources": [
+          "harness-reported"
+        ]
+      },
+      "byHarness": {
+        "claude-cli": {
+          "input": 18,
+          "output": 1223,
+          "total": 1241,
+          "attemptCount": 3,
+          "reportedAttemptCount": 3,
+          "cachedInput": 248161,
+          "cacheCreated": 50276,
+          "costUsd": 0.013150110000000001,
+          "costSources": [
+            "harness-reported"
+          ]
+        }
+      },
+      "runCount": 1,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 36861,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-14T18-29-02-081Z",
+      "countedThrough": "run-2026-10-14T18-29-02-081Z",
+      "dirMtimeMs": 1792002579364.0664
+    },
+    "docs-dynamic-2026-10-14T18-30-35-727": {
+      "subtotal": {
+        "input": 20,
+        "output": 1438,
+        "total": 1458,
+        "attemptCount": 3,
+        "reportedAttemptCount": 3,
+        "cachedInput": 286179,
+        "cacheCreated": 46208,
+        "costUsd": 0.01282439,
+        "costSources": [
+          "harness-reported"
+        ]
+      },
+      "byHarness": {
+        "claude-cli": {
+          "input": 20,
+          "output": 1438,
+          "total": 1458,
+          "attemptCount": 3,
+          "reportedAttemptCount": 3,
+          "cachedInput": 286179,
+          "cacheCreated": 46208,
+          "costUsd": 0.01282439,
+          "costSources": [
+            "harness-reported"
+          ]
+        }
+      },
+      "runCount": 1,
+      "outcomes": {
+        "completed": 1,
+        "stopped": 0,
+        "error": 0
+      },
+      "activeExecutionMs": 33731,
+      "wallClockDurationRunCount": 0,
+      "countedFrom": "run-2026-10-14T18-30-38-159Z",
+      "countedThrough": "run-2026-10-14T18-30-38-159Z",
+      "dirMtimeMs": 1792002672131.8816
+    }
+  }
+}

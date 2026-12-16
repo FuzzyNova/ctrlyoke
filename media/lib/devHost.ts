@@ -20,6 +20,7 @@ import {
   VSCODE_USER_DATA_DIR,
 } from "./paths.ts";
 import { mergeSettingsFile, type SettingsPatch } from "./settings.ts";
+import { seedUsage } from "./usage.ts";
 import { DEFAULT_THEME, THEMES, type ThemeName } from "./themes.ts";
 
 export interface HostOptions {
@@ -38,6 +39,11 @@ export interface HostOptions {
   claude?: boolean;
   /** Merged into the capture home's ~/.ctrlyoke/settings.json (the User scope). */
   userSettings?: SettingsPatch;
+  /**
+   * Start with the recorded quota readings and demo-app token totals
+   * (lib/usage.ts). The capture home never refreshes them from the providers.
+   */
+  usage?: boolean;
 }
 
 /** The user environment variable holding a token from `claude setup-token`. */
@@ -200,6 +206,7 @@ export async function startHost(options: HostOptions = {}): Promise<string> {
     );
   }
   if (options.history) seedHistory(options.history);
+  if (options.usage) seedUsage();
   const args = [DEV_HOST_SCRIPT, "start", "media"];
   if (options.noHarnesses) args.push("--no-harnesses");
   run(process.execPath, args, REPO_ROOT, {

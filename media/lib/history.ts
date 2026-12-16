@@ -64,7 +64,7 @@ function rewrite(dir: string, transform: (text: string) => string): void {
 }
 
 /** demo-app's project folder in the user-scoped state home, by the path it was opened at. */
-function findSourceProject(source?: string): string {
+export function findSourceProject(source?: string): string {
   if (source) return path.resolve(source);
   const projects = path.join(os.homedir(), ".ctrlyoke", "projects");
   const candidates = readdirSync(projects).filter((name) =>
@@ -112,7 +112,7 @@ export function snapshotHistory(source?: string): void {
 }
 
 /** Mirrors `projectKey` in src/utils/ProjectStatePaths.ts (slug plus path hash). */
-function projectKey(stateRoot: string): string {
+export function projectKey(stateRoot: string): string {
   const resolved = path.resolve(stateRoot);
   const slug =
     path

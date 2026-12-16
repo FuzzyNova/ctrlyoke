@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "snapshots": {
+    "copilot-cli": {
+      "harnessId": "copilot-cli",
+      "source": "provider-live",
+      "fetchedAt": 1797385205394,
+      "staleAfterMs": 300000,
+      "windows": [
+        {
+          "id": "copilot:premium_interactions",
+          "kind": "monthly",
+          "label": "AI credits",
+          "used": 6594,
+          "limit": 7000,
+          "overage": 0,
+          "usageAllowedAfterLimit": true,
+          "unit": "credits",
+          "confidence": "exact",
+          "percentUsed": 94.2,
+          "remaining": 406
+        },
+        {
+          "id": "copilot:chat",
+          "kind": "monthly",
+          "label": "Chat",
+          "used": 0,
+          "isUnlimited": true,
+          "overage": 0,
+          "usageAllowedAfterLimit": false,
+          "unit": "requests",
+          "confidence": "exact"
+        },
+        {
+          "id": "copilot:completions",
+          "kind": "monthly",
+          "label": "Completions",
+          "used": 0,
+          "isUnlimited": true,
+          "overage": 0,
+          "usageAllowedAfterLimit": false,
+          "unit": "requests",
+          "confidence": "exact"
+        }
+      ]
+    },
+    "claude-cli": {
+      "harnessId": "claude-cli",
+      "source": "provider-live",
+      "fetchedAt": 1797385400096,
+      "staleAfterMs": 300000,
+      "windows": [
+        {
+          "id": "five-hour",
+          "kind": "rolling",
+          "label": "5h",
+          "used": 9,
+          "limit": 100,
+          "remaining": 91,
+          "percentUsed": 9,
+          "resetAt": 1797385800000,
+          "windowMinutes": 300,
+          "unit": "percent",
+          "confidence": "exact"
+        },
+        {
+          "id": "seven-day",
+          "kind": "weekly",
+          "label": "week",
+          "used": 13,
+          "limit": 100,
+          "remaining": 87,
+          "percentUsed": 13,
+          "resetAt": 1797796800000,
+          "windowMinutes": 10080,
+          "unit": "percent",
+          "confidence": "exact"
+        }
+      ]
+    }
+  }
+}

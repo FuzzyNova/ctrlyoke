@@ -34,6 +34,9 @@ commands:
   snapshot-history [<project dir>]
                  copy demo-app's run history from ~/.ctrlyoke/projects into
                  fixtures/history/, tokenized (review before committing)
+  snapshot-usage [<project dir>]
+                 copy the last Copilot and Claude quota readings and
+                 demo-app's token totals into fixtures/usage/
   phone <shot> <recording>
                  frame an iPhone screen recording in the phone mockup and cut
                  the stills, overview and video listed in phone/<shot>.json
@@ -226,6 +229,10 @@ async function main(): Promise<void> {
     case "snapshot-history": {
       const { snapshotHistory } = await import("./lib/history.ts");
       return snapshotHistory(rest[0]);
+    }
+    case "snapshot-usage": {
+      const { snapshotUsage } = await import("./lib/usage.ts");
+      return snapshotUsage(rest[0]);
     }
     case "replay": {
       if (!rest[0]) throw new Error("usage: npm run media -- replay <run>");

@@ -27,6 +27,7 @@ npm run media -- workspace-viewer       # the workspace viewer's editor and Sour
 npm run media -- license                # Settings → License, ready to activate (docs/pro)
 npm run media -- file-changes           # an edit with Undo, the Workflow changes dialog (#11)
 npm run media -- snapshot-history       # refresh fixtures/history/ from your demo-app history
+npm run media -- snapshot-usage         # refresh fixtures/usage/ from your quota readings
 npm run media -- phone take-control rec1.MOV --sheet  # contact sheet to pick times from
 npm run media -- phone take-control rec1.MOV --desktop desktop.mp4  # framed stills and video
 ```
@@ -147,6 +148,20 @@ transcript in full, so read the diff for anything personal before committing it.
 
 Relative times in a history ("3 days ago") would drift with every retake, so such a stage sets
 `now`, which fixes the browser's `Date.now()` for its stills.
+
+## Usage and quotas
+
+A stage with `host.usage` starts with recorded usage for the Stats & Usage page:
+`fixtures/usage/` holds the last Copilot CLI and Claude Code quota readings
+(`~/.ctrlyoke/usage/provider-snapshots.json`) and demo-app's observed and lifetime token totals
+(its project's `.usage/` folder). `lib/usage.ts` installs them with every timestamp moved up to
+the capture: each reading was taken a fixed time before it (Copilot 20 seconds, Claude Code 15
+minutes) with its reset times moved along, and demo-app's days move forward so the latest is
+today, with the daily, weekly and monthly totals rebuilt from them. The capture home already
+turns off refreshing quotas from the providers, which would replace the readings with an error.
+
+`snapshot-usage` replaces the fixture from your own machine: your current quota percentages
+and demo-app's token counts, with no paths or account details.
 
 A stage with `startTag` and `changesFrom` shows a project mid-review: demo-app on `main` at the
 start tag, with every file the later tag changed as an uncommitted edit, no upstream, and its

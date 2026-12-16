@@ -129,11 +129,12 @@ command away from fresh docs. The phone set (`ios-pwa-setup-*`, `android-pwa-set
    on each area's title row), the step menu and Continuing banner (hero replay at speed 0), the
    Workflows menu (recorded history), and `run-menu-steer`, a live run of demo-app's
    `docs-steer` (OpenCode's free model, so no sign-in is needed).
-2. **`settings-docs`**. Done 2026-12-15 except the stats: `settings-scopes`,
-   `notifications-tab`, `status-line-tab`, `secrets-tab` (DEMO_API_KEY set through the tab's own
-   form), `worktrees-tab` (a live run of demo-app's script-only `docs-worktree`). Stages now take
-   `workspaceSettings`, and hosts `userSettings`. Left: the three `stats-usage-*`, which need a
-   usage history and provider quota cards the fresh capture home doesn't have.
+2. **`settings-docs`**. Done 2026-12-15: `settings-scopes`, `notifications-tab`,
+   `status-line-tab`, `secrets-tab` (DEMO_API_KEY set through the tab's own form),
+   `worktrees-tab` (a live run of demo-app's script-only `docs-worktree`), and the three
+   `stats-usage-*`, from recorded quota readings and token totals moved up to the capture
+   (`host.usage`, `snapshot-usage`). Stages now take `workspaceSettings`, and hosts
+   `userSettings`.
 3. **`prompt-editor-docs`**: `prompt-editor-completions`, `secret-name-completion`.
 4. **`workflow-docs`**: `script-step-editor`, `end-condition-retry`, `dynamic-workflow-append`,
    `external-roots-approval`, both `template-modal-*`, `dry-run-overview`, `dry-run-command`.
