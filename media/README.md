@@ -23,6 +23,7 @@ npm run media -- hero --edit-only       # re-render the last take after changing
 npm run media -- prompt-editor          # the prompt editor's references clip (#9)
 npm run media -- visual-or-yaml         # "Build visually or edit as YAML", side by side (#14)
 npm run media -- history                # workflow list, history search, a reopened run (#15)
+npm run media -- harness-deck           # the six rate-limiter cards on the landing deck (#1)
 npm run media -- workspace-viewer       # the workspace viewer's editor and Source Control (#10)
 npm run media -- license                # Settings → License, ready to activate (docs/pro)
 npm run media -- file-changes           # an edit with Undo, the Workflow changes dialog (#11)

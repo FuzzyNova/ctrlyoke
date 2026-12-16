@@ -15,7 +15,7 @@ this doc stays the shot list). All assets are in `images/screenshots/`.
   `https://ctrlyoke.dev/docs/screenshots/` URLs; `scripts/sync-docs-screenshots.mjs` scans
   `README.md`.
 - **Landing (`landing/src/pages/index.astro`):** hero video #6 (`hero-av1-2700x1800.mp4`, H.264
-  fallback, WebP poster); #1 as the `HarnessDeck.astro` card deck (`rate-limiter-*-1200x800.png`);
+  fallback, WebP poster); #1 as the `HarnessDeck.astro` card deck (`rate-limiter-*-2400x1600.png`);
   #7's take-control video (`ctrlyoke-take-control-1080p.mp4`, also covers #3 in motion); #9
   (`prompt-editor-*`), #14 (`visual-or-yaml-*`), #15 (`history-*-2560x1600.png`) and #10's desktop
   stills (`workspace-viewer-{references,commit}-2560x1600.png`) as their own sections.
@@ -125,7 +125,7 @@ command away from fresh docs. The phone set (`ios-pwa-setup-*`, `android-pwa-set
 `ctrlyoke-take-control-1080p.mp4`) stays manual. Groups, in working order; each becomes one shot
 (or extends one) and is retaken at 2× unless the name must stay.
 
-**Handoff (2026-12-16): groups 1-10 and 14 are done and committed; start at group 11.** For each
+**Handoff (2026-12-16): groups 1-11 and 14 are done and committed; start at group 12.** For each
 group:
 
 1. Read the old asset in `images/screenshots/` and the doc line that shows it, including the
@@ -219,7 +219,12 @@ Groups, in working order:
     output panel of a 1180×840 viewport) replaces the 1118×774 Claude Code still, and the alt
     text in `docs/guide/terminal.md` now names OpenCode. `claude: true` remains for a Claude
     Code retake.
-11. **`harness-deck`**: the six `rate-limiter-*-1200x800.png` from the `rate-limiter-*` replays.
+11. **`harness-deck`**. Done 2026-12-16: the six `rate-limiter-<harness>-2400x1600.png` (a 1200×800
+    viewport at 2×, so the deck's 1200×800 CSS size is unchanged), one stage per harness because
+    replay arms one run per host (`media/shots/harness-deck.capture.ts`). Each runs its
+    `rate-limiter-*` replay at speed 0 and shows the finished run at the implement step's first
+    source-file edit (README.md edits are skipped), with the harness in the picker. Antigravity's
+    first source edit is in its review step, since its implement step only edits README.md.
 12. **`server-setup`**: the five `desktop-server-setup-*` stills and the 1300×1000 video.
 13. **VS Code itself**: `walkthrough-{open-panel,create-workflow,get-help,install-cli}` in four
     themes and `walkthrough-run-workflow-dark-1200x750.gif`. Needs the workbench driven over CDP
@@ -242,6 +247,15 @@ if nothing does, delete it instead.
 and `workspace-viewer-source-control-1600x1000.png` keep their names and sizes when retaken.
 
 **What broke, and what fixed it (2026-12-15):**
+
+- (2026-12-16) `harness-deck`: the Qwen bundle's `workflow.ctrlyoke.json` carried an `agent`
+  (`senior-developer`) and a managed worktree that the other five and the run's own
+  `initialDefinition` lack, so the loaded workflow had no plain Run button; both are stripped from the
+  fixture. A 3-step run's minimap has no "Step 2" group, so the shot wheels the output to the first
+  source edit (the output follows a run's end and ignores `scrollTop`). The Model field warns "not
+  available" until the harness's model list arrives, which Antigravity's never does without its CLI,
+  so `hideModelWarning` removes just that row. The replayed workflow's name carries the harness
+  ("rate limiter middleware - claude"), so the card titles differ by that suffix.
 
 - (2026-12-16) `terminal`: every still rendered at 2×, which the WebGL terminal can't. `Still.scale`
   (default 2) lets a terminal still render at 1×. OpenCode's TUI hides nothing personal at this
@@ -485,8 +499,9 @@ Each item: what to capture, what prep it needs, where it's used.
 - **Use:** landing hero or the "One interface, six harnesses" feature card
   (`landing/src/pages/index.astro` `features` array, `⚡` entry) — replace/augment the icon-only card.
 - **Dimensions:** category B — see "Target dimensions" above.
-- **Status — done in a different form:** `rate-limiter-{copilot,claude,codex,opencode,qwen,agy}-1200x800.png`
-  (`ab676ee45`), shown on landing as the `HarnessDeck.astro` card deck, not a flattened composite.
+- **Status — done in a different form:** `rate-limiter-{claude,codex,copilot,opencode,qwen,agy}-2400x1600.png`,
+  retaken 2026-12-16 by `npm run media -- harness-deck` (first taken in `ab676ee45` at 1200×800), shown on
+  landing as the `HarnessDeck.astro` card deck, not a flattened composite.
 
 ### 2. Composite: one dashboard, multiple VS Code themes
 

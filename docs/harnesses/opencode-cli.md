@@ -5,7 +5,7 @@ capability details and version-scoped evidence.
 
 `opencode-cli` is the OpenCode-backed harness for teams that already rely on OpenCode as their command-line assistant layer.
 
-![The dashboard after a three-step demo workflow ran on OpenCode with the opencode/big-pickle model](/screenshots/rate-limiter-opencode-1200x800.png)
+![The dashboard after a three-step demo workflow ran on OpenCode with the opencode/big-pickle model](/screenshots/rate-limiter-opencode-2400x1600.png)
 
 ## Good fit
 

@@ -3,6 +3,7 @@ import type { VideoShot } from "../lib/video.ts";
 import { cliRun } from "./cli-run.capture.ts";
 import { dashboardDocs } from "./dashboard-docs.capture.ts";
 import { fileChanges } from "./file-changes.capture.ts";
+import { harnessDeck } from "./harness-deck.capture.ts";
 import { hero } from "./hero.capture.ts";
 import { history } from "./history.capture.ts";
 import { license } from "./license.capture.ts";
@@ -20,6 +21,7 @@ import { workspaceViewer } from "./workspace-viewer.capture.ts";
 export const SHOTS: Shot[] = [
   propertiesTabs,
   walkthroughVerifyHarness,
+  harnessDeck,
   history,
   workspaceViewer,
   license,

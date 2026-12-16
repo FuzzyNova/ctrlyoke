@@ -5,7 +5,7 @@ capability details and version-scoped evidence.
 
 `copilot-cli` runs ctrlyoke workflows through the GitHub Copilot CLI while keeping the same workflow file format used elsewhere.
 
-![The dashboard after a three-step demo workflow ran on Copilot CLI, with Copilot CLI selected in the harness picker](/screenshots/rate-limiter-copilot-1200x800.png)
+![The dashboard after a three-step demo workflow ran on Copilot CLI, with Copilot CLI selected in the harness picker](/screenshots/rate-limiter-copilot-2400x1600.png)
 
 ## Good fit
 

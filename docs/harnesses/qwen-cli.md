@@ -5,7 +5,7 @@ capability details and version-scoped evidence.
 
 `qwen-cli` runs ctrlyoke workflows against Qwen Code while preserving the same step model, session controls, and validation hooks.
 
-![The dashboard after a three-step demo workflow ran on Qwen Code with the qwen3.5-plus model](/screenshots/rate-limiter-qwen-1200x800.png)
+![The dashboard after a three-step demo workflow ran on Qwen Code with the qwen3.5-plus model](/screenshots/rate-limiter-qwen-2400x1600.png)
 
 ## Good fit
 

@@ -5,7 +5,7 @@ capability details and version-scoped evidence.
 
 `claude-cli` runs ctrlyoke workflows through Claude Code while keeping the same workflow file format used elsewhere.
 
-![The dashboard after a three-step demo workflow ran on Claude Code, with 5% quota used shown next to Claude Code in the harness picker](/screenshots/rate-limiter-claude-1200x800.png)
+![The dashboard after a three-step demo workflow ran on Claude Code, with Claude Code selected in the harness picker](/screenshots/rate-limiter-claude-2400x1600.png)
 
 ## Good fit
 
