@@ -125,7 +125,7 @@ command away from fresh docs. The phone set (`ios-pwa-setup-*`, `android-pwa-set
 `ctrlyoke-take-control-1080p.mp4`) stays manual. Groups, in working order; each becomes one shot
 (or extends one) and is retaken at 2× unless the name must stay.
 
-**Handoff (2026-12-16): groups 1-12 and 14 are done and committed; start at group 13.** For each
+**Handoff (2026-12-16): groups 1-12, 13a and 14 are done and committed; start at 13b.** For each
 group:
 
 1. Read the old asset in `images/screenshots/` and the doc line that shows it, including the
@@ -246,7 +246,15 @@ Groups, in working order:
     first. Stills share one host, so each repeats the earlier steps it needs.
 13. **VS Code itself**: `walkthrough-{open-panel,create-workflow,get-help,install-cli}` in four
     themes and `walkthrough-run-workflow-dark-1200x750.gif`. Needs the workbench driven over CDP
-    (`CTRLYOKE_DEV_HOST_RENDERER_PORT`), not the hosted page.
+    (`CTRLYOKE_DEV_HOST_RENDERER_PORT`), not the hosted page. 13a done 2026-12-16: the driver is
+    `media/lib/workbench.ts` (`WorkbenchStill`s, "VS Code itself" in `media/README.md`), and
+    `walkthrough-open-panel` and `walkthrough-create-workflow` are scripted in
+    `walkthrough.capture.ts`, same names and sizes. 13b (`get-help`, `install-cli` and the
+    `run-workflow` GIF) uses the same driver. **Budget:** the walkthrough media now total 3.26 MB
+    (21 files), over the ~3 MB budget even with the palette lowered to 128 colors
+    (`QUANTIZE_COLORS` in `media/lib/encode.ts`): the six-step hero run is denser than the old
+    three-step one. Measure again after 13b; if still over, the next step is scaling every still
+    to 1.5x (see #13 "Budget"), which renames them all, so do it in one commit with `package.json`.
 14. `template-yaml-snippet-1792x1594.png`: referenced nowhere. Done 2026-12-16: deleted (an asset
     nothing references is deleted, not retaken). #8's landing slot is dropped with it.
 
@@ -265,6 +273,24 @@ if nothing does, delete it instead.
 and `workspace-viewer-source-control-1600x1000.png` keep their names and sizes when retaken.
 
 **What broke, and what fixed it (2026-12-15):**
+
+- (2026-12-16) `walkthrough-open-panel`/`-create-workflow` (the CDP workbench driver):
+  Playwright's `page.screenshot` over `connectOverCDP` ignores the emulated device scale and
+  came out 1200×750, so `Workbench.screenshot` calls `Page.captureScreenshot` itself. The
+  dashboard's inner frame is named `pending-frame` until VS Code renames it `active-frame`, and
+  Playwright keeps the old name, so `dashboard()` matches the parent frame's URL
+  (`extensionId=fuzzynova.ctrlyoke&purpose=webviewView`) instead. On a fresh window the palette
+  can open after the first `fill` and drop it, or close under a loading webview, and Enter
+  takes the first fuzzy row (it once ran "Move Panel Views To Secondary Side Bar"): `pick` checks
+  the filter and the focused row, and `runCommand` starts over. The editor area can't go below
+  220 px, and hiding it forces the panel open and maximized, so the frame keeps an empty editor
+  at the right. The side bar title reads "Ctrlyoke" (VS Code capitalizes it). The first "Clear
+  All Notifications" after startup can miss, so it retries. ctrlyoke opens its walkthrough in
+  the editor area on first activation, after an early Close All Editors, so editors close once
+  the dashboard has loaded. Git's spinner badge and ctrlyoke's "Complete" status item changed
+  between theme stills: `waitForStableChrome` and `waitForStatusBarItem`. The panel has its own
+  workflow tabs (a run started from the hosted page doesn't show), and a replay serves one run
+  per host, so the hero runs inside the panel's frame, once.
 
 - (2026-12-16) `server-setup`: `page.routeWebSocket` only affects sockets opened after it is
   installed, and a still's `setup` runs after the first `goto`, so `openServerTab` goes to
@@ -854,6 +880,12 @@ walkthrough-page capture (see "Wiring" step 7). The missing-harness docs still i
 palette-compressed). It now shows a fresh install's defaults, so the picker has Antigravity CLI
 auto-detected rather than Claude Code. The other walkthrough stills frame VS Code itself, so the
 rest of this section stays as the manual capture runbook for them.
+**2026-12-16:** `openPanel` and `createWorkflow` are scripted too (`npm run media --
+walkthrough-open-panel walkthrough-create-workflow`), driving the VS Code window over CDP
+(`media/lib/workbench.ts`). `openPanel` replays the hero run (six steps, six harnesses) in the
+ctrlyoke view moved to its own activity-bar entry and widened to the wide layout; `createWorkflow`
+fills Simple Feature for a PATCH route on demo-app. Still manual: `getHelp`, `installCli` and the
+`runWorkflow` GIF (13b, next).
 
 The walkthrough (`package.json` → `contributes.walkthroughs`, id `ctrlyoke.gettingStarted`) has six
 steps: `openPanel`, `verifyHarness`, `createWorkflow`, `runWorkflow`, `installCli`, `getHelp`, each

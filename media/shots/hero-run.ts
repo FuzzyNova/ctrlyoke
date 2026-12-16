@@ -2,7 +2,7 @@
  * The hero workflow run to completion on a host replaying `hero` at speed 0,
  * for stills that show a finished six-harness run.
  */
-import type { Page } from "playwright";
+import type { DashboardPage } from "../lib/dashboard.ts";
 import { waitForDashboard } from "../lib/dashboard.ts";
 import { HERO_STEP_COUNT } from "./hero.beats.ts";
 import { loadHeroWorkflow, stepCount } from "./hero.capture.ts";
@@ -13,12 +13,12 @@ const RUN_TIMEOUT_MS = 5 * 60_000;
 /** One run per host, keyed by the host's access token: a capture can start several hosts. */
 const runs = new Map<string, Promise<void>>();
 
-function hostKey(page: Page): string {
+function hostKey(page: DashboardPage): string {
   return new URL(page.url()).searchParams.get("token") ?? page.url();
 }
 
 /** Loads the hero workflow and clicks Run; resolves once the run has started. */
-export async function startHeroRun(page: Page): Promise<void> {
+export async function startHeroRun(page: DashboardPage): Promise<void> {
   await loadHeroWorkflow(page);
   await page
     .getByRole("button", { name: "Run", description: "Run draft" })
@@ -33,7 +33,7 @@ export async function startHeroRun(page: Page): Promise<void> {
  * Opens the finished hero run, running it first if this host hasn't yet. The
  * host keeps the finished run, so a later still's fresh page opens on it.
  */
-export async function openHeroRun(page: Page): Promise<void> {
+export async function openHeroRun(page: DashboardPage): Promise<void> {
   await waitForDashboard(page);
   const key = hostKey(page);
   let run = runs.get(key);

@@ -2,6 +2,7 @@ import type { Locator, Page } from "playwright";
 import type { HostOptions } from "./devHost.ts";
 import type { SettingsPatch } from "./settings.ts";
 import type { ThemeName } from "./themes.ts";
+import type { Workbench } from "./workbench.ts";
 
 /** A page region in CSS pixels. */
 export interface Clip {
@@ -11,7 +12,7 @@ export interface Clip {
   height: number;
 }
 
-export interface Still {
+interface StillBase {
   /**
    * Output file in images/screenshots/. Its `-<w>x<h>` suffix is checked
    * against the captured PNG, so a layout change can't silently resize it.
@@ -38,14 +39,33 @@ export interface Still {
    * aspect ratio as the viewport; sharper than capturing at 1×.
    */
   downscaleTo?: { width: number; height: number };
+  /** Runs after the capture, pass or fail: stops what setup started outside the host. */
+  teardown?(): void | Promise<void>;
+}
+
+/** A still of the hosted dashboard, in a fresh headless page of its own. */
+export interface Still extends StillBase {
+  workbench?: false;
   /**
    * Drives the open dashboard to the shot's state. Returns the element or
    * region to capture, or nothing for the whole viewport.
    */
   setup(page: Page): Promise<Locator | Clip | void>;
-  /** Runs after the capture, pass or fail: stops what setup started outside the host. */
-  teardown?(): void | Promise<void>;
 }
+
+/**
+ * A still of the capture host's VS Code window itself (lib/workbench.ts).
+ * `viewport` is the window's CSS size. Every workbench still of a stage
+ * shares the one window, so a still that only changes the theme can repeat
+ * the arrangement through `Workbench.once`.
+ */
+export interface WorkbenchStill extends StillBase {
+  workbench: true;
+  /** Drives the window to the shot's state; returns a region, or nothing for the window. */
+  setup(workbench: Workbench): Promise<Clip | void>;
+}
+
+export type AnyStill = Still | WorkbenchStill;
 
 /** One dev host start and the stills captured from it. */
 export interface Stage {
@@ -63,7 +83,16 @@ export interface Stage {
    * recorded history otherwise drift with every retake.
    */
   now?: string;
-  stills: Still[];
+  stills: AnyStill[];
+}
+
+/**
+ * The host a stage starts. A stage with workbench stills gets the renderer
+ * debugging port they attach to.
+ */
+export function stageHost(stage: Stage | undefined): HostOptions {
+  const workbench = !!stage?.stills.some((still) => still.workbench);
+  return { ...stage?.host, workbench: stage?.host?.workbench || workbench };
 }
 
 /** Part stills (by file name) joined left to right into one image. */
@@ -77,7 +106,7 @@ export interface Shot {
   description: string;
   stages: Stage[];
   composites?: Composite[];
-  /** Quantize every output PNG to a 256-color palette (for media that ships in the VSIX). */
+  /** Quantize every output PNG to a small palette (`quantizePng`, for media that ships in the VSIX). */
   quantize?: boolean;
 }
 

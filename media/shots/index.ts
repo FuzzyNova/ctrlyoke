@@ -15,13 +15,19 @@ import { serverSetupShot, serverSetupVideo } from "./server-setup.capture.ts";
 import { settingsDocs } from "./settings-docs.capture.ts";
 import { terminal } from "./terminal.capture.ts";
 import { visualOrYaml } from "./visual-or-yaml.capture.ts";
-import { walkthroughVerifyHarness } from "./walkthrough.capture.ts";
+import {
+  walkthroughCreateWorkflow,
+  walkthroughOpenPanel,
+  walkthroughVerifyHarness,
+} from "./walkthrough.capture.ts";
 import { workflowDocs } from "./workflow-docs.capture.ts";
 import { workspaceViewer } from "./workspace-viewer.capture.ts";
 
 export const SHOTS: Shot[] = [
   propertiesTabs,
   walkthroughVerifyHarness,
+  walkthroughOpenPanel,
+  walkthroughCreateWorkflow,
   harnessDeck,
   history,
   workspaceViewer,

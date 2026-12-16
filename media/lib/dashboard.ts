@@ -1,14 +1,21 @@
 import { pathToFileURL } from "node:url";
-import type { Locator, Page } from "playwright";
+import type { Frame, Locator, Page } from "playwright";
 import type { Clip } from "./shot.ts";
 import type { Point } from "./timeline.ts";
 
 export const WORKFLOWS_DIR = ".ctrlyoke/workflows";
 
+/**
+ * The dashboard as a hosted page, or as the frame inside the VS Code panel's
+ * webview (lib/workbench.ts). Helpers that only find and click elements take
+ * either.
+ */
+export type DashboardPage = Page | Frame;
+
 const STARTUP_TIMEOUT_MS = 30_000;
 
 /** Waits until the startup overlay is gone and the dashboard takes input. */
-export async function waitForDashboard(page: Page): Promise<void> {
+export async function waitForDashboard(page: DashboardPage): Promise<void> {
   // In every layout; Toggle workflow properties only shows below wide ones.
   await page.getByRole("button", { name: "Open workflow menu" }).waitFor();
   await page
@@ -84,7 +91,7 @@ export async function scrollToEnd(container: Locator): Promise<void> {
  * document, but automation can: loading a workflow through the Load Workflow
  * File dialog leaves the body scrolled with the heading row off-screen.
  */
-export async function resetPageScroll(page: Page): Promise<void> {
+export async function resetPageScroll(page: DashboardPage): Promise<void> {
   await page.evaluate(() => {
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;

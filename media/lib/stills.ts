@@ -3,8 +3,16 @@ import path from "node:path";
 import { chromium, type Browser } from "playwright";
 import { setTheme } from "./devHost.ts";
 import { WORK_DIR } from "./paths.ts";
-import type { CaptureOptions, Composite, Stage, Still } from "./shot.ts";
+import type {
+  AnyStill,
+  CaptureOptions,
+  Composite,
+  Stage,
+  Still,
+  WorkbenchStill,
+} from "./shot.ts";
 import { DEFAULT_THEME, THEMES } from "./themes.ts";
+import { Workbench } from "./workbench.ts";
 
 const DEVICE_SCALE_FACTOR = 2;
 /** Part stills wait here until their composite is built. */
@@ -88,9 +96,7 @@ async function captureStill(
     if (!target) await page.screenshot(options);
     else if ("screenshot" in target) await target.screenshot(options);
     else await page.screenshot({ ...options, clip: target });
-    if (still.downscaleTo) await downscale(browser, file, still.downscaleTo);
-    if (!still.part) checkSize(still.file, file);
-    console.log(`captured ${still.file}${still.part ? " (part)" : ""}`);
+    await finishStill(browser, still, file);
   } catch (error) {
     throw new Error(
       `${still.file} failed: ${error instanceof Error ? error.message : error}`
@@ -101,7 +107,47 @@ async function captureStill(
   }
 }
 
-/** Captures a stage's stills named in `files` from the hosted dashboard at `url`. */
+/** The size check and downscale every still gets once its PNG is written. */
+async function finishStill(
+  browser: Browser,
+  still: AnyStill,
+  file: string
+): Promise<void> {
+  if (still.downscaleTo) await downscale(browser, file, still.downscaleTo);
+  if (!still.part) checkSize(still.file, file);
+  console.log(`captured ${still.file}${still.part ? " (part)" : ""}`);
+}
+
+/** Captures a still of the host's VS Code window through the stage's one workbench connection. */
+async function captureWorkbenchStill(
+  browser: Browser,
+  workbench: Workbench,
+  still: WorkbenchStill,
+  outDir: string
+): Promise<void> {
+  try {
+    await workbench.resize({
+      ...still.viewport,
+      scale: still.scale ?? DEVICE_SCALE_FACTOR,
+    });
+    await workbench.waitForTheme(still.theme ?? DEFAULT_THEME);
+    const clip = await still.setup(workbench);
+    await workbench.dismissNotifications();
+    await workbench.parkMouse();
+    await workbench.waitForStableChrome();
+    const file = path.join(still.part ? PARTS_DIR : outDir, still.file);
+    await workbench.screenshot(file, clip ?? undefined);
+    await finishStill(browser, still, file);
+  } catch (error) {
+    throw new Error(
+      `${still.file} failed: ${error instanceof Error ? error.message : error}`
+    );
+  } finally {
+    await still.teardown?.();
+  }
+}
+
+/** Captures a stage's stills named in `files` from the hosted dashboard at `url`, or from the window. */
 export async function captureStage(
   stage: Stage,
   url: string,
@@ -111,6 +157,7 @@ export async function captureStage(
   mkdirSync(outDir, { recursive: true });
   mkdirSync(PARTS_DIR, { recursive: true });
   const browser = await chromium.launch();
+  let workbench: Workbench | undefined;
   let theme = DEFAULT_THEME;
   try {
     for (const still of stage.stills.filter((candidate) =>
@@ -121,9 +168,15 @@ export async function captureStage(
         await setTheme(url, wanted);
         theme = wanted;
       }
-      await captureStill(browser, url, still, outDir, stage.now);
+      if (still.workbench) {
+        workbench ??= await Workbench.connect();
+        await captureWorkbenchStill(browser, workbench, still, outDir);
+      } else {
+        await captureStill(browser, url, still, outDir, stage.now);
+      }
     }
   } finally {
+    await workbench?.close();
     await browser.close();
   }
 }

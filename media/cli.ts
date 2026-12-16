@@ -14,6 +14,7 @@ import { findRunFixture, listRunFixtures } from "./lib/runs.ts";
 import {
   outputFiles,
   selectStills,
+  stageHost,
   type CaptureOptions,
   type Shot,
 } from "./lib/shot.ts";
@@ -123,7 +124,7 @@ async function capture(ids: string[], options: CaptureOptions): Promise<void> {
         stage.changesFrom,
         stage.workspaceSettings
       );
-      const url = await startHost(stage.host);
+      const url = await startHost(stageHost(stage));
       try {
         await captureStage(stage, url, files, options);
       } finally {
@@ -225,7 +226,7 @@ async function main(): Promise<void> {
         stage?.changesFrom,
         stage?.workspaceSettings
       );
-      console.log(await startHost(stage?.host));
+      console.log(await startHost(stageHost(stage)));
       return;
     }
     case "phone": {

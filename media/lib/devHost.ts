@@ -51,6 +51,12 @@ export interface HostOptions {
    * The stage's demo-app fixtures and workspace settings don't reach it.
    */
   uninitialized?: boolean;
+  /**
+   * Open the renderer's debugging port, so lib/workbench.ts can drive and
+   * capture the VS Code window itself. `stageHost` sets it for a stage with
+   * workbench stills.
+   */
+  workbench?: boolean;
 }
 
 /**
@@ -148,6 +154,11 @@ function replayEnvironment(replay: ReplayOptions): Record<string, string> {
 }
 
 const DEV_HOST_SCRIPT = path.join(REPO_ROOT, "scripts", "dev-host.mjs");
+
+/** The renderer debugging port a workbench stage's host opens (lib/workbench.ts). */
+export const WORKBENCH_RENDERER_PORT = 9333;
+/** Read by scripts/dev-host.mjs, which passes it on as --remote-debugging-port. */
+const RENDERER_PORT_ENV = "CTRLYOKE_DEV_HOST_RENDERER_PORT";
 
 /** Where the dev build mirrors the hosted server URL for `workspace`. */
 function serverUrlFile(workspace: string): string {
@@ -255,6 +266,9 @@ export async function startHost(options: HostOptions = {}): Promise<string> {
     ...options.env,
     ...(options.claude ? signInClaude() : {}),
     ...(options.replay ? replayEnvironment(options.replay) : {}),
+    ...(options.workbench
+      ? { [RENDERER_PORT_ENV]: String(WORKBENCH_RENDERER_PORT) }
+      : {}),
   });
   const urlFile = serverUrlFile(workspace);
   if (!existsSync(urlFile)) {

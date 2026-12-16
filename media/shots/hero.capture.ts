@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { Page } from "playwright";
 import {
+  type DashboardPage,
   editorLine,
   expandAllDiffs,
   openWorkspaceFile,
@@ -25,7 +26,7 @@ import {
 } from "./hero.beats.ts";
 
 /** Written by replay from the bundle's workflow name (RunReplaySession). */
-const HERO_WORKFLOW = `${WORKFLOWS_DIR}/notes-tagging-and-search-api.ctrlyoke.json`;
+export const HERO_WORKFLOW = `${WORKFLOWS_DIR}/notes-tagging-and-search-api.ctrlyoke.json`;
 export const HERO_WORKFLOW_NAME = "Notes Tagging and Search API";
 /** Startup can stall for a while once a workflow is loaded (see lib/dashboard.ts). */
 const STARTUP_TIMEOUT_MS = 120_000;
@@ -47,7 +48,7 @@ const PASTED_IMAGE = path.join(
 );
 const FOLLOW_UP = "Looks good, commit it.";
 
-export async function loadHeroWorkflow(page: Page): Promise<void> {
+export async function loadHeroWorkflow(page: DashboardPage): Promise<void> {
   const menu = page.getByRole("button", { name: "Open workflow menu" });
   await menu.waitFor();
   await page
@@ -75,7 +76,7 @@ export async function loadHeroWorkflow(page: Page): Promise<void> {
  * The steps panel's status row: "6 steps" when idle or finished, "2/6 done"
  * while running. The workflows menu repeats "6 steps", so scope to it.
  */
-export function stepCount(page: Page) {
+export function stepCount(page: DashboardPage) {
   return page.getByLabel("Step status", { exact: true });
 }
 

@@ -28,6 +28,8 @@ npm run media -- workspace-viewer       # the workspace viewer's editor and Sour
 npm run media -- license                # Settings → License, ready to activate (docs/pro)
 npm run media -- file-changes           # an edit with Undo, the Workflow changes dialog (#11)
 npm run media -- onboarding             # the missing-harness panel and the Initialize prompt
+npm run media -- walkthrough-open-panel # VS Code itself: the dashboard after a run, four themes (#13)
+npm run media -- walkthrough-create-workflow  # VS Code itself: the template dialog, four themes
 npm run media -- server-setup           # the Server tab setup: five stills and the clip, with demo addresses
 npm run media -- cli-run                # a `ctrlyoke run` mirrored read-only in the dashboard
 npm run media -- terminal               # a live interactive step's TUI and a shell, at 1×
@@ -69,6 +71,45 @@ any other scale headless Chromium draws its canvas too large and stops repaintin
    dashboard serves the new theme.
 4. Composites join part stills side by side, and the PNG size is checked against the file name's
    `-<w>x<h>` suffix.
+
+## VS Code itself (workbench stills)
+
+A `WorkbenchStill` (`workbench: true` in `lib/shot.ts`) captures the capture host's VS Code
+window instead of the hosted page: the walkthrough's images, which show the activity bar, the
+side bar and VS Code's own dialogs. A stage with one starts its host with
+`CTRLYOKE_DEV_HOST_RENDERER_PORT` (`HostOptions.workbench`, set by `stageHost`), so
+`scripts/dev-host.mjs` opens a Chromium debugging port on the renderer, and `lib/workbench.ts`
+attaches Playwright to the workbench page over CDP. `npm run media -- host <shot>` opens the
+port too, for exploring by hand. A still's `setup` gets a `Workbench`:
+
+- `resize` lays the window out at the still's `viewport` and captures at `scale`
+  (`Emulation.setDeviceMetricsOverride`), so 1200×750 CSS px come out as exactly 2400×1500
+  whatever the real window or display scaling. The native window controls aren't part of the
+  page and never show.
+- `runCommand("View: Close All Editors")` runs a command through the Command Palette by its full
+  label, and `pick(label, filter)` chooses a row in any open quick pick. Both check the row they
+  choose: Enter alone takes the first fuzzy match.
+- `moveView`, `setPartVisible` and `resizeSideBar` arrange the layout; `dashboard()` returns the
+  ctrlyoke dashboard's frame inside its webview, which takes the same locators as a hosted page
+  (helpers typed `DashboardPage` take either). Look it up again after moving the view: the
+  webview is recreated.
+- Every workbench still of a stage shares the one window. `once(key, arrange)` runs the
+  arrangement for the first still only, so the four theme stills differ in nothing but the theme.
+  The theme switch is the same settings write as for hosted stills; `waitForTheme` waits for
+  both the workbench and the dashboard to repaint.
+- Before the screenshot, the capture clears notifications (`dismissNotifications`, which also
+  closes `--disable-extensions`' "Reload and Enable Extensions" notice without choosing its
+  button), parks the pointer on an empty spot of the status bar, and waits for the status bar
+  and activity-bar badges to hold still (`waitForStableChrome`): Git keeps rescanning after a
+  run, and every theme must show the same counts. `waitForStatusBarItem` waits for one item's
+  text, such as ctrlyoke's "Ready" after a run's "Complete".
+- The palette can close or drop its text while a webview loads; `runCommand` and `moveView`
+  start the palette over (nothing runs before the last Enter). ctrlyoke opens its walkthrough
+  in the editor area on first activation, so close editors after the dashboard has loaded.
+
+In VS Code, the dashboard's **Load from File...** is a quick pick of the workspace's workflow
+files, not the hosted page's path dialog. VS Code capitalizes side bar titles, so the ctrlyoke
+view moved to the primary side bar reads "Ctrlyoke".
 
 ## Videos
 
@@ -208,5 +249,6 @@ reaching for a CSS class.
 A page that shows this machine's network (the Server tab's addresses, token and QR code) goes
 through `lib/serverDemo.ts`, which rewrites what the dashboard receives; see the `server-setup` shot.
 
-Shots that show VS Code itself (the walkthrough's activity bar or integrated terminal frames)
-can't come from the hosted dashboard and remain manual.
+A shot that shows VS Code itself (the activity bar, a quick pick, the integrated terminal) uses
+`WorkbenchStill`s, which drive the host's window over CDP; see "VS Code itself" above and
+`shots/walkthrough.capture.ts`.

@@ -6,6 +6,7 @@
  */
 import type { Locator, Page } from "playwright";
 import {
+  type DashboardPage,
   resetPageScroll,
   waitForDashboard,
   waitForStableBox,
@@ -89,7 +90,7 @@ async function searchHistory(page: Page): Promise<Locator> {
 }
 
 /** The search input keeps focus, and a result row draws a focus border. */
-export async function blur(page: Page): Promise<void> {
+export async function blur(page: DashboardPage): Promise<void> {
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
 }
 
