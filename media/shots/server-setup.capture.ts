@@ -80,7 +80,10 @@ export async function chooseAllInterfaces(page: Page): Promise<void> {
   if ((await bindSelect(page).innerText()).startsWith("All interfaces")) return;
   await openBindList(page);
   await page.getByRole("button", { name: /^All interfaces/ }).click();
-  await page.getByText(/^Pro Feature$/).first().waitFor();
+  await page
+    .getByText(/^Pro Feature$/)
+    .first()
+    .waitFor();
 }
 
 export async function enableHttps(page: Page): Promise<void> {
@@ -100,7 +103,9 @@ export async function restartServer({ page, demo }: ServerTab): Promise<void> {
     certPath: await page.locator("#tls-cert-path").inputValue(),
     keyPath: await page.locator("#tls-key-path").inputValue(),
   });
-  await page.getByRole("button", { name: "Restart server", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Restart server", exact: true })
+    .click();
   // A browser confirms a restart that changes its own address.
   const confirm = page.getByRole("dialog", { name: "Restart the server?" });
   if (await confirm.isVisible().catch(() => false)) {
@@ -123,11 +128,7 @@ async function settingsTop(page: Page): Promise<number> {
 }
 
 /** The full-width strip from `top` down to the bottom of `last`, plus a margin. */
-async function stripTo(
-  page: Page,
-  top: number,
-  last: Locator
-): Promise<Clip> {
+async function stripTo(page: Page, top: number, last: Locator): Promise<Clip> {
   await resetPageScroll(page);
   const bottom = await box(last);
   return {
@@ -148,7 +149,9 @@ async function scrollTargetToTop(
     const scroller = el.closest("[data-settings-content-scroll]");
     if (!scroller) throw new Error("not in the settings page");
     scroller.scrollTop +=
-      el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - gap;
+      el.getBoundingClientRect().top -
+      scroller.getBoundingClientRect().top -
+      gap;
   }, gap);
   await resetPageScroll(page);
   const scroller = await box(page.locator("[data-settings-content-scroll]"));
@@ -182,25 +185,31 @@ export const serverSetupShot: Shot = {
   stages: [
     {
       stills: [
-        still("desktop-server-setup-01-bind-all-interfaces-1300x738.png", async (tab) => {
-          await openBindList(tab.page);
-          // From the Server port label, below the paragraph the scroller cuts off.
-          const port = await box(tab.page.locator("#server-port"));
-          return stripTo(
-            tab.page,
-            Math.round(port.y - 36),
-            tab.page.getByRole("button", { name: /^All interfaces/ })
-          );
-        }),
-        still("desktop-server-setup-02-enable-https-1300x630.png", async (tab) => {
-          await chooseAllInterfaces(tab.page);
-          await enableHttps(tab.page);
-          return stripTo(
-            tab.page,
-            await sectionTop(tab.page),
-            generateButton(tab.page)
-          );
-        }),
+        still(
+          "desktop-server-setup-01-bind-all-interfaces-1300x738.png",
+          async (tab) => {
+            await openBindList(tab.page);
+            // From the Server port label, below the paragraph the scroller cuts off.
+            const port = await box(tab.page.locator("#server-port"));
+            return stripTo(
+              tab.page,
+              Math.round(port.y - 36),
+              tab.page.getByRole("button", { name: /^All interfaces/ })
+            );
+          }
+        ),
+        still(
+          "desktop-server-setup-02-enable-https-1300x630.png",
+          async (tab) => {
+            await chooseAllInterfaces(tab.page);
+            await enableHttps(tab.page);
+            return stripTo(
+              tab.page,
+              await sectionTop(tab.page),
+              generateButton(tab.page)
+            );
+          }
+        ),
         still(
           "desktop-server-setup-03-certificate-generated-1300x710.png",
           async (tab) => {
@@ -214,17 +223,20 @@ export const serverSetupShot: Shot = {
             );
           }
         ),
-        still("desktop-server-setup-04-server-running-1300x710.png", async (tab) => {
-          await chooseAllInterfaces(tab.page);
-          await enableHttps(tab.page);
-          await generateCertificate(tab.page);
-          await restartServer(tab);
-          return stripTo(
-            tab.page,
-            await settingsTop(tab.page),
-            tab.page.getByRole("button", { name: "Regenerate token" })
-          );
-        }),
+        still(
+          "desktop-server-setup-04-server-running-1300x710.png",
+          async (tab) => {
+            await chooseAllInterfaces(tab.page);
+            await enableHttps(tab.page);
+            await generateCertificate(tab.page);
+            await restartServer(tab);
+            return stripTo(
+              tab.page,
+              await settingsTop(tab.page),
+              tab.page.getByRole("button", { name: "Regenerate token" })
+            );
+          }
+        ),
         still("desktop-server-setup-05-qr-code-1300x1214.png", async (tab) => {
           await chooseAllInterfaces(tab.page);
           await enableHttps(tab.page);
@@ -233,7 +245,9 @@ export const serverSetupShot: Shot = {
           await tab.page
             .getByRole("button", { name: "Show QR code to open on your phone" })
             .click();
-          const qr = tab.page.locator("canvas").locator("xpath=ancestor::div[1]");
+          const qr = tab.page
+            .locator("canvas")
+            .locator("xpath=ancestor::div[1]");
           await qr.waitFor();
           return stripTo(tab.page, await settingsTop(tab.page), qr);
         }),
@@ -351,7 +365,10 @@ export const serverSetupVideo: VideoShot = {
     av1: "desktop-server-setup-av1-1300x1000.mp4",
     h264: { file: "desktop-server-setup-h264-650x500.mp4", width: 650 },
     // The QR code up, the finished state.
-    poster: { file: "desktop-server-setup-poster-1300x1000.webp", atSeconds: -1 },
+    poster: {
+      file: "desktop-server-setup-poster-1300x1000.webp",
+      atSeconds: -1,
+    },
   },
   takes: [
     {

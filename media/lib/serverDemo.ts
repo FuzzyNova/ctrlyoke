@@ -80,9 +80,7 @@ function demoUrl(scheme: "http" | "https"): string {
 }
 
 /** What the server reports to the dashboard once it is up. */
-function serverStarted(
-  restarted: RestartedServer | undefined
-): Json {
+function serverStarted(restarted: RestartedServer | undefined): Json {
   if (!restarted) {
     return {
       type: "serverStarted",

@@ -26,8 +26,5 @@ export const SERVER_SETUP_EDIT: EditSpec = {
 };
 
 export const ServerSetup: React.FC<EditProps> = (props) => (
-  <Edit
-    spec={SERVER_SETUP_EDIT}
-    timeline={takeOf(props, SERVER_SETUP_TAKE)}
-  />
+  <Edit spec={SERVER_SETUP_EDIT} timeline={takeOf(props, SERVER_SETUP_TAKE)} />
 );

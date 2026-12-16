@@ -253,7 +253,7 @@ Groups, in working order:
     (`CTRLYOKE_DEV_HOST_RENDERER_PORT`), not the hosted page. 13a done 2026-12-16: the driver is
     `media/lib/workbench.ts` (`WorkbenchStill`s, "VS Code itself" in `media/README.md`), and
     `walkthrough-open-panel` and `walkthrough-create-workflow` are scripted in
-    `walkthrough.capture.ts`, same names and sizes. 13b done 2026-12-16: `walkthrough-get-help`
+    `walkthrough.capture.ts` (renamed to 1.5× sizes after 13b, see Budget). 13b done 2026-12-16: `walkthrough-get-help`
     (a live OpenCode answer from `ctrlyoke-tech-support`, then the Agent picker reopened over
     it), `walkthrough-install-cli` (the integrated terminal) and `walkthrough-run-workflow`, the
     GIF, recorded from the workbench's screencast as a `WorkbenchClip` over a hero replay and

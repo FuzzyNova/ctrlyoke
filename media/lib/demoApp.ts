@@ -93,13 +93,7 @@ export function prepareDemoApp(
   if (changesFrom) {
     // The files `changesFrom` changed, as uncommitted edits: what an agent
     // leaves behind for review. Only those paths, so settings stay as above.
-    const changed = git(
-      DEMO_APP_DIR,
-      "diff",
-      "--name-only",
-      start,
-      changesFrom
-    )
+    const changed = git(DEMO_APP_DIR, "diff", "--name-only", start, changesFrom)
       .split("\n")
       .filter(Boolean);
     // None when `changesFrom` is the start itself: a project with a clean
