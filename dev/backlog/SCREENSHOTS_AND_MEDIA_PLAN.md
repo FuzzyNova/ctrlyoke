@@ -45,9 +45,9 @@ this doc stays the shot list). All assets are in `images/screenshots/`.
 4. #3 still composite, only if a page needs a still rather than the video.
 5. #12: add #13a (`walkthrough-open-panel-*`) to the top of `docs/workflows/properties-panel.md`.
 6. #13: D9's walkthrough-page capture (`<!-- SHOT D9 -->` marker in
-   `docs/guide/installation.md#walkthrough`); check whether `harness-preflight-missing-660x1270.png`
-   (captured 2026-10-15, before the 2026-10-16 High Contrast Light fix to
-   `HarnessPreflightPanel.tsx`) still matches.
+   `docs/guide/installation.md#walkthrough`). The missing-harness still is settled: retaken
+   2026-12-16 from the current `HarnessPreflightPanel.tsx` (High Contrast Light fix included) as
+   `harness-preflight-missing-800x1600.png` (`npm run media -- onboarding`).
 7. Slotting still open: #4/#5/#8 on landing; #9 in `docs/workflows/context-files.md`; #14 in
    `docs/workflows/yaml-format.md`; #15's 2× stills in `docs/guide/history.md` (still the 1×
    `history-search-1180x813.png`).
@@ -124,7 +124,7 @@ command away from fresh docs. The phone set (`ios-pwa-setup-*`, `android-pwa-set
 `ctrlyoke-take-control-1080p.mp4`) stays manual. Groups, in working order; each becomes one shot
 (or extends one) and is retaken at 2× unless the name must stay.
 
-**Handoff (end of 2026-12-15): groups 1-3 are done and committed; start at group 4.** For each
+**Handoff (2026-12-16): groups 1-5 are done and committed; start at group 6.** For each
 group:
 
 1. Read the old asset in `images/screenshots/` and the doc line that shows it, including the
@@ -186,7 +186,11 @@ Groups, in working order:
    Feature Pipeline and demo-app's committed Bug Fix template, in a 1280×1400 viewport so the
    dialog doesn't scroll inside) and both `dry-run-*` (the hero workflow's Dry Run after a
    replayed run, from its name's context menu). **Group 4 is done (2026-12-16).**
-5. **`onboarding`**: `harness-preflight-missing`, `initialize-prompt` (an uninitialized workspace).
+5. **`onboarding`**. Done 2026-12-16: `harness-preflight-missing-800x1600.png` (a
+   `noHarnesses` host on demo-app; Windows install commands) and `initialize-prompt-800x1600.png`
+   (`host.uninitialized`: a fresh Git repository in `media/.work/empty-workspace`, opened through
+   dev-host's new `--workspace=<folder>`), both the whole 400×800 dashboard at 2×. They replace
+   the 660×1270 stills in `docs/guide/installation.md`.
 6. **`workspace-viewer`**: add the five 1× docs stills (`-explorer-references`, `-editor-menu`,
    `-search`, `-source-control`, `-commit-diff`).
 7. **`output-pane-find-diff`** (`docs/guide/output.md`).
@@ -222,6 +226,16 @@ if nothing does, delete it instead.
 and `workspace-viewer-source-control-1600x1000.png` keep their names and sizes when retaken.
 
 **What broke, and what fixed it (2026-12-15):**
+
+- (2026-12-16) `media` mode always opened the demo-app clone, which has a `.ctrlyoke/`, so the
+  Initialize prompt never showed. `node scripts/dev-host.mjs start media --workspace=<folder>`
+  opens another folder, and `startHost` reads the server URL from that folder. The empty folder
+  needs its own `git init`: inside `media/.work/` it would otherwise resolve to ctrlyoke's own
+  repository. It has no workspace settings to start the server, so `host.uninitialized` puts
+  demo-app's `server` values in the User scope. The dev build's `server-url.txt` then creates
+  `.ctrlyoke/dev/` in that folder, which would read as initialized on a later activation; the
+  prompt still shows because the decision is made once at activation, before the server starts,
+  and the folder is recreated every start.
 
 - (2026-12-16) `host.usage` without `host.history` left a project state folder with no
   `project.json`, and activation failed ("Project state directory is non-empty but has no
@@ -753,9 +767,10 @@ below: `verifyHarness` ships as `walkthrough-verify-harness-<theme>-2400x1380.pn
 crops side by side, so the window chrome isn't duplicated down the middle); stills were compressed
 with ffmpeg's `palettegen`/`paletteuse` (`dither=none`, 256 colours), because no pngquant package
 exists for winget, scoop or choco, and the result matched the original at 100%; `runWorkflow` shows
-step-to-step progress, not an end condition, because Simple Feature has none. Still open: the
-`harness-preflight-missing-660x1270.png` docs screenshot predates the new "No CLI coding agent is
-available" title, and D9's walkthrough-page capture (see "Wiring" step 7). **2026-10-18:**
+step-to-step progress, not an end condition, because Simple Feature has none. Still open: D9's
+walkthrough-page capture (see "Wiring" step 7). The missing-harness docs still is scripted
+(`npm run media -- onboarding`, `harness-preflight-missing-800x1600.png`, 2026-12-16).
+**2026-10-18:**
 `verifyHarness` is scripted (`npm run media -- walkthrough-verify-harness`, all four themes,
 palette-compressed). It now shows a fresh install's defaults, so the picker has Antigravity CLI
 auto-detected rather than Claude Code. The other walkthrough stills frame VS Code itself, so the

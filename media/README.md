@@ -26,6 +26,7 @@ npm run media -- history                # workflow list, history search, a reope
 npm run media -- workspace-viewer       # the workspace viewer's editor and Source Control (#10)
 npm run media -- license                # Settings → License, ready to activate (docs/pro)
 npm run media -- file-changes           # an edit with Undo, the Workflow changes dialog (#11)
+npm run media -- onboarding             # the missing-harness panel and the Initialize prompt
 npm run media -- snapshot-history       # refresh fixtures/history/ from your demo-app history
 npm run media -- snapshot-usage         # refresh fixtures/usage/ from your quota readings
 npm run media -- phone take-control rec1.MOV --sheet  # contact sheet to pick times from
@@ -54,7 +55,10 @@ because stills render headless at 2×. `quantize` shots (media that ships in the
    provider quota refreshes: your real quotas would otherwise fill the usage readouts and raise
    quota-warning toasts mid-take. Before launching, dev-host approves the clone's workspace
    settings that need approval (`server.autoStart`) in that home, since the home is new every
-   time.
+   time. `host.noHarnesses` hides every harness CLI from the host's `PATH` (dev-host's
+   `--no-harnesses`). `host.uninitialized` opens a fresh empty Git repository
+   (`.work/empty-workspace`, through dev-host's `--workspace=<folder>`) instead of the clone, for
+   the "Initialize ctrlyoke here?" prompt; the server settings then go in the User scope.
 3. Each still opens a fresh page at the shot's viewport, drives the dashboard to its state,
    and screenshots it. A theme switch rewrites the host's VS Code settings and waits until the
    dashboard serves the new theme.

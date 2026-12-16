@@ -14,9 +14,9 @@
  * for which of those is empirically confirmed vs. the standard-idiom default.
  *
  * Usage:
- *   node scripts/dev-host.mjs start [isolated|shared|onboarding|media] [--no-harnesses]
+ *   node scripts/dev-host.mjs start [isolated|shared|onboarding|media] [--no-harnesses] [--workspace=<folder>]
  *   node scripts/dev-host.mjs stop
- *   node scripts/dev-host.mjs restart [isolated|shared|onboarding|media] [--no-harnesses]
+ *   node scripts/dev-host.mjs restart [isolated|shared|onboarding|media] [--no-harnesses] [--workspace=<folder>]
  *
  * The default `isolated` mode preserves the original behavior. `shared` omits
  * CTRLYOKE_HOME so ctrlyoke uses the normal user-scoped directory. `onboarding`
@@ -28,6 +28,10 @@
  * Its secrets and license live in a file in that home, not in the OS
  * credential store, so captures never show your license either.
  * `npm run media` prepares and resets both before each start.
+ *
+ * `--workspace=<folder>` (media mode only) opens that folder instead of the
+ * demo-app clone, e.g. an empty one for the "Initialize ctrlyoke here?"
+ * prompt. The server URL file is then read from that folder.
  *
  * `--no-harnesses` launches the host with every PATH directory that holds a
  * harness CLI removed, so all six harnesses detect as missing. Harness
@@ -140,6 +144,7 @@ const IS_WINDOWS = process.platform === "win32";
 const CODE_BIN = IS_WINDOWS ? "code.cmd" : "code";
 const NPM_BIN = IS_WINDOWS ? "npm.cmd" : "npm";
 const NO_HARNESSES_FLAG = "--no-harnesses";
+const WORKSPACE_FLAG = "--workspace=";
 
 // Each adapter's CLI_COMMAND (src/core/harness/<harness>/*HarnessAdapter.ts).
 const HARNESS_BINARIES = [
@@ -516,10 +521,37 @@ async function start(mode, launchOptions) {
   process.exitCode = 1;
 }
 
+/**
+ * Applies `--workspace=<folder>`: the media mode opens that folder in place of
+ * the demo-app clone. Other modes refuse it, since their workspace is part of
+ * what the mode means.
+ */
+function withWorkspace(mode, workspaceArg) {
+  if (!workspaceArg) return mode;
+  if (mode.name !== "media") {
+    console.error(`${WORKSPACE_FLAG}<folder> only works with the media mode.`);
+    process.exit(1);
+  }
+  const workspace = path.resolve(workspaceArg.slice(WORKSPACE_FLAG.length));
+  if (!existsSync(workspace)) {
+    console.error(`workspace folder does not exist: ${workspace}`);
+    process.exit(1);
+  }
+  return { ...mode, workspace, workspaceRoot: workspace };
+}
+
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
   const launchOptions = { noHarnesses: rest.includes(NO_HARNESSES_FLAG) };
-  const mode = getMode(rest.find((arg) => arg !== NO_HARNESSES_FLAG));
+  const workspaceArg = rest.find((arg) => arg.startsWith(WORKSPACE_FLAG));
+  const mode = withWorkspace(
+    getMode(
+      rest.find(
+        (arg) => arg !== NO_HARNESSES_FLAG && !arg.startsWith(WORKSPACE_FLAG)
+      )
+    ),
+    workspaceArg
+  );
   switch (command) {
     case "start":
       await start(mode, launchOptions);
@@ -533,7 +565,7 @@ async function main() {
       break;
     default:
       console.error(
-        `usage: node scripts/dev-host.mjs <start|stop|restart> [isolated|shared|onboarding|media] [${NO_HARNESSES_FLAG}]`
+        `usage: node scripts/dev-host.mjs <start|stop|restart> [isolated|shared|onboarding|media] [${NO_HARNESSES_FLAG}] [${WORKSPACE_FLAG}<folder>]`
       );
       process.exit(1);
   }

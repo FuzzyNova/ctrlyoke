@@ -61,7 +61,7 @@ command on macOS and Linux). A long command is cut off to fit; hover it to read 
 use the copy button at the end of its row. The panel is guidance only and doesn't block the
 dashboard. It disappears once a harness is detected.
 
-![The No CLI coding agent is available panel below the dashboard header, listing all six harnesses with their Windows install commands and a copy button on each row](/screenshots/harness-preflight-missing-660x1270.png){.panel-shot}
+![The No CLI coding agent is available panel below the dashboard header, listing all six harnesses with their Windows install commands, a copy button on each row, and a Check again button](/screenshots/harness-preflight-missing-800x1600.png){.panel-shot}
 
 Install a harness, sign in with its own CLI, then click **Check again** in the panel (or
 **Refresh** at the bottom of the open harness picker). Either one checks every supported CLI again, not only the selected
@@ -91,7 +91,7 @@ ctrlyoke keeps workspace-level files such as settings, templates, scripts, promp
 
 The first time you open the panel in a workspace that has no `.ctrlyoke/` folder, the dashboard asks **Initialize ctrlyoke here?** Click **Initialize ctrlyoke** to continue. The dashboard stays covered by this prompt until you do. The hosted browser dashboard shows the same prompt.
 
-![The Initialize ctrlyoke here? prompt covering the dashboard, explaining the .ctrlyoke folder, with an Initialize ctrlyoke button](/screenshots/initialize-prompt-660x1270.png){.panel-shot}
+![The Initialize ctrlyoke here? prompt covering the dashboard, explaining the .ctrlyoke folder, with an Initialize ctrlyoke button](/screenshots/initialize-prompt-800x1600.png){.panel-shot}
 
 Right after you initialize a workspace from this prompt, the dashboard shows **One quick tip**:
 the panel lives in the secondary side bar, and you can drag its tab to the bottom panel for a

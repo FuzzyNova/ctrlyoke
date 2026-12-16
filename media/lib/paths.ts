@@ -12,6 +12,8 @@ export const FIXTURES_DIR = path.join(MEDIA_DIR, "fixtures");
 // Keep in sync with the `media` mode in scripts/dev-host.mjs.
 export const WORK_DIR = path.join(MEDIA_DIR, ".work");
 export const DEMO_APP_DIR = path.join(WORK_DIR, "demo-app");
+/** A fresh folder ctrlyoke has never seen, for `HostOptions.uninitialized`. */
+export const EMPTY_WORKSPACE_DIR = path.join(WORK_DIR, "empty-workspace");
 export const VSCODE_USER_DATA_DIR = path.join(WORK_DIR, "vscode-userdata");
 /** The capture host's USERPROFILE/HOME, seeded from fixtures/home/. */
 export const HOME_DIR = path.join(WORK_DIR, "home");
