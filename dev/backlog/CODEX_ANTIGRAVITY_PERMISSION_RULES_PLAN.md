@@ -13,6 +13,13 @@ release-defaults review. Antigravity work moved to
 - **Remaining:** Codex harness tests for the "needs a test" questions, the per-entry
   dashboard check, and Codex shell rules.
 
+## Status (2026-12-15)
+
+Rechecked against Codex 0.177.4 and the `openai/codex` source at `68d94e49ba`. **There is still
+no per-run rule delivery**, so phase 3 stays blocked. See "Recheck (2026-12-15)" below. A
+related risk turned up and has its own plan: `CODEX_CONFIG_OVERRIDE_DEPRECATION_PLAN.md`
+(Codex deprecated `-c`, the only per-run channel this plan's MCP folding uses).
+
 ## Goal
 
 Give Codex granular `allowedTools` / `deniedTools` support comparable to the other
@@ -61,6 +68,33 @@ in the docs, the CLI's help, or an offline CLI check. Nothing here started a mod
 - **MCP tool filters.** Already used; see "Where things stand". An override that names a server
   Codex has no transport for makes Codex refuse to start ("invalid transport in
   `mcp_servers.<id>`", verified). That is why only servers the workflow attaches get filters.
+
+### Recheck (2026-12-15)
+
+Checked against Codex 0.177.4 and the source at `68d94e49ba`, by reading the source and running
+offline CLI checks. No model session was started.
+
+- **Rules still load only from `rules/` folders.** `policy_files()` in
+  `codex-rs/core/src/exec_policy.rs` takes the `rules/` folder of each config layer that has a
+  folder (system, user, trusted project). No flag, environment variable or config key adds a
+  rules file or takes rules inline. `codex exec --ignore-rules` is unchanged.
+- **Inherited execution policies (#58406, 2026-10-30).** A host can hand a new thread a policy
+  snapshot through `StartThreadOptions` (`core/src/exec_policy/inheritance.rs`). This is the
+  closest Codex has come to per-run delivery, but it is an in-process Rust API for parent and
+  child threads. It isn't in the app-server protocol or the CLI. It also refuses a target that
+  loads user or project rules or has any rule files of its own. ctrlyoke can't use it.
+- **`[rules] prefix_rules` in `requirements.toml`.** Managed requirements can now carry command
+  rules (`config/src/requirements_exec_policy.rs`). They can't use `allow`, only `prompt`,
+  `prompt-user` or `forbidden`. They load only from `/etc/codex/requirements.toml`, MDM or the
+  cloud. The path override (`LoaderOverrides.system_requirements_path`) is used only by tests.
+  ctrlyoke can't use this either, and taking over a machine-wide managed file would be wrong
+  anyway.
+- **Profiles (`-p <name>`).** A profile layers `$CODEX_HOME/<name>.config.toml`. Its folder is
+  still `CODEX_HOME`, so it doesn't change where rules load from.
+- **Experimental label.** `codex-rs/execpolicy/README.md` no longer calls rules experimental.
+  The public docs page wasn't rechecked. Check it before starting phase 3.
+
+So options A and B below are still the only ways to deliver rules.
 
 ## How rules could reach the CLI
 
