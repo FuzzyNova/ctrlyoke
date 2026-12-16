@@ -15,9 +15,7 @@
             "output": 17998,
             "total": 18034,
             "costUsd": 0.8948944,
-            "costSources": [
-              "price-table"
-            ]
+            "costSources": ["price-table"]
           }
         }
       }
@@ -35,9 +33,7 @@
             "output": 1777,
             "total": 1783,
             "costUsd": 0.09641750000000002,
-            "costSources": [
-              "price-table"
-            ]
+            "costSources": ["price-table"]
           }
         },
         "2026-10-05": {
@@ -48,9 +44,7 @@
             "output": 282,
             "total": 286,
             "costUsd": 0.07842930000000001,
-            "costSources": [
-              "price-table"
-            ]
+            "costSources": ["price-table"]
           }
         }
       }
@@ -67,9 +61,7 @@
             "output": 6,
             "total": 9,
             "costUsd": 0.0042425499999999994,
-            "costSources": [
-              "price-table"
-            ]
+            "costSources": ["price-table"]
           }
         }
       }
@@ -86,9 +78,7 @@
             "output": 2205,
             "reasoningOutput": 3092,
             "total": 50559,
-            "costSources": [
-              "harness-reported"
-            ]
+            "costSources": ["harness-reported"]
           }
         }
       }
@@ -105,9 +95,7 @@
             "output": 832,
             "reasoningOutput": 157,
             "total": 14268,
-            "costSources": [
-              "harness-reported"
-            ]
+            "costSources": ["harness-reported"]
           }
         }
       }
@@ -124,9 +112,7 @@
             "output": 112,
             "reasoningOutput": 164,
             "total": 1835,
-            "costSources": [
-              "harness-reported"
-            ]
+            "costSources": ["harness-reported"]
           }
         }
       }
@@ -195,9 +181,7 @@
             "output": 80,
             "total": 82,
             "costUsd": 0.00216833,
-            "costSources": [
-              "price-table"
-            ]
+            "costSources": ["price-table"]
           }
         }
       }
@@ -215,9 +199,7 @@
             "output": 1223,
             "total": 1241,
             "costUsd": 0.013150110000000001,
-            "costSources": [
-              "harness-reported"
-            ]
+            "costSources": ["harness-reported"]
           }
         }
       }
@@ -235,9 +217,7 @@
             "output": 1438,
             "total": 1458,
             "costUsd": 0.01282439,
-            "costSources": [
-              "harness-reported"
-            ]
+            "costSources": ["harness-reported"]
           }
         }
       }
@@ -253,9 +233,7 @@
           "cachedInput": 1388167,
           "cacheCreated": 77740,
           "costUsd": 0.9913119,
-          "costSources": [
-            "price-table"
-          ],
+          "costSources": ["price-table"],
           "costPartial": false,
           "partial": false,
           "since": 1790830800000
@@ -269,9 +247,7 @@
           "cachedInput": 82894,
           "cacheCreated": 23609,
           "costUsd": 0.07842930000000001,
-          "costSources": [
-            "price-table"
-          ],
+          "costSources": ["price-table"],
           "costPartial": false,
           "partial": false,
           "since": 1791176400000
@@ -284,9 +260,7 @@
           "total": 9,
           "cacheCreated": 16939,
           "costUsd": 0.0042425499999999994,
-          "costSources": [
-            "price-table"
-          ],
+          "costSources": ["price-table"],
           "costPartial": false,
           "partial": false,
           "since": 1791608400000
@@ -299,9 +273,7 @@
           "total": 66662,
           "cachedInput": 232723,
           "reasoningOutput": 3413,
-          "costSources": [
-            "harness-reported"
-          ],
+          "costSources": ["harness-reported"],
           "costPartial": false,
           "partial": false,
           "since": 1791694800000
@@ -337,10 +309,7 @@
           "cachedInput": 565303,
           "cacheCreated": 111032,
           "costUsd": 0.02814283,
-          "costSources": [
-            "harness-reported",
-            "price-table"
-          ],
+          "costSources": ["harness-reported", "price-table"],
           "costPartial": false,
           "partial": false,
           "since": 1791954000000
@@ -356,9 +325,7 @@
           "cachedInput": 1388167,
           "cacheCreated": 77740,
           "costUsd": 0.9913119,
-          "costSources": [
-            "price-table"
-          ],
+          "costSources": ["price-table"],
           "costPartial": false,
           "partial": false,
           "since": 1790571600000
@@ -372,9 +339,7 @@
           "cachedInput": 192933,
           "cacheCreated": 56834,
           "costUsd": 0.07842930000000001,
-          "costSources": [
-            "price-table"
-          ],
+          "costSources": ["price-table"],
           "costPartial": true,
           "partial": false,
           "since": 1791176400000
@@ -385,9 +350,7 @@
           "total": 9,
           "cacheCreated": 16939,
           "costUsd": 0.0042425499999999994,
-          "costSources": [
-            "price-table"
-          ],
+          "costSources": ["price-table"],
           "costPartial": false,
           "partial": false,
           "since": 1791176400000
@@ -398,9 +361,7 @@
           "total": 66662,
           "cachedInput": 232723,
           "reasoningOutput": 3413,
-          "costSources": [
-            "harness-reported"
-          ],
+          "costSources": ["harness-reported"],
           "costPartial": false,
           "partial": false,
           "since": 1791176400000
@@ -414,10 +375,7 @@
           "cachedInput": 619001,
           "cacheCreated": 128960,
           "costUsd": 0.02814283,
-          "costSources": [
-            "harness-reported",
-            "price-table"
-          ],
+          "costSources": ["harness-reported", "price-table"],
           "costPartial": true,
           "partial": false,
           "since": 1791781200000
@@ -433,10 +391,7 @@
           "cachedInput": 2200101,
           "cacheCreated": 263534,
           "costUsd": 1.09788403,
-          "costSources": [
-            "harness-reported",
-            "price-table"
-          ],
+          "costSources": ["harness-reported", "price-table"],
           "costPartial": true,
           "partial": false,
           "since": 1790830800000
@@ -447,9 +402,7 @@
           "total": 9,
           "cacheCreated": 16939,
           "costUsd": 0.0042425499999999994,
-          "costSources": [
-            "price-table"
-          ],
+          "costSources": ["price-table"],
           "costPartial": false,
           "partial": false,
           "since": 1790830800000
@@ -460,9 +413,7 @@
           "total": 66662,
           "cachedInput": 232723,
           "reasoningOutput": 3413,
-          "costSources": [
-            "harness-reported"
-          ],
+          "costSources": ["harness-reported"],
           "costPartial": false,
           "partial": false,
           "since": 1790830800000
