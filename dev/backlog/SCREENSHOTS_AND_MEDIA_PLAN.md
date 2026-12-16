@@ -125,7 +125,7 @@ command away from fresh docs. The phone set (`ios-pwa-setup-*`, `android-pwa-set
 `ctrlyoke-take-control-1080p.mp4`) stays manual. Groups, in working order; each becomes one shot
 (or extends one) and is retaken at 2× unless the name must stay.
 
-**Handoff (2026-12-16): groups 1-11 and 14 are done and committed; start at group 12.** For each
+**Handoff (2026-12-16): groups 1-12 and 14 are done and committed; start at group 13.** For each
 group:
 
 1. Read the old asset in `images/screenshots/` and the doc line that shows it, including the
@@ -225,7 +225,25 @@ Groups, in working order:
     `rate-limiter-*` replay at speed 0 and shows the finished run at the implement step's first
     source-file edit (README.md edits are skipped), with the harness in the picker. Antigravity's
     first source edit is in its review step, since its implement step only edits README.md.
-12. **`server-setup`**: the five `desktop-server-setup-*` stills and the 1300×1000 video.
+12. **`server-setup`**. Done 2026-12-16, as one id for both the stills
+    (`media/shots/server-setup.capture.ts`) and the video (same file, `ServerSetup.tsx`, beats in
+    `server-setup.beats.ts`; `npm run media -- server-setup` runs both, and the CLI now lets a
+    still shot and a video share an id). Both are the *hosted* dashboard's Server tab in the Workspace
+    scope, a 650 px wide page: the stills are 2× crops (`desktop-server-setup-01…05-*-1300x<h>.png`),
+    and the video is a 650×500 page at 2×, so it is exactly 1300×1000 at the doc's 650 px width. It is
+    now 18 s (the old one was 31 s) and ships as AV1 + H.264 + poster like the other videos, embedded
+    with `<source>` elements in `docs/pro/mobile-setup.md`. **Privacy:** `media/lib/serverDemo.ts`
+    proxies the dashboard's WebSocket (`page.routeWebSocket`) and rewrites what the page receives, so
+    this machine's real LAN addresses, hostname and token never reach it. Connect via, the server
+    link, the QR code and the certificate's address list show demo values (192.168.1.42, 10.0.0.15, a
+    made-up token), every `sans` list and the Windows user folder in any frame is replaced, and
+    `licenseAccess` is rewritten to Pro, since HTTPS and LAN access are Pro features and the capture
+    home is always Free. A real restart on all interfaces over HTTPS would cut the capture off from
+    its own host, so "Restart server" is answered with the `serverStarted` message a restart would
+    send; nothing else is faked. The page is checked with an in-page text scan for this machine's
+    hostname, user name and addresses. The hosted page has no **Start server** or **Stop server**
+    (only **Restart server**; the VS Code panel has all three), so the doc's step 4 now says Restart
+    first. Stills share one host, so each repeats the earlier steps it needs.
 13. **VS Code itself**: `walkthrough-{open-panel,create-workflow,get-help,install-cli}` in four
     themes and `walkthrough-run-workflow-dark-1200x750.gif`. Needs the workbench driven over CDP
     (`CTRLYOKE_DEV_HOST_RENDERER_PORT`), not the hosted page.
@@ -247,6 +265,16 @@ if nothing does, delete it instead.
 and `workspace-viewer-source-control-1600x1000.png` keep their names and sizes when retaken.
 
 **What broke, and what fixed it (2026-12-15):**
+
+- (2026-12-16) `server-setup`: `page.routeWebSocket` only affects sockets opened after it is
+  installed, and a still's `setup` runs after the first `goto`, so `openServerTab` goes to
+  `about:blank`, installs the proxy, and loads the URL again (a plain `reload()` crashed the
+  page). In a 500 px tall page the Bind address select starts below the fold, and
+  `timeline.click` clicks the box's centre without scrolling, so the click did nothing: scroll
+  each target into view first (`glideTo`). The host sends the certificate's real addresses again
+  inside `globalSettingsLoaded`, not only in `serverCertGenerated`, so the proxy replaces every
+  `sans` key. The settings page ends early with HTTPS off, so the Bind address crop can't scroll to
+  the top; it starts at the Server port label instead.
 
 - (2026-12-16) `harness-deck`: the Qwen bundle's `workflow.ctrlyoke.json` carried an `agent`
   (`senior-developer`) and a managed worktree that the other five and the run's own
@@ -646,12 +674,13 @@ Each item: what to capture, what prep it needs, where it's used.
       the device frame) and `android-pwa-setup-390x626.webp` (57s, 15 fps, 1.6 MB). The recording
       starts in ctrlyoke's Server settings, so the QR scan and certificate-warning steps are text
       only.
-  - **The desktop setup recording — done:** the shared first part of the guide, Server settings →
-    bind to `0.0.0.0` → Enable HTTPS → generate the self-signed certificate → Start server → QR
-    code. No transparency needed, so it's a plain MP4 (`desktop-server-setup-1300x1000.mp4`, 31s,
-    1.2 MB, embedded as a `<video>`) plus five panel crops
-    (`desktop-server-setup-01-…-05-*-628x*.png`). Record in that order: a certificate generated
-    before switching to All interfaces covers only localhost, and the cert summary line shows it.
+  - **The desktop setup recording — done, scripted (2026-12-16):** the shared first part of the
+    guide, Server settings → bind to `0.0.0.0` → Enable HTTPS → generate the self-signed
+    certificate → Restart server → QR code. It is now the `server-setup` capture (see "Scripting
+    the hand-taken shots", group 12): `desktop-server-setup-av1-1300x1000.mp4` (18 s, plus H.264 and
+    poster) and five 2× crops (`desktop-server-setup-01-…-05-*-1300x*.png`), all with demo
+    addresses. The order matters: a certificate generated before switching to All interfaces covers
+    only localhost, and the cert summary line shows it.
 
   The iOS and Android install walkthroughs together are the release-blocking PWA-setup tutorial's
   centerpiece asset — the hard requirement is documented Android + iOS install instructions in

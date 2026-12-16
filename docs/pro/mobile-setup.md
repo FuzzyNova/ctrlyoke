@@ -19,34 +19,36 @@ In VS Code, open the ctrlyoke dashboard, select the gear icon (**Global
 Settings**), and open the **Server** tab.
 
 <details>
-<summary>Watch the computer setup (30 seconds)</summary>
+<summary>Watch the computer setup (20 seconds)</summary>
 
-<video src="/screenshots/desktop-server-setup-1300x1000.mp4" controls muted playsinline preload="none" width="650"></video>
+<video controls muted playsinline preload="none" width="650" poster="/screenshots/desktop-server-setup-poster-1300x1000.webp" aria-label="The Server tab: Bind address set to All interfaces, Enable HTTPS turned on, a certificate generated, the server restarted, and the QR code shown">
+  <source src="/screenshots/desktop-server-setup-av1-1300x1000.mp4" type='video/mp4; codecs="av01.0.12M.08"'>
+  <source src="/screenshots/desktop-server-setup-h264-650x500.mp4" type="video/mp4">
+</video>
 
 </details>
 
 1. Set **Bind address** to **All interfaces (0.0.0.0)** so other devices on your
    network can reach the server.
 
-   ![The Server tab with the Bind address list open on All interfaces](/screenshots/desktop-server-setup-01-bind-all-interfaces-628x690.png)
+   ![The Server tab with the Bind address list open, offering Localhost only and All interfaces (0.0.0.0)](/screenshots/desktop-server-setup-01-bind-all-interfaces-1300x738.png)
 
 2. Turn on **Enable HTTPS**.
 
-   ![HTTPS / TLS settings with Enable HTTPS turned on](/screenshots/desktop-server-setup-02-enable-https-628x340.png)
+   ![HTTPS / TLS settings with Enable HTTPS turned on, empty certificate and key fields, and the Generate self-signed certificate button](/screenshots/desktop-server-setup-02-enable-https-1300x630.png)
 
 3. Select **Generate self-signed certificate**. Check that the list of
    addresses under **Cert generated** includes your computer's network address
    (such as `192.168.x.x`), not only `localhost` and `127.0.0.1`. ctrlyoke
    shows a warning under the certificate when it doesn't.
 
-   ![A generated certificate listing localhost, 127.0.0.1, and the computer's network addresses](/screenshots/desktop-server-setup-03-certificate-generated-628x400.png)
+   ![A generated certificate with its validity dates and the addresses it covers: localhost, 127.0.0.1, and two network addresses](/screenshots/desktop-server-setup-03-certificate-generated-1300x710.png)
 
-4. Select **Start server**. If the server was already running, select **Stop
-   server** first, then **Start server**, so the new settings take effect.
-   Optionally, turn on **Auto Start** so the server starts whenever VS Code
-   does.
+4. Select **Restart server** so the new settings take effect. If the server is
+   stopped, select **Start server** instead. Optionally, turn on **Auto Start**
+   so the server starts whenever VS Code does.
 
-   ![The server running, with the Connect via address and the server link](/screenshots/desktop-server-setup-04-server-running-628x350.png)
+   ![The server running after the restart, with the Connect via network address and an https server link](/screenshots/desktop-server-setup-04-server-running-1300x710.png)
 
 Do these in order. The certificate only covers the network addresses your
 computer has when you generate it, and it only includes them when **Bind
@@ -66,7 +68,7 @@ belongs to the address you install it from.
    computer has more than one network address, choose the one your phone can
    reach under **Connect via** first.
 
-   ![The QR code shown below the server link](/screenshots/desktop-server-setup-05-qr-code-628x620.png)
+   ![The QR code shown below the server link, with the Connect via address above it](/screenshots/desktop-server-setup-05-qr-code-1300x1214.png)
 
 2. Scan the QR code with the phone's camera and open the link: Safari on iPhone
    or iPad, Chrome on Android.

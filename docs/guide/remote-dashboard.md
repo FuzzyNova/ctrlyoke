@@ -43,7 +43,7 @@ Use any of these:
 - **Automatically:** turn on **Auto Start** (`server.autoStart`) on the
   Server tab, and the server starts whenever the extension activates.
 
-![The Server tab with the server running: Auto Start, Stop server, the Connect via address, the server link with its copy and QR code buttons, Regenerate token, and the QR code](/screenshots/desktop-server-setup-05-qr-code-628x620.png)
+![The Server tab with the server running: Auto Start, Restart server, the Connect via address, the server link with its copy and QR code buttons, Regenerate token, and the QR code](/screenshots/desktop-server-setup-05-qr-code-1300x1214.png)
 
 While the server runs, the Server tab shows its link with a green dot. Select
 the link to open it, or the copy button to copy it. Stopping the server

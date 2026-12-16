@@ -11,6 +11,7 @@ import { onboarding } from "./onboarding.capture.ts";
 import { promptEditorDocs } from "./prompt-editor-docs.capture.ts";
 import { promptEditor } from "./prompt-editor.capture.ts";
 import { propertiesTabs } from "./properties-tabs.capture.ts";
+import { serverSetupShot, serverSetupVideo } from "./server-setup.capture.ts";
 import { settingsDocs } from "./settings-docs.capture.ts";
 import { terminal } from "./terminal.capture.ts";
 import { visualOrYaml } from "./visual-or-yaml.capture.ts";
@@ -28,10 +29,16 @@ export const SHOTS: Shot[] = [
   fileChanges,
   dashboardDocs,
   settingsDocs,
+  serverSetupShot,
   promptEditorDocs,
   workflowDocs,
   onboarding,
   cliRun,
   terminal,
 ];
-export const VIDEOS: VideoShot[] = [hero, promptEditor, visualOrYaml];
+export const VIDEOS: VideoShot[] = [
+  hero,
+  promptEditor,
+  visualOrYaml,
+  serverSetupVideo,
+];

@@ -28,6 +28,7 @@ npm run media -- workspace-viewer       # the workspace viewer's editor and Sour
 npm run media -- license                # Settings → License, ready to activate (docs/pro)
 npm run media -- file-changes           # an edit with Undo, the Workflow changes dialog (#11)
 npm run media -- onboarding             # the missing-harness panel and the Initialize prompt
+npm run media -- server-setup           # the Server tab setup: five stills and the clip, with demo addresses
 npm run media -- cli-run                # a `ctrlyoke run` mirrored read-only in the dashboard
 npm run media -- terminal               # a live interactive step's TUI and a shell, at 1×
 npm run media -- snapshot-history       # refresh fixtures/history/ from your demo-app history
@@ -203,6 +204,9 @@ Add `shots/<name>.capture.ts` exporting a `Shot` (see `lib/shot.ts`) and registe
 depends on spelled out. Helpers for the dashboard live in `lib/dashboard.ts`. Select elements by
 role and accessible name; if an element has none, give it one in the component rather than
 reaching for a CSS class.
+
+A page that shows this machine's network (the Server tab's addresses, token and QR code) goes
+through `lib/serverDemo.ts`, which rewrites what the dashboard receives; see the `server-setup` shot.
 
 Shots that show VS Code itself (the walkthrough's activity bar or integrated terminal frames)
 can't come from the hosted dashboard and remain manual.
