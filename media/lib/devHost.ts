@@ -57,6 +57,8 @@ export interface HostOptions {
    * workbench stills.
    */
   workbench?: boolean;
+  /** Merged into the host's VS Code user settings, e.g. a terminal font size. */
+  vscodeSettings?: Record<string, unknown>;
 }
 
 /**
@@ -179,6 +181,9 @@ const VSCODE_USER_SETTINGS = {
   "chat.disableAIFeatures": true,
   "extensions.ignoreRecommendations": true,
   "security.workspace.trust.enabled": false,
+  // The DOM renderer keeps the integrated terminal's text in the page, so a
+  // workbench capture can wait for it, and draws it right at an emulated 2×.
+  "terminal.integrated.gpuAcceleration": "off",
   "telemetry.telemetryLevel": "off",
   "update.mode": "none",
   "window.restoreWindows": "none",
@@ -186,11 +191,15 @@ const VSCODE_USER_SETTINGS = {
   "workbench.tips.enabled": false,
 };
 
+/** The running host's `HostOptions.vscodeSettings`, kept through theme switches. */
+let stageVsCodeSettings: Record<string, unknown> = {};
+
 /** VS Code applies an edited user settings file live, theme included. */
 function writeVsCodeUserSettings(theme: ThemeName): void {
   mkdirSync(path.dirname(VSCODE_USER_SETTINGS_FILE), { recursive: true });
   const settings = {
     ...VSCODE_USER_SETTINGS,
+    ...stageVsCodeSettings,
     "workbench.colorTheme": THEMES[theme].id,
   };
   writeFileSync(
@@ -245,6 +254,7 @@ function linkMacKeychains(): void {
  * shows the current source.
  */
 export async function startHost(options: HostOptions = {}): Promise<string> {
+  stageVsCodeSettings = options.vscodeSettings ?? {};
   resetHostState();
   const userSettingsFile = path.join(HOME_DIR, ".ctrlyoke", "settings.json");
   if (options.uninitialized) {

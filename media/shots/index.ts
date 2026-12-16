@@ -17,7 +17,10 @@ import { terminal } from "./terminal.capture.ts";
 import { visualOrYaml } from "./visual-or-yaml.capture.ts";
 import {
   walkthroughCreateWorkflow,
+  walkthroughGetHelp,
+  walkthroughInstallCli,
   walkthroughOpenPanel,
+  walkthroughRunWorkflow,
   walkthroughVerifyHarness,
 } from "./walkthrough.capture.ts";
 import { workflowDocs } from "./workflow-docs.capture.ts";
@@ -28,6 +31,9 @@ export const SHOTS: Shot[] = [
   walkthroughVerifyHarness,
   walkthroughOpenPanel,
   walkthroughCreateWorkflow,
+  walkthroughRunWorkflow,
+  walkthroughInstallCli,
+  walkthroughGetHelp,
   harnessDeck,
   history,
   workspaceViewer,

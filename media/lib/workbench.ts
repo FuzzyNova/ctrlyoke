@@ -58,8 +58,15 @@ export interface WorkbenchSize {
   scale: number;
 }
 
+const POINTER_ID = "ctrlyoke-media-pointer";
+/** A plain arrow's outline (white, dark edge), its tip at the box's top left. */
+const POINTER_ARROW = "M2 1.5v16.2l4.3-4.1 2.9 6.6 2.7-1.2-2.9-6.5h6z";
+const POINTER_STEP_MS = 16;
+
 export class Workbench {
   private readonly prepared = new Map<string, Promise<unknown>>();
+  /** Where `glideTo` last left the pointer. */
+  private pointer = { x: 0, y: 0 };
   private readonly browser: Browser;
   private readonly cdp: CDPSession;
   readonly page: Page;
@@ -403,6 +410,85 @@ export class Workbench {
       await this.page.waitForTimeout(250);
     }
     throw new Error("the ctrlyoke dashboard never appeared in the workbench");
+  }
+
+  /** A CDP session of its own on the workbench page, e.g. for a recording (which detaches it). */
+  newCDPSession(): Promise<CDPSession> {
+    return this.page.context().newCDPSession(this.page);
+  }
+
+  /**
+   * Moves the pointer to (`x`, `y`) over `durationMs`, drawing it: neither the
+   * screencast nor a screenshot shows the system cursor. The drawn pointer
+   * lives in the workbench page, above every webview, and ignores events.
+   */
+  async glideTo(x: number, y: number, durationMs = 600): Promise<void> {
+    await this.page.evaluate(
+      ([id, arrow]) => {
+        if (document.getElementById(id)) return;
+        // The workbench enforces Trusted Types, so no innerHTML.
+        const ns = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("width", "22");
+        svg.setAttribute("height", "22");
+        svg.setAttribute("viewBox", "0 0 22 22");
+        const path = document.createElementNS(ns, "path");
+        for (const [name, value] of Object.entries({
+          d: arrow,
+          fill: "#fff",
+          stroke: "#111",
+          "stroke-width": "1.4",
+          "stroke-linejoin": "round",
+        })) {
+          path.setAttribute(name, value);
+        }
+        svg.append(path);
+        const pointer = document.createElement("div");
+        pointer.id = id;
+        pointer.append(svg);
+        Object.assign(pointer.style, {
+          position: "fixed",
+          left: "0px",
+          top: "0px",
+          width: "22px",
+          height: "22px",
+          zIndex: "2147483647",
+          pointerEvents: "none",
+        });
+        document.body.append(pointer);
+      },
+      [POINTER_ID, POINTER_ARROW] as const
+    );
+    const from = this.pointer;
+    const steps = Math.max(1, Math.round(durationMs / POINTER_STEP_MS));
+    for (let step = 1; step <= steps; step++) {
+      // Ease in and out, like a hand.
+      const t = step / steps;
+      const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      const at = {
+        x: from.x + (x - from.x) * eased,
+        y: from.y + (y - from.y) * eased,
+      };
+      await this.page.mouse.move(at.x, at.y);
+      await this.page.evaluate(
+        ([id, left, top]) => {
+          const pointer = document.getElementById(id);
+          if (pointer)
+            pointer.style.transform = `translate(${left}px, ${top}px)`;
+        },
+        [POINTER_ID, at.x, at.y] as const
+      );
+      await this.page.waitForTimeout(POINTER_STEP_MS);
+    }
+    this.pointer = { x, y };
+  }
+
+  /** Removes the pointer `glideTo` draws. */
+  async hidePointer(): Promise<void> {
+    await this.page.evaluate(
+      (id) => document.getElementById(id)?.remove(),
+      POINTER_ID
+    );
   }
 
   /** Captures the emulated window, or `clip` of it, to a PNG. */

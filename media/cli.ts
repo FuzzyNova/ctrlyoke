@@ -14,6 +14,7 @@ import { findRunFixture, listRunFixtures } from "./lib/runs.ts";
 import {
   outputFiles,
   selectStills,
+  stageFiles,
   stageHost,
   type CaptureOptions,
   type Shot,
@@ -117,7 +118,7 @@ async function capture(ids: string[], options: CaptureOptions): Promise<void> {
   for (const shot of shots) {
     const files = selectStills(shot, options.only);
     for (const stage of shot.stages) {
-      if (!stage.stills.some((still) => files.has(still.file))) continue;
+      if (!stageFiles(stage).some((file) => files.has(file))) continue;
       prepareDemoApp(
         stage.workflows ?? [],
         stage.startTag,

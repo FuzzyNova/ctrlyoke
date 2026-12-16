@@ -67,6 +67,41 @@ export interface WorkbenchStill extends StillBase {
 
 export type AnyStill = Still | WorkbenchStill;
 
+/** A stretch of a clip's recording, between two marks, played at `rate`. */
+export interface ClipSegment {
+  from: string;
+  to: string;
+  /** Playback speed: 1 is real time, 3 is three times as fast. */
+  rate: number;
+  /** Distinct frames a second for this stretch, below the GIF's rate (see `GifSegment`). */
+  fps?: number;
+}
+
+/**
+ * A short GIF of the capture host's VS Code window (lib/workbench.ts),
+ * recorded from the screencast and cut into `segments`. It shares its stage's
+ * window with the stage's workbench stills.
+ */
+export interface WorkbenchClip {
+  /** Output file in images/screenshots/, `-<w>x<h>.gif`. */
+  file: string;
+  /** The window's CSS size. */
+  viewport: { width: number; height: number };
+  /** Device scale factor the window records at; 1 when omitted. */
+  scale?: 1 | 2;
+  /** Gets the window to the opening frame. Not recorded. */
+  setup(workbench: Workbench): Promise<void>;
+  /**
+   * Performs the clip. `mark` names the current moment of the recording
+   * (`start` and `end` are marked for it); `segments` refer to the names.
+   */
+  record(workbench: Workbench, mark: (name: string) => void): Promise<void>;
+  /** The stretches the GIF plays, in order. */
+  segments: ClipSegment[];
+  /** GIF width in pixels (the height follows) and frame rate. */
+  gif: { width: number; fps: number };
+}
+
 /** One dev host start and the stills captured from it. */
 export interface Stage {
   host?: HostOptions;
@@ -84,6 +119,16 @@ export interface Stage {
    */
   now?: string;
   stills: AnyStill[];
+  /** GIFs of the window, recorded after the stills. */
+  clips?: WorkbenchClip[];
+}
+
+/** Every still and clip file a stage writes or composes from. */
+export function stageFiles(stage: Stage): string[] {
+  return [
+    ...stage.stills.map((still) => still.file),
+    ...(stage.clips ?? []).map((clip) => clip.file),
+  ];
 }
 
 /**
@@ -91,7 +136,8 @@ export interface Stage {
  * debugging port they attach to.
  */
 export function stageHost(stage: Stage | undefined): HostOptions {
-  const workbench = !!stage?.stills.some((still) => still.workbench);
+  const workbench =
+    !!stage?.stills.some((still) => still.workbench) || !!stage?.clips?.length;
   return { ...stage?.host, workbench: stage?.host?.workbench || workbench };
 }
 
@@ -125,23 +171,25 @@ export function outputFiles(shot: Shot): string[] {
     .flatMap((stage) => stage.stills)
     .filter((still) => !still.part)
     .map((still) => still.file);
+  const clips = shot.stages.flatMap((stage) =>
+    (stage.clips ?? []).map((clip) => clip.file)
+  );
   return [
     ...stills,
+    ...clips,
     ...(shot.composites ?? []).map((composite) => composite.file),
   ];
 }
 
 /**
- * The still files to capture for `only` (a still or a composite, whose parts
- * it then means), or every still when `only` is unset.
+ * The still and clip files to capture for `only` (a still, a clip or a
+ * composite, whose parts it then means), or every one when `only` is unset.
  */
 export function selectStills(
   shot: Shot,
   only: string | undefined
 ): Set<string> {
-  const all = shot.stages.flatMap((stage) =>
-    stage.stills.map((still) => still.file)
-  );
+  const all = shot.stages.flatMap(stageFiles);
   if (!only) return new Set(all);
   const composite = shot.composites?.find(
     (candidate) => candidate.file === only
@@ -149,6 +197,6 @@ export function selectStills(
   if (composite) return new Set(composite.parts);
   if (all.includes(only)) return new Set([only]);
   throw new Error(
-    `shot '${shot.id}' has no still or composite named '${only}'`
+    `shot '${shot.id}' has no still, clip or composite named '${only}'`
   );
 }

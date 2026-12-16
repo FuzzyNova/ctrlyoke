@@ -30,6 +30,9 @@ npm run media -- file-changes           # an edit with Undo, the Workflow change
 npm run media -- onboarding             # the missing-harness panel and the Initialize prompt
 npm run media -- walkthrough-open-panel # VS Code itself: the dashboard after a run, four themes (#13)
 npm run media -- walkthrough-create-workflow  # VS Code itself: the template dialog, four themes
+npm run media -- walkthrough-get-help   # VS Code itself: the Agent picker over a live tech-support answer
+npm run media -- walkthrough-install-cli  # VS Code itself: ctrlyoke --version and --help in the terminal
+npm run media -- walkthrough-run-workflow # VS Code itself: the walkthrough's GIF of a run (hero replay)
 npm run media -- server-setup           # the Server tab setup: five stills and the clip, with demo addresses
 npm run media -- cli-run                # a `ctrlyoke run` mirrored read-only in the dashboard
 npm run media -- terminal               # a live interactive step's TUI and a shell, at 1×
@@ -62,7 +65,9 @@ any other scale headless Chromium draws its canvas too large and stops repaintin
    provider quota refreshes: your real quotas would otherwise fill the usage readouts and raise
    quota-warning toasts mid-take. Before launching, dev-host approves the clone's workspace
    settings that need approval (`server.autoStart`) in that home, since the home is new every
-   time. `host.noHarnesses` hides every harness CLI from the host's `PATH` (dev-host's
+   time. On Windows `APPDATA` points into the home too: ctrlyoke reads VS Code's user agents
+   (`Code/User/prompts`) and `mcp.json` through it, so your own agents never fill a picker.
+   `host.noHarnesses` hides every harness CLI from the host's `PATH` (dev-host's
    `--no-harnesses`). `host.uninitialized` opens a fresh empty Git repository
    (`.work/empty-workspace`, through dev-host's `--workspace=<folder>`) instead of the clone, for
    the "Initialize ctrlyoke here?" prompt; the server settings then go in the User scope.
@@ -103,6 +108,16 @@ port too, for exploring by hand. A still's `setup` gets a `Workbench`:
   and activity-bar badges to hold still (`waitForStableChrome`): Git keeps rescanning after a
   run, and every theme must show the same counts. `waitForStatusBarItem` waits for one item's
   text, such as ctrlyoke's "Ready" after a run's "Complete".
+- A clip (`WorkbenchClip`, a stage's `clips`) records the window from the screencast at 1× after
+  the stage's stills: `setup` gets it to the opening frame, `record` performs it and `mark`s
+  moments, and its `segments` play the stretches between marks at their own rate (and, for a
+  fast-forward, fewer distinct frames) into a GIF with the recipe in "Videos". The raw take and
+  its marks stay in `.work/clips/<name>/`. The screencast shows no system cursor, so
+  `glideTo` moves the pointer and draws one. `walkthrough-run-workflow` is the example.
+- A stage's `host.vscodeSettings` go into the host's VS Code user settings (the integrated
+  terminal's font size for `walkthrough-install-cli`). The capture host's terminal uses the DOM
+  renderer (`terminal.integrated.gpuAcceleration: off`), so its text can be waited on, and it
+  draws correctly at an emulated 2×.
 - The palette can close or drop its text while a webview loads; `runCommand` and `moveView`
   start the palette over (nothing runs before the last Enter). ctrlyoke opens its walkthrough
   in the editor area on first activation, so close editors after the dashboard has loaded.

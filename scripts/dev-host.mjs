@@ -24,7 +24,8 @@
  * workspace, uses independent VS Code and ctrlyoke state, and disables all
  * extensions. `media` is the same for the media capture scripts: it opens the
  * demo-app clone in media/.work/ with that folder's own VS Code state and user
- * home (USERPROFILE/HOME), so captures never show your ~/.ctrlyoke settings.
+ * home (USERPROFILE/HOME, and APPDATA on Windows), so captures never show your
+ * ~/.ctrlyoke settings or your VS Code agents.
  * Its secrets and license live in a file in that home, not in the OS
  * credential store, so captures never show your license either.
  * `npm run media` prepares and resets both before each start.
@@ -415,6 +416,11 @@ function buildEnvironment(mode, { noHarnesses }) {
     // os.homedir() reads USERPROFILE on Windows and HOME elsewhere.
     environment.USERPROFILE = mode.home;
     environment.HOME = mode.home;
+    // ctrlyoke finds VS Code's user prompts (agents) and mcp.json through
+    // %APPDATA% on Windows, which USERPROFILE doesn't move.
+    if (process.platform === "win32") {
+      environment.APPDATA = path.join(mode.home, "AppData", "Roaming");
+    }
   }
   if (mode.isolatedSecrets) {
     // Keep in sync with ISOLATED_SECRETS_ENV in src/dev/IsolatedSecrets.ts:

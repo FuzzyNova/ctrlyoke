@@ -74,17 +74,28 @@ function encodeGif(
   output: string,
   gif: NonNullable<VideoOutputs["gif"]>
 ): void {
+  writeGif(["-t", String(gif.seconds), "-i", edit], "[0:v]", output, gif);
+}
+
+/**
+ * Runs `input` (ffmpeg input options and files) through `chain`, a filter
+ * graph ending in a labelled stream or the input's own label, then through the
+ * GIF recipe at `fps` and `width`.
+ */
+function writeGif(
+  input: readonly string[],
+  chain: string,
+  output: string,
+  { fps, width }: { fps: number; width: number }
+): void {
   const raw = `${output}.raw.gif`;
   run(
     "ffmpeg",
     [
       ...FFMPEG_QUIET,
-      "-t",
-      String(gif.seconds),
-      "-i",
-      edit,
-      "-vf",
-      `fps=${gif.fps},scale=${gif.width}:-1:flags=lanczos,split[a][b];` +
+      ...input,
+      "-filter_complex",
+      `${chain}fps=${fps},scale=${width}:-1:flags=lanczos,split[a][b];` +
         "[a]palettegen=max_colors=128:stats_mode=diff[p];" +
         "[b][p]paletteuse=dither=none:diff_mode=rectangle",
       raw,
@@ -97,6 +108,51 @@ function encodeGif(
     path.dirname(output)
   );
   rmSync(raw);
+}
+
+/** A stretch of a recording in seconds, played at `rate` times real time. */
+export interface GifSegment {
+  start: number;
+  end: number;
+  rate: number;
+  /**
+   * Distinct frames a second for this stretch, below the GIF's own rate. A
+   * fast-forward changes most of the frame every frame, so fewer frames there
+   * save the most bytes; repeated frames cost gifsicle almost nothing.
+   */
+  fps?: number;
+}
+
+/**
+ * Cuts `video` into `segments`, each sped up by its rate, joins them, and
+ * encodes the result with the GIF recipe. Returns the GIF's length in seconds.
+ */
+export function encodeCutGif(
+  video: string,
+  output: string,
+  segments: readonly GifSegment[],
+  gif: { fps: number; width: number }
+): number {
+  if (!segments.length) throw new Error("a cut GIF needs a segment");
+  const parts = segments.map(
+    ({ start, end, rate, fps }, index) =>
+      `[0:v]trim=start=${start.toFixed(3)}:end=${end.toFixed(3)},` +
+      `setpts=(PTS-STARTPTS)/${rate}${fps ? `,fps=${fps}` : ""}[s${index}];`
+  );
+  const labels = segments.map((_, index) => `[s${index}]`).join("");
+  const chain =
+    `${parts.join("")}${labels}concat=n=${segments.length}:v=1:a=0[cut];` +
+    "[cut]";
+  writeGif(["-i", video], chain, output, gif);
+  const seconds = segments.reduce(
+    (sum, { start, end, rate }) => sum + (end - start) / rate,
+    0
+  );
+  const kb = Math.round(statSync(output).size / 1024);
+  console.log(
+    `encoded ${path.basename(output)} (${kb} KB, ${seconds.toFixed(1)}s)`
+  );
+  return seconds;
 }
 
 /** Shipped frame rate: smooth enough for the camera moves, a fifth smaller than 30. */
@@ -266,7 +322,9 @@ const QUANTIZE_COLORS = 128;
 
 /**
  * Reduces a PNG to a palette in place, with no dithering. Flat UI loses
- * about half its bytes with no visible change. Needs ffmpeg on PATH.
+ * about half its bytes with no visible change. ffmpeg's default PNG row
+ * filter suits true colour, not a palette: `-pred none` writes the same pixels
+ * about 11% smaller. Needs ffmpeg on PATH.
  */
 export function quantizePng(file: string): void {
   const temporary = `${file}.quantized.png`;
@@ -281,6 +339,10 @@ export function quantizePng(file: string): void {
       file,
       "-vf",
       `split[a][b];[a]palettegen=max_colors=${QUANTIZE_COLORS}:reserve_transparent=0[p];[b][p]paletteuse=dither=none`,
+      "-pred",
+      "none",
+      "-compression_level",
+      "9",
       temporary,
     ],
     process.cwd()

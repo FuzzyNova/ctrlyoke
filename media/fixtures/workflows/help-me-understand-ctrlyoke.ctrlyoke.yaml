@@ -1,0 +1,13 @@
+# Media capture fixture: the walkthrough's getHelp step (shot list #13e,
+# media/shots/walkthrough.capture.ts). One question to the built-in
+# ctrlyoke-tech-support agent, asked live on OpenCode's free model so a capture
+# needs no sign-in. Read-only.
+harness: opencode-cli
+model: opencode/big-pickle
+agent: ctrlyoke-tech-support
+executionMode: headless
+resumeSession: false
+
+steps:
+  - name: Ask tech support
+    prompt: How do I attach files to ctrlyoke? What syntax can I use in the prompt editor?

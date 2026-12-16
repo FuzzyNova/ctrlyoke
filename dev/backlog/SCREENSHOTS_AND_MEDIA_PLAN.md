@@ -1,11 +1,13 @@
 # Marketing & Docs Media Plan — Screenshots and GIFs
 
-## Status (2026-10-26)
+## Status (2026-12-16)
 
 Partial. Everything release-blocking shipped with 0.2.0 (README/Marketplace media, the VS Code
 walkthrough, the mobile-setup docs); what is left is post-launch polish. Scripted retakes live in
 `media/` ([`MEDIA_CAPTURE_AUTOMATION_PLAN.md`](MEDIA_CAPTURE_AUTOMATION_PLAN.md) is the "how";
-this doc stays the shot list). All assets are in `images/screenshots/`.
+this doc stays the shot list). All assets are in `images/screenshots/`. Every shipped asset outside
+the phone set is now scripted (see "Scripting the hand-taken shots"); the December retake pass
+is done.
 
 **Shipped:**
 
@@ -26,7 +28,9 @@ this doc stays the shot list). All assets are in `images/screenshots/`.
   License still in `docs/pro/index.md` (`npm run media -- license`).
 - **Walkthrough #13:** all six steps use four-theme `image` media in `package.json`, completion
   events (`onContext:ctrlyoke.harnessDetected`, `HARNESS_DETECTED` in `DashboardConstants.ts`;
-  `onLink`), `featuredFor`, and the `.vscodeignore` allowlist.
+  `onLink`), `featuredFor`, and the `.vscodeignore` allowlist. All 21 files (20 stills at 1.5×,
+  `1800x1125`/`1800x1035`, and the GIF) are scripted in `media/shots/walkthrough.capture.ts`
+  (2026-12-16): `npm run media -- walkthrough-<step>`.
 - **Deleted, never slotted:** #8 (`template-yaml-snippet-1792x1594.png`) was deleted 2026-12-16
   because nothing used it.
 
@@ -125,8 +129,8 @@ command away from fresh docs. The phone set (`ios-pwa-setup-*`, `android-pwa-set
 `ctrlyoke-take-control-1080p.mp4`) stays manual. Groups, in working order; each becomes one shot
 (or extends one) and is retaken at 2× unless the name must stay.
 
-**Handoff (2026-12-16): groups 1-12, 13a and 14 are done and committed; start at 13b.** For each
-group:
+**Done (2026-12-16): every group, 1-14, is scripted and committed.** The steps each group
+followed, for a new shot:
 
 1. Read the old asset in `images/screenshots/` and the doc line that shows it, including the
    alt text.
@@ -228,7 +232,7 @@ Groups, in working order:
 12. **`server-setup`**. Done 2026-12-16, as one id for both the stills
     (`media/shots/server-setup.capture.ts`) and the video (same file, `ServerSetup.tsx`, beats in
     `server-setup.beats.ts`; `npm run media -- server-setup` runs both, and the CLI now lets a
-    still shot and a video share an id). Both are the *hosted* dashboard's Server tab in the Workspace
+    still shot and a video share an id). Both are the _hosted_ dashboard's Server tab in the Workspace
     scope, a 650 px wide page: the stills are 2× crops (`desktop-server-setup-01…05-*-1300x<h>.png`),
     and the video is a 650×500 page at 2×, so it is exactly 1300×1000 at the doc's 650 px width. It is
     now 18 s (the old one was 31 s) and ships as AV1 + H.264 + poster like the other videos, embedded
@@ -249,16 +253,19 @@ Groups, in working order:
     (`CTRLYOKE_DEV_HOST_RENDERER_PORT`), not the hosted page. 13a done 2026-12-16: the driver is
     `media/lib/workbench.ts` (`WorkbenchStill`s, "VS Code itself" in `media/README.md`), and
     `walkthrough-open-panel` and `walkthrough-create-workflow` are scripted in
-    `walkthrough.capture.ts`, same names and sizes. 13b (`get-help`, `install-cli` and the
-    `run-workflow` GIF) uses the same driver. **Budget:** the walkthrough media now total 3.26 MB
-    (21 files), over the ~3 MB budget even with the palette lowered to 128 colors
-    (`QUANTIZE_COLORS` in `media/lib/encode.ts`): the six-step hero run is denser than the old
-    three-step one. Measure again after 13b; if still over, the next step is scaling every still
-    to 1.5x (see #13 "Budget"), which renames them all, so do it in one commit with `package.json`.
+    `walkthrough.capture.ts`, same names and sizes. 13b done 2026-12-16: `walkthrough-get-help`
+    (a live OpenCode answer from `ctrlyoke-tech-support`, then the Agent picker reopened over
+    it), `walkthrough-install-cli` (the integrated terminal) and `walkthrough-run-workflow`, the
+    GIF, recorded from the workbench's screencast as a `WorkbenchClip` over a hero replay and
+    cut to 7 s with fast-forwarded stretches. **Budget:** 3.26 MB after 13a at 2× even with the
+    palette at 128 colors, and 4.2 MB with 13b, so every still now ships at 1.5×
+    (`1800x1125`, verify-harness `1800x1035`), renamed with `package.json` in one commit, and
+    palette PNGs are written without a row filter (`-pred none`, 11% smaller). All 21 files
+    total 3.05 MB (2.91 MiB): stills 2.37 MB, the GIF 0.68 MB.
 14. `template-yaml-snippet-1792x1594.png`: referenced nowhere. Done 2026-12-16: deleted (an asset
     nothing references is deleted, not retaken). #8's landing slot is dropped with it.
 
-**Staging (2026-12-16).** Groups 4-14 are queued as one workflow, one session per row, in this
+**Staging (2026-12-16, all done).** Groups 4-14 ran as one workflow, one session per row, in this
 order: 4a (`script-step-editor`, `end-condition-retry`, `dynamic-workflow-append`,
 `external-roots-approval`), 4b (both `template-modal-*`, both `dry-run-*`, extending the same
 `workflow-docs` shot), 5, 6+7, 8+9+14, 10, 11, 12, 13a (the CDP workbench driver plus
@@ -273,6 +280,24 @@ if nothing does, delete it instead.
 and `workspace-viewer-source-control-1600x1000.png` keep their names and sizes when retaken.
 
 **What broke, and what fixed it (2026-12-15):**
+
+- (2026-12-16) `walkthrough-get-help`/`-install-cli`/`-run-workflow` (13b): the capture host
+  read the real user's `%APPDATA%\Code\User\prompts` (the Agent picker listed four personal
+  `.chatmode`/`.agent.md` files), because the media home only moved `USERPROFILE`/`HOME`;
+  dev-host's `media` mode now points `APPDATA` into the home on Windows, which also hides VS
+  Code's user `mcp.json`. A live OpenCode step's CLI command row starts with the executable's
+  real path (`C:\Users\<name>\AppData\Roaming\npm\…`, global npm isn't moved) and wraps a
+  dozen lines of temp paths between the question and the answer, so the shot hides CLI Command
+  rows with the output's own filter and fails if the user name is anywhere in the dashboard's
+  text. The status row reads "1 step" again once a run ends, never "1/1 done". Wheeling the
+  output past its top scrolls the dashboard document; `resetPageScroll` after. A locator's
+  `hasText` reads `textContent`, which runs xterm's rows together, so terminal waits match
+  `innerText`; the capture host's terminal uses the DOM renderer so its text exists at all.
+  `ctrlyoke --help` grew past one screen at 14 px, so that shot sets the terminal to 12 px
+  (`host.vscodeSettings`). The workbench enforces Trusted Types, so the drawn pointer is built
+  without `innerHTML`; the screencast shows no system cursor at all. With the hero's six steps
+  the walkthrough was 4.2 MB at 2×, so every still now ships at 1.5× (renamed, `package.json`
+  updated).
 
 - (2026-12-16) `walkthrough-open-panel`/`-create-workflow` (the CDP workbench driver):
   Playwright's `page.screenshot` over `connectOverCDP` ignores the emulated device scale and
@@ -884,8 +909,11 @@ rest of this section stays as the manual capture runbook for them.
 walkthrough-open-panel walkthrough-create-workflow`), driving the VS Code window over CDP
 (`media/lib/workbench.ts`). `openPanel` replays the hero run (six steps, six harnesses) in the
 ctrlyoke view moved to its own activity-bar entry and widened to the wide layout; `createWorkflow`
-fills Simple Feature for a PATCH route on demo-app. Still manual: `getHelp`, `installCli` and the
-`runWorkflow` GIF (13b, next).
+fills Simple Feature for a PATCH route on demo-app. **2026-12-16 (later):** the rest is scripted:
+`npm run media -- walkthrough-get-help walkthrough-install-cli walkthrough-run-workflow`. The GIF
+now replays the hero, so it shows step 2's end condition passing. Every still ships at 1.5×
+(`1800x1125`, `1800x1035`) to fit the budget below; the walkthrough is fully scripted, and the
+rest of this section is history.
 
 The walkthrough (`package.json` → `contributes.walkthroughs`, id `ctrlyoke.gettingStarted`) has six
 steps: `openPanel`, `verifyHarness`, `createWorkflow`, `runWorkflow`, `installCli`, `getHelp`, each
@@ -919,7 +947,7 @@ frame VS Code itself; "Wiring" steps 1-6 are done.
   (20 stills plus the GIF) under ~3 MB after pngquant. High-contrast captures are mostly flat
   colour and compress far better than the others. If the total is over, first lower pngquant's
   quality floor, then scale every still to 1.5x (1800×1125, from the 2x captures). Don't drop a
-  theme without asking Nathan.
+  theme without asking Nathan. **Done 2026-12-16:** the stills ship at 1.5×, 3.05 MB in all.
 - **Naming:** `walkthrough-<step>-<theme>-<w>x<h>.<ext>` in `images/screenshots/`, with `<theme>`
   one of `dark`, `light`, `hc`, `hclight`, e.g. `walkthrough-open-panel-hc-2400x1500.png`.
 

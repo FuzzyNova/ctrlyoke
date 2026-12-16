@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { BrowserContext, CDPSession, Page } from "playwright";
+import type { CDPSession } from "playwright";
 import { webVideoColorArgs } from "./encode.ts";
 import { run } from "./exec.ts";
 
@@ -43,23 +43,25 @@ export class Recorder {
     this.framesDir = framesDir;
   }
 
+  /**
+   * Starts a screencast on `cdp`, a session of its own: `stop` detaches it.
+   * `size` is the page's CSS size and `scale` its device scale factor.
+   */
   static async start(
-    context: BrowserContext,
-    page: Page,
-    framesDir: string
+    cdp: CDPSession,
+    size: { width: number; height: number },
+    framesDir: string,
+    scale: number = RECORDING_SCALE
   ): Promise<Recorder> {
     rmSync(framesDir, { recursive: true, force: true });
     mkdirSync(framesDir, { recursive: true });
-    const cdp = await context.newCDPSession(page);
     const recorder = new Recorder(cdp, framesDir);
-    const viewport = page.viewportSize();
-    if (!viewport) throw new Error("recording needs a fixed viewport");
     cdp.on("Page.screencastFrame", (frame) => recorder.onFrame(frame));
     await cdp.send("Page.startScreencast", {
       format: "jpeg",
       quality: JPEG_QUALITY,
-      maxWidth: viewport.width * RECORDING_SCALE,
-      maxHeight: viewport.height * RECORDING_SCALE,
+      maxWidth: size.width * scale,
+      maxHeight: size.height * scale,
     });
     await recorder.firstFrame();
     return recorder;
