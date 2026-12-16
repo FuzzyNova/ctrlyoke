@@ -11,6 +11,7 @@ import { propertiesTabs } from "./properties-tabs.capture.ts";
 import { settingsDocs } from "./settings-docs.capture.ts";
 import { visualOrYaml } from "./visual-or-yaml.capture.ts";
 import { walkthroughVerifyHarness } from "./walkthrough.capture.ts";
+import { workflowDocs } from "./workflow-docs.capture.ts";
 import { workspaceViewer } from "./workspace-viewer.capture.ts";
 
 export const SHOTS: Shot[] = [
@@ -23,5 +24,6 @@ export const SHOTS: Shot[] = [
   dashboardDocs,
   settingsDocs,
   promptEditorDocs,
+  workflowDocs,
 ];
 export const VIDEOS: VideoShot[] = [hero, promptEditor, visualOrYaml];

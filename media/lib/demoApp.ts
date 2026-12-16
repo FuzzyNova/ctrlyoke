@@ -6,7 +6,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { git } from "./exec.ts";
+import { git, run } from "./exec.ts";
 import { DEMO_APP_DIR, FIXTURES_DIR, MEDIA_DIR } from "./paths.ts";
 import { mergeSettingsFile, type SettingsPatch } from "./settings.ts";
 
@@ -126,6 +126,15 @@ export function installWorkflowFixture(fixture: string, as = fixture): void {
     path.join(WORKFLOW_FIXTURES_DIR, fixture),
     path.join(DEMO_APP_DIR, ".ctrlyoke", "workflows", as)
   );
+}
+
+/**
+ * Installs demo-app's dependencies if the clone has none, for a shot whose live
+ * run executes its tests. `prepareDemoApp` keeps an installed node_modules.
+ */
+export function ensureDemoAppDependencies(): void {
+  if (existsSync(path.join(DEMO_APP_DIR, "node_modules", "supertest"))) return;
+  run("npm", ["ci"], DEMO_APP_DIR);
 }
 
 /**

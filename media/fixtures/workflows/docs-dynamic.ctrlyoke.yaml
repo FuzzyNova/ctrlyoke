@@ -1,0 +1,21 @@
+# Docs capture: the finalStep appends one short prompt step through the built-in
+# ctrlyoke MCP server, then appends nothing on its second pass. Runs on
+# OpenCode's free model so a capture needs no sign-in; overrides demo-app's
+# own docs-dynamic, which uses Claude Code.
+harness: opencode-cli
+model: opencode/big-pickle
+executionMode: headless
+resumeSession: false
+steps:
+  - name: Run tests
+    type: script
+    script: npm test
+finalStep:
+  prompt: >-
+    Call the ctrlyoke workflow_status tool. If no step named "Summarize test
+    results" exists, call append_step exactly once with position "end" and one
+    step named "Summarize test results" whose prompt is "Reply with one sentence
+    saying the notes API tests passed." If that step already exists, append
+    nothing. Do not read or edit any files. Reply with one short sentence.
+  mcpServers:
+    - ctrlyoke

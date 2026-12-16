@@ -178,8 +178,12 @@ Groups, in working order:
    `docs-secrets` workflows, with Claude Code and Haiku as the workspace defaults.
    `selectCompletion` and `pickCompletion` in `media/lib/typing.ts` drive a completion without
    a video timeline.
-4. **`workflow-docs`**: `script-step-editor`, `end-condition-retry`, `dynamic-workflow-append`,
-   `external-roots-approval`, both `template-modal-*`, `dry-run-overview`, `dry-run-command`.
+4. **`workflow-docs`**. 4a done 2026-12-16: `script-step-editor`, `end-condition-retry` (a live
+   run of `docs-script` on OpenCode's free model, cropped to a fixed height ending on the
+   retry line), `dynamic-workflow-append` (a live run of `docs-dynamic`; the shot's own
+   fixture runs it on OpenCode instead of Claude Code, so no sign-in) and
+   `external-roots-approval`. Left for 4b: both `template-modal-*`, `dry-run-overview`,
+   `dry-run-command`, as more stages of the same shot.
 5. **`onboarding`**: `harness-preflight-missing`, `initialize-prompt` (an uninitialized workspace).
 6. **`workspace-viewer`**: add the five 1× docs stills (`-explorer-references`, `-editor-menu`,
    `-search`, `-source-control`, `-commit-diff`).
@@ -216,6 +220,14 @@ if nothing does, delete it instead.
 and `workspace-viewer-source-control-1600x1000.png` keep their names and sizes when retaken.
 
 **What broke, and what fixed it (2026-12-15):**
+
+- (2026-12-16) demo-app's clone has no `node_modules`, so a live `npm test` step failed on
+  `supertest`: `ensureDemoAppDependencies()` in `media/lib/demoApp.ts` runs `npm ci` once.
+- A live OpenCode reply changes length every take, so a crop measured from it changes size
+  and `checkSize` fails: crop to a fixed height from the line below it (`end-condition-retry`).
+  The free model also sometimes never appends the step; rerun `dynamic-workflow-append`.
+- The output pane follows a run's end and ignores `scrollTop` and `scrollIntoView`; wheel it
+  (`dynamic-workflow-append`). `scrollIntoView` also pushes the pane's header out of view.
 
 - The steps counter moved out of the **Collapse steps** button into a row labelled
   `Step status`: "6 steps" when idle or done, "2/6 done" while running. `stepCount()` and
