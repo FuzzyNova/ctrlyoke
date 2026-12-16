@@ -27,6 +27,12 @@ export interface Still {
    */
   part?: boolean;
   /**
+   * Scales the 2× capture down to this many pixels before it is written, for a
+   * file whose name and size are fixed (README.md links it by URL). Same
+   * aspect ratio as the viewport; sharper than capturing at 1×.
+   */
+  downscaleTo?: { width: number; height: number };
+  /**
    * Drives the open dashboard to the shot's state. Returns the element or
    * region to capture, or nothing for the whole viewport.
    */

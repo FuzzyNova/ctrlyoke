@@ -124,7 +124,7 @@ command away from fresh docs. The phone set (`ios-pwa-setup-*`, `android-pwa-set
 `ctrlyoke-take-control-1080p.mp4`) stays manual. Groups, in working order; each becomes one shot
 (or extends one) and is retaken at 2× unless the name must stay.
 
-**Handoff (2026-12-16): groups 1-5 are done and committed; start at group 6.** For each
+**Handoff (2026-12-16): groups 1-7 are done and committed; start at group 8.** For each
 group:
 
 1. Read the old asset in `images/screenshots/` and the doc line that shows it, including the
@@ -191,9 +191,16 @@ Groups, in working order:
    (`host.uninitialized`: a fresh Git repository in `media/.work/empty-workspace`, opened through
    dev-host's new `--workspace=<folder>`), both the whole 400×800 dashboard at 2×. They replace
    the 660×1270 stills in `docs/guide/installation.md`.
-6. **`workspace-viewer`**: add the five 1× docs stills (`-explorer-references`, `-editor-menu`,
-   `-search`, `-source-control`, `-commit-diff`).
-7. **`output-pane-find-diff`** (`docs/guide/output.md`).
+6. **`workspace-viewer`**. Done 2026-12-16: the five docs stills, at 2× from a 1600×1000 viewport
+   (`-explorer-references-3200x2000`, `-editor-menu-3200x2000`, `-search-3200x1040`,
+   `-commit-diff-3200x2000`). `workspace-viewer-source-control-1600x1000.png` keeps its name and
+   size (README.md links it): `Still.downscaleTo` scales the 2× capture down. The commit diff
+   comes from a second stage on `hero-end` with `changesFrom: "hero-end"`, so main sits on the
+   commit with a clean tree and no tags. The Search pane header shows
+   `c:\dev\ctrlyoke\media\.work\demo-app`, the same kind of path the old still had.
+7. **`output-pane-find-diff`** (`docs/guide/output.md`). Done 2026-12-16, in the `file-changes`
+   shot (hero replay at speed 0, `downscaleTo` 1600×1000): steps and properties collapsed, the
+   find bar on "pagination" stepped to the README.md edit's match, with its diff and Undo.
 8. **`history`**: point `docs/guide/history.md` at the 2× `history-search-2560x1600.png` and
    delete `history-search-1180x813.png` (no capture needed).
 9. **`cli-run-read-only-banner`**: a `ctrlyoke run` started beside the dashboard.
@@ -227,6 +234,13 @@ and `workspace-viewer-source-control-1600x1000.png` keep their names and sizes w
 
 **What broke, and what fixed it (2026-12-15):**
 
+- (2026-12-16) Playwright's `isVisible()` is true for an element scrolled out of its pane, so
+  stepping the output find bar to a match checks `boundingBox()` against the pane's span.
+  Search results load in two passes ("6+ results" and skeleton rows first): wait for the
+  "Still searching" label to go. Source Control's History reads "detached" until it loads.
+  A stage with `startTag` and no `changesFrom` leaves a detached HEAD, the capture's tags and
+  `.ctrlyoke/settings.json` staged; use `changesFrom` equal to `startTag` for a clean branch
+  (`prepareDemoApp` now accepts an empty change list).
 - (2026-12-16) `media` mode always opened the demo-app clone, which has a `.ctrlyoke/`, so the
   Initialize prompt never showed. `node scripts/dev-host.mjs start media --workspace=<folder>`
   opens another folder, and `startHost` reads the server URL from that folder. The empty folder
@@ -690,7 +704,8 @@ Each item: what to capture, what prep it needs, where it's used.
   mobile section. Neither is a VS Code sidebar capture — see "Window size" in Capture setup.
 - **Status:** wide desktop stills done and slotted (2026-10-11) into `docs/guide/workspace-viewer.md`
   and `docs/guide/source-control.md`: `workspace-viewer-explorer-references`, `-editor-menu`,
-  `-search-1600x830`, `-source-control` and `-commit-diff`. Still to capture: the iPhone set.
+  `-search`, `-source-control` and `-commit-diff`, all retaken as scripted 2× stills on
+  2026-12-16 (retake pass, group 6). Still to capture: the iPhone set.
 - **Scripted 2026-10-19** as `npm run media -- workspace-viewer`, for landing:
   `workspace-viewer-references-2560x1600.png` (notesStore.ts with the language server's
   References panel for `normalizeTag`) and `workspace-viewer-commit-2560x1600.png` (the hero

@@ -45,7 +45,7 @@ line, a search, or a commit's diff.
 
 ## Explorer
 
-![The Explorer tab with the src folder listed on the left, notesStore.ts open in the editor, and a References to normalizeTag panel on the right listing five results in two files](/screenshots/workspace-viewer-explorer-references-1600x1000.png)
+![The Explorer tab with the src folder listed on the left, notesStore.ts open in the editor, and a References to normalizeTag panel on the right listing five results in two files](/screenshots/workspace-viewer-explorer-references-3200x2000.png)
 
 The left side lists one folder at a time. Select a folder to open it, and use
 the breadcrumb path or **Go to parent directory** (the back arrow) to go up. In
@@ -147,7 +147,7 @@ new tab** and **Download** links.
 
 ### Go to definition and references
 
-![The editor's right-click menu on normalizeTag with Cut, Copy, Go to Definition, Find All References, Rename Symbol, Format Document, Add Selection to ctrlyoke and Add File to ctrlyoke](/screenshots/workspace-viewer-editor-menu-1600x1000.png)
+![The editor's right-click menu on normalizeTag with Cut, Copy, Paste, Select Word, Select Line, Select All, Go to Definition, Find All References, Rename Symbol, Format Document, Add Selection to ctrlyoke, and Add File to ctrlyoke](/screenshots/workspace-viewer-editor-menu-3200x2000.png)
 
 For languages with a language server, right-click in the editor for **Go to
 Definition** (or press `F12`), **Find All References**, **Rename Symbol** and
@@ -182,7 +182,7 @@ inserts an `@` reference to it at the cursor.
 
 ## Search
 
-![The Search tab with the query normalizeTag, the Files, Content and Both scope buttons, Include git-ignored files unticked, and content matches grouped by file with line numbers](/screenshots/workspace-viewer-search-1600x830.png)
+![The Search tab with the query normalizeTag, the Files, Content, and Both scope buttons, the git-ignored files toggle turned off, and content matches grouped by file with line numbers](/screenshots/workspace-viewer-search-3200x1040.png)
 
 Type at least two characters in **Search workspace...**. The search runs as you
 type and matches file names and file contents, ignoring case. It matches the

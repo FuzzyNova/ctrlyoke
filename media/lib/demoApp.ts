@@ -99,8 +99,14 @@ export function prepareDemoApp(
       "--name-only",
       start,
       changesFrom
-    ).split("\n");
-    git(DEMO_APP_DIR, "checkout", changesFrom, "--", ...changed);
+    )
+      .split("\n")
+      .filter(Boolean);
+    // None when `changesFrom` is the start itself: a project with a clean
+    // tree, on a branch and without the capture's tags.
+    if (changed.length > 0) {
+      git(DEMO_APP_DIR, "checkout", changesFrom, "--", ...changed);
+    }
     // `checkout <tree> -- <paths>` stages them; leave them as working-tree changes.
     git(DEMO_APP_DIR, "reset", "--quiet");
     parkTags();

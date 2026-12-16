@@ -27,6 +27,28 @@ export function checkSize(name: string, file: string): void {
   }
 }
 
+/** Rewrites a PNG at `size` pixels, scaled by Chromium at 1× so the result is exact. */
+async function downscale(
+  browser: Browser,
+  file: string,
+  size: { width: number; height: number }
+): Promise<void> {
+  const data = readFileSync(file).toString("base64");
+  const page = await browser.newPage({
+    viewport: size,
+    deviceScaleFactor: 1,
+  });
+  try {
+    await page.setContent(
+      `<body style="margin:0"><img src="data:image/png;base64,${data}" width="${size.width}" height="${size.height}" style="display:block"></body>`
+    );
+    await page.locator("img").evaluate((img: HTMLImageElement) => img.decode());
+    await page.screenshot({ path: file });
+  } finally {
+    await page.close();
+  }
+}
+
 async function captureStill(
   browser: Browser,
   url: string,
@@ -66,6 +88,7 @@ async function captureStill(
     if (!target) await page.screenshot(options);
     else if ("screenshot" in target) await target.screenshot(options);
     else await page.screenshot({ ...options, clip: target });
+    if (still.downscaleTo) await downscale(browser, file, still.downscaleTo);
     if (!still.part) checkSize(still.file, file);
     console.log(`captured ${still.file}${still.part ? " (part)" : ""}`);
   } catch (error) {

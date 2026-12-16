@@ -5,7 +5,7 @@ reasoning, the commands and tools it ran, the files it changed, and the result
 of each script and end condition. It sits above the prompt editor in the
 dashboard, with a **Terminal** tab beside it for interactive sessions.
 
-![The output pane of a six-step run, with the steps panel collapsed to a rail of step chips. The find bar is open on "pagination" at match 1 of 13, the toolbar reads "5 hidden · Show all" and "View 8 changes", an Edited README.md row shows its diff side by side with an Undo button, and the minimap runs down the right edge](/screenshots/output-pane-find-diff-1600x1000.png)
+![The output pane of a six-step run, with the steps panel collapsed to a rail of step chips and the properties panel collapsed. The find bar is open on "pagination" at match 51 of 73, the toolbar reads "View 6 changes", an Edited README.md row shows its diff side by side with an Undo button, and the minimap runs down the right edge](/screenshots/output-pane-find-diff-1600x1000.png)
 
 ## What a step's output contains
 
