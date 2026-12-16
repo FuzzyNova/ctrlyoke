@@ -182,8 +182,10 @@ Groups, in working order:
    run of `docs-script` on OpenCode's free model, cropped to a fixed height ending on the
    retry line), `dynamic-workflow-append` (a live run of `docs-dynamic`; the shot's own
    fixture runs it on OpenCode instead of Claude Code, so no sign-in) and
-   `external-roots-approval`. Left for 4b: both `template-modal-*`, `dry-run-overview`,
-   `dry-run-command`, as more stages of the same shot.
+   `external-roots-approval`. 4b done 2026-12-16: both `template-modal-*` (the built-in Full
+   Feature Pipeline and demo-app's committed Bug Fix template, in a 1280×1400 viewport so the
+   dialog doesn't scroll inside) and both `dry-run-*` (the hero workflow's Dry Run after a
+   replayed run, from its name's context menu). **Group 4 is done (2026-12-16).**
 5. **`onboarding`**: `harness-preflight-missing`, `initialize-prompt` (an uninitialized workspace).
 6. **`workspace-viewer`**: add the five 1× docs stills (`-explorer-references`, `-editor-menu`,
    `-search`, `-source-control`, `-commit-diff`).
@@ -220,6 +222,19 @@ if nothing does, delete it instead.
 and `workspace-viewer-source-control-1600x1000.png` keep their names and sizes when retaken.
 
 **What broke, and what fixed it (2026-12-15):**
+
+- (2026-12-16) `host.usage` without `host.history` left a project state folder with no
+  `project.json`, and activation failed ("Project state directory is non-empty but has no
+  project metadata"): the host then timed out waiting for its URL. A stage that only wants usage
+  passes `history: { exclude: /./ }`, and `seedHistory` now creates the empty `.runs` folder.
+- (2026-12-16) A Dry Run of the hero workflow at `hero-start` or `hero-end` lists "could not be
+  attached" diagnostics, because the plan file exists only after step 2 runs (it is untracked,
+  and `prepareDemoApp` cleans it). Replay the run first (`openHeroRun`), then open the Dry Run.
+- (2026-12-16) The Dry Run prints the Claude executable's real path (`C:\Users\<name>\.local\bin`),
+  which the capture home can't change. `maskHomeFolder` in `workflow-docs.capture.ts` shows the
+  folder as "demo" in the page's text before the shot. Run it again after switching tabs.
+- (2026-12-16) Dropdown options (`CustomSelect`) are buttons, not `option`s. A template's
+  harness and model now share one boxed row.
 
 - (2026-12-16) demo-app's clone has no `node_modules`, so a live `npm test` step failed on
   `supertest`: `ensureDemoAppDependencies()` in `media/lib/demoApp.ts` runs `npm ci` once.

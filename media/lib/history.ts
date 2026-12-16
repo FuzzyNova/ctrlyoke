@@ -164,7 +164,8 @@ export function seedHistory({ exclude }: HistoryOptions = {}): void {
     "projects",
     projectKey(DEMO_APP_DIR)
   );
-  mkdirSync(project, { recursive: true });
+  // Created even when `exclude` leaves nothing to copy, so rewrite() has a folder.
+  mkdirSync(path.join(project, RUNS_DIR), { recursive: true });
   const source = path.join(HISTORY_DIR, RUNS_DIR);
   for (const lineage of readdirSync(source)) {
     const from = path.join(source, lineage);
