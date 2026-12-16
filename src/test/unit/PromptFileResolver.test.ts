@@ -10,6 +10,7 @@ import {
 } from "../../core/PromptFileResolver";
 import type { ResolverWorkspaceFolder } from "../../platform/WorkspaceRootResolver";
 import { PROMPT_FILE_RESOLUTION_STATUSES } from "../../types/DashboardConstants";
+import { symlinkOrSkip } from "../helpers/symlinks";
 
 const GIT_COMMIT_SUBCOMMAND = "commit";
 
@@ -416,7 +417,7 @@ suite("PromptFileResolver", () => {
     }
   });
 
-  test("blocks file and directory symlinks that resolve outside trusted roots", async () => {
+  test("blocks file and directory symlinks that resolve outside trusted roots", async function () {
     const outsideRoot = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-prompt-outside-")
     );
@@ -424,11 +425,17 @@ suite("PromptFileResolver", () => {
     const secret = path.join(outsideRoot, "secret.prompt.md");
     await fs.writeFile(secret, "secret", "utf8");
     await fs.mkdir(path.join(workspaceRoot, "prompts"), { recursive: true });
-    await fs.symlink(
+    await symlinkOrSkip(
+      this,
       secret,
       path.join(workspaceRoot, "prompts", "x.prompt.md")
     );
-    await fs.symlink(outsideRoot, path.join(workspaceRoot, "linkdir"), "dir");
+    await symlinkOrSkip(
+      this,
+      outsideRoot,
+      path.join(workspaceRoot, "linkdir"),
+      "dir"
+    );
 
     const resolver = new PromptFileResolver({
       workspaceRoot,
@@ -453,13 +460,13 @@ suite("PromptFileResolver", () => {
     }
   });
 
-  test("resolves through a symlinked workspace path and keeps the reference path", async () => {
+  test("resolves through a symlinked workspace path and keeps the reference path", async function () {
     const linkParent = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-prompt-linked-ws-")
     );
     temporaryDirectories.push(linkParent);
     const linkedWorkspace = path.join(linkParent, "ws");
-    await fs.symlink(workspaceRoot, linkedWorkspace, "dir");
+    await symlinkOrSkip(this, workspaceRoot, linkedWorkspace, "dir");
     await fs.mkdir(path.join(workspaceRoot, "wf"), { recursive: true });
     await fs.mkdir(path.join(workspaceRoot, "shared"), { recursive: true });
     await fs.writeFile(
@@ -472,7 +479,8 @@ suite("PromptFileResolver", () => {
       "shared prompt",
       "utf8"
     );
-    await fs.symlink(
+    await symlinkOrSkip(
+      this,
       path.join(workspaceRoot, "shared", "y.prompt.md"),
       path.join(workspaceRoot, "y-link.prompt.md")
     );
@@ -512,7 +520,7 @@ suite("PromptFileResolver", () => {
     }
   });
 
-  test("allows symlinks back inside and into an approved external root", async () => {
+  test("allows symlinks back inside and into an approved external root", async function () {
     const inside = path.join(workspaceRoot, "inside.prompt.md");
     const approvedRoot = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-prompt-approved-")
@@ -521,8 +529,13 @@ suite("PromptFileResolver", () => {
     const approvedFile = path.join(approvedRoot, "approved.prompt.md");
     await fs.writeFile(inside, "inside", "utf8");
     await fs.writeFile(approvedFile, "approved", "utf8");
-    await fs.symlink(inside, path.join(workspaceRoot, "inside-link.prompt.md"));
-    await fs.symlink(
+    await symlinkOrSkip(
+      this,
+      inside,
+      path.join(workspaceRoot, "inside-link.prompt.md")
+    );
+    await symlinkOrSkip(
+      this,
       approvedFile,
       path.join(workspaceRoot, "approved-link.prompt.md")
     );

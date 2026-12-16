@@ -2,6 +2,7 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { Writable } from "stream";
+import { retryOnError } from "../utils/RetryUtils";
 import { mergeShardTimings } from "./suite/sharding";
 import { STALL_REPORT_ENV_VAR } from "./suite/eventLoopStallWatchdog";
 import {
@@ -167,15 +168,20 @@ async function readIfExists(file: string): Promise<string | undefined> {
  * process exits and an immediate delete fails with EBUSY. Retry past that, and
  * never let a leftover temp directory fail an otherwise green run -- this is
  * cleanup, not a test.
+ *
+ * The retry is a flat loop with a wall-clock budget, never `fs.rm`'s own
+ * `maxRetries`: Node retries that at *every directory level* it recurses into,
+ * so one file held open for good (by a process a test leaked, which inherits
+ * the extension host's log handles on Windows) six levels down multiplies into
+ * ~11^5 nested retry rounds, and `npm test` sat "still running: extension"
+ * for half an hour after every VS Code instance had closed.
  */
 async function discard(directory: string): Promise<void> {
   try {
-    await fs.rm(directory, {
-      recursive: true,
-      force: true,
-      maxRetries: 10,
-      retryDelay: 250,
-    });
+    await retryOnError(
+      () => fs.rm(directory, { recursive: true, force: true }),
+      { budgetMs: 10_000, initialDelayMs: 250 }
+    );
   } catch (error) {
     console.warn(`Could not remove ${directory}: ${error}`);
   }

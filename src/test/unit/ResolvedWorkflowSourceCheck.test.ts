@@ -17,6 +17,7 @@ import {
   STEP_KEY_FORMAT,
 } from "../../types/DashboardConstants";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { symlinkOrSkip } from "../helpers/symlinks";
 
 const hashOf = (text: string): string =>
   createHash("sha256").update(text).digest("hex");
@@ -205,13 +206,13 @@ suite("ResolvedWorkflowSourceCheck", () => {
     );
   });
 
-  test("a symlink escaping the checkout is UNCHECKED, a file missing inside it is MISSING", async () => {
+  test("a symlink escaping the checkout is UNCHECKED, a file missing inside it is MISSING", async function () {
     const outside = await makeTempDir("ctrlyoke-source-outside-");
     try {
       const target = path.join(outside, "real.yaml");
       await fs.writeFile(target, "steps: []\n");
       const link = path.join(root, "link.yaml");
-      await fs.symlink(target, link);
+      await symlinkOrSkip(this, target, link);
       const check = new ResolvedWorkflowSourceCheck();
       const roots = { sourceCheckoutRoot: root };
       assert.strictEqual(

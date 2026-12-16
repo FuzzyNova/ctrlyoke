@@ -31,7 +31,11 @@ import {
   parseChildRunSegment,
   positiveInteger,
 } from "../../utils/ChildRunSelector";
-import type { ChildRunPath, ChildRunState } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunLaunchContext,
+  ChildRunPath,
+  ChildRunState,
+} from "../../types/SubWorkflowTypes";
 import {
   assertWritableSchema,
   PERSISTED_STORES,
@@ -155,6 +159,16 @@ export async function readRunBundleHeader(
 
   const resolve = createWorkspacePathResolver(workspaceRoot);
   const load = <T>(value: unknown): T => mapJsonStrings(value, resolve) as T;
+  const resolveNative = createWorkspacePathResolver(
+    workspaceRoot,
+    path.sep === "\\" ? "\\" : "/"
+  );
+  const loadManifest = (raw: unknown): RunBundleRunManifest =>
+    withNativeLaunchContextPaths(
+      load<RunBundleRunManifest>(raw),
+      raw,
+      resolveNative
+    );
   const rawRunManifest = await readJson(
     resolvedDir,
     RUN_BUNDLE_FILES.MANIFEST,
@@ -165,7 +179,7 @@ export async function readRunBundleHeader(
     rawRunManifest,
     path.join(resolvedDir, RUN_BUNDLE_FILES.MANIFEST)
   );
-  const runManifest = load<RunBundleRunManifest>(rawRunManifest);
+  const runManifest = loadManifest(rawRunManifest);
   if (
     !Number.isSafeInteger(runManifest.nextSequence) ||
     runManifest.nextSequence < 1 ||
@@ -240,6 +254,7 @@ export async function readRunBundleHeader(
     resolvedDir,
     manifest.children,
     load,
+    loadManifest,
     maxBundleFileBytes,
     options.maxChildren
   );
@@ -415,6 +430,48 @@ async function sumChildBytes(
   return total;
 }
 
+/** Launch-context fields that hold one filesystem path each. */
+const LAUNCH_CONTEXT_PATH_FIELDS = [
+  "sourceDefinitionPath",
+  "trustIdentityPath",
+  "sourceCheckoutRoot",
+  "executionRoot",
+  "executionCheckoutRoot",
+] as const satisfies readonly (keyof ChildRunLaunchContext)[];
+
+/**
+ * Bundle text is restored with forward slashes (see
+ * `createWorkspacePathResolver`), but a launch context's paths are compared
+ * with natively-built ones (`isPathWithinDirectory`, a direct continue's
+ * execution root), so restore those from the raw, still-tokenized values in
+ * the platform's own spelling.
+ */
+function withNativeLaunchContextPaths(
+  manifest: RunBundleRunManifest,
+  raw: unknown,
+  resolveNative: (text: string) => string
+): RunBundleRunManifest {
+  const rawContext = (raw as { launchContext?: ChildRunLaunchContext } | null)
+    ?.launchContext;
+  if (!manifest.launchContext || !rawContext) return manifest;
+  const native: {
+    -readonly [K in (typeof LAUNCH_CONTEXT_PATH_FIELDS)[number]]?: string;
+  } & { ancestorPaths?: readonly string[] } = {};
+  for (const field of LAUNCH_CONTEXT_PATH_FIELDS) {
+    const value: unknown = rawContext[field];
+    if (typeof value === "string") native[field] = resolveNative(value);
+  }
+  if (Array.isArray(rawContext.ancestorPaths)) {
+    native.ancestorPaths = rawContext.ancestorPaths.map((entry: unknown) =>
+      typeof entry === "string" ? resolveNative(entry) : String(entry)
+    );
+  }
+  return {
+    ...manifest,
+    launchContext: { ...manifest.launchContext, ...native },
+  };
+}
+
 /**
  * Validate the manifest's `children` list and read each child's files. A
  * child's directory comes only from a validated {@link ChildRunPath}, so
@@ -424,6 +481,7 @@ async function readChildHeaders(
   bundleDir: string,
   entries: unknown,
   load: <T>(value: unknown) => T,
+  loadManifest: (raw: unknown) => RunBundleRunManifest,
   maxBytes: number | undefined,
   maxChildren = MAX_BUNDLE_CHILDREN
 ): Promise<{ children: RunBundleChildHeader[]; warnings: string[] }> {
@@ -489,7 +547,7 @@ async function readChildHeaders(
       rawManifest,
       path.join(dir, RUN_BUNDLE_FILES.MANIFEST)
     );
-    const runManifest = load<RunBundleRunManifest>(rawManifest);
+    const runManifest = loadManifest(rawManifest);
     if (
       !Number.isSafeInteger(runManifest.nextSequence) ||
       runManifest.nextSequence < 1 ||

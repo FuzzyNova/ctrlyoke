@@ -8,6 +8,7 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import type { WorkflowKey } from "../../types/CtrlYokeTypes";
 import { validateWorkflowSchedule } from "../../utils/WorkflowSchedule";
 import { currentScheduleHostId } from "../../utils/WorkflowScheduleHost";
+import { setProcessTimeZone } from "../helpers/processTimeZone";
 
 suite("WorkflowSchedule", () => {
   test("validates trigger shape and required host identity", () => {
@@ -48,8 +49,7 @@ suite("WorkflowSchedule", () => {
   });
 
   test("checks datetimes in the owner's time zone, not the reader's", () => {
-    const originalTimezone = process.env.TZ;
-    process.env.TZ = "America/New_York";
+    const restoreTimeZone = setProcessTimeZone("America/New_York");
     try {
       // 02:30 on 8 March 2026 does not exist in New York (spring forward)
       // but does in London, which moves its clocks three weeks later.
@@ -67,8 +67,7 @@ suite("WorkflowSchedule", () => {
         "object"
       );
     } finally {
-      if (originalTimezone === undefined) delete process.env.TZ;
-      else process.env.TZ = originalTimezone;
+      restoreTimeZone();
     }
   });
 

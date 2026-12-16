@@ -555,17 +555,18 @@ function startProgressTicker(pending) {
   return () => clearInterval(timer);
 }
 
-async function runSuitesSerially(bail, plan) {
+async function runSuitesSerially(bail, plan, onSuiteDone) {
   const results = [];
   for (const suite of TEST_SUITES) {
     const result = await runSuite(suite, plan, true);
+    onSuiteDone(result);
     results.push(result);
     if (bail && result.status === SUITE_STATUS.FAIL) break;
   }
   return [...results, ...TEST_SUITES.slice(results.length).map(skipped)];
 }
 
-async function runSuitesConcurrently(plan) {
+async function runSuitesConcurrently(plan, onSuiteDone) {
   const pending = new Set(TEST_SUITES.map((suite) => suite.key));
   const stopTicker = startProgressTicker(pending);
   try {
@@ -576,6 +577,7 @@ async function runSuitesConcurrently(plan) {
         // Flush as each suite lands rather than all at the end, so the first
         // finisher's output is readable while the others are still going.
         flushSuiteOutput(result);
+        onSuiteDone(result);
         return result;
       })
     );
@@ -699,15 +701,18 @@ async function main() {
           `${plan.uiWorkers} UI workers).\n`
   );
 
-  const results = serial
-    ? await runSuitesSerially(bail, plan)
-    : await runSuitesConcurrently(plan);
-
-  for (const result of results) {
+  // Each suite's output goes to the run log as soon as that suite finishes,
+  // as it does to the terminal, so the log of a run that is still going (or
+  // that was killed) already holds every suite that completed.
+  const logSuite = (result) => {
     if (result.raw !== undefined) {
       runLog?.section(`${result.key} suite output`, result.raw);
     }
-  }
+  };
+  const results = serial
+    ? await runSuitesSerially(bail, plan, logSuite)
+    : await runSuitesConcurrently(plan, logSuite);
+
   const summary = renderSummary(results, runLog?.path);
   runLog?.section("summary", summary);
   process.stdout.write(summary);

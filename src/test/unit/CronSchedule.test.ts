@@ -8,16 +8,14 @@ import {
   nextScheduleOccurrence,
   validateWorkflowSchedule,
 } from "../../utils/WorkflowSchedule";
+import { setProcessTimeZone } from "../helpers/processTimeZone";
 
 suite("CronSchedule", () => {
-  const originalTimezone = process.env.TZ;
+  let restoreTimeZone: () => void;
   setup(() => {
-    process.env.TZ = "America/New_York";
+    restoreTimeZone = setProcessTimeZone("America/New_York");
   });
-  teardown(() => {
-    if (originalTimezone === undefined) delete process.env.TZ;
-    else process.env.TZ = originalTimezone;
-  });
+  teardown(() => restoreTimeZone());
   test("accepts lists, ranges, steps and Sunday 0/7", () => {
     for (const expression of [
       "1,3,5 * * * *",

@@ -82,7 +82,7 @@ import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { withFileLock } from "../utils/FileLockUtils";
 import {
-  renameWithTransientRetry,
+  renameDirectoryNoReplace,
   writeFileAtomic,
 } from "../utils/AtomicFileUtils";
 import { runStateWriteOptions } from "../utils/RunStateWrites";
@@ -1928,7 +1928,7 @@ export class WorkingFileManager {
             workspaceFolderPath,
             candidate,
             launchContext,
-            () => renameWithTransientRetry(stagingDir, attemptDir)
+            () => renameDirectoryNoReplace(stagingDir, attemptDir)
           );
           return candidate;
         } catch (error) {

@@ -170,6 +170,12 @@ import {
 } from "../../utils/McpWorktreePresetResolver";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 
+/**
+ * A script step that does nothing and passes. Not `true`: script steps run in
+ * the platform shell, and cmd.exe has no such command, so it exits 1 there.
+ */
+const NOOP_SCRIPT = "exit 0";
+
 function restoreEnvironmentValues(
   values: Readonly<Record<string, string | undefined>>
 ): void {
@@ -443,7 +449,10 @@ suite("Sub-workflow host end to end", () => {
   }
 
   async function waitForFile(filePath: string): Promise<void> {
-    const deadline = Date.now() + 5000;
+    // A budget for a hang, not a speed check: under a full Windows `npm test`
+    // a script step's shell and `node` can take well over 5 s to start (each
+    // `CreateProcess` stalls the loaded host), which failed healthy cases.
+    const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
       try {
         await fs.access(filePath);
@@ -3704,8 +3713,9 @@ suite("Sub-workflow host end to end", () => {
         .split(/\r?\n/)
         .filter((line) => line.startsWith("worktree "))
         .map((line) => line.slice(9));
+      // Git prints forward slashes on Windows; compare resolved paths.
       const worktree = worktreePaths.find(
-        (candidate) => candidate !== workspace
+        (candidate) => path.resolve(candidate) !== path.resolve(workspace)
       );
       assert.ok(worktree, "managed parent should create a linked worktree");
       assert.ok(await fs.stat(path.join(worktree, "inherited-marker.txt")));
@@ -6429,7 +6439,7 @@ suite("Sub-workflow host end to end", () => {
         RunContinuationService.appendStepsToRun(
           workspace,
           directContinuationOf(address),
-          [{ type: "script", script: "true" }],
+          [{ type: "script", script: NOOP_SCRIPT }],
           1,
           100,
           undefined,
@@ -6660,7 +6670,7 @@ suite("Sub-workflow host end to end", () => {
         steps: [
           {
             type: "workflow",
-            workflow: { steps: [{ type: "script", script: "true" }] },
+            workflow: { steps: [{ type: "script", script: NOOP_SCRIPT }] },
           },
         ],
       });
@@ -6713,7 +6723,7 @@ suite("Sub-workflow host end to end", () => {
       await RunContinuationService.appendStepsToRun(
         workspace,
         rootOf(address),
-        [{ type: "script", script: "true" }],
+        [{ type: "script", script: NOOP_SCRIPT }],
         root.definitionRevision ?? 1,
         100,
         undefined,
@@ -6805,7 +6815,7 @@ suite("Sub-workflow host end to end", () => {
       await RunContinuationService.appendStepsToRun(
         workspace,
         address,
-        [{ type: "script", script: "true" }],
+        [{ type: "script", script: NOOP_SCRIPT }],
         revision,
         100,
         undefined,
@@ -7424,7 +7434,7 @@ suite("Sub-workflow host end to end", () => {
         RunContinuationService.appendStepsToRun(
           workspace,
           directContinuationOf(address),
-          [{ type: "script", script: "true" }],
+          [{ type: "script", script: NOOP_SCRIPT }],
           orphaned.rootRevision,
           100,
           undefined,
@@ -9784,7 +9794,7 @@ suite("Sub-workflow host end to end", () => {
       const appended = await RunContinuationService.appendStepsToRun(
         workspace,
         address,
-        [{ type: "script", script: "true" }],
+        [{ type: "script", script: NOOP_SCRIPT }],
         (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
         100
       );
@@ -9878,7 +9888,7 @@ suite("Sub-workflow host end to end", () => {
         RunContinuationService.appendStepsToRun(
           workspace,
           address,
-          [{ type: "script", script: "true" }],
+          [{ type: "script", script: NOOP_SCRIPT }],
           revision + 1,
           100
         ),
@@ -9904,7 +9914,9 @@ suite("Sub-workflow host end to end", () => {
       );
       const joined = (await ChildRunStore.readJoined(workspace, address))
         .workingFile;
-      const staged = [{ ...joined.steps![0], script: "true" } as WorkflowStep];
+      const staged = [
+        { ...joined.steps![0], script: NOOP_SCRIPT } as WorkflowStep,
+      ];
       const before = await childFilesOnDisk(workspace, address);
       await assert.rejects(
         ChildDefinitionTransaction.mutate(
@@ -9938,7 +9950,9 @@ suite("Sub-workflow host end to end", () => {
               steps: [
                 {
                   type: "workflow",
-                  workflow: { steps: [{ type: "script", script: "true" }] },
+                  workflow: {
+                    steps: [{ type: "script", script: NOOP_SCRIPT }],
+                  },
                 },
               ],
             },
@@ -9966,7 +9980,7 @@ suite("Sub-workflow host end to end", () => {
       );
       assert.strictEqual(nested.length, 2);
       assert.deepStrictEqual(scriptsOf(nested), [
-        "true",
+        NOOP_SCRIPT,
         touchScript("nested.txt"),
       ]);
       await RunContinuationService.removeStepsAtRun(
@@ -9980,7 +9994,7 @@ suite("Sub-workflow host end to end", () => {
         scriptsOf(
           wrapperBodyItems(wrapperBodyItems(after.steps![0])[0] as WorkflowStep)
         ),
-        ["true"]
+        [NOOP_SCRIPT]
       );
     } finally {
       await disposeAll(instances, workspace);
@@ -10090,7 +10104,7 @@ suite("Sub-workflow host end to end", () => {
       // The executed step removed, and the executed step edited.
       for (const steps of [
         [] as WorkflowStep[],
-        [{ ...joined.steps![0], script: "true" } as WorkflowStep],
+        [{ ...joined.steps![0], script: NOOP_SCRIPT } as WorkflowStep],
       ]) {
         await assert.rejects(
           orchestrator.syncStepsForUndoRedo(
@@ -12914,16 +12928,19 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
-  /** `git worktree list --porcelain` paths of `workspace`'s repository. */
+  /**
+   * `git worktree list --porcelain` paths of `workspace`'s repository, in the
+   * native spelling ctrlyoke records (git prints forward slashes on Windows).
+   */
   function gitWorktreePaths(workspace: string): string[] {
     return execFileSync(
       "git",
       ["-C", workspace, "worktree", "list", "--porcelain"],
       { encoding: "utf8" }
     )
-      .split("\n")
+      .split(/\r?\n/)
       .filter((line) => line.startsWith("worktree "))
-      .map((line) => line.slice("worktree ".length));
+      .map((line) => path.resolve(line.slice("worktree ".length)));
   }
 
   /**

@@ -157,6 +157,50 @@ export async function renameWithTransientRetry(
 }
 
 /**
+ * Publishes the directory `source` at `destination`, which must not exist yet,
+ * with {@link renameWithTransientRetry}'s retries. A destination that already
+ * exists fails with `ENOTEMPTY` on every platform.
+ *
+ * POSIX reports that collision as `ENOTEMPTY` (or `EEXIST`), but Windows
+ * cannot rename a directory onto an existing one at all and reports `EPERM`,
+ * the same code as a transient sharing lock. Retried as a lock, the collision
+ * outlived the budget and surfaced as a bare `EPERM`, so a caller that moves
+ * on to the next free name failed instead. A sharing-style failure onto a
+ * destination that exists is therefore reported as the collision at once.
+ */
+export async function renameDirectoryNoReplace(
+  source: string,
+  destination: string,
+  options: RenameRetryOptions = {}
+): Promise<void> {
+  const rename = options.rename ?? fs.rename;
+  await renameWithTransientRetry(source, destination, {
+    ...options,
+    rename: async (from, to) => {
+      try {
+        await rename(from, to);
+      } catch (error) {
+        if (
+          isTransientSharingError(error) &&
+          (await fs.lstat(to).then(
+            () => true,
+            () => false
+          ))
+        ) {
+          throw Object.assign(
+            new Error(
+              `ENOTEMPTY: destination already exists, rename '${from}' -> '${to}'`
+            ),
+            { code: NODE_ERROR_CODES.ENOTEMPTY, cause: error }
+          );
+        }
+        throw error;
+      }
+    },
+  });
+}
+
+/**
  * Write `contents` to `filePath` so readers only ever observe the whole old
  * file or the whole new one: write a sibling temp file, then replace.
  *

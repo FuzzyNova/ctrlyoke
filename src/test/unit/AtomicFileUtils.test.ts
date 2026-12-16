@@ -16,6 +16,7 @@ import * as path from "path";
 import { suite, test } from "mocha";
 import {
   quarantineCorruptFile,
+  renameDirectoryNoReplace,
   renameWithTransientRetry,
   writeFileAtomic,
   WORKFLOW_CRITICAL_RENAME_BUDGET_MS,
@@ -223,6 +224,69 @@ suite("AtomicFileUtils", () => {
         await fs.readdir(dir),
         ["occupied"],
         "a failed write must not leave a temp file next to the real one"
+      );
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("renameDirectoryNoReplace reports an existing destination as ENOTEMPTY at once", async () => {
+    // Windows answers a directory rename onto an existing directory with
+    // EPERM, the same code as a sharing lock; it must not be retried as one.
+    const dir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-no-replace-")
+    );
+    try {
+      const destination = path.join(dir, "1");
+      await fs.mkdir(destination);
+      let attempts = 0;
+      await assert.rejects(
+        renameDirectoryNoReplace(path.join(dir, "staging"), destination, {
+          rename: async () => {
+            attempts += 1;
+            throw errorWithCode("EPERM");
+          },
+          sleep: async () => assert.fail("a collision must not wait"),
+        }),
+        (error: NodeJS.ErrnoException) => error.code === "ENOTEMPTY"
+      );
+      assert.strictEqual(attempts, 1);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("renameDirectoryNoReplace still retries a lock while the destination is free", async () => {
+    let attempts = 0;
+    await renameDirectoryNoReplace(
+      "staging",
+      path.join(os.tmpdir(), "ctrlyoke-no-replace-missing", "1"),
+      {
+        rename: async () => {
+          attempts += 1;
+          if (attempts < 3) throw errorWithCode("EPERM");
+        },
+        sleep: async () => undefined,
+      }
+    );
+    assert.strictEqual(attempts, 3);
+  });
+
+  test("renameDirectoryNoReplace collides with a real directory on every platform", async () => {
+    const dir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-no-replace-")
+    );
+    try {
+      const source = path.join(dir, "staging");
+      const destination = path.join(dir, "1");
+      await fs.mkdir(source);
+      await fs.writeFile(path.join(source, "run.json"), "{}");
+      await fs.mkdir(destination);
+      await fs.writeFile(path.join(destination, "run.json"), "{}");
+      await assert.rejects(
+        renameDirectoryNoReplace(source, destination),
+        (error: NodeJS.ErrnoException) =>
+          error.code === "ENOTEMPTY" || error.code === "EEXIST"
       );
     } finally {
       await fs.rm(dir, { recursive: true, force: true });

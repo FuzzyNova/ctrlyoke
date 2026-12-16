@@ -2248,9 +2248,14 @@ suite("WorkflowLibraryHandlers", () => {
           dialog.subtitle,
           "A copy of this inline workflow, with what it inherits from its parent written in (keys harness)"
         );
+        // Built from the VS Code workspace folder, whose `fsPath` lowercases
+        // a Windows drive letter.
         assert.strictEqual(
           dialog.defaultPath,
-          path.join(workspaceRoot, "verify.ctrlyoke.yaml")
+          path.join(
+            vscode.Uri.file(workspaceRoot).fsPath,
+            "verify.ctrlyoke.yaml"
+          )
         );
 
         const outputPath = path.join(workspaceRoot, "verify.ctrlyoke.yaml");

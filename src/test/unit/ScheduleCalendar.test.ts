@@ -10,6 +10,7 @@ import {
   nextScheduleOccurrence,
   validateWorkflowSchedule,
 } from "../../utils/WorkflowSchedule";
+import { setProcessTimeZone } from "../helpers/processTimeZone";
 
 /**
  * A zoned calendar must give exactly what native `Date` gives when the
@@ -17,16 +18,13 @@ import {
  * the host fires. Each case is computed both ways and compared.
  */
 suite("ScheduleCalendar", () => {
-  const originalTimezone = process.env.TZ;
   /** The process zone the zoned results are computed from; differs from every host zone below. */
   const BROWSER_ZONE = "Pacific/Honolulu";
+  let restoreTimeZone: () => void;
   setup(() => {
-    process.env.TZ = BROWSER_ZONE;
+    restoreTimeZone = setProcessTimeZone(BROWSER_ZONE);
   });
-  teardown(() => {
-    if (originalTimezone === undefined) delete process.env.TZ;
-    else process.env.TZ = originalTimezone;
-  });
+  teardown(() => restoreTimeZone());
 
   /** Runs `compute` with a zoned calendar from the browser zone, then natively in `zone`. */
   function both<T>(

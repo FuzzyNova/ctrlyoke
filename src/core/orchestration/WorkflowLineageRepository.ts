@@ -14,7 +14,7 @@ import { isPriorContextRunSource } from "../../types/CtrlYokeTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { withFileLock } from "../../utils/FileLockUtils";
 import {
-  renameWithTransientRetry,
+  renameDirectoryNoReplace,
   writeFileAtomic,
 } from "../../utils/AtomicFileUtils";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
@@ -539,12 +539,15 @@ export class WorkflowLineageRepository {
         // A directory rename, but the same Windows sharing failures apply: the
         // staging directory's files were just written, so a scanner can still
         // be holding one when this publishes.
-        await renameWithTransientRetry(
+        await renameDirectoryNoReplace(
           allocation.stagingRunDir,
           allocation.runDir
         );
       } catch (error) {
-        if (hasErrnoCode(error, NODE_ERROR_CODES.EEXIST)) {
+        if (
+          hasErrnoCode(error, NODE_ERROR_CODES.EEXIST) ||
+          hasErrnoCode(error, NODE_ERROR_CODES.ENOTEMPTY)
+        ) {
           throw new Error(
             `Run ref collision while publishing ${allocation.runRef}`
           );

@@ -103,6 +103,7 @@ suite("CLI sub-workflow runs", () => {
       ["reorder", "--order", "2,1"],
     ];
     await runCliUntilFileThenInterrupt(
+      this,
       ["run", parent, "--headless", "-d", root],
       root,
       env,
@@ -341,6 +342,7 @@ suite("CLI sub-workflow runs", () => {
       );
     };
     const interrupted = await runCliUntilFileThenInterrupt(
+      this,
       ["run", parent, "--headless", "-d", root],
       root,
       env,
@@ -363,6 +365,7 @@ suite("CLI sub-workflow runs", () => {
     const [segment] = await fs.readdir(path.join(runs, runRef, "children"));
     await fs.rm(marker);
     const held = await runCliUntilFileThenInterrupt(
+      this,
       [
         "continue",
         "--workflow",
@@ -551,6 +554,7 @@ suite("CLI sub-workflow runs", () => {
       ],
     });
     const interrupted = await runCliUntilFileThenInterrupt(
+      this,
       ["run", parent, "-d", root],
       root,
       env,
@@ -1535,8 +1539,6 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("continuing an interrupted parent re-runs its child's interrupted step in the same attempt (D6)", async function () {
-    // Node cannot deliver SIGINT on Windows (see cli-interrupt.integration).
-    if (process.platform === "win32") this.skip();
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-continue-");
     const env = { CTRLYOKE_HOME: path.join(root, "state") };
@@ -1571,6 +1573,7 @@ suite("CLI sub-workflow runs", () => {
     });
 
     const interrupted = await runCliUntilFileThenInterrupt(
+      this,
       ["run", parent, "--headless", "--cwd", root],
       root,
       env,
@@ -1903,14 +1906,23 @@ const ROOT_GOLDEN_OUTPUT = [
 /**
  * Spawns the compiled CLI, waits for `file` to appear, then sends SIGINT and
  * resolves with the exit code once the CLI has shut down.
+ *
+ * Skips the calling test on Windows, as `cli-interrupt.integration` does:
+ * Node cannot deliver SIGINT to another process there. `child.kill("SIGINT")`
+ * terminates the CLI outright, so it never stops its script step, and that
+ * grandchild outlives the test holding its temp directory (and, through
+ * inherited handles, the extension host's log files, which stalled `npm test`
+ * cleanup). The shutdown sequence is covered by `SignalShutdown.test.ts`.
  */
 async function runCliUntilFileThenInterrupt(
+  context: Mocha.Context,
   args: string[],
   cwd: string,
   env: NodeJS.ProcessEnv,
   file: string,
   whileRunning?: () => Promise<void>
 ): Promise<{ code: number | null; stderr: string }> {
+  if (process.platform === "win32") context.skip();
   const cliPath = path.join(__dirname, "..", "..", "cli.js");
   const child = spawn("node", [cliPath, ...args], {
     cwd,

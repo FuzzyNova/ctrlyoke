@@ -29,15 +29,37 @@ const ROOT_LOCK = JSON.parse(
 );
 const IS_WINDOWS = process.platform === "win32";
 
-/** Run npm through the same npm that launched the tests when there is one. */
-function runNpm(args, options) {
+/** Spawn npm through the same npm that launched the tests when there is one. */
+function spawnNpm(args, options) {
   const npmCli = process.env.npm_execpath;
-  const result =
-    npmCli && npmCli.endsWith(".js")
-      ? spawnSync(process.execPath, [npmCli, ...args], options)
-      : spawnSync("npm", args, { ...options, shell: IS_WINDOWS });
+  return npmCli && npmCli.endsWith(".js")
+    ? spawnSync(process.execPath, [npmCli, ...args], options)
+    : spawnSync("npm", args, { ...options, shell: IS_WINDOWS });
+}
+
+function assertNpmSucceeded(args, result) {
   assert.equal(result.status, 0, `npm ${args.join(" ")}\n${result.stderr}`);
   return result.stdout;
+}
+
+function runNpm(args, options) {
+  return assertNpmSucceeded(args, spawnNpm(args, options));
+}
+
+/**
+ * Installs with `--prefer-offline`, because node-pty's tarball is already in
+ * the cache from the root install. That flag also trusts npm's cached
+ * *metadata*, which `npm ci` never refreshes (it fetches lockfile-resolved
+ * tarballs directly). A cache whose metadata predates the locked node-pty
+ * release then fails with ETARGET, so retry once with a revalidating install.
+ */
+function runNpmInstallPreferOffline(args, options) {
+  const offlineArgs = [...args, "--prefer-offline"];
+  const offline = spawnNpm(offlineArgs, options);
+  if (offline.status === 0 || !/\bETARGET\b/.test(offline.stderr ?? "")) {
+    return assertNpmSucceeded(offlineArgs, offline);
+  }
+  return runNpm(args, options);
 }
 
 /** Run a command npm linked into `<prefix>` for a global install. */
@@ -208,7 +230,7 @@ test("the packed tarball installs and runs", async (t) => {
         `${NPM_PACKAGE_NAME}-${ROOT_PACKAGE.version}.tgz`
       );
       const prefix = path.join(tempDir, "prefix");
-      runNpm(
+      runNpmInstallPreferOffline(
         [
           "install",
           "-g",
@@ -217,8 +239,6 @@ test("the packed tarball installs and runs", async (t) => {
           tarball,
           "--no-audit",
           "--no-fund",
-          // node-pty is already in the cache from the root install.
-          "--prefer-offline",
         ],
         { encoding: "utf8" }
       );

@@ -31,6 +31,7 @@ import { readRunBundle } from "../../core/orchestration/RunBundleReader";
 import { RunBundleImporter } from "../../core/orchestration/RunBundleImporter";
 import { execGit } from "../../utils/GitUtils";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { symlinkOrSkip } from "../helpers/symlinks";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   EXECUTION_PHASES,
@@ -238,9 +239,9 @@ suite("RunBundleExporter secrets", () => {
     assert.deepStrictEqual(values, ["only-this-one"]);
   });
 
-  test("rewrites workspace paths recorded through either symlink spelling", async () => {
+  test("rewrites workspace paths recorded through either symlink spelling", async function () {
     const alias = path.join(root, "repo-alias");
-    await fs.symlink(workspace, alias, "dir");
+    await symlinkOrSkip(this, workspace, alias, "dir");
     for (const [index, [recordedRoot, exportRoot]] of [
       [workspace, alias],
       [alias, workspace],

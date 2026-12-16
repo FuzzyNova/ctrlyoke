@@ -26,6 +26,7 @@ import type {
 import type { ResolverWorkspaceFolder } from "../../platform/WorkspaceRootResolver";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { Log } from "../../utils/Log";
+import { isPathWithinDirectory } from "../../utils/PathSecurity";
 import { sameViewAddress } from "../../utils/WorkflowViewAddress";
 import {
   buildExtractedWorkflowFile,
@@ -385,9 +386,9 @@ export class InlineExtractService {
     filePath: string,
     content: string
   ): Promise<string | undefined> {
-    const createdDirectory = await fs.promises.mkdir(path.dirname(filePath), {
-      recursive: true,
-    });
+    const createdDirectory = withoutWin32NamespacePrefix(
+      await fs.promises.mkdir(path.dirname(filePath), { recursive: true })
+    );
     try {
       await fs.promises.writeFile(filePath, content, {
         encoding: "utf8",
@@ -442,6 +443,23 @@ async function removeIfUnchanged(
   return true;
 }
 
+/**
+ * On Windows, `mkdir({ recursive: true })` reports the first directory it
+ * created in `\\?\` namespace form (`\\?\C:\…`, `\\?\UNC\server\…`), which no
+ * other path in this file is spelled in.
+ */
+function withoutWin32NamespacePrefix(
+  directory: string | undefined
+): string | undefined {
+  if (directory === undefined) return undefined;
+  if (directory.startsWith("\\\\?\\UNC\\")) {
+    return `\\\\${directory.slice("\\\\?\\UNC\\".length)}`;
+  }
+  return directory.startsWith("\\\\?\\")
+    ? directory.slice("\\\\?\\".length)
+    : directory;
+}
+
 /** Remove `directory` and its ancestors up to `outermost`, stopping at the first that is not empty. */
 async function removeEmptyDirectories(
   directory: string,
@@ -451,7 +469,7 @@ async function removeEmptyDirectories(
   const stop = path.resolve(outermost);
   for (
     let current = path.resolve(directory);
-    current.startsWith(stop);
+    isPathWithinDirectory(current, stop);
     current = path.dirname(current)
   ) {
     try {
