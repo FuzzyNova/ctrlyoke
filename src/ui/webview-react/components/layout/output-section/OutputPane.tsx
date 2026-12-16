@@ -1,4 +1,4 @@
-import React, { memo, Profiler, useLayoutEffect, useRef } from "react";
+import React, { memo, Profiler, useLayoutEffect, useMemo, useRef } from "react";
 import {
   OUTPUT_TABS,
   SELECT_ALL_SCOPE_ATTRIBUTE,
@@ -34,6 +34,10 @@ import type {
 } from "@utils/outputRows";
 import type { OutputFindMatch, RowFindDecoration } from "@utils/outputFind";
 import { getTargetKey } from "@utils/outputProjection";
+import {
+  computeResponsePositions,
+  type ResponsePosition,
+} from "@utils/outputAccessibility";
 import type { ToolCallExpansionSection } from "@utils/toolCallLayout";
 import {
   OutputScrollSeekPlaceholder,
@@ -195,11 +199,14 @@ function renderOutputRow(
     | "activeMatch"
     | "hiddenActivityTargetKeys"
   >,
-  isStickyCopy = false
+  isStickyCopy = false,
+  responsePosition?: ResponsePosition
 ): React.ReactNode {
   return (
     <OutputRow
       row={row}
+      responseNumber={responsePosition?.position}
+      responseCount={responsePosition?.count}
       isStickyCopy={isStickyCopy}
       findDecorations={props.findDecorations?.get(row.key)}
       findQuery={props.findQuery}
@@ -276,6 +283,12 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
     onUserInputCapture,
     onWheel,
   } = props;
+
+  // Distinct article names for a step's several assistant messages.
+  const responsePositions = useMemo(
+    () => computeResponsePositions(rows),
+    [rows]
+  );
 
   // Sticky section toggles must stop below a pinned banner, whose height
   // changes with its content (worktree buttons, wrapping on narrow panes).
@@ -526,7 +539,12 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
                               }
                             />
                           ) : (
-                            renderOutputRow(row, props)
+                            renderOutputRow(
+                              row,
+                              props,
+                              false,
+                              responsePositions.get(row.key)
+                            )
                           )}
                         </div>
                       );
@@ -559,7 +577,12 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
                               reason={SCROLL_SEEK_PLACEHOLDER_REASONS.LOADING}
                             />
                           ) : (
-                            renderOutputRow(row, props)
+                            renderOutputRow(
+                              row,
+                              props,
+                              false,
+                              responsePositions.get(row.key)
+                            )
                           )}
                         </div>
                       );

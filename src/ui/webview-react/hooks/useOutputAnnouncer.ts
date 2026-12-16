@@ -7,8 +7,15 @@ import { useWorkflowStore } from "@store/workflowStore";
 import {
   OutputAnnouncementTracker,
   describeLastResponse,
+  describeStepResponse,
+  listReadableResponses,
+  describeMessageTarget,
   type OutputAnnouncementSnapshot,
 } from "@utils/outputAnnouncements";
+import {
+  toOutputMessageTarget,
+  type OutputMessageTarget,
+} from "@utils/outputProjection";
 import { workflowViewAddressKey } from "@utils/viewAddress";
 
 /**
@@ -96,5 +103,41 @@ export function announceLastResponse(): void {
     .getState()
     .announce(
       describeLastResponse(displayedEntries().entries, { steps, finalStep })
+    );
+}
+
+/** One step offered by the "Read step response" picker. */
+export interface ReadableStepOption {
+  target: OutputMessageTarget;
+  /** "Step 2, Fix tests". */
+  label: string;
+}
+
+/** The displayed steps that have a finished response to read, in order. */
+export function listReadableStepOptions(): ReadableStepOption[] {
+  const { steps, finalStep } = useWorkflowStore.getState();
+  const names = { steps, finalStep };
+  return listReadableResponses(displayedEntries().entries, names).map(
+    (response) => {
+      const target = toOutputMessageTarget(response.entry.target);
+      return { target, label: describeMessageTarget(names, target) };
+    }
+  );
+}
+
+/**
+ * Announce one step's finished response. An explicit request, so it speaks
+ * even with announcements turned off.
+ */
+export function announceStepResponse(target: OutputMessageTarget): void {
+  const { steps, finalStep } = useWorkflowStore.getState();
+  useAnnouncerStore
+    .getState()
+    .announce(
+      describeStepResponse(
+        displayedEntries().entries,
+        { steps, finalStep },
+        target
+      )
     );
 }

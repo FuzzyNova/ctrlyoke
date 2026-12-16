@@ -2215,6 +2215,30 @@ describe("OutputRow auto-expand on hidden active match", () => {
     ).toHaveTextContent("All done.");
   });
 
+  it("numbers an article when its step has several assistant messages", () => {
+    const row: OutputRenderRow = {
+      key: "row-second-response",
+      target: TARGET,
+      estimateSize: 0,
+      rowKind: OUTPUT_ROW_KINDS.PLAIN_RESPONSE,
+      text: "After the tool call.",
+      rawTextOutput: true,
+      animated: false,
+    };
+    render(
+      <OutputRow
+        row={row}
+        responseNumber={2}
+        responseCount={3}
+        isExecutionActive={false}
+      />
+    );
+
+    expect(
+      screen.getByRole("article", { name: "Response 2 of 3, Step 1" })
+    ).toHaveTextContent("After the tool call.");
+  });
+
   it("gives the pinned copy of a step header no heading", () => {
     const row: OutputRenderRow = {
       key: "header-sticky",

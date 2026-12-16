@@ -889,8 +889,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for input, and each response once it finishes, read as a summary of what the
   step did and the AI's last message. **Settings → General → Accessibility**
   can also read responses as they stream, or turn announcements off.
-  `Alt+L` reads the last response again. In the output pane every step header
-  is a heading and every AI message an article, so heading and article
+  `Alt+L` reads the last response again, and `Alt+Shift+L` picks any step to
+  have its response read. In the output pane every step header is a heading
+  with a hidden **Read response** button, and every AI message an article, so heading and article
   navigation jump between steps and messages. **Terminal screen reader mode**
   makes the Terminal tab readable. See
   [Screen readers and dictation](https://ctrlyoke.dev/docs/guide/accessibility).

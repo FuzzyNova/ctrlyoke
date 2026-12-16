@@ -545,6 +545,35 @@ whichever server most recently started, not a durable pointer to "any server
 that's currently running"; reconciling that gap is intentionally out of
 scope.
 
+## Trusting the hosted server's certificate (macOS)
+
+With `server.tls.enabled`, the dev host serves HTTPS with the self-signed
+certificate from **Server → Generate certificate** (`~/.ctrlyoke/certs/cert.pem`
+in user scope). A browser that doesn't trust it shows a warning, and Playwright
+fails navigation with `ERR_CERT_AUTHORITY_INVALID`. Trusting the certificate
+once fixes both, with no proxy. On Windows this is the Trusted Root
+Certification Authorities store; on macOS it is the login keychain:
+
+```sh
+security add-trusted-cert -r trustRoot \
+  -k ~/Library/Keychains/login.keychain-db ~/.ctrlyoke/certs/cert.pem
+```
+
+macOS asks for your password or Touch ID once. Chromium-based browsers
+(Chrome, Edge, Playwright's Chromium) and Safari then accept
+`https://localhost:<port>`. Firefox keeps its own store and is unaffected.
+
+- The certificate only covers the names and addresses listed on the Server tab
+  (`localhost`, `127.0.0.1` and the LAN IPs found when it was generated). Use
+  `localhost` for local testing; a LAN IP that changed since generation still
+  warns.
+- Generating a new certificate, or its yearly expiry, makes the trusted copy
+  stale. Run the command again for the new file.
+- To undo it: `security remove-trusted-cert ~/.ctrlyoke/certs/cert.pem`, then
+  delete the entry from Keychain Access if it is still listed.
+- Check it with
+  `security verify-cert -c ~/.ctrlyoke/certs/cert.pem -p ssl -s localhost`.
+
 ## Summary checklist
 
 - [ ] Daily driver: `npm run package`, install the `.vsix`, keep it open on

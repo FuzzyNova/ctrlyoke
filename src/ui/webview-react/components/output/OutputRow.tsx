@@ -129,6 +129,7 @@ import { formatClockDuration } from "@utils/time";
 import {
   STEP_HEADING_STATES,
   describeResponseArticle,
+  isAssistantMessageRow,
   type StepHeadingState,
 } from "@utils/outputAccessibility";
 import {
@@ -254,6 +255,12 @@ function getLoadedSnapshotContentKey(
 
 interface OutputRowProps {
   row: OutputRenderRow;
+  /**
+   * This message's place among its step's when the step has several. Two
+   * numbers, not an object, so a streaming rebuild doesn't re-render the row.
+   */
+  responseNumber?: number;
+  responseCount?: number;
   findDecorations?: RowFindDecoration;
   findQuery?: string;
   findCaseSensitive?: boolean;
@@ -1947,6 +1954,8 @@ function OutputRowComponent({
   onToggleChildOutput,
   hasHiddenActivity,
   isStickyCopy,
+  responseNumber,
+  responseCount,
 }: OutputRowProps) {
   const priorContextStepCount = useWorkflowStore((state) => {
     const { kind, index } = row.target;
@@ -2254,13 +2263,17 @@ function OutputRowComponent({
 
   // Each assistant message is an article, so browse mode can step from one
   // message to the next past the tool calls between them.
-  const isAssistantMessage =
-    row.rowKind === OUTPUT_ROW_KINDS.PLAIN_RESPONSE ||
-    (row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
-      row.event.type === CLI_EVENT_TYPES.TEXT);
-  if (isAssistantMessage && !isStickyCopy) {
+  if (isAssistantMessageRow(row) && !isStickyCopy) {
     content = (
-      <div role="article" aria-label={describeResponseArticle(row.target)}>
+      <div
+        role="article"
+        aria-label={describeResponseArticle(
+          row.target,
+          responseNumber !== undefined && responseCount !== undefined
+            ? { position: responseNumber, count: responseCount }
+            : undefined
+        )}
+      >
         {content}
       </div>
     );

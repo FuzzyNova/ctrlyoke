@@ -21,6 +21,8 @@ import {
   OutputAnnouncementTracker,
   STREAMING_ANNOUNCEMENT_INTERVAL_MS,
   describeLastResponse,
+  describeStepResponse,
+  listReadableResponses,
   type OutputAnnouncementSnapshot,
 } from "@utils/outputAnnouncements";
 
@@ -390,5 +392,53 @@ describe("describeLastResponse", () => {
     expect(describeLastResponse([], names)).toBe(
       "No finished response to read yet."
     );
+  });
+});
+
+describe("describeStepResponse", () => {
+  const names = { steps: [step("Plan"), step("Build")], finalStep: null };
+  const queue = (index: number) => ({
+    kind: FINAL_STEP_PHASES.QUEUE,
+    index,
+  });
+
+  it("reads the requested step, not the newest one", () => {
+    const entries = [
+      entry(0, [text("First.")], false),
+      entry(1, [text("Second.")], false),
+    ];
+    expect(describeStepResponse(entries, names, queue(0))).toBe(
+      "Step 1, Plan, response: First."
+    );
+  });
+
+  it("reads the latest attempt of a retried step", () => {
+    const entries = [
+      entry(0, [text("Old.")], false),
+      entry(0, [text("New.")], false, { attemptIndex: 1, timestampMs: 9000 }),
+    ];
+    expect(describeStepResponse(entries, names, queue(0))).toBe(
+      "Step 1, Plan, response: New."
+    );
+  });
+
+  it("says which step has nothing to read", () => {
+    const entries = [
+      entry(0, [text("First.")], false),
+      entry(1, [text("Still going")], true),
+    ];
+    expect(describeStepResponse(entries, names, queue(1))).toBe(
+      "Step 2, Build has no finished response to read yet."
+    );
+  });
+
+  it("lists one response per step in display order", () => {
+    const entries = [
+      entry(1, [text("Second.")], false),
+      entry(0, [text("First.")], false),
+    ];
+    expect(
+      listReadableResponses(entries, names).map((item) => item.label)
+    ).toEqual(["Step 2, Build,", "Step 1, Plan,"]);
   });
 });

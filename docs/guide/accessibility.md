@@ -43,6 +43,14 @@ recent finished response again. It works in every announcement mode, including
 **None**. The output toolbar also has a **Read last response** button, hidden
 until it gets keyboard focus.
 
+### Read one step's response {#read-step-response}
+
+Press `Alt+Shift+L` (`Option+Shift+L` on macOS) to open a list of the steps that
+have a finished response, then choose one to hear just that response. Each
+step header also has a **Read response** button, hidden until it gets keyboard
+focus, which you can reach with your screen reader's button navigation. Both
+work in every announcement mode, including **None**.
+
 ## Moving through the output {#navigating-output}
 
 The output pane is a region named "Workflow output". Inside it:
@@ -53,7 +61,8 @@ The output pane is a region named "Workflow output". Inside it:
   VoiceOver) to jump from step to step.
 - Every message from the AI is an article named for its step, such as
   "Response, Step 3", so you can move between messages past the tool calls in
-  between.
+  between. A step with several messages numbers them, such as "Response 2 of 3,
+  Step 3".
 
 In a long run the output pane keeps only the steps near where you are in the
 page, so to reach an early step, jump with the minimap or scroll there first.

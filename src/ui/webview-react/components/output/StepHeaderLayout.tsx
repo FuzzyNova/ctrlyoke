@@ -1,3 +1,4 @@
+import { announceStepResponse } from "@hooks/useOutputAnnouncer";
 import React, { useCallback } from "react";
 import { useUiStore } from "@store/uiStore";
 import { workflowViewAddressKey } from "@utils/viewAddress";
@@ -221,6 +222,17 @@ export const StepHeaderLayout: React.FC<StepHeaderLayoutProps> = ({
           action never shrink. */}
       <div className="flex min-w-0 items-center justify-end gap-x-2 font-normal">
         {changesButton}
+        {/* For screen-reader users: reads this step's response without
+            stepping through each of its events. Visually hidden. */}
+        {!isStickyCopy && (
+          <button
+            type="button"
+            className="sr-only"
+            onClick={() => announceStepResponse(target)}
+          >
+            Read response, {label}
+          </button>
+        )}
         <span className="inline-flex shrink-0 items-center gap-x-2">
           <button
             type="button"

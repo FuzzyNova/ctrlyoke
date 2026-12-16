@@ -570,6 +570,7 @@ These work while the dashboard has focus. On macOS, use `Cmd` for `Ctrl` and
 | `Alt+Shift+M`      | Pick the model for the step you're editing                                             |
 | `Alt+Shift+R`      | Pick the resume session setting for the step you're editing                            |
 | `Alt+L`            | [Read the last response](/guide/accessibility#read-last-response) with a screen reader |
+| `Alt+Shift+L`      | [Pick a step](/guide/accessibility#read-step-response) and read its response           |
 
 A new workflow takes no mouse at all: press `Ctrl+N`, type its name, press
 `Tab` (or `Enter`) to move to the prompt editor, type the prompt and press

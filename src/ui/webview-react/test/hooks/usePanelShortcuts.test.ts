@@ -10,7 +10,10 @@ import {
   useAppPanelShortcuts,
   usePanelShortcuts,
 } from "@hooks/usePanelShortcuts";
-import { READ_LAST_RESPONSE_SHORTCUT } from "@hooks/useReadLastResponseKeyHandler";
+import {
+  READ_LAST_RESPONSE_SHORTCUT,
+  READ_STEP_RESPONSE_SHORTCUT,
+} from "@hooks/useReadLastResponseKeyHandler";
 import { useUiStore } from "@store/uiStore";
 import { useEditorStore } from "@store/editorStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
@@ -65,6 +68,7 @@ describe("Alt shortcut bindings", () => {
       ...Object.values(PANEL_SHORTCUT_BINDINGS),
       ...Object.values(PICKER_SHORTCUT_BINDINGS),
       READ_LAST_RESPONSE_SHORTCUT,
+      READ_STEP_RESPONSE_SHORTCUT,
     ].map(({ code, shift }) => `${shift ? "Shift+" : ""}${code}`);
     expect(new Set(all).size).toBe(all.length);
   });

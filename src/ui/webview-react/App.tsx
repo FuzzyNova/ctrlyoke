@@ -89,6 +89,7 @@ import { useNavigationSync } from "./navigation/useNavigationSync";
 import { getReadyPreferredViewAddress } from "./navigation/readyRoute";
 import { HistorySearchDrawer } from "@components/search";
 import { ToastViewport } from "@components/shared/ToastViewport";
+import { ReadStepResponseModal } from "@components/shared/ReadStepResponseModal";
 import { ScreenReaderAnnouncer } from "@components/shared/ScreenReaderAnnouncer";
 import { BatchApprovalModal } from "@components/shared/BatchApprovalModal";
 import { ChoiceModal } from "@components/shared/ChoiceModal";
@@ -899,6 +900,7 @@ function App() {
 
         <BatchApprovalModal />
         <ChoiceModal />
+        <ReadStepResponseModal />
         <SaveStepPresetModal />
 
         {/* iOS safe area spacer — lifts all content above the home indicator.
@@ -1181,6 +1183,7 @@ function App() {
 
       <BatchApprovalModal />
       <ChoiceModal />
+      <ReadStepResponseModal />
       <SaveStepPresetModal />
 
       {/* iOS safe area spacer — see mobile layout comment above */}

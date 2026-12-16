@@ -51,6 +51,11 @@ import {
   getCliEntryIdentity,
 } from "@root/utils/OutputAttemptIdentity";
 import { isScriptOutput } from "./outputRenderUtils";
+import {
+  getTargetKey,
+  toOutputMessageTarget,
+  type OutputMessageTarget,
+} from "./outputProjection";
 
 /** Streaming mode reads new paragraphs at most this often. */
 export const STREAMING_ANNOUNCEMENT_INTERVAL_MS = 2500;
@@ -389,6 +394,61 @@ export class OutputAnnouncementTracker {
   }
 }
 
+/** A finished step response that can be read on demand. */
+export interface ReadableResponse {
+  entry: OrderedCliHistoryEntry;
+  /** `getTargetKey` of the step it belongs to. */
+  targetKey: string;
+  /** What the step is called out loud: "Step 2, Fix tests,". */
+  label: string;
+  text: string;
+}
+
+function isNewerEntry(
+  entry: OrderedCliHistoryEntry,
+  than: OrderedCliHistoryEntry
+): boolean {
+  return (
+    entry.timestampMs > than.timestampMs ||
+    (entry.timestampMs === than.timestampMs && entry.sequence > than.sequence)
+  );
+}
+
+/**
+ * The newest finished response with text for each step, in step order as
+ * displayed (the order each step first appears). A step that was retried
+ * offers its latest attempt.
+ */
+export function listReadableResponses(
+  entries: readonly OrderedHistoryEntry[],
+  names: StepNames
+): ReadableResponse[] {
+  const byTarget = new Map<string, ReadableResponse>();
+  for (const entry of entries) {
+    if (!isResponseEntry(entry) || entry.cliOutput.isStreaming) continue;
+    const text = getFinalAssistantText(responseEvents(entry.cliOutput));
+    if (!text.trim()) continue;
+    const targetKey = getTargetKey(toOutputMessageTarget(entry.target));
+    const existing = byTarget.get(targetKey);
+    if (existing && !isNewerEntry(entry, existing.entry)) continue;
+    byTarget.set(targetKey, {
+      entry,
+      targetKey,
+      label: targetLabel(names, entry.target),
+      text,
+    });
+  }
+  return [...byTarget.values()];
+}
+
+function describeResponse(response: ReadableResponse): string {
+  return joinSentences(
+    `${response.label} response:`,
+    describeActivityForSpeech(responseEvents(response.entry.cliOutput)),
+    toSpeechText(response.text)
+  );
+}
+
 /**
  * The "Read last response" text: the most recent finished response in
  * `entries`, its activity summary first. Used on demand in every mode.
@@ -397,26 +457,40 @@ export function describeLastResponse(
   entries: readonly OrderedHistoryEntry[],
   names: StepNames
 ): string {
-  let latest: OrderedCliHistoryEntry | null = null;
-  let latestText = "";
-  for (const entry of entries) {
-    if (!isResponseEntry(entry) || entry.cliOutput.isStreaming) continue;
-    const text = getFinalAssistantText(responseEvents(entry.cliOutput));
-    if (!text.trim()) continue;
-    if (
-      !latest ||
-      entry.timestampMs > latest.timestampMs ||
-      (entry.timestampMs === latest.timestampMs &&
-        entry.sequence > latest.sequence)
-    ) {
-      latest = entry;
-      latestText = text;
+  let latest: ReadableResponse | null = null;
+  for (const response of listReadableResponses(entries, names)) {
+    if (!latest || isNewerEntry(response.entry, latest.entry)) {
+      latest = response;
     }
   }
-  if (!latest) return "No finished response to read yet.";
-  return joinSentences(
-    `${targetLabel(names, latest.target)} response:`,
-    describeActivityForSpeech(responseEvents(latest.cliOutput)),
-    toSpeechText(latestText)
+  return latest ? describeResponse(latest) : NO_FINISHED_RESPONSE;
+}
+
+const NO_FINISHED_RESPONSE = "No finished response to read yet.";
+
+/** A step's spoken name without the trailing comma: "Step 2, Fix tests". */
+export function describeMessageTarget(
+  names: StepNames,
+  target: OutputMessageTarget
+): string {
+  return stepLabel(
+    names,
+    target.kind === FINAL_STEP_PHASES.FINAL_STEP,
+    target.index
+  ).replace(/,$/, "");
+}
+
+/** The "Read step response" text for one step. */
+export function describeStepResponse(
+  entries: readonly OrderedHistoryEntry[],
+  names: StepNames,
+  target: OutputMessageTarget
+): string {
+  const targetKey = getTargetKey(target);
+  const response = listReadableResponses(entries, names).find(
+    (candidate) => candidate.targetKey === targetKey
   );
+  return response
+    ? describeResponse(response)
+    : `${describeMessageTarget(names, target)} has no finished response to read yet.`;
 }
