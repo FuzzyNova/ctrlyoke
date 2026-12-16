@@ -197,7 +197,19 @@ Groups, in working order:
 13. **VS Code itself**: `walkthrough-{open-panel,create-workflow,get-help,install-cli}` in four
     themes and `walkthrough-run-workflow-dark-1200x750.gif`. Needs the workbench driven over CDP
     (`CTRLYOKE_DEV_HOST_RENDERER_PORT`), not the hosted page.
-14. `template-yaml-snippet-1792x1594.png`: referenced nowhere; script it or delete it.
+14. `template-yaml-snippet-1792x1594.png`: referenced nowhere, so delete it (decided
+    2026-12-16: an asset nothing references is deleted, not retaken). #8's landing slot is
+    dropped with it.
+
+**Staging (2026-12-16).** Groups 4-14 are queued as one workflow, one session per row, in this
+order: 4a (`script-step-editor`, `end-condition-retry`, `dynamic-workflow-append`,
+`external-roots-approval`), 4b (both `template-modal-*`, both `dry-run-*`, extending the same
+`workflow-docs` shot), 5, 6+7, 8+9+14, 10, 11, 12, 13a (the CDP workbench driver plus
+`walkthrough-open-panel` and `walkthrough-create-workflow`), 13b (`walkthrough-get-help`,
+`walkthrough-install-cli` and the `walkthrough-run-workflow` GIF). They run one at a time:
+every capture shares the one `media` dev host and the `media/.work/demo-app` clone. Before
+retaking an asset, check something still references it (`git grep -F <file> -- . ':!dev/'`);
+if nothing does, delete it instead.
 
 **Names in `README.md` can't change:** a published VSIX's README links
 `https://ctrlyoke.dev/docs/screenshots/<file>` forever, so `output-pane-find-diff-1600x1000.png`
