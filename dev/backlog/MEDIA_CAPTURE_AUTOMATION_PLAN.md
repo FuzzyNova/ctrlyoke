@@ -24,8 +24,10 @@ phone session that phase 7 needs.
 
 **Remaining:** phase 7: shoot that session, pick the times, render, slot. The existing iOS and
 Android setup stills stay as made in Resolve; rebuilding them is unnecessary now that the
-pipeline exists for new shots. Smaller follow-up: #4/#5's settings pages and the 1× docs stills
-could move onto scripts like the rest.
+pipeline exists for new shots. Since 2026-12-15 every remaining
+hand-taken asset outside the phone set is moving onto a script, group by group; the inventory,
+progress and handoff are in [`SCREENSHOTS_AND_MEDIA_PLAN.md`](SCREENSHOTS_AND_MEDIA_PLAN.md),
+"Scripting the hand-taken shots".
 
 This is the "how" for [`SCREENSHOTS_AND_MEDIA_PLAN.md`](SCREENSHOTS_AND_MEDIA_PLAN.md), which
 stays the shot list and slotting plan. Sections 1-5 and 7 below now record the design as built;

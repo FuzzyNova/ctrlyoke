@@ -1,4 +1,4 @@
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import type { Timeline } from "./timeline.ts";
 
 /**
@@ -43,19 +43,23 @@ export function completionWaitLabels(open: string): {
   return { typed: `${open}:typed`, listed: `${open}:listed` };
 }
 
-/** Types a trigger, waits for its completion list, and picks `option` with Enter. */
-export async function complete(
+/**
+ * Types a trigger, waits for its completion list and moves the selection to
+ * `option`, leaving the list open. `onTyped` and `onListed` run around the
+ * wait for the list.
+ */
+export async function selectCompletion(
   page: Page,
-  timeline: Timeline,
-  { typed, option, labels }: Completion
-): Promise<void> {
+  typed: string | readonly string[],
+  option: string,
+  { onTyped, onListed }: { onTyped?: () => void; onListed?: () => void } = {}
+): Promise<Locator> {
   const [first, ...rest] = typeof typed === "string" ? [typed] : typed;
   const list = page.getByRole("listbox", { name: "Completions" });
-  const wait = completionWaitLabels(labels.open);
   await page.keyboard.type(first, { delay: TRIGGER_DELAY_MS });
-  timeline.mark(wait.typed);
+  onTyped?.();
   await list.waitFor();
-  timeline.mark(wait.listed);
+  onListed?.();
   for (const part of rest) {
     await page.keyboard.type(part, { delay: TRIGGER_DELAY_MS });
   }
@@ -72,6 +76,31 @@ export async function complete(
     await page.keyboard.press("ArrowDown");
     await page.waitForTimeout(150);
   }
+  return list;
+}
+
+/** Selects `option` in a trigger's completion list and picks it with Enter. */
+export async function pickCompletion(
+  page: Page,
+  typed: string | readonly string[],
+  option: string
+): Promise<void> {
+  const list = await selectCompletion(page, typed, option);
+  await page.keyboard.press("Enter");
+  await list.waitFor({ state: "hidden" });
+}
+
+/** Types a trigger, waits for its completion list, and picks `option` with Enter. */
+export async function complete(
+  page: Page,
+  timeline: Timeline,
+  { typed, option, labels }: Completion
+): Promise<void> {
+  const wait = completionWaitLabels(labels.open);
+  const list = await selectCompletion(page, typed, option, {
+    onTyped: () => timeline.mark(wait.typed),
+    onListed: () => timeline.mark(wait.listed),
+  });
   await timeline.focus(list, labels.open);
   await timeline.hold(COMPLETION_DWELL_SECONDS);
   timeline.mark(labels.pick);

@@ -5,6 +5,7 @@ import { fileChanges } from "./file-changes.capture.ts";
 import { hero } from "./hero.capture.ts";
 import { history } from "./history.capture.ts";
 import { license } from "./license.capture.ts";
+import { promptEditorDocs } from "./prompt-editor-docs.capture.ts";
 import { promptEditor } from "./prompt-editor.capture.ts";
 import { propertiesTabs } from "./properties-tabs.capture.ts";
 import { settingsDocs } from "./settings-docs.capture.ts";
@@ -21,5 +22,6 @@ export const SHOTS: Shot[] = [
   fileChanges,
   dashboardDocs,
   settingsDocs,
+  promptEditorDocs,
 ];
 export const VIDEOS: VideoShot[] = [hero, promptEditor, visualOrYaml];

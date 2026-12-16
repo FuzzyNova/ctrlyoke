@@ -122,7 +122,45 @@ starting to stream; 10 s ended mid-prompt. The poster stays at 14 s (a Claude Co
 Every shipped asset outside the phone set gets a `media/shots/` capture, so a UI change is one
 command away from fresh docs. The phone set (`ios-pwa-setup-*`, `android-pwa-setup-*`,
 `ctrlyoke-take-control-1080p.mp4`) stays manual. Groups, in working order; each becomes one shot
-(or extends one) and is retaken at 2× unless the name must stay:
+(or extends one) and is retaken at 2× unless the name must stay.
+
+**Handoff (end of 2026-12-15): groups 1-3 are done and committed; start at group 4.** For each
+group:
+
+1. Read the old asset in `images/screenshots/` and the doc line that shows it, including the
+   alt text.
+2. Write or extend the shot and register it in `media/shots/index.ts`. Name a new still without
+   a size first: `checkSize` skips such names, so the first capture tells you the real size.
+3. Capture with `npm run media -- <shot> --out media/.work/preview`, look at every still, and
+   fix it until it matches the old one's content.
+4. Rename the stills to `<name>-<W>x<H>.png`, copy them into `images/screenshots/`, and
+   `git rm` the old files.
+5. Update the doc references and any alt text the new UI made wrong. Run `npm run check:docs`
+   and `node scripts/sync-docs-screenshots.mjs`, plus `npx tsc --noEmit -p .` and `npm test` in
+   `media/`.
+
+To explore a stage by hand, `npm run media -- host <shot>` starts the first stage's host and
+prints its URL; stop it with `node scripts/dev-host.mjs stop media`. demo-app already has a
+`docs-*` workflow for most groups (`docs-dynamic`, `docs-external-roots`, `docs-script`,
+`docs-cli-run`, `docs-tour` and others), and the old stills were made from them.
+
+What cost time in groups 1-3, so check these first when a crop comes out wrong:
+
+- **Nothing may scroll.** A page taller than the viewport scrolls the document while you
+  measure, and the crop lands off target. A viewport shorter than the dashboard's minimum
+  height overflows an inner container and slides headers under the app header. Size the
+  viewport so the page fits (`STATS` and `TALL` in `settings-docs.capture.ts`), and reset a
+  settings page's own scroller as `openSettings` does.
+- **Wait for the layout to settle before measuring.** Sections load late and push the rest
+  down (Stats & Usage's workspace statistics, for one). `waitForStableBox` on what you crop.
+- **Live runs leave state.** `prepareDemoApp` now removes earlier captures' worktrees and
+  `ctrlyoke/*` branches. A live step that needs a real PTY can use OpenCode's free model
+  (`docs-steer`), so no sign-in is needed.
+- **Settings the capture home fixes** (`media/fixtures/home/.ctrlyoke/settings.json` turns off
+  provider quota refresh) come back to their default with a `null` in the stage's
+  `userSettings`.
+
+Groups, in working order:
 
 1. **`dashboard-docs`** (`docs/guide/dashboard.md`). Done 2026-12-15, all five retaken at 2×:
    the tour (the hero replay paused mid-step 4, `pauseAt`, with the callouts drawn into the page
@@ -135,7 +173,11 @@ command away from fresh docs. The phone set (`ios-pwa-setup-*`, `android-pwa-set
    `stats-usage-*`, from recorded quota readings and token totals moved up to the capture
    (`host.usage`, `snapshot-usage`). Stages now take `workspaceSettings`, and hosts
    `userSettings`.
-3. **`prompt-editor-docs`**: `prompt-editor-completions`, `secret-name-completion`.
+3. **`prompt-editor-docs`**. Done 2026-12-15: `prompt-editor-completions` and
+   `secret-name-completion`, typed into a new prompt in demo-app's `prompt-editor-demo` and
+   `docs-secrets` workflows, with Claude Code and Haiku as the workspace defaults.
+   `selectCompletion` and `pickCompletion` in `media/lib/typing.ts` drive a completion without
+   a video timeline.
 4. **`workflow-docs`**: `script-step-editor`, `end-condition-retry`, `dynamic-workflow-append`,
    `external-roots-approval`, both `template-modal-*`, `dry-run-overview`, `dry-run-command`.
 5. **`onboarding`**: `harness-preflight-missing`, `initialize-prompt` (an uninitialized workspace).

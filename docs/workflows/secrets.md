@@ -83,7 +83,7 @@ one, and a step's grants are all three combined.
 Writing `!NAME` in a prompt grants that secret to the step. Type `!` in the
 prompt editor to pick from known names.
 
-![Typing !DE in the prompt editor lists DEMO_API_KEY, DEMO_DB_PASSWORD and DEMO_WEBHOOK_TOKEN, each marked "Secret name (value is never shown)"](/screenshots/secret-name-completion-925x160.png)
+![Typing !DE in the prompt editor lists DEMO_API_KEY, DEMO_DB_PASSWORD and DEMO_WEBHOOK_TOKEN, each marked "Secret name (value is never shown)"](/screenshots/secret-name-completion-1594x268.png)
 
 The prompt is sent to the harness with `!NAME` left as it is, followed by a
 short note telling the model that `NAME` is an environment variable in its
