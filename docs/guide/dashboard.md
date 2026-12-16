@@ -5,7 +5,7 @@ it opens in the secondary side bar; you can drag its tab to the bottom panel for
 a wider layout. The same dashboard also runs in a browser (see
 [Browser dashboard](/guide/remote-dashboard)).
 
-![The dashboard mid-run in a wide browser window, with numbered callouts on the header, the steps panel with a running parallel group, the output, the prompt editor and Workflow Properties](/screenshots/dashboard-tour-annotated-1600x1000.png)
+![The dashboard mid-run in a wide browser window, with numbered callouts on the header, the steps panel with step 4 of six running on Copilot CLI, the output, the prompt editor with a drafted prompt, and Workflow Properties](/screenshots/dashboard-tour-annotated-2560x1600.png)
 
 ## Layout
 
@@ -122,7 +122,7 @@ You can take a finished, stopped or paused run back to an earlier step:
 The steps from that point on reset to pending, and a banner reads **Continuing
 run from step N**. Edit the remaining steps if you need to, then:
 
-![The header of a completed run rewound to step 5: Restart and Continue are enabled, and a banner reads "Continuing run from step 5" with "Can't be undone after continuing" and Discard Continuation](/screenshots/dashboard-continuing-banner-1600x126.png)
+![The header of a completed run rewound to step 5: Restart and Continue are enabled, and a banner reads "Continuing run from step 5" with "Can't be undone after continuing" and Discard Continuation](/screenshots/dashboard-continuing-banner-2560x200.png)
 
 - **Continue** runs the edited steps in the same run.
 - **Restart** discards the continuation and starts a new run from the beginning.
@@ -267,7 +267,7 @@ that a workflow can run.
 
 The arrow beside **Run** opens more ways to send the prompt:
 
-![The Run menu open in the prompt editor footer during an interactive step, showing Send Steer Message, Run in Parallel and Run in New Workflow](/screenshots/run-menu-steer-1125x231.png)
+![The Run menu open in the prompt editor footer during an interactive step, showing Send Steer Message, Run in Parallel and Run in New Workflow](/screenshots/run-menu-steer-2078x360.png)
 
 | Option                  | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -312,7 +312,7 @@ size isn't known.
 
 Right-click a step (or long-press it on a touch screen) for:
 
-![The step menu open on a completed step, listing Select All, the Copy items, Reply to Step, the output filters, Dry Run Step, Paste Step, Set Start Position, Disable and Delete](/screenshots/step-context-menu-900x588.png)
+![The step menu open on a completed step, listing Select All, the Copy items, Reply to Step, the output filters, Dry Run Step, Paste Step, Insert step after, Save as Preset…, Set Start Position, Disable and Delete](/screenshots/step-context-menu-1280x1118.png)
 
 | Item                                                                               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -346,7 +346,7 @@ still open.
 
 Click the workflow name in the header to open the **Workflows** menu.
 
-![The Workflows menu with two starred favorites at the top, #N run counts, and the right-click menu open on one row showing New Run (Don't Start), Duplicate Workflow…, Copy Run Directory Path, Remove from Favorites and Delete Workflow](/screenshots/workflow-menu-800x650.png)
+![The Workflows menu with two starred favorites at the top, #N run counts, and the right-click menu open on a favorite showing New Run (Don't Start), Append to Open Workflow, Export Run…, Duplicate Workflow…, the Copy items, the terminal items, Schedule…, Remove from Favorites and Delete Workflow](/screenshots/workflow-menu-1280x898.png)
 
 - **Running** lists every workflow executing now, with Pause, Continue and Stop
   buttons on each row. Click a row to switch to it.

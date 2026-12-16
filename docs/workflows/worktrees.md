@@ -521,7 +521,7 @@ of the repository with its owner (ctrlyoke-owned for managed worktrees,
 user-owned for named ones), branch, and whether a run is using it. The command
 **ctrlyoke: Manage Worktrees** opens the dashboard.
 
-![The Worktrees tab: the effective root, the main checkout, and a kept ctrlyoke-owned managed worktree with Delete branch…, Remove and Force remove](/screenshots/worktrees-tab-833x785.png)
+![The Worktrees tab: the effective root, the main checkout, and a kept ctrlyoke-owned managed worktree with Delete branch…, Remove and Force remove](/screenshots/worktrees-tab-1344x1408.png)
 
 Each row starts with a [posh-git](https://github.com/dahlbyk/posh-git) style
 status line, such as `[feature/x ↑18 +1 ~0 -0 | +0 ~3 -0 !]`:

@@ -8,7 +8,7 @@ phone.
 
 Configure them in **Settings → Notifications**.
 
-![The Notifications settings tab. VS Code notifications is on, Browser notifications is set to Push with "Permission: Permission not yet granted", "Push subscription: Not subscribed" and an Enable push notifications button. Workflow complete is All and Prompt complete is None. Of the eight hook events only Notification is checked. Include workflow name and Include prompt name are on, Toast notifications is All, and Only notify when ctrlyoke is not focused is off](/screenshots/notifications-tab-850x1439.png)
+![The Notifications settings tab. VS Code notifications is on, Browser notifications is set to Push with "Permission: Permission not yet granted", "Push subscription: Not subscribed", an Enable push notifications button and a note that phone notifications require HTTPS. Workflow complete is All, Prompt complete is None and Waiting for input is on. Of the eight hook events only Notification is checked. Include workflow name and Include prompt name are on, and Toast notifications is All](/screenshots/notifications-tab-1344x3050.png)
 
 ## Channels
 

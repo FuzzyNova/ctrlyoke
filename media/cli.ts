@@ -89,7 +89,12 @@ async function capture(ids: string[], options: CaptureOptions): Promise<void> {
     const files = selectStills(shot, options.only);
     for (const stage of shot.stages) {
       if (!stage.stills.some((still) => files.has(still.file))) continue;
-      prepareDemoApp(stage.workflows ?? [], stage.startTag, stage.changesFrom);
+      prepareDemoApp(
+        stage.workflows ?? [],
+        stage.startTag,
+        stage.changesFrom,
+        stage.workspaceSettings
+      );
       const url = await startHost(stage.host);
       try {
         await captureStage(stage, url, files, options);
@@ -195,7 +200,8 @@ async function main(): Promise<void> {
       prepareDemoApp(
         stage?.workflows ?? [],
         stage?.startTag,
-        stage?.changesFrom
+        stage?.changesFrom,
+        stage?.workspaceSettings
       );
       console.log(await startHost(stage?.host));
       return;

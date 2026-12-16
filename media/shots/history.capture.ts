@@ -14,18 +14,18 @@ import type { Clip, Shot, Still } from "../lib/shot.ts";
 
 const VIEWPORT = { width: 1280, height: 800 };
 /** The hero run: six steps on six harnesses, which shows behind the list. */
-const BACKDROP_WORKFLOW = "notes tagging and search api";
+export const BACKDROP_WORKFLOW = "notes tagging and search api";
 /** The rate-limiter runs gave five harnesses the same task; each answer names it. */
 const QUERY = "per IP";
 const SEARCH_TIMEOUT_MS = 120_000;
 
-function workflowRow(page: Page, name: string): Locator {
+export function workflowRow(page: Page, name: string): Locator {
   // Rows are named "<name> — <state> — <steps> — ...".
   return page.getByRole("button", { name: new RegExp(`^${name} — `) });
 }
 
 /** Opens the workflow list and waits for its reveal animation to finish. */
-async function openWorkflowList(page: Page): Promise<void> {
+export async function openWorkflowList(page: Page): Promise<void> {
   const trigger = page.getByRole("button", { name: /^Show workflows: / });
   // The list stays mounted while closed, so its rows exist either way; wait
   // on the trigger and the menu's own reveal instead.
@@ -89,7 +89,7 @@ async function searchHistory(page: Page): Promise<Locator> {
 }
 
 /** The search input keeps focus, and a result row draws a focus border. */
-async function blur(page: Page): Promise<void> {
+export async function blur(page: Page): Promise<void> {
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
 }
 

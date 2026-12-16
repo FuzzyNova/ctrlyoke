@@ -113,7 +113,7 @@ Programs**.
 
 Open it from the gear button (**Settings**) in the dashboard header.
 
-![Settings on the General tab with the scope switch on Workspace: Step identity colors shows a workspace badge with its Reset button](/screenshots/settings-scopes-1075x720.png)
+![Settings on the General tab with the scope switch on Workspace: Step identity colors, set to Harness, shows a workspace badge](/screenshots/settings-scopes-1800x1312.png)
 
 - **Scope switch.** **User** and **Workspace** in the title bar choose which layer's scalar
   values you see and edit. The drawer opens on **User**. In MCP Manager and Agents & Skills,

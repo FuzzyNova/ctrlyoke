@@ -1,7 +1,14 @@
-import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { git } from "./exec.ts";
 import { DEMO_APP_DIR, FIXTURES_DIR, MEDIA_DIR } from "./paths.ts";
+import { mergeSettingsFile, type SettingsPatch } from "./settings.ts";
 
 interface DemoAppPin {
   repo: string;
@@ -37,14 +44,15 @@ export function setupDemoApp(): void {
 
 /**
  * Resets the demo-app clone to the pinned ref, or to `startTag` for a replay,
- * and installs this capture's workflow fixtures. The clone is a disposable copy
+ * and installs this capture's workflow fixtures and workspace settings. The clone is a disposable copy
  * owned by the media scripts, so it is reset hard, including ignored runtime
  * state under `.ctrlyoke/`.
  */
 export function prepareDemoApp(
   workflowFixtures: readonly string[],
   startTag?: string,
-  changesFrom?: string
+  changesFrom?: string,
+  workspaceSettings?: SettingsPatch
 ): void {
   if (!existsSync(path.join(DEMO_APP_DIR, ".git"))) {
     throw new Error("demo-app is not set up. Run `npm run media -- setup`.");
@@ -56,6 +64,7 @@ export function prepareDemoApp(
     }
   }
   const start = startTag ?? pin.ref;
+  removeWorktrees();
   // Undo what a previous capture did to make Source Control presentable:
   // parked tags, and hideSettingsFromGit(), which would block the checkout.
   restoreParkedTags();
@@ -97,6 +106,12 @@ export function prepareDemoApp(
     parkTags();
   }
   serveOnLoopback();
+  if (workspaceSettings) {
+    mergeSettingsFile(
+      path.join(DEMO_APP_DIR, SETTINGS_FILE),
+      workspaceSettings
+    );
+  }
   hideSettingsFromGit();
   for (const fixture of workflowFixtures) installWorkflowFixture(fixture);
 }
@@ -111,6 +126,32 @@ export function installWorkflowFixture(fixture: string, as = fixture): void {
     path.join(WORKFLOW_FIXTURES_DIR, fixture),
     path.join(DEMO_APP_DIR, ".ctrlyoke", "workflows", as)
   );
+}
+
+/**
+ * Removes the worktrees and branches earlier captures' managed-worktree runs
+ * kept, so the Worktrees tab lists only this capture's.
+ */
+function removeWorktrees(): void {
+  const listed = git(DEMO_APP_DIR, "worktree", "list", "--porcelain")
+    .split("\n")
+    .filter((line) => line.startsWith("worktree "))
+    .map((line) => path.resolve(line.slice("worktree ".length)));
+  for (const worktree of listed) {
+    if (worktree === path.resolve(DEMO_APP_DIR)) continue;
+    git(DEMO_APP_DIR, "worktree", "remove", "--force", worktree);
+  }
+  git(DEMO_APP_DIR, "worktree", "prune");
+  rmSync(`${DEMO_APP_DIR}.worktrees`, { recursive: true, force: true });
+  const branches = git(
+    DEMO_APP_DIR,
+    "for-each-ref",
+    "--format=%(refname:short)",
+    "refs/heads/ctrlyoke/"
+  );
+  for (const branch of branches.split("\n")) {
+    if (branch) git(DEMO_APP_DIR, "branch", "-D", branch);
+  }
 }
 
 /** Where parkTags() keeps the tags; git log doesn't decorate with it. */

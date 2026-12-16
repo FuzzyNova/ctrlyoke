@@ -26,7 +26,7 @@ import {
 
 /** Written by replay from the bundle's workflow name (RunReplaySession). */
 const HERO_WORKFLOW = `${WORKFLOWS_DIR}/notes-tagging-and-search-api.ctrlyoke.json`;
-const HERO_WORKFLOW_NAME = "Notes Tagging and Search API";
+export const HERO_WORKFLOW_NAME = "Notes Tagging and Search API";
 /** Startup can stall for a while once a workflow is loaded (see lib/dashboard.ts). */
 const STARTUP_TIMEOUT_MS = 120_000;
 /** The replayed run takes about three minutes at a 1.2 s idle-gap cap. */

@@ -220,7 +220,7 @@ on the step's own menu. Headless Claude, Codex and OpenCode 2.3.0+ receive it in
 current turn; headless Qwen, Antigravity and Copilot CLI 1.0.112+ queue it after the
 current turn. Prompt properties set in the editor are ignored.
 
-![The Run menu open in the prompt editor footer during an interactive step, showing Send Steer Message, Run in Parallel and Run in New Workflow](/screenshots/run-menu-steer-1125x231.png)
+![The Run menu open in the prompt editor footer during an interactive step, showing Send Steer Message, Run in Parallel and Run in New Workflow](/screenshots/run-menu-steer-2078x360.png)
 
 Steering needs a live interactive session or a running headless step. Headless
 steering works on every harness, with two version limits: Copilot CLI needs

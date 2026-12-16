@@ -1,11 +1,13 @@
 import type { Shot } from "../lib/shot.ts";
 import type { VideoShot } from "../lib/video.ts";
+import { dashboardDocs } from "./dashboard-docs.capture.ts";
 import { fileChanges } from "./file-changes.capture.ts";
 import { hero } from "./hero.capture.ts";
 import { history } from "./history.capture.ts";
 import { license } from "./license.capture.ts";
 import { promptEditor } from "./prompt-editor.capture.ts";
 import { propertiesTabs } from "./properties-tabs.capture.ts";
+import { settingsDocs } from "./settings-docs.capture.ts";
 import { visualOrYaml } from "./visual-or-yaml.capture.ts";
 import { walkthroughVerifyHarness } from "./walkthrough.capture.ts";
 import { workspaceViewer } from "./workspace-viewer.capture.ts";
@@ -17,5 +19,7 @@ export const SHOTS: Shot[] = [
   workspaceViewer,
   license,
   fileChanges,
+  dashboardDocs,
+  settingsDocs,
 ];
 export const VIDEOS: VideoShot[] = [hero, promptEditor, visualOrYaml];

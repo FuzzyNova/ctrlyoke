@@ -19,6 +19,7 @@ import {
   REPO_ROOT,
   VSCODE_USER_DATA_DIR,
 } from "./paths.ts";
+import { mergeSettingsFile, type SettingsPatch } from "./settings.ts";
 import { DEFAULT_THEME, THEMES, type ThemeName } from "./themes.ts";
 
 export interface HostOptions {
@@ -30,6 +31,49 @@ export interface HostOptions {
   env?: Record<string, string>;
   /** Start with demo-app's recorded run history (lib/history.ts) instead of none. */
   history?: HistoryOptions;
+  /**
+   * Sign Claude Code in, for a shot that needs a live interactive step (a
+   * replay has no PTY). See `signInClaude`.
+   */
+  claude?: boolean;
+  /** Merged into the capture home's ~/.ctrlyoke/settings.json (the User scope). */
+  userSettings?: SettingsPatch;
+}
+
+/** The user environment variable holding a token from `claude setup-token`. */
+const CLAUDE_TOKEN_ENV = "CTRLYOKE_MEDIA_CLAUDE_TOKEN";
+
+/**
+ * Claude Code keeps its Windows sign-in in ~/.claude/.credentials.json, and
+ * the capture home is a fresh folder. Sharing the real file would let the
+ * capture rotate the real refresh token, so the host gets a long-lived
+ * `claude setup-token` token instead, and a ~/.claude.json that has already
+ * been through onboarding and trusts demo-app, so the TUI opens on the prompt.
+ */
+function signInClaude(): Record<string, string> {
+  const token = process.env[CLAUDE_TOKEN_ENV];
+  if (!token) {
+    throw new Error(
+      `this shot runs Claude Code live: run \`claude setup-token\` and set ${CLAUDE_TOKEN_ENV} to the token it prints`
+    );
+  }
+  const workspace = DEMO_APP_DIR.replaceAll("\\", "/");
+  // Claude Code has stored either drive-letter case for the same folder.
+  const variants = [
+    workspace,
+    workspace.charAt(0).toLowerCase() + workspace.slice(1),
+  ];
+  const config = {
+    hasCompletedOnboarding: true,
+    projects: Object.fromEntries(
+      variants.map((variant) => [variant, { hasTrustDialogAccepted: true }])
+    ),
+  };
+  writeFileSync(
+    path.join(HOME_DIR, ".claude.json"),
+    `${JSON.stringify(config, null, 2)}\n`
+  );
+  return { CLAUDE_CODE_OAUTH_TOKEN: token };
 }
 
 export interface ReplayOptions {
@@ -149,11 +193,18 @@ function linkMacKeychains(): void {
  */
 export async function startHost(options: HostOptions = {}): Promise<string> {
   resetHostState();
+  if (options.userSettings) {
+    mergeSettingsFile(
+      path.join(HOME_DIR, ".ctrlyoke", "settings.json"),
+      options.userSettings
+    );
+  }
   if (options.history) seedHistory(options.history);
   const args = [DEV_HOST_SCRIPT, "start", "media"];
   if (options.noHarnesses) args.push("--no-harnesses");
   run(process.execPath, args, REPO_ROOT, {
     ...options.env,
+    ...(options.claude ? signInClaude() : {}),
     ...(options.replay ? replayEnvironment(options.replay) : {}),
   });
   if (!existsSync(SERVER_URL_FILE)) {

@@ -285,7 +285,7 @@ OpenCode and Codex don't support a custom status line.
 Configure it in **Settings → Status Line**. These are user settings only, since
 the files they change are shared by every project.
 
-![The Status Line tab. "Use a different status line format per harness" is off, so a Shared Status Line Format editor lists seven rows in order: Model, a separator, Context usage, a separator, Usage window 1, a separator and Usage window 2, each with a color picker and a delete button. Below are Add custom text, Reset to default, and Available fields: Peak usage %, CLI version, Directory, Session ID, Git branch, Date and Time. The Claude Code section has statusline tracking enabled, an empty custom statusline command, Use ctrlyoke-style statusline checked, and a live preview reading "cached model · 80.0k/200.0k ctx (40%) · 5h 6% · week 1%"](/screenshots/status-line-tab-850x1216.png)
+![The Status Line tab. "Use a different status line format per harness" is off, so a Shared Status Line Format editor lists seven rows in order: Model, a separator, Context usage, a separator, Usage window 1, a separator and Usage window 2, each with a color picker and a delete button. Below are Add custom text, Reset to default, and Available fields: Peak usage %, CLI version, Directory, Session ID, Git branch, Date and Time. The Claude Code section has statusline tracking enabled, an empty custom statusline command, Use ctrlyoke-style statusline checked, and a live preview reading "cached model · 80.0k/200.0k ctx (40%)"](/screenshots/status-line-tab-1344x1978.png)
 
 ### The format
 

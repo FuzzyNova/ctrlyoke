@@ -117,6 +117,49 @@ starting to stream; 10 s ended mid-prompt. The poster stays at 14 s (a Claude Co
    breakages like the ones below; fix each shot's script as it fails, preview with `--out`, then
    write the real assets.
 
+### Scripting the hand-taken shots (started 2026-12-15)
+
+Every shipped asset outside the phone set gets a `media/shots/` capture, so a UI change is one
+command away from fresh docs. The phone set (`ios-pwa-setup-*`, `android-pwa-setup-*`,
+`ctrlyoke-take-control-1080p.mp4`) stays manual. Groups, in working order; each becomes one shot
+(or extends one) and is retaken at 2× unless the name must stay:
+
+1. **`dashboard-docs`** (`docs/guide/dashboard.md`). Done 2026-12-15, all five retaken at 2×:
+   the tour (the hero replay paused mid-step 4, `pauseAt`, with the callouts drawn into the page
+   on each area's title row), the step menu and Continuing banner (hero replay at speed 0), the
+   Workflows menu (recorded history), and `run-menu-steer`, a live run of demo-app's
+   `docs-steer` (OpenCode's free model, so no sign-in is needed).
+2. **`settings-docs`**. Done 2026-12-15 except the stats: `settings-scopes`,
+   `notifications-tab`, `status-line-tab`, `secrets-tab` (DEMO_API_KEY set through the tab's own
+   form), `worktrees-tab` (a live run of demo-app's script-only `docs-worktree`). Stages now take
+   `workspaceSettings`, and hosts `userSettings`. Left: the three `stats-usage-*`, which need a
+   usage history and provider quota cards the fresh capture home doesn't have.
+3. **`prompt-editor-docs`**: `prompt-editor-completions`, `secret-name-completion`.
+4. **`workflow-docs`**: `script-step-editor`, `end-condition-retry`, `dynamic-workflow-append`,
+   `external-roots-approval`, both `template-modal-*`, `dry-run-overview`, `dry-run-command`.
+5. **`onboarding`**: `harness-preflight-missing`, `initialize-prompt` (an uninitialized workspace).
+6. **`workspace-viewer`**: add the five 1× docs stills (`-explorer-references`, `-editor-menu`,
+   `-search`, `-source-control`, `-commit-diff`).
+7. **`output-pane-find-diff`** (`docs/guide/output.md`).
+8. **`history`**: point `docs/guide/history.md` at the 2× `history-search-2560x1600.png` and
+   delete `history-search-1180x813.png` (no capture needed).
+9. **`cli-run-read-only-banner`**: a `ctrlyoke run` started beside the dashboard.
+10. **`terminal-ai-and-shell-tabs`**: Claude Code's own TUI in the Terminal tab. Replay has no PTY,
+    so this needs a live step; the WebGL terminal needs `deviceScaleFactor: 1`. The host option
+    `claude: true` (`media/lib/devHost.ts`) signs Claude Code in from a `claude setup-token`
+    token in `CTRLYOKE_MEDIA_CLAUDE_TOKEN`, without touching the real `~/.claude`; OpenCode's
+    free model may do instead, as it did for `run-menu-steer`.
+11. **`harness-deck`**: the six `rate-limiter-*-1200x800.png` from the `rate-limiter-*` replays.
+12. **`server-setup`**: the five `desktop-server-setup-*` stills and the 1300×1000 video.
+13. **VS Code itself**: `walkthrough-{open-panel,create-workflow,get-help,install-cli}` in four
+    themes and `walkthrough-run-workflow-dark-1200x750.gif`. Needs the workbench driven over CDP
+    (`CTRLYOKE_DEV_HOST_RENDERER_PORT`), not the hosted page.
+14. `template-yaml-snippet-1792x1594.png`: referenced nowhere; script it or delete it.
+
+**Names in `README.md` can't change:** a published VSIX's README links
+`https://ctrlyoke.dev/docs/screenshots/<file>` forever, so `output-pane-find-diff-1600x1000.png`
+and `workspace-viewer-source-control-1600x1000.png` keep their names and sizes when retaken.
+
 **What broke, and what fixed it (2026-12-15):**
 
 - The steps counter moved out of the **Collapse steps** button into a row labelled

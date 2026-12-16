@@ -638,6 +638,7 @@ export function GlobalSettingsDrawer() {
                 >
                   {noSearchMatchesNotice}
                   <div
+                    data-testid="settings-page-content"
                     className={`px-4 pt-2 pb-4 ${
                       isFullWidthSettingsTab ? "max-w-none" : "max-w-2xl"
                     }`}

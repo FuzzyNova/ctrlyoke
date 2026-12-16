@@ -1,5 +1,6 @@
 import type { Locator, Page } from "playwright";
 import type { HostOptions } from "./devHost.ts";
+import type { SettingsPatch } from "./settings.ts";
 import type { ThemeName } from "./themes.ts";
 
 /** A page region in CSS pixels. */
@@ -41,6 +42,8 @@ export interface Stage {
   startTag?: string;
   /** A later tag whose changes are laid over the start as uncommitted edits. */
   changesFrom?: string;
+  /** Merged into demo-app's .ctrlyoke/settings.json (the Workspace scope). */
+  workspaceSettings?: SettingsPatch;
   /**
    * The browser's clock, as an ISO time. Relative times ("3 days ago") in a
    * recorded history otherwise drift with every retake.

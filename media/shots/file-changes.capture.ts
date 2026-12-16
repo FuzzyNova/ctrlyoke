@@ -5,19 +5,12 @@
  * to undo. Landing page, "Every result, with undo".
  */
 import type { Locator, Page } from "playwright";
-import {
-  resetPageScroll,
-  waitForDashboard,
-  waitForStableBox,
-} from "../lib/dashboard.ts";
+import { resetPageScroll, waitForStableBox } from "../lib/dashboard.ts";
 import { findRunFixture } from "../lib/runs.ts";
 import type { Shot, Still } from "../lib/shot.ts";
-import { HERO_STEP_COUNT } from "./hero.beats.ts";
-import { loadHeroWorkflow, stepCount } from "./hero.capture.ts";
+import { openHeroRun } from "./hero-run.ts";
 
 const VIEWPORT = { width: 1280, height: 800 };
-/** At replay speed 0 the run still takes about a minute: each step plays its events. */
-const RUN_TIMEOUT_MS = 5 * 60_000;
 /** Antigravity's review edit: small enough that its whole diff fits the frame. */
 const OUTPUT_EDIT = { step: "review", added: 18, removed: 7 };
 /** Space left above the edit, so its "Edited" line and the reply before it show. */
@@ -28,34 +21,6 @@ const DIALOG_FILES = ["src/routes/notes.ts", "src/store/notesStore.ts"];
 const DIALOG_LIST_MARGIN_PX = 8;
 
 const hero = findRunFixture("hero");
-let heroRun: Promise<void> | undefined;
-
-/**
- * Loads and runs the hero workflow once per capture. The host keeps the
- * finished run, so a later still's fresh page opens on it.
- */
-function ensureHeroRun(page: Page): Promise<void> {
-  heroRun ??= (async () => {
-    await loadHeroWorkflow(page);
-    await page
-      .getByRole("button", { name: "Run", description: "Run draft" })
-      .click();
-    // "6 steps" shows before the run starts as well as after it ends.
-    await stepCount(page)
-      .getByText(new RegExp(`^\\d+/${HERO_STEP_COUNT} done$`))
-      .waitFor({ timeout: RUN_TIMEOUT_MS });
-    await stepCount(page)
-      .getByText(`${HERO_STEP_COUNT} steps`, { exact: true })
-      .waitFor({ timeout: RUN_TIMEOUT_MS });
-  })();
-  return heroRun;
-}
-
-async function openHeroRun(page: Page): Promise<void> {
-  await waitForDashboard(page);
-  await ensureHeroRun(page);
-  await page.getByRole("button", { name: /^Step 6$/ }).waitFor();
-}
 
 /** Jumps the output to a step through its minimap marker, as the hero clip does. */
 async function jumpToStep(page: Page, step: string): Promise<void> {
