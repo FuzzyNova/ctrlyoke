@@ -60,6 +60,36 @@ interface RowHeightBucketStats {
   maxAbsDelta: number;
 }
 
+/** The height an unmeasured row is positioned at, and the base it scaled. */
+interface SettledRowEstimate {
+  baseEstimate: number;
+  height: number;
+}
+
+/** Applies a bucket's average measured/estimated ratio to a base estimate. */
+function scaleRowEstimate(
+  baseEstimate: number,
+  bucket: string,
+  bucketStats: RowHeightBucketStats | undefined
+): number {
+  if (
+    !bucketStats ||
+    bucketStats.sampleCount < 2 ||
+    bucketStats.totalEstimated <= 0
+  ) {
+    return baseEstimate;
+  }
+
+  const isDiff = bucket.startsWith("structured-event:diff:");
+  const averageScale = bucketStats.totalMeasured / bucketStats.totalEstimated;
+  const clampedScale = clamp(averageScale, 0.5, isDiff ? 3.5 : 3);
+  const rawScaled = Math.round(baseEstimate * clampedScale * 100) / 100;
+  if (isDiff) {
+    return rawScaled;
+  }
+  return clamp(rawScaled, baseEstimate * 0.6, baseEstimate + 200);
+}
+
 interface OutputRowLayoutModel {
   rowStartsByIndex: number[];
   rowStartsByKey: Map<string, number>;
@@ -251,41 +281,53 @@ export function useOutputVirtualization({
     (effectiveVirtualizationRowThreshold === 0 ||
       rows.length >= effectiveVirtualizationRowThreshold);
 
-  const getEstimatedRowHeight = useCallback(
-    (row: OutputRenderRow): number => {
+  // An unmeasured row keeps the estimate it was first positioned at until its
+  // own base estimate changes (new content, expansion state, width or font) or
+  // a bulk remeasure resets the layout. The bucket scale below moves with every
+  // measurement, and TanStack re-estimates every unmeasured row on every
+  // render, so a live scale shifted all the rows above the anchor at once: on
+  // a 15,000-row run one measured text row moved the anchor's start by over a
+  // thousand pixels. The virtualizer had already computed its range from the
+  // old scrollTop, so the anchor row unmounted, the lock fell back to the
+  // estimated start, and the pane painted one frame of rows far from the
+  // anchor before the scroll event re-rendered the right ones.
+  const settledRowEstimatesRef = useRef<Map<string, SettledRowEstimate>>(
+    new Map()
+  );
+
+  const resolveRowEstimate = useCallback(
+    (row: OutputRenderRow): SettledRowEstimate => {
       const baseEstimate = estimateOutputRowHeight(
         row,
         outputFontSize,
         outputContentWidth
       );
+      const settled = settledRowEstimatesRef.current.get(row.key);
+      if (settled !== undefined && settled.baseEstimate === baseEstimate) {
+        return settled;
+      }
       const bucket = getRowHeightBucket(row);
-      const bucketStats = rowHeightBucketStatsRef.current.get(bucket);
-      if (
-        !bucketStats ||
-        bucketStats.sampleCount < 2 ||
-        bucketStats.totalEstimated <= 0
-      ) {
-        return baseEstimate;
-      }
-
-      const averageScale =
-        bucketStats.totalMeasured / bucketStats.totalEstimated;
-      const clampedScale = clamp(
-        averageScale,
-        0.5,
-        bucket.startsWith("structured-event:diff:") ? 3.5 : 3
-      );
-      const rawScaled = Math.round(baseEstimate * clampedScale * 100) / 100;
-      if (bucket.startsWith("structured-event:diff:")) {
-        return rawScaled;
-      }
-      return clamp(rawScaled, baseEstimate * 0.6, baseEstimate + 200);
+      const estimate = {
+        baseEstimate,
+        height: scaleRowEstimate(
+          baseEstimate,
+          bucket,
+          rowHeightBucketStatsRef.current.get(bucket)
+        ),
+      };
+      settledRowEstimatesRef.current.set(row.key, estimate);
+      return estimate;
     },
     [outputContentWidth, outputFontSize]
   );
 
-  const getEstimatedRowHeightRef = useRef(getEstimatedRowHeight);
-  getEstimatedRowHeightRef.current = getEstimatedRowHeight;
+  const getEstimatedRowHeight = useCallback(
+    (row: OutputRenderRow): number => resolveRowEstimate(row).height,
+    [resolveRowEstimate]
+  );
+
+  const resolveRowEstimateRef = useRef(resolveRowEstimate);
+  resolveRowEstimateRef.current = resolveRowEstimate;
 
   const scheduleMeasurementVersionBump = useCallback(() => {
     if (measurementVersionFrameRef.current != null) {
@@ -327,14 +369,15 @@ export function useOutputVirtualization({
         // has instead, so a bogus read is a no-op rather than a regression.
         return (
           measurementCacheRef.current.get(row.key) ??
-          getEstimatedRowHeightRef.current(row)
+          resolveRowEstimateRef.current(row).height
         );
       }
 
       const nextHeight =
         zeroHeightReason != null && measuredHeight <= 0 ? 0 : measuredHeight;
       const rowHeightBucket = getRowHeightBucket(row);
-      const estimatedHeight = getEstimatedRowHeightRef.current(row);
+      const { baseEstimate, height: estimatedHeight } =
+        resolveRowEstimateRef.current(row);
 
       const previousHeight = measurementCacheRef.current.get(row.key);
       if (
@@ -391,7 +434,9 @@ export function useOutputVirtualization({
       rowHeightBucketStatsRef.current.set(rowHeightBucket, {
         sampleCount: previousBucketStats.sampleCount + 1,
         totalMeasured: previousBucketStats.totalMeasured + nextHeight,
-        totalEstimated: previousBucketStats.totalEstimated + estimatedHeight,
+        // The scale multiplies the base estimate, so it is learned against the
+        // base: against the scaled height it divided out its own correction.
+        totalEstimated: previousBucketStats.totalEstimated + baseEstimate,
         maxAbsDelta: Math.max(
           previousBucketStats.maxAbsDelta,
           Math.abs(nextHeight - estimatedHeight)
@@ -604,8 +649,11 @@ export function useOutputVirtualization({
   // Wraps rowVirtualizer.measure() so the resulting burst of per-row size-change
   // notifications doesn't each trigger applyScrollTargetRef. The scroll target
   // is reconciled once, after the measure pass and its re-render have settled.
+  // The pass re-lays out every row anyway, so it is also where unmeasured rows
+  // pick up the bucket scale learned since they were first estimated.
   const performBulkRemeasure = useCallback(() => {
     isBulkRemeasureInProgressRef.current = true;
+    settledRowEstimatesRef.current.clear();
     rowVirtualizer.measure();
     requestAnimationFrame(() => {
       isBulkRemeasureInProgressRef.current = false;
@@ -955,6 +1003,7 @@ export function useOutputVirtualization({
     previousIsOutputVirtualized.current = isOutputVirtualized;
     pendingMeasurementCacheRef.current.clear();
     measurementCacheRef.current.clear();
+    settledRowEstimatesRef.current.clear();
     setMeasurementVersion((v) => v + 1);
     if (isOutputVirtualized) {
       performBulkRemeasure();
@@ -1231,6 +1280,7 @@ export function useOutputVirtualization({
   const clearMeasurements = useCallback(() => {
     pendingMeasurementCacheRef.current.clear();
     measurementCacheRef.current.clear();
+    settledRowEstimatesRef.current.clear();
     setMeasurementVersion((v) => v + 1);
   }, []);
 

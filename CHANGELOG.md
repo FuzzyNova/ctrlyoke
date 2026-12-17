@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - While a workflow runs, the output stays where you scrolled it. Before, a new event sometimes moved it: when a response you were reading finished streaming, the output jumped to the bottom, and after you expanded a diff or clicked **Show full output**, the next event scrolled back to where you had last stopped.
+- In a very long output, the view no longer flickers to different content for a moment after you stop scrolling.
 - **Search History** on a short screen, for example a phone with the keyboard up, keeps at least 40% of the drawer for results; the search box and filters above them scroll instead. Closing the drawer there no longer leaves part of it drawn over the panel below.
 - A workflow running in `ctrlyoke server` now shows as running in VS Code windows and in `ctrlyoke status` and `ctrlyoke wait` on the same project, with the banner "Read-only — workflow is running via ctrlyoke server" and a working **Stop** button. Before, those treated the run as not running at all.
 - A worktree's setup command now shows in the output under the step that ran first. Before, it was always filed under step 1, so in a run that started with an empty queue and a final step that queued steps, step 1 (and its parallel group) appeared above the final step's output even though the final step ran first. Runs recorded before this fix keep their old order.

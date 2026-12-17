@@ -1,7 +1,10 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { useOutputVirtualization } from "@hooks/useOutputVirtualization";
-import type { OutputRenderRow } from "@utils/outputRows";
+import {
+  estimateOutputRowHeight,
+  type OutputRenderRow,
+} from "@utils/outputRows";
 import { OUTPUT_ROW_KINDS } from "@root/types/DashboardConstants";
 
 function makeRows(count: number): OutputRenderRow[] {
@@ -387,6 +390,16 @@ describe("useOutputVirtualization measurement convergence", () => {
     )?.size;
   }
 
+  function rowStart(
+    result: { current: ReturnType<typeof useOutputVirtualization> },
+    rowKey: string
+  ): number | undefined {
+    result.current.rowVirtualizer.getTotalSize();
+    return result.current.rowVirtualizer.measurementsCache.find(
+      (measurement) => String(measurement?.key) === rowKey
+    )?.start;
+  }
+
   interface FakeRowElement {
     element: HTMLDivElement;
     setHeight: (height: number) => void;
@@ -574,6 +587,53 @@ describe("useOutputVirtualization measurement convergence", () => {
 
     expect(measuredSize(result, "row-0")).toBe(180);
     expect(measuredSize(result, "row-1")).toBe(240);
+
+    unmount();
+    scrollElement.remove();
+  });
+
+  // Every measurement moves its bucket's scale, and TanStack re-estimates every
+  // unmeasured row on every render. A live scale therefore shifted every row
+  // above the anchor at once — over a thousand pixels on a 15,000-row run —
+  // which unmounted the anchor row and painted a frame of the wrong rows. An
+  // unmeasured row must keep the estimate it was laid out at; only rows that
+  // have never been estimated pick up the learned scale.
+  it("keeps an unmeasured row's estimate while measurements move its bucket's scale", async () => {
+    const rows = makeRows(10);
+    const { result, rerender, unmount, scrollElement } =
+      renderConvergence(rows);
+    const estimateBefore = result.current.getEstimatedRowHeight(rows[9]);
+    const startBefore = rowStart(result, "row-9") ?? Number.NaN;
+    const sizesBefore = [0, 1].map((index) =>
+      result.current.getEstimatedRowHeight(rows[index])
+    );
+
+    const measured = [0, 1].map((index) =>
+      appendFakeRow(scrollElement, index, sizesBefore[index] * 3)
+    );
+    act(() => {
+      for (const row of measured) result.current.measureRowElement(row.element);
+    });
+    await waitFor(() => {
+      expect(measuredSize(result, "row-1")).toBe(sizesBefore[1] * 3);
+    });
+
+    // A streamed append rebuilds every row object and re-renders.
+    const appended = makeRows(11);
+    rerender({ rows: appended });
+
+    expect(result.current.getEstimatedRowHeight(appended[9])).toBe(
+      estimateBefore
+    );
+    // Row 9 moved by exactly what rows 0 and 1 measured, and nothing else.
+    expect(rowStart(result, "row-9")).toBeCloseTo(
+      startBefore + 2 * (sizesBefore[0] + sizesBefore[1]),
+      5
+    );
+    // The new row has never been laid out, so it gets the learned scale.
+    expect(result.current.getEstimatedRowHeight(appended[10])).toBeGreaterThan(
+      estimateOutputRowHeight(appended[10], 13, 360)
+    );
 
     unmount();
     scrollElement.remove();
