@@ -336,32 +336,6 @@
         "icon": "$(stop-circle)"
       }
     ],
-    "keybindings": [
-      {
-        "command": "ctrlyoke.clearWorkflow",
-        "key": "ctrl+shift+n",
-        "mac": "cmd+shift+n",
-        "when": "focusedView == 'ctrlyoke.dashboard'"
-      },
-      {
-        "command": "ctrlyoke.newWorkflow",
-        "key": "ctrl+shift+t",
-        "mac": "cmd+shift+t",
-        "when": "focusedView == 'ctrlyoke.dashboard'"
-      },
-      {
-        "command": "ctrlyoke.selectPromptFile",
-        "key": "ctrl+shift+l",
-        "mac": "cmd+shift+l",
-        "when": "focusedView == 'ctrlyoke.dashboard'"
-      },
-      {
-        "command": "ctrlyoke.appendFromDashboard",
-        "key": "ctrl+shift+q",
-        "mac": "cmd+shift+q",
-        "when": "focusedView == 'ctrlyoke.dashboard'"
-      }
-    ],
     "menus": {
       "commandPalette": [
         {

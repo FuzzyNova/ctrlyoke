@@ -28,10 +28,10 @@ ctrlyoke has two distinct layers where keyboard shortcuts live, and they operate
 
 ### The `when` clause is the primary tool
 
-VS Code resolves conflicts by **specificity** — a more specific `when` clause wins over a more general one. All ctrlyoke `package.json` bindings use `focusedView == 'ctrlyoke.dashboard'`, so they only activate in context and override any global binding for the same key combination.
+VS Code resolves conflicts by **specificity** — a more specific `when` clause wins over a more general one. A `package.json` binding for the dashboard should use `focusedView == 'ctrlyoke.dashboard'`, so they only activate in context and override any global binding for the same key combination.
 
 ```json
-// Our Ctrl+Shift+N overrides VS Code's "new window" only when ctrlyoke is focused
+// Overrides the built-in binding only when the ctrlyoke view is focused
 "when": "focusedView == 'ctrlyoke.dashboard'"
 ```
 
@@ -47,12 +47,12 @@ The Prompt Editor's `Ctrl+Enter` (Run) and `Ctrl+Shift+Enter` (Queue) are wired 
 
 ### Known VS Code built-in conflicts to watch (for future `package.json` bindings)
 
-| Key            | Built-in use                      | Our `when` clause avoids it?                                                                                                                                                                                                                                                                                      |
-| -------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Ctrl+Shift+N` | New window (global)               | Declared with a `focusedView` clause in `package.json`, but confirmed non-functional in practice — see the caveat below the "Existing VS Code keybindings" table. The working `Ctrl+Shift+N` (new workflow from template) is implemented webview-only via `useNewWorkflowKeyHandler`, same as `Ctrl+Enter` below. |
-| `Ctrl+N`       | New file (global)                 | N/A — ctrlyoke's `Ctrl+N` (new blank workflow) is webview-only via `useNewWorkflowKeyHandler`, never reaches VS Code's command layer                                                                                                                                                                              |
-| `Ctrl+Enter`   | Copilot Chat send (`inChatInput`) | N/A — ctrlyoke's `Ctrl+Enter` is webview-only, never reaches VS Code's command layer                                                                                                                                                                                                                              |
-| `Ctrl+Shift+T` | Reopen closed tab (global)        | Declared with a `focusedView` clause in `package.json`, but confirmed non-functional in practice — same caveat as `Ctrl+Shift+N` above.                                                                                                                                                                           |
+| Key            | Built-in use                      | Our `when` clause avoids it?                                                                                                                                                                                                                         |
+| -------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Ctrl+Shift+N` | New window (global)               | No longer bound in `package.json` (the old binding never fired; see "Existing VS Code keybindings"). The working `Ctrl+Shift+N` (new workflow from template) is implemented webview-only via `useNewWorkflowKeyHandler`, same as `Ctrl+Enter` below. |
+| `Ctrl+N`       | New file (global)                 | N/A — ctrlyoke's `Ctrl+N` (new blank workflow) is webview-only via `useNewWorkflowKeyHandler`, never reaches VS Code's command layer                                                                                                                 |
+| `Ctrl+Enter`   | Copilot Chat send (`inChatInput`) | N/A — ctrlyoke's `Ctrl+Enter` is webview-only, never reaches VS Code's command layer                                                                                                                                                                 |
+| `Ctrl+Shift+T` | Reopen closed tab (global)        | No longer bound in `package.json`; same history as `Ctrl+Shift+N` above.                                                                                                                                                                             |
 
 ### Why the picker shortcuts use Alt, not Ctrl
 
@@ -106,16 +106,7 @@ Use for shortcuts that should work when the ctrlyoke panel is focused **but focu
 
 ### Existing VS Code keybindings
 
-| Key (Win/Linux) | Key (Mac)     | Command                        | Action                |
-| --------------- | ------------- | ------------------------------ | --------------------- |
-| `Ctrl+Shift+N`  | `Cmd+Shift+N` | `ctrlyoke.clearWorkflow`       | Clear workflow state  |
-| `Ctrl+Shift+T`  | `Cmd+Shift+T` | `ctrlyoke.newWorkflow`         | New workflow          |
-| `Ctrl+Shift+L`  | `Cmd+Shift+L` | `ctrlyoke.selectPromptFile`    | Select prompt file    |
-| `Ctrl+Shift+Q`  | `Cmd+Shift+Q` | `ctrlyoke.appendFromDashboard` | Append from dashboard |
-
-All scoped to `when: focusedView == 'ctrlyoke.dashboard'`. Source: `package.json` `contributes.keybindings`.
-
-**Confirmed non-functional in practice (2026-08):** none of the four fire, because the ctrlyoke dashboard is always a webview and, per the note above, `focusedView`/`activeWebviewPanelId` keybindings never fire while focus is inside the webview iframe — which is effectively always, since there's no non-webview part of the panel to focus. Treat this table as a record of what's declared in `package.json`, not as a description of working shortcuts. New shortcuts (e.g. `Ctrl+N` / `Ctrl+Shift+N`, added below) are implemented as Layer 2 webview-level handlers instead — see the pattern already proven out by `Ctrl+Z`/`Ctrl+F`/etc. in the inventory further down.
+None. `package.json` declared four (`Ctrl+Shift+N`, `Ctrl+Shift+T`, `Ctrl+Shift+L`, `Ctrl+Shift+Q`), all scoped to `focusedView == 'ctrlyoke.dashboard'`, and none of them fired: the dashboard is always a webview, and `focusedView`/`activeWebviewPanelId` keybindings never fire while focus is inside the webview iframe, which is effectively always. They were removed so VS Code's Keyboard Shortcuts editor no longer lists shortcuts that do nothing (and two of them shadowed VS Code's New Window and Reopen Closed Tab). The commands themselves (`ctrlyoke.clearWorkflow`, `ctrlyoke.newWorkflow`, `ctrlyoke.selectPromptFile`, `ctrlyoke.appendFromDashboard`) remain in the Command Palette, and users can bind their own keys to them. New shortcuts are Layer 2 webview-level handlers.
 
 ---
 
