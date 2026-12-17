@@ -117,22 +117,13 @@ export function run(): Promise<void> {
     // Harness integration tests (src/test/harness/) run separately via
     // `npm run test:harness` — they invoke real AI CLIs and need long
     // timeouts that aren't compatible with the VS Code extension host.
-    const testFiles = new glob.Glob("**/**.test.js", {
+    void glob("**/**.test.js", {
       cwd: testsRoot,
       ignore: ["harness/**"],
-    });
-    const testFileStream = testFiles.stream();
-    const discovered: string[] = [];
-
-    testFileStream.on("data", (file) => {
-      discovered.push(path.resolve(testsRoot, file));
-    });
-    testFileStream.on("error", (err) => {
-      e(err);
-    });
-    testFileStream.on("end", () => {
-      void (async () => {
-        // Sort before sharding: glob stream order is filesystem-dependent, and
+    })
+      .then(async (files) => {
+        const discovered = files.map((file) => path.resolve(testsRoot, file));
+        // Sort before sharding: glob result order is filesystem-dependent, and
         // a shard split has to be identical in every host or files get run
         // twice or not at all.
         discovered.sort();
@@ -174,10 +165,10 @@ export function run(): Promise<void> {
         // right after `run()` returns still see every event.
         recordElapsedPerFile(runner, testsRoot, elapsed);
         startEventLoopStallWatchdog(runner);
-      })().catch((err) => {
+      })
+      .catch((err) => {
         console.error(err);
         e(err);
       });
-    });
   });
 }
