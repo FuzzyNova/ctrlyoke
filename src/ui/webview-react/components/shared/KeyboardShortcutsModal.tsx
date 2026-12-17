@@ -3,6 +3,7 @@ import {
   READ_LAST_RESPONSE_SHORTCUT,
   READ_STEP_RESPONSE_SHORTCUT,
 } from "@hooks/useReadLastResponseKeyHandler";
+import { isStandalone } from "@hooks/useVsCodeApi";
 import { useKeyboardShortcutsStore } from "@store/keyboardShortcutsStore";
 import { getKeyboardShortcutGroups } from "@utils/keyboardShortcuts";
 import { formatAltShortcut } from "@utils/platform";
@@ -21,6 +22,7 @@ export function KeyboardShortcutsModal() {
     readLastResponse: formatAltShortcut(READ_LAST_RESPONSE_SHORTCUT),
     readStepResponse: formatAltShortcut(READ_STEP_RESPONSE_SHORTCUT),
     showShortcuts: formatAltShortcut(SHOW_KEYBOARD_SHORTCUTS_SHORTCUT),
+    isBrowserDashboard: isStandalone,
   });
 
   return (

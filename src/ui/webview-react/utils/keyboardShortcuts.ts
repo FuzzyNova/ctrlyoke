@@ -39,7 +39,7 @@ const PANEL_ACTIONS: Record<PanelShortcutTarget, string> = {
   [PANEL_SHORTCUT_TARGETS.GLOBAL_SETTINGS]: "Open or close Settings",
   [PANEL_SHORTCUT_TARGETS.HISTORY_SEARCH]: "Open or close Search History",
   [PANEL_SHORTCUT_TARGETS.WORKSPACE_VIEWER]:
-    "Open or close the workspace viewer (browser dashboard only)",
+    "Open or close the workspace viewer",
 };
 
 const PICKER_ACTIONS: Record<PickerShortcutTarget, string> = {
@@ -61,6 +61,8 @@ export interface ExtraAltShortcuts {
   readLastResponse: string;
   readStepResponse: string;
   showShortcuts: string;
+  /** False in the VS Code panel, which has no workspace viewer shortcut. */
+  isBrowserDashboard: boolean;
 }
 
 /** The groups shown in the dialog, in reading order. */
@@ -92,10 +94,16 @@ export function getKeyboardShortcutGroups(
     },
     {
       title: "Panels",
-      entries: Object.values(PANEL_SHORTCUT_TARGETS).map((target) => ({
-        keys: formatPanelShortcut(target),
-        action: PANEL_ACTIONS[target],
-      })),
+      entries: Object.values(PANEL_SHORTCUT_TARGETS)
+        .filter(
+          (target) =>
+            extra.isBrowserDashboard ||
+            target !== PANEL_SHORTCUT_TARGETS.WORKSPACE_VIEWER
+        )
+        .map((target) => ({
+          keys: formatPanelShortcut(target),
+          action: PANEL_ACTIONS[target],
+        })),
     },
     {
       title: "Pickers",

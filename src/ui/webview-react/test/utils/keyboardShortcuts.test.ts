@@ -6,10 +6,14 @@ import {
 import { getKeyboardShortcutGroups } from "@utils/keyboardShortcuts";
 import { formatPanelShortcut, formatPickerShortcut } from "@utils/platform";
 
-const groups = getKeyboardShortcutGroups({
+const extra = {
   readLastResponse: "Alt+L",
   readStepResponse: "Alt+Shift+L",
   showShortcuts: "Alt+Q",
+};
+const groups = getKeyboardShortcutGroups({
+  ...extra,
+  isBrowserDashboard: true,
 });
 const allKeys = groups.flatMap((group) => group.entries.map((e) => e.keys));
 
@@ -30,5 +34,18 @@ describe("getKeyboardShortcutGroups", () => {
 
   it("lists each key combination once", () => {
     expect(new Set(allKeys).size).toBe(allKeys.length);
+  });
+
+  it("leaves out the workspace viewer in the VS Code panel", () => {
+    const panelKeys = getKeyboardShortcutGroups({
+      ...extra,
+      isBrowserDashboard: false,
+    }).flatMap((group) => group.entries.map((e) => e.keys));
+    expect(panelKeys).not.toContain(
+      formatPanelShortcut(PANEL_SHORTCUT_TARGETS.WORKSPACE_VIEWER)
+    );
+    expect(panelKeys).toContain(
+      formatPanelShortcut(PANEL_SHORTCUT_TARGETS.OUTPUT)
+    );
   });
 });
