@@ -5,6 +5,7 @@ import {
   estimateOutputRowHeight,
   type OutputRenderRow,
 } from "@utils/outputRows";
+import type { OutputScrollTarget } from "@store/uiStore";
 import { OUTPUT_ROW_KINDS } from "@root/types/DashboardConstants";
 
 function makeRows(count: number): OutputRenderRow[] {
@@ -434,7 +435,10 @@ describe("useOutputVirtualization measurement convergence", () => {
     return { element, setHeight: (next: number) => (height = next) };
   }
 
-  function renderConvergence(initialRows: OutputRenderRow[]) {
+  function renderConvergence(
+    initialRows: OutputRenderRow[],
+    initialTarget: OutputScrollTarget = { kind: "bottom" }
+  ) {
     const scrollElement = document.createElement("div");
     document.body.appendChild(scrollElement);
     Object.defineProperties(scrollElement, {
@@ -461,7 +465,9 @@ describe("useOutputVirtualization measurement convergence", () => {
     const scrollSeekRestoreRequestedAtRef: { current: number | null } = {
       current: null,
     };
-    const scrollTargetRef = { current: { kind: "bottom" as const } };
+    const scrollTargetRef: { current: OutputScrollTarget } = {
+      current: initialTarget,
+    };
 
     const rendered = renderHook(
       ({ rows }: { rows: OutputRenderRow[] }) =>
@@ -634,6 +640,88 @@ describe("useOutputVirtualization measurement convergence", () => {
     expect(result.current.getEstimatedRowHeight(appended[10])).toBeGreaterThan(
       estimateOutputRowHeight(appended[10], 13, 360)
     );
+
+    unmount();
+    scrollElement.remove();
+  });
+
+  // The virtualizer picks its range from the scroll offset of its last scroll
+  // event. When rows before the anchor change size the anchor's start moves but
+  // that offset does not, so the range covered rows far from the anchor and the
+  // lock's correction painted a frame of them. The rows the viewport will show
+  // once the lock has corrected must be rendered in that same commit.
+  it("renders the rows around the anchor even when the scroll offset is elsewhere", () => {
+    const rows = makeRows(80);
+    const { result, unmount, scrollElement } = renderConvergence(rows, {
+      kind: "row",
+      rowKey: "row-60",
+      viewportOffsetPx: 100,
+    });
+
+    const indexes = result.current.rowVirtualizer
+      .getVirtualItems()
+      .map((item) => item.index);
+    // scrollTop is 0, so the default range is the first rows...
+    expect(indexes).toContain(0);
+    // ...and the anchor's viewport is rendered as well.
+    expect(indexes).toContain(59);
+    expect(indexes).toContain(60);
+    expect(indexes).toContain(61);
+
+    unmount();
+    scrollElement.remove();
+  });
+
+  it("does not render the anchor's rows while the user is scrolling away from it", () => {
+    const rows = makeRows(80);
+    const { result, rerender, unmount, lastScrollEventAtRef, scrollElement } =
+      renderConvergence(rows, {
+        kind: "row",
+        rowKey: "row-60",
+        viewportOffsetPx: 100,
+      });
+
+    lastScrollEventAtRef.current = performance.now();
+    rerender({ rows: makeRows(80) });
+
+    expect(
+      result.current.rowVirtualizer.getVirtualItems().map((item) => item.index)
+    ).not.toContain(60);
+
+    unmount();
+    scrollElement.remove();
+  });
+
+  // A run-view page arriving or being evicted swaps hundreds of unmeasured rows
+  // between their stub and real forms, each with a different base estimate.
+  // Before the anchor that moved it by hundreds of pixels; after it, the new
+  // estimate is free to land.
+  it("re-estimates a changed unmeasured row only when it comes after the anchor", () => {
+    const rows = makeRows(10);
+    const { result, rerender, unmount, scrollElement } = renderConvergence(
+      rows,
+      { kind: "row", rowKey: "row-5", viewportOffsetPx: 0 }
+    );
+    const startBefore = {
+      anchor: rowStart(result, "row-5"),
+      after: rowStart(result, "row-9"),
+    };
+    const sizeBefore = measuredSize(result, "row-7");
+
+    // Rows 2 and 7 arrive with much longer content.
+    const swapped = rows.map((row, index) =>
+      index === 2 || index === 7
+        ? { ...row, text: "a much longer response\n".repeat(20) }
+        : row
+    );
+    rerender({ rows: swapped });
+
+    expect(rowStart(result, "row-5")).toBe(startBefore.anchor);
+    expect(measuredSize(result, "row-7")).toBe(
+      estimateOutputRowHeight(swapped[7], 13, 360)
+    );
+    expect(measuredSize(result, "row-7")).toBeGreaterThan(sizeBefore ?? 0);
+    expect(rowStart(result, "row-9")).toBeGreaterThan(startBefore.after ?? 0);
 
     unmount();
     scrollElement.remove();

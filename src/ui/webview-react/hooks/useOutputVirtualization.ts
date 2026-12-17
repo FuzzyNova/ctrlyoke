@@ -7,8 +7,8 @@ import {
   useState,
 } from "react";
 import type { RefObject } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
-import type { VirtualItem } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
+import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 import { CLI_EVENT_TYPES } from "@/types/messages";
 import type { ThinkingBlock, WebSearchData } from "@root/types/CliOutputTypes";
 import { isRenderableThinkingBlock } from "@root/utils/ThinkingBlockFormat";
@@ -30,6 +30,10 @@ import {
 } from "@utils/performanceProfiler";
 import { OUTPUT_USER_SCROLL_INPUT_GRACE_MS } from "@utils/outputScrollConstants";
 import { shouldSyncMeasurementCorrection } from "@utils/outputAutoscroll";
+import {
+  getAnchoredViewportIndexes,
+  mergeIndexRange,
+} from "@utils/outputVirtualRange";
 import type { OutputScrollTarget } from "@store/uiStore";
 import {
   OUTPUT_ROW_KINDS,
@@ -53,6 +57,8 @@ const NON_VIRTUAL_RENDER_CHUNK_ROWS = 24;
  */
 const NON_VIRTUAL_ALL_ROWS = Number.MAX_SAFE_INTEGER;
 
+type RowVirtualizer = Virtualizer<HTMLDivElement, HTMLDivElement>;
+
 interface RowHeightBucketStats {
   sampleCount: number;
   totalMeasured: number;
@@ -60,7 +66,10 @@ interface RowHeightBucketStats {
   maxAbsDelta: number;
 }
 
-/** The height an unmeasured row is positioned at, and the base it scaled. */
+/**
+ * The height an unmeasured row is positioned at, and the row's base estimate
+ * (which a held height may no longer be scaled from).
+ */
 interface SettledRowEstimate {
   baseEstimate: number;
   height: number;
@@ -281,30 +290,40 @@ export function useOutputVirtualization({
     (effectiveVirtualizationRowThreshold === 0 ||
       rows.length >= effectiveVirtualizationRowThreshold);
 
-  // An unmeasured row keeps the estimate it was first positioned at until its
-  // own base estimate changes (new content, expansion state, width or font) or
-  // a bulk remeasure resets the layout. The bucket scale below moves with every
-  // measurement, and TanStack re-estimates every unmeasured row on every
-  // render, so a live scale shifted all the rows above the anchor at once: on
-  // a 15,000-row run one measured text row moved the anchor's start by over a
-  // thousand pixels. The virtualizer had already computed its range from the
-  // old scrollTop, so the anchor row unmounted, the lock fell back to the
-  // estimated start, and the pane painted one frame of rows far from the
-  // anchor before the scroll event re-rendered the right ones.
+  // An unmeasured row keeps the estimate it was first positioned at until it is
+  // measured or a bulk remeasure resets the layout. TanStack re-estimates every
+  // unmeasured row on every render, so anything that changes those estimates
+  // moves every row after them at once: the bucket scale below shifts with
+  // each measurement, and a run-view page swap turns hundreds of stub rows
+  // into real rows (or back) with different base estimates. On a 15,000-row
+  // run either one moved the anchor by hundreds to thousands of pixels. The
+  // virtualizer had already computed its range from the old scrollTop, so the
+  // rows it rendered no longer covered the viewport, and the pane painted one
+  // frame of the wrong rows before the scroll event re-rendered the right ones.
+  //
+  // Only a row after the anchor may take a new estimate (`mayRelayout`), when
+  // its base estimate changed: it cannot move the anchor. A row's first
+  // estimate always uses the current scale.
   const settledRowEstimatesRef = useRef<Map<string, SettledRowEstimate>>(
     new Map()
   );
 
   const resolveRowEstimate = useCallback(
-    (row: OutputRenderRow): SettledRowEstimate => {
+    (row: OutputRenderRow, mayRelayout = false): SettledRowEstimate => {
       const baseEstimate = estimateOutputRowHeight(
         row,
         outputFontSize,
         outputContentWidth
       );
       const settled = settledRowEstimatesRef.current.get(row.key);
-      if (settled !== undefined && settled.baseEstimate === baseEstimate) {
-        return settled;
+      if (settled !== undefined) {
+        if (settled.baseEstimate === baseEstimate) return settled;
+        if (!mayRelayout) {
+          // Hold the height against the new base, so the next call is a hit.
+          const held = { baseEstimate, height: settled.height };
+          settledRowEstimatesRef.current.set(row.key, held);
+          return held;
+        }
       }
       const bucket = getRowHeightBucket(row);
       const estimate = {
@@ -322,7 +341,8 @@ export function useOutputVirtualization({
   );
 
   const getEstimatedRowHeight = useCallback(
-    (row: OutputRenderRow): number => resolveRowEstimate(row).height,
+    (row: OutputRenderRow, mayRelayout = false): number =>
+      resolveRowEstimate(row, mayRelayout).height,
     [resolveRowEstimate]
   );
 
@@ -588,20 +608,62 @@ export function useOutputVirtualization({
     [updateRowMeasurementCache]
   );
 
+  const rowVirtualizerRef = useRef<RowVirtualizer | null>(null);
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => outputRef.current,
     estimateSize: (index) => {
       const row = rows[index];
       if (!row) return 48;
+      const target = scrollTargetRef.current;
+      // Pinned to the bottom, every row is before the anchor.
+      const anchorIndex =
+        target.kind === OUTPUT_SCROLL_TARGET_KINDS.ROW
+          ? (rowIndexByKey.get(target.rowKey) ?? Number.POSITIVE_INFINITY)
+          : Number.POSITIVE_INFINITY;
       return (
-        measurementCacheRef.current.get(row.key) ?? getEstimatedRowHeight(row)
+        measurementCacheRef.current.get(row.key) ??
+        getEstimatedRowHeight(row, index > anchorIndex)
       );
     },
     getItemKey: (index) => rows[index]?.key ?? index,
     measureElement: measureOutputRowElement,
     overscan: outputOverscan,
+    // Also render the rows the viewport will show once the anchor lock has
+    // corrected for a size change before the anchor (see
+    // getAnchoredViewportIndexes). While the user is scrolling the target lags
+    // the viewport, so that region is somewhere they have already left.
+    rangeExtractor: (range) => {
+      const indexes = defaultRangeExtractor(range);
+      const virtualizer = rowVirtualizerRef.current;
+      const scrollElement = outputRef.current;
+      const target = scrollTargetRef.current;
+      const lastScrollEventAt = lastScrollEventAtRef.current;
+      if (
+        !virtualizer ||
+        !scrollElement ||
+        target.kind !== OUTPUT_SCROLL_TARGET_KINDS.ROW ||
+        (lastScrollEventAt != null &&
+          performance.now() - lastScrollEventAt <
+            OUTPUT_USER_SCROLL_INPUT_GRACE_MS)
+      ) {
+        return indexes;
+      }
+      const measurements = virtualizer.measurementsCache;
+      const anchored = getAnchoredViewportIndexes(
+        {
+          count: range.count,
+          getStart: (index) => measurements[index]?.start ?? 0,
+        },
+        rowIndexByKey.get(target.rowKey) ?? -1,
+        target.viewportOffsetPx,
+        scrollElement.clientHeight,
+        range.overscan
+      );
+      return anchored ? mergeIndexRange(indexes, anchored) : indexes;
+    },
   });
+  rowVirtualizerRef.current = rowVirtualizer;
   getVirtualItemsRef.current = () => rowVirtualizer.getVirtualItems();
 
   // The virtualizer must never compensate a size change itself: the anchor lock
