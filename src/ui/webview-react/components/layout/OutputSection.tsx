@@ -522,6 +522,13 @@ const OutputSectionInner: React.FC = () => {
       appliedDelta: number;
     }
   >(() => ({ resolved: false, appliedDelta: 0 }));
+  // The pin effects below must run before useOutputScrollTarget's layout
+  // effect, so they reach its setter through a ref. They must use the setter
+  // rather than write `scrollTargetRef` alone: it also stores the target, and a
+  // stale stored target is what a later view restore would bring back.
+  const setCurrentScrollTargetRef = useRef<
+    (target: OutputScrollTarget, reason: string) => void
+  >(() => {});
   const commitScrollTargetFromViewportRef = useRef<(reason: string) => void>(
     () => {}
   );
@@ -837,7 +844,7 @@ const OutputSectionInner: React.FC = () => {
       insertedHeightPx
     );
     if (repointedTarget) {
-      scrollTargetRef.current = repointedTarget;
+      setCurrentScrollTargetRef.current(repointedTarget, "diff-gap-expansion");
     }
   }, [rows, scrollTargetRef, outputRef]);
 
@@ -898,15 +905,18 @@ const OutputSectionInner: React.FC = () => {
     if (!rowElement || !sectionElement) return;
 
     // The toggle is the section's first line, so the section's own top is the
-    // toggle's natural (unstuck) position within the row.
-    autoscrollEnabled.current = false;
-    scrollTargetRef.current = resolveTogglePinScrollTarget(
-      pending.rowKey,
-      pending.toggleViewportTopPx,
-      sectionElement.getBoundingClientRect().top -
-        rowElement.getBoundingClientRect().top
+    // toggle's natural (unstuck) position within the row. A row target also
+    // disarms autoscroll.
+    setCurrentScrollTargetRef.current(
+      resolveTogglePinScrollTarget(
+        pending.rowKey,
+        pending.toggleViewportTopPx,
+        sectionElement.getBoundingClientRect().top -
+          rowElement.getBoundingClientRect().top
+      ),
+      "output-toggle-pin"
     );
-  }, [rows, scrollTargetRef, outputRef]);
+  }, [rows, outputRef]);
 
   // Live-output motion (row fade-in, autoscroll glide) runs only while a live
   // run streams into a visible pane; history, collapsed panes and the terminal
@@ -968,6 +978,7 @@ const OutputSectionInner: React.FC = () => {
     userScrollInputGraceMs: OUTPUT_USER_SCROLL_INPUT_GRACE_MS,
     workflowScrollTargetId,
   });
+  setCurrentScrollTargetRef.current = setCurrentScrollTarget;
 
   useEffect(() => {
     if (!outputCollapsed) {

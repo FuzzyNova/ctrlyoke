@@ -2394,6 +2394,69 @@ describe("outputRows", () => {
     ).toEqual(["pre output", "end output"]);
   });
 
+  // The scroll anchor lock finds the row being read by its key. A response
+  // that changed key when it stopped streaming vanished from under a user
+  // reading it, and the pane dropped to the bottom.
+  it.each([
+    { label: "plain response", source: undefined },
+    { label: "script output", source: SCRIPT_OUTPUT_SOURCES.PRE_CONDITION },
+  ])("keeps a $label's row keys when it stops streaming", ({ source }) => {
+    const phase = source ? EXECUTION_PHASES.PRE_CONDITION : undefined;
+    const buildResponseKeys = (isStreaming: boolean) =>
+      buildOutputRows({
+        allMessages: [
+          {
+            type: "cli",
+            target: { kind: FINAL_STEP_PHASES.QUEUE, index: 0 },
+            timestamp: 1000,
+            phase,
+            data: {
+              elapsed: 1,
+              isStreaming,
+              ...(source
+                ? {
+                    cliCommand: "npm run pre",
+                    source,
+                    scriptOutput: isStreaming
+                      ? undefined
+                      : { command: "npm run pre", stdout: "done", stderr: "" },
+                  }
+                : { response: isStreaming ? undefined : "done" }),
+            },
+          },
+        ] as OutputMessage[],
+        steps,
+        finalStep: null,
+        streamingChunks: isStreaming
+          ? { [getStreamingChunkKey(0, phase)]: "done" }
+          : {},
+        finalStepStreamingChunks: {},
+        isExecutionActive: true,
+        showChangeActions: false,
+        isViewingHistory: false,
+        historyOutputs: null,
+        workspaceSnapshots: {},
+        finalStepWorkspaceSnapshots: {},
+        undoRecords: {},
+        diffCollapseState: new Map(),
+        diffExpansionState: new Map(),
+        toolCallExpansionState: new Map(),
+        defaultDiffCollapsed: false,
+      })
+        .rows.filter(
+          (row) =>
+            row.rowKind ===
+            (source
+              ? OUTPUT_ROW_KINDS.SCRIPT_OUTPUT
+              : OUTPUT_ROW_KINDS.PLAIN_RESPONSE)
+        )
+        .map((row) => row.key);
+
+    const streamingKeys = buildResponseKeys(true);
+    expect(streamingKeys).toHaveLength(1);
+    expect(buildResponseKeys(false)).toEqual(streamingKeys);
+  });
+
   it("projects queue output into flat rows in render order", () => {
     const allMessages: OutputMessage[] = [
       {

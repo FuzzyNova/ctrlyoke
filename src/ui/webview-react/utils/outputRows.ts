@@ -4216,12 +4216,17 @@ export function buildOutputRows(
     }
 
     if (!hasStructuredEvents) {
-      const attemptKey = rowKeyBase;
+      // One key for the response while it streams and once it settles. The
+      // scroll anchor lock finds the user's anchor row by key, so a key swap
+      // when streaming ends removed the row being read and dropped the pane
+      // to the bottom; it also reset the row's measured height and its
+      // script-output expansion state.
+      const responseKey = `${rowKeyBase}:response`;
       if (output.isStreaming && streamingChunk) {
         if (isScriptOutput(output)) {
           pushScriptOutputRows({
             rows,
-            baseKey: `${attemptKey}:streaming-response`,
+            baseKey: responseKey,
             target,
             text: streamingChunk,
             scriptSource: output.source,
@@ -4229,7 +4234,7 @@ export function buildOutputRows(
           });
         } else {
           rows.push({
-            key: `${attemptKey}:streaming-response`,
+            key: responseKey,
             rowKind: OUTPUT_ROW_KINDS.PLAIN_RESPONSE,
             target,
             text: streamingChunk,
@@ -4258,7 +4263,7 @@ export function buildOutputRows(
         if (isScriptOutput(output)) {
           pushScriptOutputRows({
             rows,
-            baseKey: `${attemptKey}:response`,
+            baseKey: responseKey,
             target,
             text: output.scriptOutput
               ? getScriptOutputText(output.scriptOutput)
@@ -4272,7 +4277,7 @@ export function buildOutputRows(
           });
         } else {
           rows.push({
-            key: `${attemptKey}:response`,
+            key: responseKey,
             rowKind: OUTPUT_ROW_KINDS.PLAIN_RESPONSE,
             target,
             text: responseText ?? "",

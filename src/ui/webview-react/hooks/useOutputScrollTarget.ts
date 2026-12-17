@@ -164,6 +164,9 @@ export function useOutputScrollTarget({
   const lastApplyAtRef = useRef<number | null>(null);
   const previousRestoreTriggerRef = useRef<string | null>(null);
   const previousWorkflowScrollTargetIdRef = useRef<string | null>(null);
+  const previousSavedTargetRef = useRef<OutputScrollTarget | undefined>(
+    savedOutputScrollTarget
+  );
   const previousRowsRef = useRef<readonly OutputScrollRow[]>(
     rows ?? EMPTY_OUTPUT_SCROLL_ROWS
   );
@@ -568,8 +571,39 @@ export function useOutputScrollTarget({
   applyScrollTargetRef.current = applyScrollTarget;
   commitScrollTargetFromViewportRef.current = commitScrollTargetFromViewport;
 
+  /** A target holding `rowKey` where it sits on screen now, if it is mounted. */
+  const holdAtRenderedRow = useCallback(
+    (rowKey: string): OutputScrollTarget | null => {
+      const scrollElement = outputRef.current;
+      const rowElement = scrollElement
+        ? findRenderedRowElementByKey(scrollElement, rowKey)
+        : null;
+      if (!scrollElement || !rowElement) return null;
+      settleScrollMotion?.();
+      return {
+        kind: OUTPUT_SCROLL_TARGET_KINDS.ROW,
+        rowKey,
+        viewportOffsetPx:
+          rowElement.getBoundingClientRect().top -
+          scrollElement.getBoundingClientRect().top,
+      };
+    },
+    [outputRef, settleScrollMotion]
+  );
+
+  /**
+   * Re-points a row target whose row is no longer in `rows`. With
+   * `holdAtRenderedPredecessor`, an anchor with no placeholder or stub to move
+   * to moves to the nearest earlier row that is still rendered, at the offset
+   * that row has on screen now, so the pane holds still. Only the live
+   * rows-changed path may do that: a restored target can belong to rows that
+   * are not on screen.
+   */
   const preserveTargetForRenderedRows = useCallback(
-    (target: OutputScrollTarget): OutputScrollTarget => {
+    (
+      target: OutputScrollTarget,
+      holdAtRenderedPredecessor = false
+    ): OutputScrollTarget => {
       if (target.kind === OUTPUT_SCROLL_TARGET_KINDS.BOTTOM) {
         return target;
       }
@@ -602,22 +636,29 @@ export function useOutputScrollTarget({
       const anchorIndex = previousRows.indexOf(previousAnchor);
       for (let index = anchorIndex; index >= 0; index -= 1) {
         const key = previousRows[index].key;
-        if (renderedKeys.has(key)) break;
+        if (renderedKeys.has(key)) {
+          return holdAtRenderedPredecessor
+            ? (holdAtRenderedRow(key) ?? target)
+            : target;
+        }
         const stubKey = filteredRunRowKey(key);
         if (renderedKeys.has(stubKey)) return { ...target, rowKey: stubKey };
       }
       return target;
     },
-    [rows]
+    [holdAtRenderedRow, rows]
   );
 
   // A filter removes content rows but deliberately leaves the step anchor. If
   // the saved anchor was one of the removed content rows, move it to the
   // step's placeholder before the anchor-lock layout effect runs. This keeps
   // the lock as the only scrollTop writer and preserves the viewport offset.
+  // Any other anchor that leaves the rows (a live row replaced by its settled
+  // form) holds at the row above it: left alone it resolves as missing, and
+  // the lock sends a user reading back in the run to the bottom.
   useLayoutEffect(() => {
     const currentTarget = scrollTargetRef.current;
-    const preservedTarget = preserveTargetForRenderedRows(currentTarget);
+    const preservedTarget = preserveTargetForRenderedRows(currentTarget, true);
     if (areOutputScrollTargetsEqual(currentTarget, preservedTarget)) {
       return;
     }
@@ -638,16 +679,30 @@ export function useOutputScrollTarget({
     [commitScrollTargetFromViewport, userScrollInputGraceMs]
   );
 
+  // Restores the stored target when the view changes or the store does. It
+  // also re-runs on every rows change (`preserveTargetForRenderedRows`
+  // depends on rows), and must then do nothing: the live target routinely
+  // runs ahead of the stored one (a scroll before its debounced commit, a
+  // toggle pin), and adopting the stored one with a forced apply jumped the
+  // pane back to an older position whenever a streamed event landed.
   useEffect(() => {
     void restoreTrigger;
-    const nextTarget = preserveTargetForRenderedRows(
-      savedOutputScrollTarget ?? defaultTarget
-    );
     const restoreContextChanged =
       previousRestoreTriggerRef.current !== restoreTrigger ||
       previousWorkflowScrollTargetIdRef.current !== workflowScrollTargetId;
+    const savedTargetChanged = !areOutputScrollTargetsEqual(
+      previousSavedTargetRef.current,
+      savedOutputScrollTarget
+    );
     previousRestoreTriggerRef.current = restoreTrigger;
     previousWorkflowScrollTargetIdRef.current = workflowScrollTargetId;
+    previousSavedTargetRef.current = savedOutputScrollTarget;
+    if (!restoreContextChanged && !savedTargetChanged) {
+      return;
+    }
+    const nextTarget = preserveTargetForRenderedRows(
+      savedOutputScrollTarget ?? defaultTarget
+    );
     if (
       !restoreContextChanged &&
       areOutputScrollTargetsEqual(scrollTargetRef.current, nextTarget)

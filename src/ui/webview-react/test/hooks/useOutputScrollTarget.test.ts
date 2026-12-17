@@ -561,7 +561,12 @@ describe("useOutputScrollTarget", () => {
           outputRef: { current: scrollElement },
           pendingNavigationRef: { current: null },
           restoreTrigger: target.kind === "bottom" ? "bottom" : "initial",
-          rowLayout: { rowStartsByKey: new Map(), totalSize: 1200 },
+          rowLayout: {
+            rowStartsByKey: new Map(
+              rows.map((item, index) => [item.key, index * 100])
+            ),
+            totalSize: 1200,
+          },
           rowVirtualizer: { measurementsCache: [] },
           rows,
           rowsRef,
@@ -681,7 +686,12 @@ describe("useOutputScrollTarget", () => {
           outputRef: { current: scrollElement },
           pendingNavigationRef: { current: null },
           restoreTrigger: target.kind === "bottom" ? "bottom" : "initial",
-          rowLayout: { rowStartsByKey: new Map(), totalSize: 1200 },
+          rowLayout: {
+            rowStartsByKey: new Map(
+              rows.map((item, index) => [item.key, index * 100])
+            ),
+            totalSize: 1200,
+          },
           rowVirtualizer: { measurementsCache: [] },
           rows,
           rowsRef,
@@ -783,7 +793,12 @@ describe("useOutputScrollTarget", () => {
           outputRef: { current: scrollElement },
           pendingNavigationRef: { current: null },
           restoreTrigger: "initial",
-          rowLayout: { rowStartsByKey: new Map(), totalSize: 1200 },
+          rowLayout: {
+            rowStartsByKey: new Map(
+              rows.map((item, index) => [item.key, index * 100])
+            ),
+            totalSize: 1200,
+          },
           rowVirtualizer: { measurementsCache: [] },
           rows,
           rowsRef,
@@ -802,6 +817,202 @@ describe("useOutputScrollTarget", () => {
       kind: "row",
       rowKey: "queue:1:strip-row:filtered",
       viewportOffsetPx: 36,
+    });
+  });
+
+  describe("while output streams below a user reading higher up", () => {
+    type StreamRow = {
+      key: string;
+      rowKind: OutputRowKind;
+      target: { kind: "queue"; index: number };
+    };
+    const stepTarget = { kind: "queue" as const, index: 0 };
+    const row = (key: string): StreamRow => ({
+      key,
+      rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+      target: stepTarget,
+    });
+
+    function rect(top: number): DOMRect {
+      return { top, bottom: top + 60, height: 60 } as DOMRect;
+    }
+
+    /** A pane at scrollTop 400 whose mounted rows sit at the given offsets. */
+    function createPane(rowOffsets: Record<string, number>) {
+      const scrollElement = document.createElement("div");
+      let scrollTop = 400;
+      Object.defineProperties(scrollElement, {
+        clientHeight: { configurable: true, value: 200 },
+        scrollHeight: { configurable: true, value: 2000 },
+        scrollTop: {
+          configurable: true,
+          get: () => scrollTop,
+          set: (value: number) => {
+            scrollTop = value;
+          },
+        },
+      });
+      scrollElement.getBoundingClientRect = () => rect(0);
+      const mountRows = (offsets: Record<string, number>) => {
+        scrollElement.replaceChildren(
+          ...Object.entries(offsets).map(([key, offset]) => {
+            const element = document.createElement("div");
+            element.dataset.rowKey = key;
+            element.getBoundingClientRect = () => rect(offset);
+            return element;
+          })
+        );
+      };
+      mountRows(rowOffsets);
+      return { scrollElement, getScrollTop: () => scrollTop, mountRows };
+    }
+
+    function renderStreamingHook(
+      scrollElement: HTMLDivElement,
+      initialRows: StreamRow[],
+      initialSaved: OutputScrollTarget
+    ) {
+      const scrollTargetRef: { current: OutputScrollTarget } = {
+        current: initialSaved,
+      };
+      const autoscrollEnabledRef = { current: false };
+      const rowsRef = { current: initialRows };
+      const hook = renderHook(
+        ({ rows, saved }: { rows: StreamRow[]; saved: OutputScrollTarget }) => {
+          rowsRef.current = rows;
+          return useOutputScrollTarget({
+            applyScrollTargetRef: {
+              current: () => ({ resolved: false, appliedDelta: 0 }),
+            },
+            autoscrollEnabledRef,
+            bottomThresholdPx: 40,
+            commitMaxRetries: 2,
+            commitScrollTargetFromViewportRef: { current: () => undefined },
+            defaultTarget: { kind: "bottom" },
+            isProgrammaticScrollRef: { current: false },
+            lastProgrammaticScrollTopRef: { current: null },
+            lastScrollEventAtRef: { current: null },
+            lastScrollTopRef: { current: null },
+            lastUserScrollInputAtRef: { current: null },
+            // Every rows change re-runs the anchor lock, as `rows.length` and
+            // `measurementVersion` do in OutputSection.
+            layoutApplyTrigger: rows.map((item) => item.key).join(","),
+            outputOverscanRef: { current: 6 },
+            outputRef: { current: scrollElement },
+            pendingNavigationRef: { current: null },
+            restoreTrigger: "view",
+            rowLayout: { rowStartsByKey: new Map(), totalSize: 2000 },
+            rowVirtualizer: { measurementsCache: [] },
+            rows,
+            rowsRef,
+            savedOutputScrollTarget: saved,
+            scrollTargetRef,
+            setOutputScrollTarget: vi.fn(),
+            userScrollInputGraceMs: 200,
+            workflowScrollTargetId: "workflow",
+          });
+        },
+        { initialProps: { rows: initialRows, saved: initialSaved } }
+      );
+      return { ...hook, autoscrollEnabledRef, scrollTargetRef };
+    }
+
+    // A live row replaced by a row with another key (a sub-workflow's live
+    // window settling, a streaming chunk folding into its events) used to
+    // resolve as a missing target, which re-armed autoscroll and dropped the
+    // pane to the bottom.
+    it("holds a vanished anchor at the rendered row above it", () => {
+      const { scrollElement, getScrollTop, mountRows } = createPane({
+        "step:event:0": -20,
+        "step:live": 40,
+      });
+      const anchor: OutputScrollTarget = {
+        kind: "row",
+        rowKey: "step:live",
+        viewportOffsetPx: 40,
+      };
+      const { rerender, autoscrollEnabledRef, scrollTargetRef } =
+        renderStreamingHook(
+          scrollElement,
+          [row("step:event:0"), row("step:live"), row("later")],
+          anchor
+        );
+      expect(getScrollTop()).toBe(400);
+
+      mountRows({ "step:event:0": -20, "step:settled": 40 });
+      rerender({
+        rows: [row("step:event:0"), row("step:settled"), row("later")],
+        saved: anchor,
+      });
+
+      expect(scrollTargetRef.current).toEqual({
+        kind: "row",
+        rowKey: "step:event:0",
+        viewportOffsetPx: -20,
+      });
+      expect(autoscrollEnabledRef.current).toBe(false);
+      expect(getScrollTop()).toBe(400);
+    });
+
+    // The restore effect re-runs on every rows change. The live target runs
+    // ahead of the stored one (a scroll before its debounced commit, a toggle
+    // pin), so adopting the stored one there jumped the pane back to wherever
+    // the user had last stopped.
+    it("keeps the live target when rows change and the stored one has not", () => {
+      vi.useFakeTimers();
+      const { scrollElement, getScrollTop } = createPane({
+        "row-a": 0,
+        "row-b": 50,
+      });
+      const stored: OutputScrollTarget = {
+        kind: "row",
+        rowKey: "row-a",
+        viewportOffsetPx: 0,
+      };
+      const { rerender, scrollTargetRef } = renderStreamingHook(
+        scrollElement,
+        [row("row-a"), row("row-b")],
+        stored
+      );
+      act(() => {
+        vi.runAllTimers();
+      });
+      const live: OutputScrollTarget = {
+        kind: "row",
+        rowKey: "row-b",
+        viewportOffsetPx: 50,
+      };
+      scrollTargetRef.current = live;
+
+      rerender({
+        rows: [row("row-a"), row("row-b"), row("streamed")],
+        saved: stored,
+      });
+      act(() => {
+        vi.runAllTimers();
+      });
+
+      expect(scrollTargetRef.current).toEqual(live);
+      expect(getScrollTop()).toBe(400);
+    });
+
+    it("still adopts a stored target that changed", () => {
+      const { scrollElement } = createPane({ "row-a": 0, "row-b": 50 });
+      const rows = [row("row-a"), row("row-b")];
+      const { rerender, scrollTargetRef } = renderStreamingHook(
+        scrollElement,
+        rows,
+        { kind: "row", rowKey: "row-a", viewportOffsetPx: 0 }
+      );
+      const next: OutputScrollTarget = {
+        kind: "row",
+        rowKey: "row-b",
+        viewportOffsetPx: 10,
+      };
+
+      rerender({ rows, saved: next });
+
+      expect(scrollTargetRef.current).toEqual(next);
     });
   });
 
