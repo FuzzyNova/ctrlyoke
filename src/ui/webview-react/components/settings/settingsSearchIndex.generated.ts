@@ -138,7 +138,8 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
   {
     "id": "section:general.accessibility",
     "tab": "general",
-    "label": "Accessibility"
+    "label": "Accessibility",
+    "text": "Alt+L reads the last response. Alt+Shift+L picks a step to read. View keyboard shortcuts ( Alt+Q ) Option+L Option+Shift+L Option+Q"
   },
   {
     "id": "ui.accessibility.outputAnnouncements",
