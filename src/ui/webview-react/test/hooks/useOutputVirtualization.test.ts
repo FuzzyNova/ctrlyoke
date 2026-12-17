@@ -608,6 +608,14 @@ describe("useOutputVirtualization measurement convergence", () => {
     const rows = makeRows(10);
     const { result, rerender, unmount, scrollElement } =
       renderConvergence(rows);
+    // Mounting schedules the post-load remeasure passes (a frame, then an 80ms
+    // settle pass), and each one deliberately resets every settled estimate.
+    // Let them finish first: one landing between the measurements below and
+    // the rerender would re-estimate row 9 at the learned scale and fail this
+    // for a reason that is not the behavior under test.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
     const estimateBefore = result.current.getEstimatedRowHeight(rows[9]);
     const startBefore = rowStart(result, "row-9") ?? Number.NaN;
     const sizesBefore = [0, 1].map((index) =>
