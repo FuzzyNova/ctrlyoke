@@ -10,6 +10,7 @@ import {
   useAppPanelShortcuts,
   usePanelShortcuts,
 } from "@hooks/usePanelShortcuts";
+import { SHOW_KEYBOARD_SHORTCUTS_SHORTCUT } from "@hooks/useKeyboardShortcutsKeyHandler";
 import {
   READ_LAST_RESPONSE_SHORTCUT,
   READ_STEP_RESPONSE_SHORTCUT,
@@ -69,6 +70,7 @@ describe("Alt shortcut bindings", () => {
       ...Object.values(PICKER_SHORTCUT_BINDINGS),
       READ_LAST_RESPONSE_SHORTCUT,
       READ_STEP_RESPONSE_SHORTCUT,
+      SHOW_KEYBOARD_SHORTCUTS_SHORTCUT,
     ].map(({ code, shift }) => `${shift ? "Shift+" : ""}${code}`);
     expect(new Set(all).size).toBe(all.length);
   });

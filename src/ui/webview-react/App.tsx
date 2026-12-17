@@ -12,6 +12,7 @@ import { useNewWorkflowKeyHandler } from "@hooks/useNewWorkflowKeyHandler";
 import { useAppPanelShortcuts } from "@hooks/usePanelShortcuts";
 import { useScopedSelectAll } from "@hooks/useScopedSelectAll";
 import { usePickerShortcutKeyHandler } from "@hooks/usePickerShortcutKeyHandler";
+import { useKeyboardShortcutsKeyHandler } from "@hooks/useKeyboardShortcutsKeyHandler";
 import { useReadLastResponseKeyHandler } from "@hooks/useReadLastResponseKeyHandler";
 import { useTerminalScreenReaderModeSync } from "@hooks/useTerminalScreenReaderModeSync";
 import { useRunViewLoadWatchdog } from "@hooks/useRunViewLoadWatchdog";
@@ -89,6 +90,7 @@ import { useNavigationSync } from "./navigation/useNavigationSync";
 import { getReadyPreferredViewAddress } from "./navigation/readyRoute";
 import { HistorySearchDrawer } from "@components/search";
 import { ToastViewport } from "@components/shared/ToastViewport";
+import { KeyboardShortcutsModal } from "@components/shared/KeyboardShortcutsModal";
 import { ReadStepResponseModal } from "@components/shared/ReadStepResponseModal";
 import { ScreenReaderAnnouncer } from "@components/shared/ScreenReaderAnnouncer";
 import { BatchApprovalModal } from "@components/shared/BatchApprovalModal";
@@ -454,6 +456,7 @@ function App() {
   useScopedSelectAll();
   usePickerShortcutKeyHandler();
   useReadLastResponseKeyHandler();
+  useKeyboardShortcutsKeyHandler();
   useTerminalScreenReaderModeSync();
   // Bounds how long a run-view request may stay outstanding — a lost one
   // suppresses every server-initiated view update until it is retired.
@@ -901,6 +904,7 @@ function App() {
         <BatchApprovalModal />
         <ChoiceModal />
         <ReadStepResponseModal />
+        <KeyboardShortcutsModal />
         <SaveStepPresetModal />
 
         {/* iOS safe area spacer — lifts all content above the home indicator.
@@ -1184,6 +1188,7 @@ function App() {
       <BatchApprovalModal />
       <ChoiceModal />
       <ReadStepResponseModal />
+      <KeyboardShortcutsModal />
       <SaveStepPresetModal />
 
       {/* iOS safe area spacer — see mobile layout comment above */}

@@ -890,7 +890,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   step did and the AI's last message. **Settings → General → Accessibility**
   can also read responses as they stream, or turn announcements off.
   `Alt+L` reads the last response again, and `Alt+Shift+L` picks any step to
-  have its response read. In the output pane every step header is a heading
+  have its response read. `Alt+Q` opens a list of every dashboard keyboard
+  shortcut. In the output pane every step header is a heading
   with a hidden **Read response** button, and every AI message an article, so heading and article
   navigation jump between steps and messages. **Terminal screen reader mode**
   makes the Terminal tab readable. See

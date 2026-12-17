@@ -23,7 +23,11 @@ import {
   type ContextMenuEntry,
 } from "../../shared/ContextMenu";
 import { FocusModeButton } from "./FocusModeButton";
-import { READ_LAST_RESPONSE_SHORTCUT } from "@hooks/useReadLastResponseKeyHandler";
+import {
+  READ_LAST_RESPONSE_SHORTCUT,
+  READ_STEP_RESPONSE_SHORTCUT,
+  openReadStepResponsePicker,
+} from "@hooks/useReadLastResponseKeyHandler";
 import { useTouchTap } from "@hooks/useTouchTap";
 
 export interface OutputSectionHeaderProps {
@@ -382,6 +386,16 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
             >
               <Icon name="unmute" className="codicon-lg" />
               <span className="sr-only">Read last response</span>
+            </button>
+            <button
+              type="button"
+              className="icon-btn cy-section-header-btn sr-only focus:not-sr-only"
+              title={`Read step response (${READ_STEP_RESPONSE_SHORTCUT.label})`}
+              aria-keyshortcuts={READ_STEP_RESPONSE_SHORTCUT.label}
+              onClick={openReadStepResponsePicker}
+            >
+              <Icon name="list-ordered" className="codicon-lg" />
+              <span className="sr-only">Read step response</span>
             </button>
             {hasOutput && !isHeaderMinimal && (
               <ExpandCollapseAllDiffsButton

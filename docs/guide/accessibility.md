@@ -51,6 +51,14 @@ step header also has a **Read response** button, hidden until it gets keyboard
 focus, which you can reach with your screen reader's button navigation. Both
 work in every announcement mode, including **None**.
 
+### Find the shortcuts {#shortcuts}
+
+Screen readers don't announce shortcuts on their own. Press `Alt+Q`
+(`Option+Q` on macOS) for a list of every dashboard shortcut, with one table
+per group, or choose **View keyboard shortcuts** in **Settings → General →
+Accessibility**. The output toolbar's hidden **Read last response** and **Read
+step response** buttons also name their shortcuts when they get focus.
+
 ## Moving through the output {#navigating-output}
 
 The output pane is a region named "Workflow output". Inside it:

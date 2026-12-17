@@ -21,6 +21,14 @@ import {
   toSelectOptions,
 } from "@root/types/SchemaUiMetadata";
 import { STEP_COLOR_MODES } from "@root/types/DashboardConstants";
+import { Button } from "../shared/Button";
+import { SHOW_KEYBOARD_SHORTCUTS_SHORTCUT } from "@hooks/useKeyboardShortcutsKeyHandler";
+import {
+  READ_LAST_RESPONSE_SHORTCUT,
+  READ_STEP_RESPONSE_SHORTCUT,
+} from "@hooks/useReadLastResponseKeyHandler";
+import { useKeyboardShortcutsStore } from "@store/keyboardShortcutsStore";
+import { formatAltShortcut } from "@utils/platform";
 import { FontSizeStepper } from "./FontSizeStepper";
 import { EditorFontSizeSetting } from "./EditorFontSizeSetting";
 import { SpellingSection } from "./SpellingSection";
@@ -354,6 +362,22 @@ export function GeneralSection({
           }
           {...rowProps}
         />
+        <p className="mt-3 text-xs text-description-fg">
+          {formatAltShortcut(READ_LAST_RESPONSE_SHORTCUT)} reads the last
+          response. {formatAltShortcut(READ_STEP_RESPONSE_SHORTCUT)} picks a
+          step to read.
+        </p>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="mt-2"
+          aria-keyshortcuts={SHOW_KEYBOARD_SHORTCUTS_SHORTCUT.label}
+          onClick={() => useKeyboardShortcutsStore.getState().open()}
+        >
+          View keyboard shortcuts (
+          {formatAltShortcut(SHOW_KEYBOARD_SHORTCUTS_SHORTCUT)})
+        </Button>
       </div>
     </div>
   );

@@ -546,7 +546,7 @@ call `ctrlyoke run <workflow-file>`.
 
 ## Keyboard shortcuts {#keyboard-shortcuts}
 
-These work while the dashboard has focus. On macOS, use `Cmd` for `Ctrl` and
+These work while the dashboard has focus. Press `Alt+Q` to see them in the dashboard, or use **View keyboard shortcuts** in **Settings → General → Accessibility**. On macOS, use `Cmd` for `Ctrl` and
 `Option` for `Alt`, except Run and Queue, which use `Ctrl` on every platform.
 
 | Shortcut           | Action                                                                                 |
@@ -571,6 +571,7 @@ These work while the dashboard has focus. On macOS, use `Cmd` for `Ctrl` and
 | `Alt+Shift+R`      | Pick the resume session setting for the step you're editing                            |
 | `Alt+L`            | [Read the last response](/guide/accessibility#read-last-response) with a screen reader |
 | `Alt+Shift+L`      | [Pick a step](/guide/accessibility#read-step-response) and read its response           |
+| `Alt+Q`            | Show this list of shortcuts in the dashboard                                           |
 
 A new workflow takes no mouse at all: press `Ctrl+N`, type its name, press
 `Tab` (or `Enter`) to move to the prompt editor, type the prompt and press
