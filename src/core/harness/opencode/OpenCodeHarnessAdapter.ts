@@ -224,7 +224,7 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
     npmPackage: "opencode-ai",
     versionPolicy: {
       minimum: "1.3.16",
-      testedWith: "2.5.1",
+      testedWith: "2.6.3",
       updateCommand: "opencode upgrade",
     },
     shouldStreamHeadlessOutput: true,

@@ -123,7 +123,7 @@ sooner when a CLI release breaks something older versions can't work around.
 |  | Copilot | Claude Code | Codex | OpenCode | Qwen Code | Antigravity |
 | --- | --- | --- | --- | --- | --- | --- |
 | Minimum | 1.0.19 | 2.1.94 | 0.129.0 | 1.3.16 | 0.15.5 | 1.4.10 |
-| Tested with | 1.0.125 | 2.1.346 | 0.177.3 | 2.5.1 | 0.29.9 | 1.5.30 |
+| Tested with | 1.0.128 | 2.1.352 | 0.178.0 | 2.6.3 | 0.30.6 | 1.6.0 |
 | Update | `copilot update` | `claude update` | `codex update` | `opencode upgrade` | `npm install -g @qwen-code/qwen-code@latest` | `agy update` |
 
 ## Verified versions
