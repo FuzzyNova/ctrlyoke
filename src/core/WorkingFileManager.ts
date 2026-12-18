@@ -132,6 +132,7 @@ import {
 } from "./orchestration/RunContinuationService";
 import { TimelineRecorder } from "./orchestration/TimelineRecorder";
 import { ChildDefinitionTransaction } from "./orchestration/ChildDefinitionTransaction";
+import { lockedStartedChildRootKeys } from "./RootDefinitionAdoption";
 import {
   childRunStateOf,
   joinedChildStatePath,
@@ -1006,6 +1007,12 @@ export interface IWorkingFileQueueAccess {
    */
   setTimelineRevision?(revision: number | undefined): void;
 
+  /**
+   * The root keys a disk merge may not adopt: a joined child's locked set
+   * whenever its join is read, `undefined` (a top-level run's) otherwise.
+   */
+  setLockedRootKeys?(keys: ReadonlySet<string> | undefined): void;
+
   /** Current workflow name */
   getWorkflowName(): string | undefined;
 
@@ -1183,6 +1190,7 @@ export class WorkingFileManager {
     }
     if (!address?.child) {
       this.queueAccess.setTimelineRevision?.(undefined);
+      this.queueAccess.setLockedRootKeys?.(undefined);
       return undefined;
     }
     const joined = await ChildRunStore.readJoined(stateRoot, address);
@@ -1194,6 +1202,12 @@ export class WorkingFileManager {
     }
     this.trustedDefinitionPath = workingFilePath;
     this.queueAccess.setTimelineRevision?.(joined.timelineRevision);
+    this.queueAccess.setLockedRootKeys?.(
+      lockedStartedChildRootKeys(
+        joined.launch?.definitionInputs?.source ??
+          SUB_WORKFLOW_SOURCE_KINDS.INLINE
+      )
+    );
     // A run file never holds `name` (the lineage owns it, and a child's is its
     // manifest's), so neither does the copy the engine's next write derives.
     return withoutChildRunName(joined.workingFile);
@@ -2743,13 +2757,25 @@ export class WorkingFileManager {
       },
       { lineageRepository, allowDuringPendingRewind: true }
     ).then(
-      ({ workingFile, definitionRevision, descriptorRevision, result }) => ({
+      async ({
         workingFile,
         definitionRevision,
         descriptorRevision,
-        appliedKeys: result.appliedKeys,
-        stepsChanged: result.stepsChanged,
-      })
+        result,
+      }) => {
+        if (result.appliedKeys.length > 0)
+          await notifyRootSettingsCommit(workspaceFolderPath, {
+            workflowKey,
+            runRef,
+          });
+        return {
+          workingFile,
+          definitionRevision,
+          descriptorRevision,
+          appliedKeys: result.appliedKeys,
+          stepsChanged: result.stepsChanged,
+        };
+      }
     );
   }
 
@@ -4356,6 +4382,7 @@ export class WorkingFileManager {
           )
         : undefined;
     let result: WorkingFilePropertiesResult | null = null;
+    let committedRoot = false;
 
     const operation = this.operationQueue.then(async () => {
       if (stateRoot && address?.child) {
@@ -4487,6 +4514,7 @@ export class WorkingFileManager {
         if (stepsChanged) this.resyncQueueFromWorkingFile(workingFile);
 
         result = { workingFile, appliedKeys, stepsChanged };
+        if (modified) committedRoot = true;
       });
     });
     this.operationQueue = operation.then(
@@ -4494,6 +4522,18 @@ export class WorkingFileManager {
       () => undefined
     );
     await operation;
+    // A root settings commit reaches the running children below it (their
+    // definition resolves from this file). Outside the operation queue: a
+    // nudged instance may read through this queue.
+    const rootAddress = committedRoot
+      ? WorkflowPaths.parseWorkingFileAddressFromPath(workingFilePath)
+      : undefined;
+    if (stateRoot && rootAddress?.runRef) {
+      await notifyRootSettingsCommit(stateRoot, {
+        workflowKey: rootAddress.workflowKey,
+        runRef: rootAddress.runRef,
+      });
+    }
     return result;
   }
 
@@ -4539,4 +4579,20 @@ export class WorkingFileManager {
     );
     return operation;
   }
+}
+
+/**
+ * Tell this process's live instances that a root run's settings were
+ * committed, so the root and every running child below it adopt them (a
+ * child's definition resolves from the root run file).
+ */
+async function notifyRootSettingsCommit(
+  stateRoot: string,
+  root: RunAddress
+): Promise<void> {
+  await ChildDefinitionTransaction.notifyCommit({
+    stateRoot,
+    address: root,
+    root,
+  });
 }
