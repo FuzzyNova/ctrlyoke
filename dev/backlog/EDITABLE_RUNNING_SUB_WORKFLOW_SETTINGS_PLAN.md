@@ -1,0 +1,431 @@
+# Editable Settings for Running Sub-Workflows Plan
+
+**Status:** Ready to implement (2026-12-18). Design decided with Nathan; code audit done (§3).
+
+Last reviewed against code: 2026-12-18.
+
+**Goal:** a started sub-workflow's settings (harness, model, tools, MCP servers, vars, conditions…)
+can be edited while it runs, exactly like a top-level run's. A step that has not executed yet picks
+up the change when it executes. The same holds for a change to any ancestor's settings: it reaches
+the pending steps of every sub-workflow below it that inherits the key. Inline and file
+sub-workflows behave the same.
+
+Motivating case: in a long workflow the user sees that later steps need Playwright, enables it on
+the workflow, and every step that has not run yet gets it. That works for a top-level run today,
+but not inside a started sub-workflow (locked), and not across one (the child never sees the
+parent's change).
+
+Related: `dev/backlog/QUICK_PICKER_IMPROVEMENTS_PLAN.md` ("Sub-workflows") disables the quick
+pickers' `Workflow` target in a started sub-workflow only as a stopgap until this plan lands.
+
+## 1. Decisions
+
+1. **The root run file is the single source of truth** for every definition in the run tree. A
+   started child's effective definition is a pure function of the root run file, resolved when it
+   is read and when each step dispatches. Nothing in a child manifest feeds it.
+2. **One settings snapshot per run tree, on the root run.** The global settings the defaults are
+   computed from are captured once, when the root run's working file is created, and stored in the
+   root run file. There is no per-sub-workflow copy: each level's defaults are _computed_ from the
+   snapshot against that level's current authored values, every time the definition is resolved.
+   - Global settings changed after the run started are not picked up, matching top-level runs
+     today.
+   - A sub-workflow launched later in the run uses the run's snapshot, not the settings at its own
+     launch (a behavior change, see §7).
+3. **Dependent defaults are recomputed for every level that inherits a changed key.** This falls
+   out of decision 2 for free: an ancestor switching harness changes every inheriting child's
+   defaulted model on the next resolve. No bookkeeping is needed.
+4. **An explicit value always wins over a default**, at every level, because defaults are computed
+   against the current explicit values and only fill what nothing sets. The overwrite bug (§2.3)
+   cannot occur.
+5. **Keys locked once used**, the same rules as a running top-level run: `worktree` once the child
+   has started (its checkout exists), everything `assertEditableDuringExecution` already locks, a
+   file child's `trustedExternalRoots` (phase 5 §5: trust approvals are keyed by the file's
+   identity), and the child's display name (it is attempt identity, substituted at dispatch).
+6. **Runs started by v0.13.0 are migrated, not carved out.** A run tree without a settings
+   snapshot gets one built from what its launch records and root already hold, with the current
+   global settings filling only the values nothing recorded (§6.1). After that it behaves exactly
+   like a new run, and the frozen-record resolution is deleted.
+7. **Every preview path uses the same resolver** as execution, so the properties panel, Dry Run,
+   Test run and Extract show what the step will actually run with (fixes the divergences in §3.3).
+
+## 2. Background: why it is locked today
+
+### 2.1 The decision being reversed
+
+`dev/implemented/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md` Q3: "a started child's root settings
+(model, harness, vars, conditions). Accepted: refused in phase 4. Only steps and the final step
+change." It was a scope cut for the phase that made started children editable, not a technical
+requirement. Phase 5 kept it for file children.
+
+File sub-workflows are not special. Since phase 5 a file child is joined like an inline one: its
+snapshot lives in the wrapper step's body in the root run file and its steps edit through
+`ChildDefinitionTransaction`. Only legacy pre-phase-5 self-contained children are display-only.
+
+### 2.2 How a started child's definition is built today
+
+`rebuildChildChain` (`src/core/orchestration/ChildRunStore.ts:308`) calls `buildChildDefinition`
+(`src/core/ChildDefinitionBuilder.ts`) once per level, each from:
+
+1. **The wrapper's body in the root run file** (`wrapperBodyOf`): steps and the child's own
+   authored settings. Step edits already rewrite it through `ChildDefinitionTransaction`.
+2. **That level's launch record**, `launchContext.definitionInputs` in its manifest
+   (`ChildDefinitionInputs`, `src/types/SubWorkflowTypes.ts`), immutable, covered by the anchor's
+   `launchContextHash` (sha256 of the whole `launchContext`, `RunDefinitionAnchor.ts:279`):
+   - `inherited`: a **frozen** copy of the parent's authored root at launch (inline only). The
+     level above's built definition is used only to find the next wrapper, never for settings.
+   - `hostVars`: the CLI's `--var` overrides.
+   - `settingsDefaults`: `PromptFileLoader.settingsDefaultsFor` at launch, **`Object.assign`ed last,
+     overwriting** (`ChildDefinitionBuilder.ts:101`).
+   - `displayName`, `wrapperBodyHash`, `builtDefinitionHash`, `builderVersion`: identity and a
+     drift warning.
+
+### 2.3 What blocks editing
+
+- **Overwrite.** An edit to a key filled from settings at launch would be written to the body and
+  replaced by the recorded default on every rebuild. Phase 4 §4.1 step 6 relies on Q3 for this.
+- **Frozen `inherited`.** An ancestor's edit never reaches the rebuilt child.
+- **Four independent refusals and gaps** (audit §5): the transaction refuses changes to a child's
+  root keys (`changedRootKeys`, `ChildDefinitionTransaction.ts:633`); a root properties edit
+  (`updateWorkingFileProperties`) never calls `notifyCommit`; `adoptChildDefinitionCommit`
+  (`WorkflowInstanceRegistry.ts:280`) only nudges the root or the addressed child, never other
+  descendants; and a running queue's merge adopts steps, groups and `finalStep` only, never root
+  keys (`PromptQueue.mergeDiskDefinition`; `adoptDiskDefinition` at `PromptQueue.ts:276` is a no-op
+  without `adoptRootOnConflict`).
+- Plus the gates: `isInlineRunViewAllowedRequest` (`src/types/DashboardConstants.ts`) admits no
+  settings types for `joinedChild`; properties undo is refused in a run-mode frame;
+  `WorkflowPropertiesPanel` disables itself when `useIsViewingRunModeFrame()`.
+
+### 2.4 How a top-level run does it (the target behavior)
+
+- Settings defaults are written into the root at creation and tracked in
+  `_runtime.settingsDefaultedKeys`; an explicit write unmarks the key.
+- A property edit reaches `PromptQueue.updateWorkflowProperty` (`:1531`), which mutates the live
+  in-memory root.
+- Each step resolves its effective properties at dispatch:
+  `WorkflowExecutor.resolveDispatchProperties` (`:3179`) →
+  `SettingsPropertyResolver.resolve(prompt, getRunStartWorkflow(context))`, which reads the live
+  root through `RunStartView.applyToWorkflow` (memoized by authored value, so an edited field
+  re-resolves). Nothing is captured earlier.
+
+So a child gets top-level behavior once its queue's root is the resolved definition and is
+re-adopted whenever the resolution changes. The executor needs no change.
+
+## 3. Code audit (2026-12-18)
+
+### 3.1 Readers of `definitionInputs`
+
+Only `buildChildDefinition` and `buildChildLaunch` (`ChildRunStore.ts:229`) read the fields. Every
+other consumer goes through `rebuildChildChain` → `readChain` (`:664`, cache key includes each
+level's `builtDefinitionHash`) → `readJoined` (`:695`). Those consumers are:
+
+- **Execution:** `WorkingFileManager.readJoinedChild` (`:1129`) and `readVerifiedWorkingFile`
+  (`:1076`); `RunContinuationService.readJoinedForClaim` (`:2307`, writes back through
+  `writeJoinedChildState`); `WorkflowInstance.loadJoinedChildLaunch` (`:2632`, the in-memory root a
+  launched child executes with); `cli.ts:2569` (usage-guard override from the joined file).
+- **Mutation:** `ChildDefinitionTransaction.mutate` (`:596`, `:762`: old and new rebuilds,
+  `changedRootKeys` guard); `reconcileLaggingChild` (`:872`); `WorkingFileManager.publishChildRun`
+  (`:1687`, `:1739–1792`).
+- **Display:** run view, output history, status, history inspection, MCP reads and child rows
+  (`RunViewPublisher.ts:535`, `:1216`; `OutputHistoryManager.ts:1480`, `:1942`;
+  `RunStateWatcher.ts:472`; `RunProgressRollup.ts:281`; `GlobalWorkflowStatusService.ts:474`;
+  `WorkflowLineageRepository.ts:1263`; `PromptEditorSupportService.ts:292`;
+  `HistoryInspectionCommands.ts:3014`; `StepCommands.ts:94`; `CliSubWorkflowLevels.ts:40`;
+  `ChildRunRowReader.ts:379`; `mcp-server.ts:1208`, `:1248`, `:1710`, `:3564`).
+- **Save copy / Extract of a run-mode frame:** `WorkflowOrchestrator.ts:5473` →
+  `InlineSaveCopy.ts:105`, `:168`, which strips defaults by `_runtime.settingsDefaultedKeys`.
+- **Trust or presence only** (unaffected): `assertDirectlyContinuable`,
+  `executeContinuationAtAddress` (`:3705`), `SubWorkflowLauncher.startChild` (`:264`),
+  `SubWorkflowStepRunner` (`:1371`, `:693`), `ContinueDryRunCommand.ts:94`, `mcp-server.ts:3350`,
+  `ChildSnapshotRecorder.parentWrapperPath`, `AddressedPriorContextResolver.ts:237`.
+- **Export/import:** `RunBundleExporter.ts:781` path/secret-transforms the manifests (including
+  `inherited`); `RunBundleChildImporter.ts:87` re-anchors `launchContext` verbatim.
+
+Since all of them go through `rebuildChildChain`, swapping its resolution swaps it for all of them.
+`definitionInputs` is never sent to the webview.
+
+### 3.2 Writers
+
+- `inherited`: `SubWorkflowStepRunner.prepareInlineLaunch` (`:860`) →
+  `inheritedParentRootOf(parent queue root)` (`InlineSubWorkflowMaterializer.ts:271`, through
+  `authoredWorkingRoot`, which strips the parent's settings-defaulted keys).
+- `settingsDefaults`: `WorkflowInstance.loadJoinedChildLaunch` (`:2642`) →
+  `PromptFileLoader.settingsDefaultsFor(definition, seedConditions = source === FILE)`
+  (`PromptFileLoader.ts:257`) → `populateSettingsDefaults` (`:767`). An inline child does not seed
+  the conditions, worktree-preset and step-preset catalogs; a file child does.
+- Hashes finalized in `publishChildRun` (`:1781`); manifest written at `:1809`; anchor at `:1927`.
+
+### 3.3 Existing divergences (fixed by decision 7)
+
+| Path                                                                                     | Divergence from a real launch                                                                                                                                                                                |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Inherited-values panel (`InlineInheritedLayer.ts:44` via `InlineProjectionService:2126`) | For a run-mode frame it layers the **live** parent root, while execution uses the frozen `inherited`: the panel can show inherited values the child does not run with. No worktree resolution, no host vars. |
+| Projection preview (`materializedPreviewDefinition`, `InlineProjectionService:2187`)     | Same live-root issue; no worktree resolution or host vars.                                                                                                                                                   |
+| Test run (`InlineTestRunLauncher.ts:291`, `:488`)                                        | Loads through `loadParsedPromptFile` with `seedConditions = true`, seeding catalogs into an inline child that a real launch does not.                                                                        |
+| Dry Run (`ExecutionPreviewService.ts:1188`, `withInlineChildSettingsDefaults`)           | A **different** defaults function: `toolPermissions` computed from `{}` instead of the child's explicit values; conditions from `getDefaultEndCondition()` instead of `seedDefaultCondition`.                |
+| `materializeInlineChain` (`InlineChainMaterializer.ts:72`)                               | No host vars; a file level gets no seeded `worktreePresets`, so a grandchild's `worktree: { use }` can resolve differently.                                                                                  |
+
+Other findings to fix on the way:
+
+- `rebuildChildChain` does not catch a throw from `buildChildDefinition` (a missing `inherited`, an
+  unresolvable worktree preset), so one bad level throws for the whole chain instead of reporting
+  the child as orphaned.
+- Bundle import restores native paths only for top-level `LAUNCH_CONTEXT_PATH_FIELDS`, not inside
+  `inherited`/`settingsDefaults`, so an imported `inherited` can hold tokenized values. With the
+  new design nothing builds from `inherited`; the migration (§6.1) reads recorded
+  `settingsDefaults` values, so it must restore native paths in them first.
+
+## 4. Design
+
+### 4.1 The settings snapshot
+
+- `populateSettingsDefaults(explicit, source, seedConditions)` takes a `SettingsDefaultsSource`
+  interface instead of calling `ConfigurationUtils` directly. Two implementations: a live one
+  (today's reads, used for drafts and top-level loading) and `SnapshotSettingsSource` (reads a
+  stored snapshot). The function stays pure.
+- The snapshot (`RunSettingsSnapshot`, a `const`-keyed type in `src/types/`) holds exactly what
+  `populateSettingsDefaults` reads: the default harness; the model and additional args **for every
+  harness in `HARNESS_IDS`** (a child can switch harness); execution mode; default agent and
+  skills; resume session; MCP servers; hooks; the condition-preset library plus default
+  end/pre-condition settings and default condition presets; worktree presets and their defaults;
+  step presets and their defaults; prior context; error behavior; usage guard; tool-permission
+  mode, allowed and denied tools. Build it from the same reads in one function, so adding a setting
+  to `populateSettingsDefaults` without adding it to the snapshot fails the type check.
+- Stored at `_runtime.settingsSnapshot` in the root run file. It is written when the root working
+  file is created, from the same settings read that fills the root's defaults (the
+  `settingsDefaultedKeys` sites, `WorkflowInstance.ts:5173`, `:8680`), so the root's backfill and
+  its children's defaults always agree. A continue keeps it; a Re-run or new run captures a new one.
+- It is covered by the root run file's existing anchor, so the settings-sourced security values
+  (`toolPermissions`, `trustedExternalRoots`, hooks, MCP servers) stay tamper-evident.
+- The root itself keeps today's backfill. Only children read the snapshot.
+
+### 4.2 The resolver
+
+`resolveChildChain(rootRunFile, address)` replaces the per-level frozen inputs inside
+`rebuildChildChain` (an unmigrated tree is migrated first, §6.1):
+
+1. Start from `authoredWorkingRoot(root)` (as the launch does today).
+2. For each level on the address: take the wrapper's **current** body; inline levels layer it over
+   the level above's resolved authored root (`layerInlineRoot`, `resolveInlineChildWorktree`); file
+   levels start from the snapshot body (`buildChildDefinition`'s file arm). Apply host vars.
+3. Apply `populateSettingsDefaults(level, SnapshotSettingsSource, seedConditions = source === FILE)`:
+   the launch's rule, now applied everywhere. Set `_runtime.settingsDefaultedKeys` from the result
+   (Extract and Save copy rely on it).
+4. Carry the level's authored (pre-defaults) root down as the next level's parent, matching Q11
+   (children inherit authored values, not backfilled ones).
+
+Details:
+
+- **Host vars** come from the root: the names in the root's `_runtime.cliVarNames` and their values
+  in the root's `vars`. They are no longer read from each record.
+- **Display name** stays from the launch record: it is attempt identity.
+- **A level that fails to resolve** makes that child orphaned (`undefined`), not a thrown chain.
+- **One function for every preview.** The inherited-values panel, projection preview, Test run,
+  Dry Run and `materializeInlineChain` call the same layering and defaults code (with the live
+  settings source for not-yet-started trees and drafts, and the snapshot for started trees).
+  Delete `withInlineChildSettingsDefaults` and Test run's own catalog seeding for inline levels.
+
+### 4.3 Launch
+
+`loadJoinedChildLaunch` builds the child from the resolver. The launch record keeps its current
+shape: `inherited` and `settingsDefaults` are still written, now as a record of what the resolver
+produced at launch, so `history show --child`, bundles and anchors keep working. Nothing builds
+from them; only the migration (§6.1) reads `settingsDefaults`. `builtDefinitionHash`,
+`wrapperBodyHash` and `builderVersion` stay as launch facts; drop the rebuild drift warning, since
+the definition is now expected to change.
+
+### 4.4 Editing a started child's settings
+
+- `updateWorkingFileProperties` with a child address routes to a `ChildDefinitionTransaction`
+  that rewrites the wrapper body's root keys (inline: the `workflow` body; file: the snapshot body,
+  through `withWrapperBody`), instead of throwing. Same revision precondition, anchored write,
+  snapshot and undo as step edits.
+- `changedRootKeys` stops refusing root keys, except the locked keys of decision 5, which it
+  refuses with a message naming the key.
+- `isInlineRunViewAllowedRequest` admits `UPDATE_WORKFLOW_PROPERTY` and its sibling settings
+  types, plus properties undo, for `joinedChild`.
+- CLI and MCP: the descendant-addressed settings write (`RunContinuationService`, MCP descendant
+  arguments) is admitted under the same rules. This is additive.
+- Recomputing harness-dependent values on an explicit harness change keeps using the existing
+  cascade (`buildHarnessChangeCascade` in the webview); inherited changes need nothing (decision 3).
+
+### 4.5 Live adoption
+
+- **Notify on every settings commit.** A root, ancestor or child settings commit calls
+  `notifyCommit` with the changed address. `adoptChildDefinitionCommit` nudges every active
+  instance whose address is that address **or below it**, not only the root and the addressed
+  child. Step commits keep today's targeting.
+- **Merge adopts root keys.** When a running queue adopts a disk definition (MERGE mode,
+  `mergeStepsFromDisk`), it also takes the root's settings keys from the resolved definition,
+  except the locked keys. For a joined child that resolved definition is the resolver's output, so
+  an ancestor's edit becomes the child's in-memory root, and the next step resolves with it through
+  the unchanged executor path (§2.4).
+- **The same merge fixes the top-level cross-process gap** (audit §4 caveat): today a running
+  top-level queue does not adopt a root properties edit written by another process (a CLI edit of
+  a VS Code-run workflow, or an MCP write). After this it does. Keep `adoptRootOnConflict`'s
+  existing meaning for conflicts.
+- The queue's root, the `readJoined` view and `run.json`'s `definitionHash` all come from one
+  resolution, so they cannot disagree. A settings change moves `definitionHash` and bumps the
+  child's `timelineRevision` once, like a step edit.
+
+### 4.6 Dashboard
+
+- `WorkflowPropertiesPanel` stops disabling for an editable run-mode frame
+  (`useIsEditableRunModeFrame`). Locked keys show as read-only with a reason.
+- The inherited-values panel for a run-mode frame shows the resolver's layers, which are now what
+  the child runs with.
+- The quick picker plan's stopgap (a disabled `Workflow` target in a run-mode frame) is removed.
+
+### 4.7 `finalStep` and parallel members
+
+- Every pass of a `finalStep` child shares one wrapper body, so a settings edit through pass N
+  applies to later passes, like a step edit. All passes resolve against the same snapshot.
+- Parallel members launch from the definition prepared at group preflight. A started member edits
+  under the same rules; a member that has not started resolves when it launches.
+
+## 5. Run bundles and imports
+
+- "Imported tree" means a run brought in from another machine with **Import Run…** /
+  `ctrlyoke import` (`docs/guide/export-import.md`). It is view-only only when it cannot continue
+  (a history-only bundle, a missing base commit, or a patch that does not apply). A continuable
+  import works normally; only steps that ran before the import are read-only, including undo.
+  Settings editing follows the same rules: allowed in a continuable import, refused in a view-only
+  one.
+- The snapshot travels in the root run file, which the bundle already exports. Run it through the
+  same path and secret transform as the root's backfilled settings (MCP server commands, hook
+  paths), on export and import. An imported run therefore continues with the source machine's
+  settings, as its root's backfilled values already do today.
+
+## 6. Compatibility
+
+Sub-workflows shipped in v0.13.0 (timeline schema 3, run file schema 4).
+
+- **Run file schema 4 → 5** (`CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUN_FILE]`, a migration
+  entry in `src/utils/FormatMigrations.ts`, which only stamps the version). An older ctrlyoke opens
+  a v5 run read-only (`PersistedSchemaGuard`). This is required: an older version would rebuild
+  children from the frozen records and silently drop edited settings, including `toolPermissions`.
+- Add `_runtime.settingsSnapshot` to the schema with a description, then run
+  `npm run schema:update` (it regenerates `docs/reference/run-files.md`).
+- `launchContext` keeps its shape; existing anchors still verify byte-for-byte. Migration never
+  rewrites a manifest.
+- CLI JSON, MCP tools and messages change additively.
+
+### 6.1 Migrating a v0.13.0 run tree
+
+A tree whose root has no `_runtime.settingsSnapshot` already records almost every value the
+snapshot needs: the root's settings-defaulted keys (`_runtime.settingsDefaultedKeys` and their
+values) were filled from the same settings, and each started child's
+`definitionInputs.settingsDefaults` holds the defaults it actually ran with, including the
+per-harness model and arguments of every harness a child used.
+
+**Building the snapshot**, for each snapshot field in this order:
+
+1. The root's backfilled value, when the root's key is settings-defaulted. This is the setting as
+   it was when the run started, the same rule new runs follow.
+2. Otherwise the value a started child recorded for it. A per-harness field (model, additional
+   args) is taken from a child whose recorded effective harness is that harness. When two
+   children recorded different values (settings changed between their launches), take the
+   earliest launch's, again matching "the settings the run started with".
+3. Otherwise the current global settings. These are only values no level of the run has used
+   yet, which a sub-workflow launched today would also read from current settings, so nothing
+   that already ran changes.
+
+Recorded values that came through a bundle import are path-restored first (§3.3).
+
+**What changes for a migrated run.** Executed steps are untouched. Pending steps resolve through
+the live chain, so they pick up ancestor edits made after their sub-workflow launched (the intended
+new behavior), and a child launched after a global settings change moves to the run-start value
+in the one field where its record disagrees with an earlier one. Both are covered by the
+**Changed** entry in §7.
+
+**When it runs.** On the first load of the tree by an instance that may write it (opening the run
+in the dashboard, continue, any definition or settings mutation), under the root run file's lock,
+as a single anchored write of the root that adds the snapshot and stamps schema 5. The first
+resolution of each child then moves its `run.json` `definitionHash` once, and
+`reconcileLaggingChild` commits one definition snapshot per child to its timeline. That is the same
+work a step edit causes, harmless but expected. Read-only consumers (CLI `history show`, MCP reads,
+status) that meet an unmigrated tree build the snapshot in memory with the same function and do
+not write.
+
+**Why not in `FormatMigrations.ts`?** Its migrations transform one document. This one also reads
+the child manifests and the current settings, so it lives beside the resolver
+(`migrateRunSettingsSnapshot`) and `FormatMigrations` only stamps the version.
+
+## 7. User-visible changes
+
+`CHANGELOG.md`, under **Changed** (sub-workflows are released):
+
+- A running sub-workflow's settings can be edited from Workflow Properties, the CLI and MCP; steps
+  that have not run yet use the new values. Its worktree, and a file sub-workflow's trusted
+  external roots, can't change once it has started.
+- Changing a workflow's settings while it runs reaches the pending steps of its running
+  sub-workflows that inherit the setting.
+- A sub-workflow uses the global settings the run started with, even when it starts later in the
+  run. A run started by an earlier version is converted the first time it is opened; its pending
+  sub-workflow steps then follow these rules too.
+- Under **Fixed**: the inherited values shown for a running sub-workflow are the ones it runs
+  with; Dry Run and Test run preview a sub-workflow with the same defaults it runs with; an edit to
+  a running workflow's settings from the CLI or MCP reaches the running dashboard.
+
+Docs: `docs/workflows/sub-workflow-steps.md` (editing a running sub-workflow, what inherits, the
+snapshot rule), and the Workflow Properties section of `docs/guide/dashboard.md`.
+
+## 8. Implementation steps
+
+Each step keeps `npm test` green.
+
+1. **Settings source and snapshot, no behavior change.** `SettingsDefaultsSource`,
+   `RunSettingsSnapshot`, and `populateSettingsDefaults` over the source. Capture and store the
+   snapshot at root creation. Schema field, run-file bump and migration stamp, `schema:update`.
+   Unit tests: the snapshot source and the live source give identical defaults for the same
+   settings; the snapshot type covers every read.
+2. **Resolver and migration.** `resolveChildChain` replaces the frozen-record path in
+   `rebuildChildChain`; per-level failure → orphan; host vars from the root.
+   `migrateRunSettingsSnapshot` (§6.1) and its call on first writable load.
+   `loadJoinedChildLaunch` builds from the resolver and records the result. Tests: for an unedited
+   new tree, and for a migrated v0.13.0 fixture whose settings never changed, the resolver's output
+   equals what the frozen path built (the equivalence the phase 4 spike proved, §4.4 there).
+3. **One preview path.** Move the panel, projection preview, Test run, Dry Run and
+   `materializeInlineChain` to the shared layering and defaults; delete
+   `withInlineChildSettingsDefaults`. Tests for each divergence in §3.3.
+4. **Editing.** The child arm of `updateWorkingFileProperties`, the `changedRootKeys` relaxation
+   with locked keys, the router gate, properties undo, CLI and MCP.
+5. **Live adoption.** Descendant notification, root-key merge (top level and joined child).
+6. **Dashboard.** Panel enablement; drop the quick picker stopgap.
+7. **Bundles, docs, changelog.**
+
+## 9. Tests
+
+- Edit a started inline child's and a started file child's harness, model, tools and MCP servers:
+  the next pending step runs with them; executed steps are unchanged; `worktree`, the name and a
+  file child's `trustedExternalRoots` are refused with the key named.
+- A key that was defaulted from settings, then edited explicitly, keeps the edit across rebuild,
+  continue and process restart (the overwrite regression).
+- `toolPermissions`: an explicit partial object keeps the settings-sourced sub-fields.
+- Ancestor change: enable an MCP server (Playwright) on the parent while a child runs; a pending
+  child step that inherits it gets it; a child that sets its own does not. Same two levels down.
+- Ancestor harness change: an inheriting child's defaulted model and additional args follow the
+  new harness; a child with an explicit model keeps it.
+- Snapshot: global settings changed mid-run do not affect a child launched afterwards; a Re-run
+  takes the new settings.
+- Live adoption reaches a child running in this process and, through the watcher, one running in
+  another process.
+- Top-level: a properties edit written by another process reaches the running queue.
+- Undo and redo of a child settings edit; a write against an older revision is refused and
+  resynced.
+- Migration (v0.13.0 fixture trees):
+  - settings unchanged since launch: every child resolves to exactly what it launched with, and
+    child settings edits then work;
+  - settings changed since launch: values a child recorded win over current settings; a harness no
+    level used takes current settings; two children with conflicting records resolve to the
+    earliest launch's value;
+  - an imported tree's recorded values are path-restored before use;
+  - the migration writes only the root (manifests and anchors untouched and still verifying), runs
+    once, and a read-only consumer builds the snapshot in memory without writing;
+  - a v5 file is read-only for a v4 reader (`PersistedSchemaGuard` test).
+- Gate: `isInlineRunViewAllowedRequest` admits the settings types for `joinedChild` only.
+- Bundles: the snapshot's paths round-trip through export and import; a continuable import allows
+  child settings edits, a view-only one refuses them.
+- Previews: panel, Dry Run, Test run and the executed child agree on inherited and defaulted values
+  for an inline and a file child.
+- Dashboard: `WorkflowPropertiesPanel` is editable in an editable run-mode frame and read-only in a
+  read-only one.

@@ -16,6 +16,13 @@
 > plan was written; they are out of v1 scope per Non-Goals.
 >
 > Last reviewed against code: 2026-10-26 (still accurate; no target-scope work has landed).
+>
+> **2026-12-18:** Default-target rule decided (see "Default target"). The original "Prompt by
+> default" choice is replaced by remembered per-picker targets, which also brings Resume
+> Session and Permissions into scope as fixed `Prompt` labels. The narrow layout drove this
+> decision: there, both property panels are hidden by default, so the footer pickers are the
+> only harness control a new user sees, and a step-only harness change snaps back after the
+> first send.
 
 ## Goal
 
@@ -50,11 +57,50 @@ Use a two-option segmented control in the popup title area:
 
 Do not use a checkbox or toggle switch. A binary switch would be physically compact, but it makes the meaning less scannable and increases the chance that users edit the wrong scope.
 
-### Default target
+### Default target (decided 2026-12-18)
 
-Open each picker in `Prompt` mode by default for v1.
+**Each picker remembers its own target, and the editor mode never changes it.** A picker opens
+on the target it was last set to, whether the editor is composing a new prompt or editing a
+queued step. Nothing switches the target except the user flipping the segmented control.
 
-Rationale: the quick pickers currently only edit prompt overrides, so this preserves muscle memory. A later enhancement can remember the last target per picker in `uiStore` if workflow editing becomes the dominant path.
+Starting targets, before the user has flipped anything:
+
+| Picker            | Starting target | Why                                                                                                                                                         |
+| ----------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Harness and Model | `Workflow`      | A harness change usually holds for several prompts in a row. As a step-only change it is lost after one send, and the picker snaps back to the old harness. |
+| Agent and Skills  | `Workflow`      | They draw their options from the harness and usually change along with it.                                                                                  |
+| Resume Session    | `Prompt`        | "Start a fresh conversation for this one prompt" is the common use; the workflow's auto-resume should take over again afterwards.                           |
+| Permissions       | `Prompt`        | Loosening permissions for the whole workflow from a footer control is the riskiest broad edit; it must be a deliberate flip.                                |
+
+Rules:
+
+- **Harness and Model share one target.** A harness change cascades to the model, and a step
+  model picked against the workflow harness, or the reverse, would be confusing. One stored key
+  covers both; flipping either flips both. Agent and Skills keep their own targets.
+- **Persist the targets in `uiStore` (`quickPickerTargets`, keyed by a `FOOTER_PICKERS`-style
+  const).** Add the key to the `persistedFields` list, alongside `hiddenDropdownOptions`, so the
+  choice survives reloads. It is a UI preference, not a setting, so it does not go in
+  `settings.json`.
+- **Bulk edit is always `Prompt`.** Show the target as a fixed scope label instead of the
+  segmented control.
+- **The scope is visible in every popup.** Every picker's title bar names its scope. Pickers
+  that support both targets show the segmented control; the rest show a fixed `Prompt` label.
+  Since no change can be made without opening the popup, the scope is in view at the moment of
+  every edit. That is the protection against an unintended broad edit, not the default.
+- **The Harness popup shows a one-time hint** the first time it opens on the `Workflow` target:
+  "Changes the harness for this workflow. Choose Prompt to change only the next step." It is
+  dismissed for good the first time it is closed (persisted the same way). This covers users who
+  have only ever used the picker on queued steps.
+
+Rejected: **choosing the target from the editor mode** (`Workflow` while composing a new prompt,
+`Prompt` while editing a queued step). The target would change under the user. Someone who has
+only used the picker to edit queued steps would change a workflow default the first time they
+use it on a new prompt, without having touched the control. It also cannot express a per-picker
+habit, such as Resume Session always for one step and Harness always for the workflow.
+
+Rejected: **resetting to the starting target after every send.** A user who flips Harness to
+`Prompt` once and then sends several prompts would get `Workflow` again on the next prompt.
+That is the same snap-back this plan exists to remove.
 
 ### Inherit behavior
 
@@ -72,6 +118,25 @@ Workflow target:
   - Agent: `None`
   - Skills: `None`
 - Clearing a workflow override back to global settings should be a separate affordance, not another `Inherit` row. Use a small title-bar action such as `Use Global` or a reset icon with a tooltip.
+
+### Sub-workflows
+
+Drilled into a sub-workflow, the pickers behave as they do at the top level: `Workflow` edits
+the sub-workflow and `Prompt` edits a step inside it. The remembered target is the same one
+everywhere; a sub-workflow does not keep a target of its own. Two things differ:
+
+- **What a cleared value falls back to.** An inline workflow's values layer under its parent's
+  (`settingsStore.inheritedWorkflowProperties`), so on the `Workflow` target the reset action
+  reads `Use parent's` instead of `Use Global`, and the `Prompt` target's `Inherit (...)` row
+  resolves step → sub-workflow → parent chain → global settings. Take the baseline from the
+  same inherited layer `WorkflowPropertiesPanel` uses, not a second resolver.
+- **A started sub-workflow.** Opening a sub-workflow step that has already started shows its run
+  (an `INLINE_FRAME_MODES.RUN` frame). Today its settings are locked (phase 4 Q3), while its
+  pending steps can still be edited. `dev/backlog/EDITABLE_RUNNING_SUB_WORKFLOW_SETTINGS_PLAN.md`
+  removes that lock; once it lands, the `Workflow` target works there like anywhere else. If
+  this plan ships first, disable the `Workflow` side of the segmented control in a run-mode frame
+  as a stopgap (tooltip: the running sub-workflow's settings can't change yet), without
+  overwriting the remembered target, and drop that rule when the other plan lands.
 
 ### Title bar
 
@@ -98,16 +163,18 @@ If a future dropdown opens downward, the placement should still remain at the bo
 
 ## Affected Components
 
-| Component                     | Planned role                                                                                  |
-| ----------------------------- | --------------------------------------------------------------------------------------------- |
-| `FooterQuickPicker.tsx`       | Own popup title bar, target segmented control, and optional title actions.                    |
-| `HarnessQuickPicker.tsx`      | Support prompt/workflow targets and remove `Inherit` in workflow mode.                        |
-| `ModelQuickPicker.tsx`        | Same target behavior; model list depends on the effective harness for that target.            |
-| `AgentQuickPicker.tsx`        | Same target behavior; keep explicit `None`.                                                   |
-| `SkillsQuickPicker.tsx`       | Same target behavior; keep explicit `None`/empty selection semantics.                         |
-| `CustomSelect.tsx`            | Done — inline `Show hidden` bar already renders at the bottom.                                |
-| `SkillsSelect.tsx`            | Done — inline hidden toggle already renders at the bottom.                                    |
-| `WorkflowPropertiesPanel.tsx` | Extract reusable workflow-property update helper so quick pickers can preserve undo behavior. |
+| Component                                              | Planned role                                                                                         |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `FooterQuickPicker.tsx`                                | Own popup title bar, target segmented control, and optional title actions.                           |
+| `HarnessQuickPicker.tsx`                               | Support prompt/workflow targets and remove `Inherit` in workflow mode.                               |
+| `ModelQuickPicker.tsx`                                 | Same target behavior; model list depends on the effective harness for that target.                   |
+| `AgentQuickPicker.tsx`                                 | Same target behavior; keep explicit `None`.                                                          |
+| `SkillsQuickPicker.tsx`                                | Same target behavior; keep explicit `None`/empty selection semantics.                                |
+| `CustomSelect.tsx`                                     | Done — inline `Show hidden` bar already renders at the bottom.                                       |
+| `SkillsSelect.tsx`                                     | Done — inline hidden toggle already renders at the bottom.                                           |
+| `WorkflowPropertiesPanel.tsx`                          | Extract reusable workflow-property update helper so quick pickers can preserve undo behavior.        |
+| `uiStore.ts`                                           | Persisted `quickPickerTargets` (Harness and Model share one key) and the one-time Harness hint flag. |
+| `ContextQuickPicker.tsx`, `PermissionsQuickPicker.tsx` | Show a fixed `Prompt` scope label in the title bar (no toggle in v1).                                |
 
 ## Data and Undo Requirements
 
@@ -174,16 +241,30 @@ This avoids making inherited workflow configuration look like an accidental prom
    - `FooterQuickPicker` renders the target selector (heading and bottom `Show hidden` are already covered).
    - Each quick picker writes to prompt properties in prompt mode.
    - Each quick picker writes to workflow properties and syncs undo state in workflow mode.
+   - Each picker opens on its starting target; a flipped target survives a send, a switch between new-prompt and edit mode, and a reload; flipping Harness also flips Model; bulk edit always uses `Prompt`.
 
 ## Non-Goals
 
 - Editing global settings from quick pickers.
 - Adding target controls to every footer picker immediately if a picker has complex behavior not covered here.
 - Replacing the full workflow and prompt property drawers. Quick pickers remain fast-access controls, not complete configuration panels.
-- Remembering the last target per picker in v1.
+- A `Workflow` target for Resume Session and Permissions in v1. Both start on `Prompt` and show it as a fixed scope label; add the toggle later if users ask for it.
+- Changing the shared settings icon of the Prompt Properties button and the Workflow Properties pull tab. They open the same tab set at two scopes, the open panels' headers name the scope, and a badge on a 16px pull tab would be noise. The popup's scope label and the post-send toast do the teaching.
+
+## Related: post-send toast for a step-only harness
+
+Independent of the target control, and worth shipping first. After a send, if the step's
+harness or model override differs from the workflow's effective value, show a toast: "Sent to
+**Codex** for this step only. New prompts still use **Claude**, the workflow default." Its action
+is "Use Codex for this workflow", which goes through `useWorkflowPropertyUpdater` (step 1). Until
+that hook exists, the action opens Workflow Properties: the pull-tab drawer in the narrow layout,
+the panel otherwise. Use a `dedupeKey`, stop after a few appearances or offer "Don't show
+again", and fire only for harness and model, so users who set step overrides on purpose are not
+nagged.
 
 ## Open Questions
 
 - Should workflow target be disabled when no workflow file is loaded, or should it still update the in-memory workflow defaults for a new unsaved workflow?
-- Should the quick picker target default to `Workflow` when the selected prompt has no prompt override but the workflow already has an override?
+- ~~Should the quick picker target default to `Workflow` when the selected prompt has no prompt override but the workflow already has an override?~~ Settled: each picker remembers its own target and never switches on its own. See "Default target".
+- On the `Workflow` target while editing a queued step that has its own harness override, the trigger shows the step's value but the popup edits the workflow's. Should the popup point out that "this step overrides it", with a one-click clear?
 - Is a `W` badge enough for workflow-level active styling, or should the trigger title include `Workflow Harness: ...` for better accessibility?
