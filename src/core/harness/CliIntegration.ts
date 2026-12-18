@@ -1407,7 +1407,8 @@ export class CliIntegration extends HarnessIntegration {
             return this.executionRunner.executeHeadless(
               session,
               executionPlan.cliArgs,
-              executionPlan.resolvedCommand
+              executionPlan.resolvedCommand,
+              executionPlan.reasoningEffort?.application.turnParams
             );
           })();
     } finally {

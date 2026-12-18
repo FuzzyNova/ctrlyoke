@@ -51,7 +51,11 @@ import {
   type ExecutionMode,
   type HookEvent,
 } from "../../types/DashboardConstants";
-import { getClaudeConfigDir, getCopilotHomeDir } from "../../utils/HarnessHome";
+import {
+  getClaudeConfigDir,
+  getCodexHomeDir,
+  getCopilotHomeDir,
+} from "../../utils/HarnessHome";
 import { MODEL_NONE } from "../../utils/ModelConstants";
 import { removeTempDir } from "../helpers/tempWorkspace";
 import {
@@ -157,8 +161,7 @@ const CASE_CLAIMS: Record<CaseId, readonly CapabilityPath[]> = {
   unknownModel: [hookPath(HOOK_EVENT_NAMES.ERROR)],
   codexReadOnlySandbox: [],
   codexUntrustedApproval: [],
-  // Claude, Copilot and Antigravity are proven below; the other harnesses'
-  // adapters don't pass the effort yet (`UNPROVEN_CLAIMS`), so the case skips for them.
+  // Every harness is proven below.
   reasoningEffort: ["reasoning.effort"],
 };
 
@@ -225,12 +228,39 @@ const REASONING_EFFORT_PROOFS: Partial<
     },
     recordsEffort: (level) => new RegExp(`"reasoningEffort":"${level}"`),
   },
+  // The rollout's `configuration_update` and `turn_context` records carry
+  // `"effort":"<level>"`; gpt-6-luna's default is medium, so `low` shows it was sent.
+  "codex-cli": {
+    sessionLog: (sessionId) => findRolloutFile(getCodexHomeDir(), sessionId),
+    recordsEffort: (level) => new RegExp(`"effort":\\s*"${level}"`),
+  },
   // agy records no effort in its logs. The workflow's model carries a different
   // effort suffix (`gemini-4-hydrogen-medium`), which agy refuses beside
   // `--effort low` (`conflicts with --effort`), so the step finishing proves
   // ctrlyoke launched with the base ID and the flag.
   "antigravity-cli": {},
 };
+
+/** The Codex rollout `rollout-<time>-<sessionId>.jsonl` under `<home>/sessions`. */
+function findRolloutFile(
+  codexHome: string,
+  sessionId: string
+): string | undefined {
+  const walk = (dir: string): string | undefined => {
+    if (!fs.existsSync(dir)) return undefined;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        const found = walk(full);
+        if (found) return found;
+      } else if (entry.name.endsWith(`-${sessionId}.jsonl`)) {
+        return full;
+      }
+    }
+    return undefined;
+  };
+  return walk(path.join(codexHome, "sessions"));
+}
 
 /** The file named `name` one folder below `root`, if any. */
 function findFile(root: string, name: string): string | undefined {

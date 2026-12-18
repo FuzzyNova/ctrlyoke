@@ -27,6 +27,7 @@ import {
   CodexToolPermissionMapper,
 } from "./CodexToolPermissionMapper";
 import { CodexSandboxMapper, codexSandboxFlag } from "./CodexSandboxMapper";
+import { CodexReasoningEffortMapper } from "./CodexReasoningEffortMapper";
 import { gitWritableAdminDirs } from "../../../utils/GitUtils";
 import { CODEX_SANDBOX_MODES } from "../../../types/DashboardConstants";
 import { foldMcpToolDenialsIntoServers } from "../../../utils/ToolPermissionUtils";
@@ -346,6 +347,7 @@ export class CodexHarnessAdapter implements IHarnessAdapter {
   readonly toolPermissionMapper: IToolPermissionMapper =
     new CodexToolPermissionMapper();
   readonly sandboxMapper = new CodexSandboxMapper();
+  readonly reasoningEffortMapper = new CodexReasoningEffortMapper();
   get capabilities(): HarnessCapabilityFacts {
     return {
       permissions: this.toolPermissionMapper.capabilities,
@@ -671,6 +673,7 @@ export class CodexHarnessAdapter implements IHarnessAdapter {
       ),
       isRecoverableSessionError: (message) =>
         this.isRecoverableSessionError(message),
+      turnParams: options.context?.turnParams,
     });
   }
 

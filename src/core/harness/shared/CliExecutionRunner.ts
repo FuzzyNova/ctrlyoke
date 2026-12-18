@@ -49,7 +49,10 @@ import type {
   HeadlessControlTargetContext,
   StandaloneInteractiveProcess,
 } from "./CliTransportCoordinator";
-import type { HeadlessApprovalExecutionContext } from "./IHeadlessControlChannel";
+import type {
+  HeadlessApprovalExecutionContext,
+  HeadlessControlChannelContext,
+} from "./IHeadlessControlChannel";
 import type { InteractiveExitResult } from "../../../utils/CliProcessManager";
 import type { CliResolvedCommand } from "./CliLauncherResolver";
 import { AsyncMutex } from "./AsyncMutex";
@@ -481,7 +484,8 @@ export class CliExecutionRunner {
   async executeHeadless(
     session: CliExecutionSession,
     baseArgs: string[],
-    resolvedCommand?: CliResolvedCommand
+    resolvedCommand?: CliResolvedCommand,
+    turnParams?: HeadlessControlChannelContext["turnParams"]
   ): Promise<boolean> {
     const source = await this.createHeadlessStreamingSource(session);
     const responseCallback = this.buildHeadlessResponseCallback(
@@ -599,6 +603,7 @@ export class CliExecutionRunner {
               : undefined,
             imageFilePaths: session.imageFileRefs,
             workspaceRoot: this.deps.runtimeState.getWorkspaceRoot(),
+            turnParams,
           }
         );
       } catch (error) {
@@ -669,6 +674,7 @@ export class CliExecutionRunner {
             approvalContext,
             {
               imageFilePaths: session.imageFileRefs,
+              turnParams: retryPlan.reasoningEffort?.application.turnParams,
             }
           );
         }

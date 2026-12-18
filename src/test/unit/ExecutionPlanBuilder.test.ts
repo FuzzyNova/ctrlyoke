@@ -929,4 +929,46 @@ suite("ExecutionPlanBuilder", () => {
       );
     });
   });
+  suite("reasoning effort on Codex", () => {
+    const props = (extra: Partial<ResolvedProperties>): ResolvedProperties => ({
+      ...resolvedProperties,
+      harness: HARNESS_IDS.CODEX_CLI,
+      ...extra,
+    });
+    const overrides = (args: readonly string[]) =>
+      args.filter((arg) => arg.startsWith("model_reasoning_effort="));
+
+    test("interactive sends one -c override and no turn params", async () => {
+      const plan = await createBuilder(new CodexHarnessAdapter()).plan(
+        createSession("interactive", props({ reasoningEffort: "low" }))
+      );
+      assert.deepStrictEqual(overrides(plan.cliArgs), [
+        'model_reasoning_effort="low"',
+      ]);
+      assert.strictEqual(
+        plan.reasoningEffort?.application.turnParams,
+        undefined
+      );
+    });
+
+    test("headless carries the level as turn params and adds no argument", async () => {
+      const plan = await createBuilder(new CodexHarnessAdapter()).plan(
+        createSession("headless", props({ reasoningEffort: "high" }))
+      );
+      assert.deepStrictEqual(overrides(plan.cliArgs), []);
+      assert.deepStrictEqual(plan.reasoningEffort?.application.turnParams, {
+        effort: "high",
+      });
+    });
+
+    for (const mode of ["interactive", "headless"] as const) {
+      test(`${mode}: None sends nothing`, async () => {
+        const plan = await createBuilder(new CodexHarnessAdapter()).plan(
+          createSession(mode, props({ reasoningEffort: null }))
+        );
+        assert.deepStrictEqual(overrides(plan.cliArgs), []);
+        assert.strictEqual(plan.reasoningEffort, undefined);
+      });
+    }
+  });
 });

@@ -179,3 +179,10 @@ export const CODEX_HOOK_EVENTS = {
 export const CODEX_HOOK_HANDLER_TYPES = {
   COMMAND: "command",
 } as const;
+
+/**
+ * Codex config key for the reasoning effort. It is on Codex's frozen legacy `-c`
+ * list, so the interactive TUI (which has no turn API) may still send it; the
+ * app-server takes `effort` on `turn/start` instead.
+ */
+export const CODEX_REASONING_EFFORT_CONFIG_KEY = "model_reasoning_effort";

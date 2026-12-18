@@ -35,6 +35,8 @@ export interface CodexAppServerHeadlessControlChannelOptions {
   context?: HeadlessControlChannelContext;
   additionalWritableRoots?: readonly string[];
   isRecoverableSessionError?: (message: string) => boolean;
+  /** Added to every `turn/start` (`effort`); absent when ctrlyoke sends none. */
+  turnParams?: { readonly effort: string };
 }
 
 function rpcIdKey(id: unknown): string | undefined {
@@ -157,6 +159,9 @@ export class CodexAppServerHeadlessControlChannel implements IHeadlessControlCha
       this.turnCompleted = false;
       const result = await this.request(CODEX_APP_SERVER_METHODS.TURN_START, {
         threadId: this.threadId,
+        ...(this.options.turnParams
+          ? { effort: this.options.turnParams.effort }
+          : {}),
         input: [
           { type: "text", text, textElements: [] },
           ...(this.options.context?.imageFilePaths ?? []).map((path) => ({

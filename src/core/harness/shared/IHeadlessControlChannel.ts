@@ -54,6 +54,11 @@ export interface HeadlessControlChannelContext {
   sessionId?: string;
   imageFilePaths?: readonly string[];
   launchArgs?: readonly string[];
+  /**
+   * Params a channel adds to every turn it starts (Codex `effort`), from
+   * `ExecutionPlan.reasoningEffort.application.turnParams`. Absent for None.
+   */
+  turnParams?: { readonly effort: string };
   workspaceRoot?: string;
   onSessionId?: (sessionId: string) => void;
 }

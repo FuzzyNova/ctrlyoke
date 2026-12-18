@@ -57,6 +57,7 @@ const REASONING_EFFORT_DECLARATIONS: Record<
     verifiedVersions: [">=0.178.0"],
     caveatCode: REASONING_CAVEAT_CODE.UNKNOWN_LEVEL_USES_DEFAULT,
     fidelity: CAPABILITY_FIDELITIES.EXACT,
+    provenByHarnessSuite: true,
   },
   // `--reasoning-effort`; levels depend on the model.
   [HARNESS_IDS.COPILOT_CLI]: {

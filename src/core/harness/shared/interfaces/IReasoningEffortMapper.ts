@@ -27,13 +27,12 @@ export interface ReasoningEffortApplication {
   modelOverride?: string;
   /**
    * Qwen: keys for the per-launch system settings file.
-   * TODO(Qwen step): `QwenSystemSettings` reads it from `ExecutionPlan.reasoningEffort`.
    */
   systemSettings?: Record<string, unknown>;
   /**
-   * Codex app-server: params for every `turn/start`.
-   * TODO(Codex step): the headless control channel reads it from
-   * `ExecutionPlan.reasoningEffort`.
+   * Codex app-server: params for every `turn/start`. `CliExecutionRunner`
+   * hands it to the headless control channel through
+   * `HeadlessControlChannelContext.turnParams`.
    */
   turnParams?: { effort: string };
   diagnostics: CompatibilityDiagnostic[];
