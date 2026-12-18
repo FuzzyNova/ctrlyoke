@@ -148,7 +148,11 @@ import {
   PARENT_OUTPUT_UNAVAILABLE_MESSAGE,
   RUN_CONTINUATION_ACTIONS,
 } from "../../types/DashboardConstants";
-import { WorkflowInstanceRegistry } from "../../core/orchestration/WorkflowInstanceRegistry";
+import {
+  adoptsCommittedDefinition,
+  WorkflowInstanceRegistry,
+} from "../../core/orchestration/WorkflowInstanceRegistry";
+import { writeRunFileAtomic } from "../../core/orchestration/RunFileWriter";
 import { TestWorkflowInstanceRegistryHost } from "../helpers/workflowInstanceRegistryHost";
 import { CtrlYokeMCPServer } from "../../mcp-server";
 import {
@@ -4593,15 +4597,13 @@ suite("Sub-workflow host end to end", () => {
   function nudgeOnCommit(instances: readonly WorkflowInstance[]): {
     dispose(): void;
   } {
-    return ChildDefinitionTransaction.onDidCommit(({ address, root }) =>
+    return ChildDefinitionTransaction.onDidCommit((committed) =>
       Promise.all(
         instances
           .filter((instance) => {
             const own = instance.getRunAddress();
             return (
-              own !== undefined &&
-              (WorkflowPaths.isSameRunAddress(own, root) ||
-                WorkflowPaths.isSameRunAddress(own, address))
+              own !== undefined && adoptsCommittedDefinition(own, committed)
             );
           })
           .map((instance) => instance.adoptDiskDefinition())
@@ -6663,6 +6665,282 @@ suite("Sub-workflow host end to end", () => {
       }
     });
   }
+
+  // ── Live adoption of settings edits (editable sub-workflow settings §4.5) ──
+
+  /** A level holding at `sentinel` with one more step pending after it. */
+  function heldLevel(own: Record<string, unknown> = {}) {
+    return {
+      ...own,
+      steps: [
+        { type: "script", script: startFinishScript("sentinel") },
+        { type: "script", script: NOOP_SCRIPT },
+      ],
+    };
+  }
+
+  /** `heldLevel` at `depth` (1 = child, 2 = grandchild) under the root's step 0. */
+  function heldTree(
+    depth: 1 | 2,
+    leafOwn: Record<string, unknown> = {},
+    root: Record<string, unknown> = {}
+  ): Record<string, unknown> {
+    const leaf = heldLevel(leafOwn);
+    const body =
+      depth === 1 ? leaf : { steps: [{ type: "workflow", workflow: leaf }] };
+    return { ...root, steps: [{ type: "workflow", workflow: body }] };
+  }
+
+  /** The live instance whose run is `depth` levels below the root. */
+  function liveAtDepth(
+    instances: readonly WorkflowInstance[],
+    depth: number
+  ): WorkflowInstance {
+    const found = instances.find(
+      (instance) => (instance.getRunAddress()?.child?.length ?? 0) === depth
+    );
+    assert.ok(found, `no live run at depth ${depth}`);
+    return found;
+  }
+
+  /** What the instance's next pending prompt step would dispatch with. */
+  function pendingDispatch(instance: WorkflowInstance) {
+    return SettingsPropertyResolver.resolve(
+      { prompt: "next" },
+      instance.promptQueue.getWorkflowFile()
+    );
+  }
+
+  async function releaseAndFinish(
+    workspace: string,
+    parent: WorkflowInstance,
+    execution: Promise<void>
+  ): Promise<void> {
+    await fs.writeFile(path.join(workspace, "sentinel"), "go");
+    await execution;
+    assert.strictEqual(
+      parent.promptQueue.getState().status,
+      EXECUTION_STATES.COMPLETED,
+      JSON.stringify(parent.promptQueue.getState().results)
+    );
+  }
+
+  for (const depth of [1, 2] as const) {
+    for (const own of [false, true]) {
+      const level = depth === 1 ? "child" : "grandchild";
+      test(`enabling an MCP server on a running root reaches its ${level}'s pending step${own ? " unless it sets its own" : ""}`, async () => {
+        const workspace = makeTempDir("ctrlyoke-live-root-settings-");
+        const { createInstance, instances } = makeInstanceFactory(workspace);
+        const nudges = nudgeOnCommit(instances);
+        try {
+          const { parent, execution } = await startHeldInlineChild(
+            workspace,
+            createInstance,
+            instances,
+            heldTree(depth, own ? { mcpServers: ["own-server"] } : {})
+          );
+          const target = liveAtDepth(instances, depth);
+          const adopted: string[][] = [];
+          target.promptQueue.onDidMergeDiskRootProperties((keys) =>
+            adopted.push([...keys])
+          );
+
+          const edit = await parent.updateWorkingFileProperties({
+            mcpServers: ["playwright"],
+          });
+          assert.deepStrictEqual(edit?.appliedKeys, ["mcpServers"]);
+
+          const expected = own ? ["own-server"] : ["playwright"];
+          assert.deepStrictEqual(
+            target.promptQueue.getWorkflowFile().mcpServers,
+            expected
+          );
+          assert.deepStrictEqual(pendingDispatch(target).mcpServers, expected);
+          const address = target.getRunAddress() as ChildRunAddress;
+          assert.deepStrictEqual(
+            (await ChildRunStore.readJoined(workspace, address)).workingFile
+              .mcpServers,
+            expected,
+            "the queue holds what the resolver builds"
+          );
+          assert.deepStrictEqual(
+            adopted,
+            own ? [] : [["mcpServers"]],
+            "one adopted edit, announced once"
+          );
+          await releaseAndFinish(workspace, parent, execution);
+        } finally {
+          nudges.dispose();
+          await fs
+            .writeFile(path.join(workspace, "sentinel"), "go")
+            .catch(() => {});
+          await disposeAll(instances, workspace);
+        }
+      });
+    }
+  }
+
+  test("an ancestor's harness switch moves an inheriting child's defaulted model, and an explicit child model is kept", async () => {
+    for (const explicit of [false, true]) {
+      const workspace = makeTempDir("ctrlyoke-live-root-harness-");
+      const { createInstance, instances } = makeInstanceFactory(workspace);
+      const nudges = nudgeOnCommit(instances);
+      try {
+        const { parent, execution } = await startHeldInlineChild(
+          workspace,
+          createInstance,
+          instances,
+          heldTree(2, explicit ? { model: "explicit-model" } : {}, {
+            harness: HARNESS_IDS.CLAUDE_CLI,
+          })
+        );
+        const grandchild = liveAtDepth(instances, 2);
+        assert.strictEqual(
+          grandchild.promptQueue.getWorkflowFile().harness,
+          HARNESS_IDS.CLAUDE_CLI
+        );
+
+        await parent.updateWorkingFileProperties({
+          harness: HARNESS_IDS.CODEX_CLI,
+        });
+
+        const live = grandchild.promptQueue.getWorkflowFile();
+        assert.strictEqual(live.harness, HARNESS_IDS.CODEX_CLI);
+        assert.strictEqual(
+          liveAtDepth(instances, 1).promptQueue.getWorkflowFile().harness,
+          HARNESS_IDS.CODEX_CLI
+        );
+        const expectedModel = explicit
+          ? "explicit-model"
+          : ConfigurationUtils.getModelForHarness(HARNESS_IDS.CODEX_CLI);
+        assert.strictEqual(live.model, expectedModel);
+        assert.strictEqual(pendingDispatch(grandchild).model, expectedModel);
+        assert.strictEqual(
+          pendingDispatch(grandchild).harness,
+          HARNESS_IDS.CODEX_CLI
+        );
+        await releaseAndFinish(workspace, parent, execution);
+      } finally {
+        nudges.dispose();
+        await fs
+          .writeFile(path.join(workspace, "sentinel"), "go")
+          .catch(() => {});
+        await disposeAll(instances, workspace);
+      }
+    }
+  });
+
+  test("a running child's own settings edit notifies, reaches its live queue and its running grandchild", async () => {
+    const workspace = makeTempDir("ctrlyoke-live-child-settings-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const nudges = nudgeOnCommit(instances);
+    const committed: RunAddress[] = [];
+    const listener = ChildDefinitionTransaction.onDidCommit(({ address }) => {
+      committed.push(address);
+    });
+    try {
+      const { parent, execution } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        heldTree(2)
+      );
+      const child = liveAtDepth(instances, 1);
+      const grandchild = liveAtDepth(instances, 2);
+      const childAddress = child.getRunAddress()!;
+
+      await child.updateWorkingFileProperties({ mcpServers: ["edited"] });
+
+      assert.strictEqual(committed.length, 1);
+      assert.ok(WorkflowPaths.isSameRunAddress(committed[0], childAddress));
+      assert.deepStrictEqual(child.promptQueue.getWorkflowFile().mcpServers, [
+        "edited",
+      ]);
+      assert.deepStrictEqual(pendingDispatch(grandchild).mcpServers, [
+        "edited",
+      ]);
+      assert.notDeepStrictEqual(
+        parent.promptQueue.getWorkflowFile().mcpServers,
+        ["edited"],
+        "the root's own settings are untouched"
+      );
+      await releaseAndFinish(workspace, parent, execution);
+    } finally {
+      listener.dispose();
+      nudges.dispose();
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a root settings edit written by another process reaches the running root and child through their watchers, once", async () => {
+    const workspace = makeTempDir("ctrlyoke-live-external-settings-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { parent, execution, address } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        heldTree(1)
+      );
+      const child = liveAtDepth(instances, 1);
+      const adopted = new Map<WorkflowInstance, number>([
+        [parent, 0],
+        [child, 0],
+      ]);
+      for (const instance of adopted.keys())
+        instance.promptQueue.onDidMergeDiskRootProperties(() =>
+          adopted.set(instance, adopted.get(instance)! + 1)
+        );
+
+      // Another process's anchored write of the root run file.
+      const rootPath = WorkflowPaths.runStatePath(workspace, rootOf(address));
+      const rootFile = await readRunFileAt(workspace, rootOf(address));
+      // An explicit write unmarks the key's settings default, as every
+      // ctrlyoke property writer does, or children would not inherit it.
+      await writeRunFileAtomic(rootPath, {
+        ...rootFile,
+        mcpServers: ["external"],
+        definitionRevision: (rootFile.definitionRevision ?? 1) + 1,
+        _runtime: {
+          ...rootFile._runtime!,
+          settingsDefaultedKeys: (
+            rootFile._runtime?.settingsDefaultedKeys ?? []
+          ).filter((key) => key !== "mcpServers"),
+        },
+      });
+      // The watcher path (the root's own file, the child's companion).
+      for (let round = 0; round < 2; round++) {
+        await parent.adoptDiskDefinition();
+        await child.adoptDiskDefinition();
+      }
+
+      for (const instance of [parent, child]) {
+        assert.deepStrictEqual(
+          instance.promptQueue.getWorkflowFile().mcpServers,
+          ["external"],
+          instance === parent ? "root" : "child"
+        );
+        assert.deepStrictEqual(pendingDispatch(instance).mcpServers, [
+          "external",
+        ]);
+        assert.strictEqual(adopted.get(instance), 1);
+      }
+      await releaseAndFinish(workspace, parent, execution);
+      assert.deepStrictEqual(
+        (await readRunFileAt(workspace, rootOf(address))).mcpServers,
+        ["external"],
+        "the root's later writes keep the adopted edit"
+      );
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
 
   test("an unreadable launch level refuses a direct continuation's mutation with its cause and retries a transient read", async () => {
     const workspace = makeTempDir("ctrlyoke-unreadable-level-");

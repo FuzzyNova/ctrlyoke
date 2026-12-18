@@ -17,7 +17,6 @@ import {
   FINAL_STEP_PHASES,
   INLINE_ID_FORMAT,
   NODE_ERROR_CODES,
-  PROMPT_PROPERTIES,
   STEP_KEY_FORMAT,
   WORKFLOW_PAYLOAD_PROPERTY_KEYS,
   type RunContinuationAction,
@@ -27,7 +26,6 @@ import type {
   ChildRunAddress,
   ChildRunState,
   RunAddress,
-  SubWorkflowSourceKind,
 } from "../../types/SubWorkflowTypes";
 import {
   parseChildRunSegment,
@@ -67,7 +65,7 @@ import {
   toRunInlineDefinition,
 } from "../InlineProjection";
 import { inlineWorkflowIssues } from "../PromptFileParser";
-import { ROOT_KEYS_NOT_ADOPTED_DURING_EXECUTION } from "../RootDefinitionAdoption";
+import { lockedStartedChildRootKeys } from "../RootDefinitionAdoption";
 import { assertStartedStepPositionsPreserved } from "../StepIdentity";
 import { withoutChildRunName } from "../WorkingFileManager";
 import { stripViewOnlyWorkflowStepFields } from "../WorkflowStepSanitizer";
@@ -91,17 +89,7 @@ export type ChildDefinitionTransform<T> = (
   authoredRoot: Record<string, unknown>
 ) => { workingFile: WorkingFile; result: T };
 
-/** Fields a settings write to an already-started child may not change. */
-export function lockedStartedChildRootKeys(
-  kind: SubWorkflowSourceKind
-): ReadonlySet<string> {
-  return kind === SUB_WORKFLOW_SOURCE_KINDS.FILE
-    ? new Set([
-        ...ROOT_KEYS_NOT_ADOPTED_DURING_EXECUTION,
-        PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
-      ])
-    : ROOT_KEYS_NOT_ADOPTED_DURING_EXECUTION;
-}
+export { lockedStartedChildRootKeys };
 
 export interface ChildDefinitionCommit<T> {
   result: T;

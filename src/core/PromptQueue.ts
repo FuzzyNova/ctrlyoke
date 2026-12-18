@@ -96,7 +96,10 @@ import {
   resolveParallelGroupInsertIndex,
   snapParallelGroupIndex,
 } from "./ParallelGroupTopology";
-import { adoptDiskRootKeys } from "./RootDefinitionAdoption";
+import {
+  adoptDiskRootKeys,
+  ROOT_KEYS_NOT_ADOPTED_DURING_EXECUTION,
+} from "./RootDefinitionAdoption";
 import { Log } from "../utils/Log";
 import {
   isActiveLock,
@@ -234,6 +237,13 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     this.onDiskDefinitionRejectedEmitter.event;
 
   private adoptRootOnConflict = false;
+  /**
+   * The root keys a disk merge never adopts: a joined child's own locked set
+   * (its join is read through `readJoinedChild`), otherwise a running
+   * top-level run's.
+   */
+  private lockedRootKeys: ReadonlySet<string> =
+    ROOT_KEYS_NOT_ADOPTED_DURING_EXECUTION;
 
   constructor(stateMachine: WorkflowStateMachine = new WorkflowStateMachine()) {
     this.stateMachine = stateMachine;
@@ -299,6 +309,9 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       getStateRoot: () => this.workingFileWorkspaceRoot,
       setTimelineRevision: (revision) => {
         this.childTimelineRevision = revision;
+      },
+      setLockedRootKeys: (keys) => {
+        this.lockedRootKeys = keys ?? ROOT_KEYS_NOT_ADOPTED_DURING_EXECUTION;
       },
     };
     this.workingFileManager = this.createWorkingFileManager(queueAccess);
@@ -3417,7 +3430,8 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     if (!this.workflowFile) return [];
     const { definition, changedKeys } = adoptDiskRootKeys(
       this.workflowFile,
-      workingFile
+      workingFile,
+      this.lockedRootKeys
     );
     this.workflowFile = definition;
     return changedKeys;

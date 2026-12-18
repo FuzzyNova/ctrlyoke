@@ -739,6 +739,27 @@ export class WorkflowOrchestrator
     this.inlineProjectionServiceInstance?.refreshLinkedViewers(match);
   }
 
+  /**
+   * A running queue adopted root settings another writer committed: viewers
+   * of a top-level run get the lightweight properties push, and a run-mode
+   * frame open on the tree (a child's view) re-resolves.
+   */
+  private publishAdoptedRootProperties(run: RunAddress): void {
+    if (!run.child) {
+      this.runViewPublisherInstance
+        ?.invalidateRunViewProperties(run.workflowKey, run.runRef)
+        .catch((error: unknown) =>
+          Log.debug(
+            `[WorkflowOrchestrator] Adopted properties of ${describeRunAddress(run)} not published: ${getErrorMessage(error)}`
+          )
+        );
+    }
+    this.refreshInlineProjections({
+      workflowKey: run.workflowKey,
+      runRef: run.runRef,
+    });
+  }
+
   private runViewPublisherInstance?: RunViewPublisher;
   private get runViewPublisher(): RunViewPublisher {
     return (this.runViewPublisherInstance ??= this.createRunViewPublisher());
@@ -852,6 +873,7 @@ export class WorkflowOrchestrator
       runSummaryChanged: (run) => {
         this.runViewPublisherInstance?.scheduleShownRunSummary(run);
       },
+      rootPropertiesAdopted: (run) => this.publishAdoptedRootProperties(run),
       viewAddressChanged: (clientId) =>
         this.runViewPublisherInstance?.dropClientPin(clientId),
       viewAddressUpdated: (clientId) => {

@@ -28,7 +28,12 @@ import {
   definitionAnchorLayout,
   definitionAnchorPath,
 } from "../utils/WorkflowPaths";
-import type { RunDefinitionRejection } from "../core/WorkingFileManager";
+import type {
+  IWorkingFileQueueAccess,
+  RunDefinitionRejection,
+} from "../core/WorkingFileManager";
+import { lockedStartedChildRootKeys } from "../core/RootDefinitionAdoption";
+import { SUB_WORKFLOW_SOURCE_KINDS } from "../types/SubWorkflowTypes";
 import {
   ParallelGroupDefinition,
   PromptStep,
@@ -4212,6 +4217,58 @@ suite("PromptQueue State Machine Tests", () => {
           assert.strictEqual(rootEvents, 0);
         }
       );
+    });
+
+    test("a joined child's queue never adopts its locked keys", async () => {
+      let access: IWorkingFileQueueAccess | undefined;
+      class AccessCapturingQueue extends PromptQueue {
+        protected override createWorkingFileManager(
+          queueAccess: IWorkingFileQueueAccess
+        ): WorkingFileManager {
+          access = queueAccess;
+          return super.createWorkingFileManager(queueAccess);
+        }
+      }
+      const childQueue = new AccessCapturingQueue();
+      const tempRoot = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-prompt-queue-child-lock-")
+      );
+      try {
+        const workingFilePath = path.join(tempRoot, "workflow.json");
+        const steps: PromptStep[] = [{ prompt: "one" }];
+        childQueue.loadPrompts(
+          { trustedExternalRoots: ["../a"], model: "m", steps },
+          workingFilePath
+        );
+        // What `readJoinedChild` sets on every read of a file child's join.
+        access!.setLockedRootKeys!(
+          lockedStartedChildRootKeys(SUB_WORKFLOW_SOURCE_KINDS.FILE)
+        );
+        await writeDisk(workingFilePath, {
+          trustedExternalRoots: ["../b"],
+          model: "m2",
+          steps,
+          definitionRevision: 2,
+        });
+        await childQueue.mergeStepsFromDisk();
+        let root = childQueue.getWorkflowFile() as Record<string, unknown>;
+        assert.deepStrictEqual(root.trustedExternalRoots, ["../a"]);
+        assert.strictEqual(root.model, "m2");
+
+        // A top-level read resets the set.
+        access!.setLockedRootKeys!(undefined);
+        await writeDisk(workingFilePath, {
+          trustedExternalRoots: ["../b"],
+          model: "m2",
+          steps,
+          definitionRevision: 3,
+        });
+        await childQueue.mergeStepsFromDisk();
+        root = childQueue.getWorkflowFile() as Record<string, unknown>;
+        assert.deepStrictEqual(root.trustedExternalRoots, ["../b"]);
+      } finally {
+        await fs.rm(tempRoot, { recursive: true, force: true });
+      }
     });
 
     test("announces the adopted keys and refreshes state once", async () => {

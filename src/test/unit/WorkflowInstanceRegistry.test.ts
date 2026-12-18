@@ -12,7 +12,11 @@ import {
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
 import type { HookArtifact } from "../../core/notifications/NotificationEventFactory";
-import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
+import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
+import { ChildDefinitionTransaction } from "../../core/orchestration/ChildDefinitionTransaction";
+import * as fs from "fs/promises";
+import * as os from "os";
+import * as path from "path";
 import type {
   QueueState,
   RunRef,
@@ -493,6 +497,108 @@ suite("WorkflowInstanceRegistry", () => {
         undefined
       );
       assert.strictEqual(registry.findInstanceForLineage(rootKey), undefined);
+    });
+  });
+
+  suite("live adoption of committed definitions", () => {
+    const rootKey = "lineage-root" as WorkflowKey;
+    const rootRun = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    const root: RunAddress = { workflowKey: rootKey, runRef: rootRun };
+    const child = (...segments: string[]): ChildRunAddress => ({
+      ...root,
+      child: segments.map((segment) => ({ segment, attempt: 1 })) as never,
+    });
+    const stateRoot = path.join(os.tmpdir(), "ctrlyoke-registry-adopt");
+
+    test("a commit nudges the root, the committed run and every run below it, never a sibling", async () => {
+      const registry = new DisposedRegistry(
+        new TestWorkflowInstanceRegistryHost()
+      );
+      const nudged: string[] = [];
+      const runs: Record<string, RunAddress> = {
+        root,
+        committed: child("aaaa"),
+        grandchild: child("aaaa", "bbbb"),
+        greatGrandchild: child("aaaa", "bbbb", "cccc"),
+        sibling: child("dddd"),
+        siblingsChild: child("dddd", "bbbb"),
+        otherAttempt: {
+          ...root,
+          child: [{ segment: "aaaa", attempt: 2 }],
+        },
+      };
+      for (const [id, address] of Object.entries(runs)) {
+        const instance = fakeInstance(id, rootKey, EXECUTION_STATES.RUNNING);
+        instance.getRunAddress = () => address;
+        instance.getStateRoot = () => stateRoot;
+        instance.adoptDiskDefinition = async () => {
+          nudged.push(id);
+        };
+        registry.getInstances().set(id, instance);
+      }
+
+      await ChildDefinitionTransaction.notifyCommit({
+        stateRoot,
+        address: runs.committed,
+        root,
+      });
+      assert.deepStrictEqual(nudged.sort(), [
+        "committed",
+        "grandchild",
+        "greatGrandchild",
+        "root",
+      ]);
+
+      nudged.length = 0;
+      await ChildDefinitionTransaction.notifyCommit({
+        stateRoot,
+        address: root,
+        root,
+      });
+      assert.deepStrictEqual(
+        nudged.sort(),
+        Object.keys(runs).sort(),
+        "a root commit reaches the whole tree"
+      );
+    });
+
+    test("relays a queue's adopted root settings to the host once per adopted edit", async () => {
+      const adopted: RunAddress[] = [];
+      const host = Object.assign(new TestWorkflowInstanceRegistryHost(), {
+        rootPropertiesAdopted: (run: RunAddress) => adopted.push(run),
+      });
+      const registry = new DisposedRegistry(host);
+      const instance = registry.createExternalWorkflowInstance();
+      const address = child("aaaa");
+      instance.getRunAddress = () => address;
+      const dir = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-registry-adopt-")
+      );
+      try {
+        const workingFilePath = path.join(dir, "workflow.json");
+        const steps = [{ prompt: "one" }];
+        instance.promptQueue.loadPrompts(
+          { model: "a", steps },
+          workingFilePath
+        );
+        const write = (body: Record<string, unknown>) =>
+          fs.writeFile(workingFilePath, JSON.stringify(body), "utf8");
+        await write({ model: "b", steps, definitionRevision: 2 });
+        await instance.promptQueue.mergeStepsFromDisk();
+        await instance.promptQueue.mergeStepsFromDisk();
+        assert.deepStrictEqual(adopted, [address]);
+
+        await write({ model: "b", steps, definitionRevision: 3 });
+        await instance.promptQueue.mergeStepsFromDisk();
+        assert.deepStrictEqual(
+          adopted,
+          [address],
+          "a newer revision that changes no setting is not an adopted edit"
+        );
+      } finally {
+        instance.dispose();
+        await fs.rm(dir, { recursive: true, force: true });
+      }
     });
   });
 
