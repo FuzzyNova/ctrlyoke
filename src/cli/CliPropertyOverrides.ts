@@ -90,9 +90,13 @@ export function buildCliPropertyOverrides(
     workflow.sandboxMode = options.sandboxMode;
   }
   if (options.reasoningEffortNone) {
-    if (options.reasoningEffort !== undefined) throw new Error("--reasoning-effort-none cannot be combined with --reasoning-effort");
+    if (options.reasoningEffort !== undefined)
+      throw new Error(
+        "--reasoning-effort-none cannot be combined with --reasoning-effort"
+      );
     workflow.reasoningEffort = null;
-  } else if (options.reasoningEffort !== undefined) workflow.reasoningEffort = options.reasoningEffort;
+  } else if (options.reasoningEffort !== undefined)
+    workflow.reasoningEffort = options.reasoningEffort;
   if (options.headless) workflow.executionMode = EXECUTION_MODES.HEADLESS;
   else if (options.interactive)
     workflow.executionMode = EXECUTION_MODES.INTERACTIVE;
@@ -331,7 +335,11 @@ function applyForcedFlagToStep(
       return;
     case ForceableFlag.REASONING_EFFORT:
     case ForceableFlag.REASONING_EFFORT_NONE:
-      if (isPromptStep(step) && overrides.workflow.reasoningEffort !== undefined) step.reasoningEffort = overrides.workflow.reasoningEffort;
+      if (
+        isPromptStep(step) &&
+        overrides.workflow.reasoningEffort !== undefined
+      )
+        step.reasoningEffort = overrides.workflow.reasoningEffort;
       return;
   }
 }

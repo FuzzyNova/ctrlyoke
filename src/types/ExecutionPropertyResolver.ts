@@ -757,7 +757,9 @@ export function resolveExecutionProperties(
     defaults.sandboxMode ?? DEFAULT_SANDBOX_MODE
   );
   const reasoningEffort = selectExecutionProperty(
-    prompt.reasoningEffort, workflow.reasoningEffort, defaults.reasoningEffort ?? null
+    prompt.reasoningEffort,
+    workflow.reasoningEffort,
+    defaults.reasoningEffort ?? null
   );
 
   const resolvedExecutionMode = context.hostCanProvidePty
