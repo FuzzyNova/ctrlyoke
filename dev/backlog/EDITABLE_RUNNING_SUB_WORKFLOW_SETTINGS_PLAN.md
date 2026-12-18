@@ -2,7 +2,7 @@
 
 **Status:** Ready to implement (2026-12-18). Design decided with Nathan; code audit done (§3).
 
-Last reviewed against code: 2026-12-18 (pass 5).
+Last reviewed against code: 2026-12-18 (pass 6).
 
 **Goal:** a started sub-workflow's settings (harness, model, tools, MCP servers, vars, conditions…)
 can be edited while it runs, exactly like a top-level run's. A step that has not executed yet picks
@@ -543,20 +543,39 @@ Each step keeps `npm test` green.
     property overrides now persist into the child's wrapper (docs updated; CHANGELOG pending,
     round 6). MCP: see the open question under Decisions.
 
+- 2026-12-18, round 5 (reviewed in pass 6; two lanes, both merged cleanly; full `npm test`
+  green: 11914 extension, 6990 UI, packaging):
+  - §4.5 live adoption (de29c6290): root property commits (`updateWorkingFileProperties` and
+    the static `updatePropertiesAtRun`) call `notifyCommit` after the operation queue;
+    `adoptsCommittedDefinition` (WorkflowInstanceRegistry) nudges the root, the committed run
+    and every run below it (`isRunAddressWithin`). A joined child's queue merges with its own
+    locked set (`setLockedRootKeys`, set by `readJoinedChild`); `lockedStartedChildRootKeys`
+    moved to `RootDefinitionAdoption.ts`. The registry relays `onDidMergeDiskRootProperties` to
+    the host's `rootPropertiesAdopted` → `invalidateRunViewProperties` (top level) and
+    `refreshInlineProjections`. Cross-process needed no new code: a joined child's watcher
+    already watches the root run file. Tests cover MCP-server and harness inheritance two levels
+    down, explicit child values kept, and a simulated other-process write. Untested: the
+    orchestrator's `rootPropertiesAdopted` wiring itself.
+  - §4.4 dashboard gate + §4.6 panel (ef5801640): `JOINED_CHILD_RUN_VIEW_MUTATION_TYPES` admits
+    `UPDATE_WORKFLOW_PROPERTY(IES)` (name still refused); `updateWorkingFileProperties` in the
+    orchestrator routes a joined-child frame through `InlineProjectionService.applyJoinedProperties`
+    to the live child instance or `WorkingFileManager.updateChildPropertiesAtRun`; the panel shows
+    the wrapper's **authored** settings (`ChildRunStore.readJoined(..., { includeAuthoredDefinition })`),
+    and undo/redo carries `previousWorkflowProperties`. Locked keys are read-only with a reason.
+    Deferred: the Step Presets editor's `SET_WORKFLOW_STEP_PRESET` is still refused in a joined
+    frame, and `INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE` still says a sub-workflow run's
+    settings "can't be changed here" (now wrong; round 6).
+
 ### Next
 
-- **Round 5 (queued, two lanes):** (a) §4.5 live adoption: settings commits (root and child)
-  call `notifyCommit`; `adoptChildDefinitionCommit` nudges the address and every descendant;
-  a joined child's merge adopts root keys from the resolved definition. (b) §4.4 dashboard
-  gate + properties undo for a joined child, §4.6 `WorkflowPropertiesPanel` enablement with
-  locked keys read-only, and a subscriber for `onDidMergeDiskRootProperties` refreshing the
-  properties view.
-- **Round 6:** §8 step 7 bundles (snapshot path/secret transform, §5), docs
-  (`docs/workflows/sub-workflow-steps.md`, `docs/guide/dashboard.md`), CHANGELOG (§7, including
-  the CLI `--child` overrides now persisting), Dry Run source labels, the MCP decision, update
-  `QUICK_PICKER_IMPROVEMENTS_PLAN.md` (its Workflow target is not built, so there is no stopgap
-  to remove; drop its "if this plan ships first" instruction); then a requirement-by-requirement
-  review against §9.
+- **Round 6 (queued):** (a) bundles §5: verify/test the snapshot through export and import
+  (path and secret transform, re-anchoring), and continuable vs. view-only import editing;
+  (b) docs, CHANGELOG (§7, plus the CLI `--child` overrides now persisting) and
+  `QUICK_PICKER_IMPROVEMENTS_PLAN.md`; (c) small fixes: Dry Run source labels for a child's
+  settings-defaulted values, the stale `INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE` wording, a
+  test for the orchestrator's `rootPropertiesAdopted` push, and the joined-frame Step Presets
+  editor (admit `SET_WORKFLOW_STEP_PRESET` for `joinedChild`, or show it read-only with a reason).
+- **Round 7:** requirement-by-requirement review against §9 and the MCP decision; then complete.
 
 ### Decisions
 
