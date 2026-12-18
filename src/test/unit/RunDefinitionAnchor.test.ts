@@ -16,6 +16,7 @@ import {
   assertTrustedRewindBase,
   describeRunDefinitionChanges,
   isRunDefinitionChangedError,
+  isUnanchoredSettingsSnapshotOnly,
   launchContextHashOf,
   readRunDefinitionAnchor,
   removeRunDefinitionAnchors,
@@ -621,6 +622,164 @@ suite("RunDefinitionAnchor", () => {
       anchor.definitionHash,
       "the restored file verifies as trusted"
     );
+  });
+
+  suite("the root's settings snapshot", () => {
+    const snapshot = {
+      defaultHarness: "claude-cli",
+      toolPermissionMode: "default",
+      deniedTools: ["Bash"],
+      hooks: [],
+    };
+    const withSnapshot = (value: object | undefined, runtime: object = {}) =>
+      runFile([{ prompt: "a", _runtime: { stepId: "s1" } }], {
+        _runtime: {
+          currentIndex: 0,
+          executionState: "idle",
+          ...runtime,
+          ...(value ? { settingsSnapshot: value } : {}),
+        },
+      });
+
+    test("an outside edit of any snapshot field is caught and restored", async () => {
+      await writeAsCtrlyoke(withSnapshot(snapshot));
+      assert.strictEqual(
+        await statusOnDisk(),
+        RUN_DEFINITION_INTEGRITY.TRUSTED
+      );
+
+      const tampered = withSnapshot(
+        { ...snapshot, toolPermissionMode: "dangerouslyAllowAll" },
+        { currentIndex: 1 }
+      );
+      await writeOutside(tampered);
+      const verified = await verifyRunDefinitionFile(workingFilePath);
+      assert.strictEqual(
+        verified?.verdict.status,
+        RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
+      );
+      if (
+        verified?.verdict.status !== RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
+      ) {
+        return;
+      }
+      assert.deepStrictEqual(verified.verdict.changes, [
+        {
+          scope: RUN_DEFINITION_CHANGE_SCOPES.WORKFLOW,
+          fields: ["_runtime.settingsSnapshot"],
+        },
+      ]);
+
+      const restored = restoreTrustedRunDefinition(
+        tampered,
+        verified.verdict.anchor
+      );
+      assert.deepStrictEqual(restored._runtime?.settingsSnapshot, snapshot);
+      assert.strictEqual(
+        restored._runtime?.currentIndex,
+        1,
+        "the rest of the runtime is the file's"
+      );
+      assert.strictEqual(
+        runDefinitionHashOf(restored),
+        verified.verdict.anchor.definitionHash
+      );
+    });
+
+    test("removing the snapshot is caught and restoring puts it back", async () => {
+      await writeAsCtrlyoke(withSnapshot(snapshot));
+      const tampered = withSnapshot(undefined);
+      await writeOutside(tampered);
+      const verified = await verifyRunDefinitionFile(workingFilePath);
+      assert.strictEqual(
+        verified?.verdict.status,
+        RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
+      );
+      if (
+        verified?.verdict.status !== RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
+      ) {
+        return;
+      }
+      assert.strictEqual(
+        isUnanchoredSettingsSnapshotOnly(verified.verdict, tampered),
+        false
+      );
+      const restored = restoreTrustedRunDefinition(
+        tampered,
+        verified.verdict.anchor
+      );
+      assert.deepStrictEqual(restored._runtime?.settingsSnapshot, snapshot);
+    });
+
+    test("a snapshot added to a root anchored without one is caught, and restoring drops it", async () => {
+      await writeAsCtrlyoke(withSnapshot(undefined));
+      const tampered = withSnapshot(snapshot);
+      await writeOutside(tampered);
+      const verified = await verifyRunDefinitionFile(workingFilePath);
+      assert.strictEqual(
+        verified?.verdict.status,
+        RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
+      );
+      if (
+        verified?.verdict.status !== RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
+      ) {
+        return;
+      }
+      assert.strictEqual(
+        isUnanchoredSettingsSnapshotOnly(verified.verdict, tampered),
+        true
+      );
+      const restored = restoreTrustedRunDefinition(
+        tampered,
+        verified.verdict.anchor
+      );
+      assert.strictEqual(restored._runtime?.settingsSnapshot, undefined);
+      assert.strictEqual(restored._runtime?.executionState, "idle");
+      assert.strictEqual(
+        runDefinitionHashOf(restored),
+        verified.verdict.anchor.definitionHash
+      );
+
+      // Any other change beside it is a real change, not a repairable one.
+      const alsoEdited = runFile([{ prompt: "edited" }], {
+        _runtime: { settingsSnapshot: snapshot },
+      });
+      await writeOutside(alsoEdited);
+      const again = await verifyRunDefinitionFile(workingFilePath);
+      assert.ok(again);
+      assert.strictEqual(
+        isUnanchoredSettingsSnapshotOnly(again.verdict, alsoEdited),
+        false
+      );
+    });
+
+    test("other runtime changes beside a snapshot stay unflagged", async () => {
+      await writeAsCtrlyoke(withSnapshot(snapshot));
+      await writeOutside(
+        withSnapshot(snapshot, {
+          currentIndex: 1,
+          executionState: "completed",
+          settingsDefaultedKeys: ["model"],
+        })
+      );
+      assert.strictEqual(
+        await statusOnDisk(),
+        RUN_DEFINITION_INTEGRITY.TRUSTED
+      );
+    });
+
+    test("a root without a snapshot hashes as it did before snapshots were anchored", () => {
+      const file = withSnapshot(undefined);
+      const { _runtime: _runtimeState, ...definition } = file;
+      assert.strictEqual(
+        runDefinitionHashOf(file),
+        runDefinitionHashOf(definition as WorkingFile)
+      );
+      assert.notStrictEqual(
+        runDefinitionHashOf(withSnapshot(snapshot)),
+        runDefinitionHashOf(file)
+      );
+    });
   });
 
   test("the definition hash is the same for linked steps expanded in memory and collapsed on disk", () => {

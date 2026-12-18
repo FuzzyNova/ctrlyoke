@@ -22,7 +22,12 @@ import type {
   WorkflowKey,
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
-import { EXECUTION_STATES, HARNESS_IDS } from "../../types/DashboardConstants";
+import {
+  EXECUTION_STATES,
+  HARNESS_IDS,
+  PERMISSION_MODES,
+  RUN_DEFINITION_INTEGRITY,
+} from "../../types/DashboardConstants";
 import type { RunSettingsSnapshot } from "../../types/RunSettingsSnapshot";
 import type {
   ChildRunAddress,
@@ -272,6 +277,100 @@ suite("migrating a v0.13.0 run tree on disk (§6.1)", () => {
     assert.ok(verified && !isUntrustedRunDefinition(verified.verdict));
     for (const wrapperId of ["p1", "p2", "p3"])
       await resolvedChild(stateRoot, wrapperId);
+  });
+
+  test("the migrated snapshot is anchored: a hand edit of it is caught", async () => {
+    await installTree(stateRoot);
+    useSettings(fixture.settings.later);
+    await ensureRunSettingsSnapshot(stateRoot, ROOT);
+    const runFile = WorkflowPaths.runFilePath(stateRoot, KEY, RUN);
+
+    const tampered = JSON.parse(
+      await fs.readFile(runFile, "utf8")
+    ) as WorkingFile;
+    tampered._runtime!.settingsSnapshot!.mcpServers = ["outside-server"];
+    await fs.writeFile(runFile, JSON.stringify(tampered));
+
+    const verified = await verifyRunDefinitionFile(runFile);
+    assert.strictEqual(
+      verified?.verdict.status,
+      RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
+    );
+    assert.strictEqual(
+      await ensureRunSettingsSnapshot(stateRoot, ROOT),
+      false,
+      "a changed snapshot is left for review, not re-migrated"
+    );
+  });
+
+  test("a snapshot the anchor does not cover is replaced by a migrated one, once", async () => {
+    await installTree(stateRoot);
+    useSettings(fixture.settings.later);
+    const runFile = WorkflowPaths.runFilePath(stateRoot, KEY, RUN);
+    // A development build recorded the snapshot without anchoring it (or an
+    // outside writer added one): the file holds it, the anchor does not.
+    const unanchored = JSON.parse(
+      await fs.readFile(runFile, "utf8")
+    ) as WorkingFile;
+    const forged = {
+      ...structuredClone(
+        (await ChildRunStore.readRoot(stateRoot, ROOT)).workingFile._runtime!
+          .settingsSnapshot!
+      ),
+      mcpServers: ["outside-server"],
+    };
+    unanchored._runtime = { ...unanchored._runtime!, settingsSnapshot: forged };
+    await fs.writeFile(runFile, JSON.stringify(unanchored));
+    assert.strictEqual(
+      (await ChildRunStore.readRoot(stateRoot, ROOT)).untrusted !== undefined,
+      true
+    );
+
+    assert.strictEqual(await ensureRunSettingsSnapshot(stateRoot, ROOT), true);
+    assert.strictEqual(await ensureRunSettingsSnapshot(stateRoot, ROOT), false);
+
+    const stored = JSON.parse(
+      await fs.readFile(runFile, "utf8")
+    ) as WorkingFile;
+    assert.deepStrictEqual(
+      stored._runtime?.settingsSnapshot?.mcpServers,
+      ["start-server"],
+      "the unanchored snapshot is not believed"
+    );
+    assert.strictEqual(
+      stored.definitionRevision,
+      unanchored.definitionRevision
+    );
+    const verified = await verifyRunDefinitionFile(runFile);
+    assert.strictEqual(
+      verified?.verdict.status,
+      RUN_DEFINITION_INTEGRITY.TRUSTED
+    );
+    assert.strictEqual(
+      (await ChildRunStore.readRoot(stateRoot, ROOT)).untrusted,
+      undefined
+    );
+    await resolvedChild(stateRoot, "p1");
+  });
+
+  test("a snapshot beside another outside change is not repaired", async () => {
+    await installTree(stateRoot);
+    useSettings(fixture.settings.later);
+    const runFile = WorkflowPaths.runFilePath(stateRoot, KEY, RUN);
+    const edited = JSON.parse(
+      await fs.readFile(runFile, "utf8")
+    ) as WorkingFile;
+    edited.toolPermissions = { mode: PERMISSION_MODES.DANGEROUSLY_ALLOW_ALL };
+    edited._runtime = {
+      ...edited._runtime!,
+      settingsSnapshot: (await ChildRunStore.readRoot(stateRoot, ROOT))
+        .workingFile._runtime!.settingsSnapshot!,
+    };
+    await fs.writeFile(runFile, JSON.stringify(edited));
+    const bytes = await fs.readFile(runFile, "utf8");
+
+    assert.strictEqual(await ensureRunSettingsSnapshot(stateRoot, ROOT), false);
+    assert.strictEqual(await fs.readFile(runFile, "utf8"), bytes);
   });
 
   test("a read-only consumer builds the snapshot in memory and writes nothing", async () => {
