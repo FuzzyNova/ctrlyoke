@@ -10850,7 +10850,13 @@ suite("WorkflowExecutor usage guard", () => {
 
     test("a fail-fast group pauses with its cancelled siblings and re-runs them on resume", async () => {
       const queue = new PromptQueue();
+      // Created up front: under load the limited lane's cancel can arrive
+      // before the sibling's send starts, and a release assigned inside that
+      // send would then be missed and the sibling would wait forever.
       let releaseSibling!: () => void;
+      const siblingReleased = new Promise<void>((resolve) => {
+        releaseSibling = resolve;
+      });
       let siblingSends = 0;
       const limited = new MockHarnessIntegration(undefined, false);
       let limitedSends = 0;
@@ -10870,9 +10876,7 @@ suite("WorkflowExecutor usage guard", () => {
       sibling.onSend = async () => {
         siblingSends += 1;
         if (siblingSends > 1) return { responseText: "ok" };
-        await new Promise<void>((resolve) => {
-          releaseSibling = resolve;
-        });
+        await siblingReleased;
         return { success: false };
       };
       const lanes = new Map([
@@ -10889,7 +10893,7 @@ suite("WorkflowExecutor usage guard", () => {
       const context = quotaLaneContext(lanes);
       context.cancelTarget = async (target) => {
         if (target.kind === FINAL_STEP_PHASES.QUEUE && target.stepIndex === 1) {
-          releaseSibling?.();
+          releaseSibling();
         }
         if (target.kind === FINAL_STEP_PHASES.QUEUE) {
           await lanes.get(target.stepIndex)?.cancel();
