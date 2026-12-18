@@ -29,10 +29,7 @@
       "branchState": "present",
       "updatedAt": 1700000000000
     },
-    "settingsDefaultedKeys": [
-      "harness",
-      "model"
-    ],
+    "settingsDefaultedKeys": ["harness", "model"],
     "settingsSnapshot": {
       "defaultHarness": "claude-cli",
       "modelByHarness": {

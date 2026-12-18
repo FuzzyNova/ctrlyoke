@@ -1197,7 +1197,10 @@ suite("run bundles carry the settings snapshot (plan §5)", () => {
       root.definitionRevision ?? 1,
       2
     );
-    assert.strictEqual(rewind.workingFile._runtime?.pendingRewind?.fromStepIndex, 1);
+    assert.strictEqual(
+      rewind.workingFile._runtime?.pendingRewind?.fromStepIndex,
+      1
+    );
   });
 });
 
