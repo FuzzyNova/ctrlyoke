@@ -744,7 +744,7 @@ export class WorkflowOrchestrator
    * of a top-level run get the lightweight properties push, and a run-mode
    * frame open on the tree (a child's view) re-resolves.
    */
-  private publishAdoptedRootProperties(run: RunAddress): void {
+  protected publishAdoptedRootProperties(run: RunAddress): void {
     if (!run.child) {
       this.runViewPublisherInstance
         ?.invalidateRunViewProperties(run.workflowKey, run.runRef)

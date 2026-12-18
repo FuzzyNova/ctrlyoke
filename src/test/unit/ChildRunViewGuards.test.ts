@@ -131,6 +131,10 @@ suite("child run view guards", () => {
     }
     for (const type of [
       MESSAGE_TYPES.UPDATE_WORKFLOW_NAME,
+      // The Step presets editor is read-only in a run-mode frame: its write
+      // also re-expands linked steps, which a started child's transaction
+      // does not do.
+      MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET,
       MESSAGE_TYPES.CONTINUE_RUN,
       MESSAGE_TYPES.APPEND_AND_CONTINUE_RUN,
       MESSAGE_TYPES.RUN,

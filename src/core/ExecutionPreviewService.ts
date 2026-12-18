@@ -101,6 +101,7 @@ import type {
   ResolvedExecutionTarget,
 } from "../types/ExecutionPropertyResolver";
 import {
+  RESOLUTION_SOURCES,
   resolveExecutionProperties,
   resolveScriptStepReference,
 } from "../types/ExecutionPropertyResolver";
@@ -218,6 +219,13 @@ export interface ExecutionPreviewServiceOptions {
    * absent means the tree's own root decides.
    */
   readonly settings?: SettingsDefaultsSource;
+  /**
+   * Workflow keys the previewed definition was filled in from settings (an
+   * inline child's `_runtime.settingsDefaultedKeys`). Their values are
+   * resolved from the workflow, but are labelled as defaults, since the
+   * author did not write them.
+   */
+  readonly settingsDefaultedKeys?: readonly string[];
   readonly capabilities: HarnessCapabilityRegistrySnapshot;
   /**
    * Resolves the shared planning helpers for one harness. When the workflow
@@ -856,7 +864,7 @@ export class ExecutionPreviewService {
     workflow: PromptFile,
     variables?: Readonly<Record<string, string>>
   ): ResolvedExecutionTarget {
-    return resolveExecutionProperties(
+    const target = resolveExecutionProperties(
       isPromptStep(step) ? step : this.scriptAsPrompt(step),
       workflow,
       {
@@ -866,6 +874,26 @@ export class ExecutionPreviewService {
           variables && VarSubstitutor.conditionReferenceSubstitution(variables),
       }
     );
+    return this.withDefaultedSources(target);
+  }
+
+  /**
+   * Relabels the workflow-tier sources of keys settings filled in, so Dry Run
+   * names the settings, not the workflow, as where they came from.
+   */
+  private withDefaultedSources(
+    target: ResolvedExecutionTarget
+  ): ResolvedExecutionTarget {
+    const defaulted = this.options.settingsDefaultedKeys;
+    if (!defaulted?.length) return target;
+    const sources = { ...target.sources };
+    for (const key of defaulted) {
+      const property = key as keyof typeof sources;
+      if (sources[property] === RESOLUTION_SOURCES.WORKFLOW) {
+        sources[property] = RESOLUTION_SOURCES.DEFAULTS;
+      }
+    }
+    return { ...target, sources };
   }
 
   private async buildStepPreview(
@@ -1226,12 +1254,12 @@ export class ExecutionPreviewService {
     // run tree's snapshot (or the live settings before it starts).
     const settings =
       this.options.settings ?? settingsSourceForTree(authoredWorkflow);
-    const { _runtime: _levelRuntime, ...resolvedDefinition } =
+    const { _runtime: levelRuntime, ...resolvedDefinition } =
       applyLevelSettingsDefaults(definition, false, settings).definition;
-    void _levelRuntime;
     const childService = new ExecutionPreviewService({
       ...this.options,
       settings,
+      settingsDefaultedKeys: levelRuntime?.settingsDefaultedKeys ?? [],
     });
     const childPreview = await childService.buildUnredacted(
       {
