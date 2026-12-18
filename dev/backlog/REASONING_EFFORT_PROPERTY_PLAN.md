@@ -1,6 +1,6 @@
 # Reasoning Effort Property Plan
 
-**Status:** Proposed 2026-12-18. Nothing implemented.
+**Status:** In progress since 2026-12-18; see Progress at the end.
 
 ## Goal
 
@@ -249,11 +249,20 @@ relies on the old field order.
 
 1. Schema and types: the property in the workflow schema's `executionProperties` and in
    `ExecutionProperties` and `EXECUTION_PROPERTY_KEYS`, plus `defaults.reasoningEffort` in
-   `settings-schema.json` and `CtrlYokeSettings.ts`. Resolution in `SettingsPropertyResolver`,
-   with sub-workflow levels and the settings snapshot of `EDITABLE_RUNNING_SUB_WORKFLOW_SETTINGS_PLAN.md`
-   carrying it like `sandboxMode`. `npm run schema:update`.
+   `settings-schema.json` and `CtrlYokeSettings.ts`. Resolution in `resolveExecutionProperties`
+   (`src/types/ExecutionPropertyResolver.ts`, next to `sandboxMode`) and `ResolvedProperties`
+   (`ExecutionPropertyTypes.ts`); `SettingsPropertyResolver` only reads the default through
+   `ConfigurationUtils`. Sub-workflow levels carry it like `sandboxMode`, and so does the
+   settings snapshot of `EDITABLE_RUNNING_SUB_WORKFLOW_SETTINGS_PLAN.md` if that plan has landed
+   (it is still in `dev/backlog/` as of 2026-12-18). `npm run schema:update`. The schema
+   round-trip suite (`schemaUiPropertyRoundTrip.integration.test.ts`) fails until the property
+   has a registered dashboard control, so the picker must land in the same round as the schema
+   change; never opt it out.
 2. Capability domain, diagnostic codes and messages, and the `CompatibilityAnalyzer` rules. Each
-   adapter declares the capability.
+   adapter declares the capability. Every non-`unsupported` declaration needs a live case in
+   `src/test/harness/capabilities.harness.test.ts` (`CASE_CLAIMS`) or an entry in
+   `capabilityEvidence.ts`, per "Every published compatibility claim needs a live case" in
+   `test.instructions.md`.
 3. The adapters, one at a time with tests: Claude and Copilot (flags), Antigravity (flag plus
    the base-ID rewrite of a suffixed model), Qwen (system settings), OpenCode (variant suffix),
    and Codex (`turn/start` `effort` headless, `-c` interactive).
@@ -298,3 +307,43 @@ relies on the old field order.
   exists? One entry per family is simpler, but a stored suffixed ID must keep working.
 - Does Copilot accept a level its model lacks, or fail? That decides whether Copilot joins
   Antigravity and OpenCode in failing before launch.
+
+## Progress
+
+### Done
+
+Nothing yet. Round 1 queued 2026-12-18.
+
+### Next
+
+- **Round 1 (queued):** (a) schema, types, resolution, `defaults.reasoningEffort`, and a
+  `--reasoning-effort` / `--reasoning-effort-none` override on `ctrlyoke run`; (b) the Harness
+  Setup reorder in both panels (Execution Mode beside an empty Effort slot, Step Color after
+  Additional Args); (c) the Effort picker in both panels and Global Settings, using a static
+  level list, with the `--effort` `additionalArgs` examples retired and the CHANGELOG entry;
+  (d) the `reasoning.effort` capability domain, diagnostic codes and `CompatibilityAnalyzer`
+  rules, with each adapter declaring the capability.
+- **Round 2:** adapters. Claude and Copilot flags, Qwen system settings, OpenCode variant suffix
+  (lanes or sequential, they touch disjoint adapter folders); then Antigravity (flag plus the
+  base-ID rewrite) and Codex (`turn/start` `effort` headless, `-c` interactive, plus the row in
+  `CODEX_CONFIG_OVERRIDE_DEPRECATION_PLAN.md`).
+- **Round 3:** per-model levels in `capabilities.json` (Codex `model/list`, OpenCode
+  `/api/model`, static lists in `ModelConstants.ts`), the picker reading them with "Harness
+  default (low)", Antigravity one-entry-per-family picker, and `sync-models:discover` base-ID
+  check.
+- **Round 4:** recording requested and effective effort (`_runtime`, `attemptStarted`, Details,
+  `history steps --json`), hand-written harness docs and the step-properties guide.
+- **Round 5:** whole-spec review against the code; gaps.
+
+### Decisions
+
+- Resolution lives in `ExecutionPropertyResolver.ts`, not `SettingsPropertyResolver` as the
+  steps first said; the step text is corrected.
+- `ctrlyoke run` gains `--reasoning-effort <level>` and `--reasoning-effort-none`, mirroring
+  `--sandbox-mode` / `--sandbox-none` in `CliPropertyOverrides.ts`. The spec was silent; it is
+  additive and keeps the CLI at parity with the other execution properties.
+- Until round 3 the picker offers a static level list (the schema's suggestions), filtered by
+  nothing; per-model filtering comes with `capabilities.json` levels.
+- Open (needs Nathan): should MCP `append_step` accept `reasoningEffort` like `model`? It would
+  let an orchestrator pick effort per step. Not queued until answered; the spec's open
+  questions above also still stand.
