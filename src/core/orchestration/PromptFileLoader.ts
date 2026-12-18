@@ -1,15 +1,13 @@
-import { BUILT_IN_CONDITION_PRESETS } from "../../types/BuiltInConditionPresets";
-import { BUILT_IN_STEP_PRESETS } from "../../types/BuiltInStepPresets";
-import { BUILT_IN_WORKTREE_PRESETS } from "../../types/BuiltInWorktreePresets";
-import { seedPresets } from "../../types/PresetSeeding";
 import * as path from "path";
 import { PromptFileParser } from "../PromptFileParser";
 import { PromptQueue } from "../PromptQueue";
 import { Log } from "../../utils/Log";
+import type { SettingsDefaultsSource } from "../../types/RunSettingsSnapshot";
 import {
-  RUN_SETTINGS_SNAPSHOT_FIELDS,
-  type SettingsDefaultsSource,
-} from "../../types/RunSettingsSnapshot";
+  mergeSettingsDefaults,
+  populateSettingsDefaults,
+  workflowPropertiesOf,
+} from "../SettingsDefaults";
 import {
   LIVE_SETTINGS_SOURCE,
   SnapshotSettingsSource,
@@ -23,30 +21,18 @@ import {
   type WorkflowValidationWarning,
 } from "../../types/CtrlYokeTypes";
 import type {
-  ConditionPreset,
   ParsedPromptFile,
   WorkflowLineageCreationOptions,
 } from "../../types/CtrlYokeTypes";
 import type { ChildRunLaunchTarget } from "../../types/SubWorkflowTypes";
 import { HiddenLineageBusyError } from "./HiddenLineageReservation";
 import type { IDashboardSink } from "../../types/IDashboardSink";
-import { normalizeAgentSelection } from "../WorkflowStepSanitizer";
 import type { CompatibilityDiagnostic } from "../../types/CompatibilityTypes";
-import {
-  CONDITION_USE_SITES,
-  USER_FEEDBACK_SEVERITY,
-} from "../../types/DashboardConstants";
-import {
-  seedDefaultCondition,
-  type DefaultConditionSetting,
-  type DefaultConditionSite,
-} from "../../types/SettingsDefaultConditions";
+import { USER_FEEDBACK_SEVERITY } from "../../types/DashboardConstants";
 import {
   FINAL_STEP_PHASES,
-  WORKFLOW_PROPERTY_KEYS,
   STATUS_MESSAGE_SEVERITY,
   PROMPT_FILE_RELOAD_MODES,
-  type HarnessId,
   type PromptFileReloadMode,
 } from "../../types/DashboardConstants";
 import { notifyUserFeedback, type UserFeedbackSink } from "../UserFeedbackSink";
@@ -56,8 +42,6 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import { readRunLaunchContext } from "./RunLaunchContextReader";
 import { TimelineRecorder } from "./TimelineRecorder";
-
-const F = RUN_SETTINGS_SNAPSHOT_FIELDS;
 
 /** How a working file is being loaded. */
 export interface WorkingFileLoadOptions {
@@ -411,7 +395,10 @@ export class PromptFileLoader {
             settingsSnapshot,
           });
           if (Object.keys(defaults).length > 0) {
-            Object.assign(promptFile, defaults);
+            Object.assign(
+              promptFile,
+              mergeSettingsDefaults(updates, defaults).values
+            );
             Log.trace(
               `[PromptFileLoader] Populated VS Code defaults for new working file: ${Object.keys(defaults).join(", ")}`
             );
@@ -750,187 +737,27 @@ export class PromptFileLoader {
   }
 
   /**
-   * Extract workflow-level ExecutionProperties from a parsed prompt file.
-   * Type-safe access without `as any` casts — uses the known keys from ExecutionProperties.
+   * Extract workflow-level ExecutionProperties from a parsed prompt file
+   * (see `workflowPropertiesOf`).
    */
   private static extractWorkflowProperties(
     promptFile: PromptFile
   ): Record<string, unknown> {
-    const updates: Record<string, unknown> = {};
-
-    for (const key of WORKFLOW_PROPERTY_KEYS) {
-      const value = promptFile[key];
-      if (value !== undefined) {
-        updates[key] = value;
-      }
-    }
-
-    for (const key of [
-      "vars",
-      "conditions",
-      "worktreePresets",
-      "stepPresets",
-      "finalStep",
-    ] as const) {
-      const value = promptFile[key];
-      if (value !== undefined) {
-        updates[key] = value;
-      }
-    }
-
-    return updates;
+    return workflowPropertiesOf(promptFile);
   }
 
   /**
    * Build an object of default values from global settings for any
    * ExecutionProperties not already provided in `explicitValues`. Pure over
    * `source`: the live settings by default, or a run's stored snapshot
-   * (`SnapshotSettingsSource`).
+   * (`SnapshotSettingsSource`). See `populateSettingsDefaults` in
+   * `SettingsDefaults.ts`.
    */
   static populateSettingsDefaults(
     explicitValues: Record<string, unknown>,
     seedConditions = true,
     source: SettingsDefaultsSource = LIVE_SETTINGS_SOURCE
   ): Record<string, unknown> {
-    const effectiveHarness =
-      (explicitValues.harness as HarnessId | undefined) ??
-      source.read(RUN_SETTINGS_SNAPSHOT_FIELDS.DEFAULT_HARNESS);
-
-    const defaults: Record<string, unknown> = {};
-
-    if (explicitValues.harness === undefined) {
-      defaults.harness = effectiveHarness;
-    }
-    if (explicitValues.model === undefined) {
-      defaults.model = source.read(F.MODEL_BY_HARNESS)[effectiveHarness];
-    }
-    if (explicitValues.executionMode === undefined) {
-      defaults.executionMode = source.read(F.EXECUTION_MODE);
-    }
-    if (explicitValues.agent === undefined) {
-      defaults.agent = normalizeAgentSelection(source.read(F.DEFAULT_AGENT));
-    }
-    if (explicitValues.skills === undefined) {
-      defaults.skills = source.read(F.DEFAULT_SKILLS);
-    }
-    if (explicitValues.resumeSession === undefined) {
-      defaults.resumeSession = source.read(F.RESUME_SESSION);
-    }
-    if (explicitValues.mcpServers === undefined) {
-      defaults.mcpServers = source.read(F.MCP_SERVERS);
-    }
-    if (explicitValues.hooks === undefined) {
-      defaults.hooks = source.read(F.HOOKS);
-    }
-    const library = source.read(F.CONDITION_PRESETS);
-    const explicitConditions = explicitValues.conditions as
-      Record<string, ConditionPreset> | undefined;
-    let conditions: Readonly<Record<string, ConditionPreset>> | undefined =
-      explicitConditions;
-    if (seedConditions && explicitConditions === undefined) {
-      const seeded = seedPresets(
-        BUILT_IN_CONDITION_PRESETS,
-        library,
-        source.read(F.DEFAULT_CONDITION_PRESETS)
-      );
-      if (seeded.unknownNames.length)
-        Log.warn(
-          `[PromptFileLoader] Unknown default condition presets: ${seeded.unknownNames.join(", ")}`
-        );
-      if (Object.keys(seeded.presets).length) conditions = seeded.presets;
-    }
-    // A default that names a preset brings the preset with it, even into a
-    // file's own `conditions` map, so the run's reference resolves there.
-    const seedDefault = (
-      key: "endCondition" | "preCondition",
-      site: DefaultConditionSite,
-      value: DefaultConditionSetting<DefaultConditionSite>
-    ) => {
-      if (explicitValues[key] !== undefined) return;
-      const seeded = seedDefaultCondition(value, site, library, conditions);
-      if (seeded.warning) Log.warn(`[PromptFileLoader] ${seeded.warning}`);
-      defaults[key] = seeded.condition;
-      conditions = seeded.conditions;
-    };
-    seedDefault(
-      "endCondition",
-      CONDITION_USE_SITES.END_CONDITION,
-      source.read(F.DEFAULT_END_CONDITION)
-    );
-    seedDefault(
-      "preCondition",
-      CONDITION_USE_SITES.PRE_CONDITION,
-      source.read(F.DEFAULT_PRE_CONDITION)
-    );
-    if (conditions !== explicitConditions) defaults.conditions = conditions;
-    if (seedConditions && explicitValues.worktreePresets === undefined) {
-      const seeded = seedPresets(
-        BUILT_IN_WORKTREE_PRESETS,
-        source.read(F.WORKTREE_PRESETS),
-        source.read(F.DEFAULT_WORKTREE_PRESETS)
-      );
-      if (seeded.unknownNames.length)
-        Log.warn(
-          `[PromptFileLoader] Unknown default worktree presets: ${seeded.unknownNames.join(", ")}`
-        );
-      if (Object.keys(seeded.presets).length)
-        defaults.worktreePresets = seeded.presets;
-    }
-    if (seedConditions && explicitValues.stepPresets === undefined) {
-      const seeded = seedPresets(
-        BUILT_IN_STEP_PRESETS,
-        source.read(F.STEP_PRESETS),
-        source.read(F.DEFAULT_STEP_PRESETS)
-      );
-      if (seeded.unknownNames.length)
-        Log.warn(
-          `[PromptFileLoader] Unknown default step presets: ${seeded.unknownNames.join(", ")}`
-        );
-      if (Object.keys(seeded.presets).length)
-        defaults.stepPresets = seeded.presets;
-    }
-    if (explicitValues.priorContext === undefined) {
-      defaults.priorContext = source.read(F.PRIOR_CONTEXT);
-    }
-    if (explicitValues.errorBehavior === undefined) {
-      defaults.errorBehavior = source.read(F.ERROR_BEHAVIOR);
-    }
-    if (explicitValues.usageGuard === undefined) {
-      defaults.usageGuard = source.read(F.USAGE_GUARD) ?? null;
-    }
-    if (explicitValues.additionalArgs === undefined) {
-      defaults.additionalArgs = source.read(F.ADDITIONAL_ARGS_BY_HARNESS)[
-        effectiveHarness
-      ];
-    }
-    // toolPermissions requires sub-field merging: if mode is set but
-    // allowedTools/deniedTools are missing, fill in defaults for the missing
-    // sub-fields. null means none — don't seed. A fully-specified
-    // object means nothing is missing — don't put anything in defaults.
-    const explicitTP = explicitValues.toolPermissions as
-      Record<string, unknown> | null | undefined;
-    if (explicitTP !== null) {
-      const base =
-        typeof explicitTP === "object" && explicitTP ? explicitTP : {};
-      const needsMode = base.mode === undefined;
-      const needsAllowed = base.allowedTools === undefined;
-      const needsDenied = base.deniedTools === undefined;
-      if (needsMode || needsAllowed || needsDenied) {
-        // Spread the authored object first so sub-fields this seeding does
-        // not fill in (headlessApprovals, headlessApprovalTimeoutSec) survive.
-        defaults.toolPermissions = {
-          ...base,
-          mode: needsMode ? source.read(F.TOOL_PERMISSION_MODE) : base.mode,
-          allowedTools: needsAllowed
-            ? source.read(F.ALLOWED_TOOLS)
-            : base.allowedTools,
-          deniedTools: needsDenied
-            ? source.read(F.DENIED_TOOLS)
-            : base.deniedTools,
-        };
-      }
-    }
-
-    return defaults;
+    return populateSettingsDefaults(explicitValues, seedConditions, source);
   }
 }

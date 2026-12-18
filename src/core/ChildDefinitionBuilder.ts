@@ -33,17 +33,55 @@ import {
 
 export const CHILD_DEFINITION_BUILDER_VERSION = 1;
 
-/** Build a child solely from its persisted wrapper and launch inputs. */
+/** A built child definition with the runtime keys its build records. */
+export type BuiltChildDefinition = PromptFile & {
+  _runtime?: Pick<WorkingFileRuntime, "settingsDefaultedKeys" | "cliVarNames">;
+};
+
+/** What one level's definition is built from, before any settings defaults. */
+export type ChildDefinitionBaseInputs = Pick<
+  ChildDefinitionInputs,
+  "source" | "inherited" | "hostVars" | "displayName"
+>;
+
+/**
+ * Build a child solely from its persisted wrapper and launch inputs: the
+ * frozen-record path, which applies the settings defaults its launch
+ * recorded. A root run file with a settings snapshot resolves its children
+ * through `resolveChildLevel` (`ChildDefinitionResolver.ts`) instead.
+ */
 export function buildChildDefinition(
   wrapper: SubWorkflowStep,
-  inputs: Pick<
-    ChildDefinitionInputs,
-    "source" | "inherited" | "hostVars" | "settingsDefaults" | "displayName"
-  >,
+  inputs: ChildDefinitionBaseInputs &
+    Pick<ChildDefinitionInputs, "settingsDefaults">,
   options: { testIsolation?: boolean } = {}
-): PromptFile & {
-  _runtime?: Pick<WorkingFileRuntime, "settingsDefaultedKeys" | "cliVarNames">;
-} {
+): BuiltChildDefinition {
+  return Object.assign(
+    buildChildDefinitionBase(wrapper, inputs, options),
+    inputs.settingsDefaults,
+    {
+      _runtime: {
+        settingsDefaultedKeys: Object.keys(inputs.settingsDefaults),
+        cliVarNames: Object.keys(inputs.hostVars),
+      },
+    }
+  );
+}
+
+/**
+ * One level's definition from its wrapper's current body, before settings
+ * defaults: a file level from its snapshot body (with its own
+ * `trustedExternalRoots` and the current workflow schema version), an inline
+ * level layered over `inputs.inherited`; then host vars, the display name,
+ * positional step ids, Test run isolation and the parallel topology. Throws
+ * when the body is missing or does not match `inputs.source`, an inline level
+ * has no inherited root, or its worktree preset does not resolve.
+ */
+export function buildChildDefinitionBase(
+  wrapper: SubWorkflowStep,
+  inputs: ChildDefinitionBaseInputs,
+  options: { testIsolation?: boolean } = {}
+): PromptFile {
   const body = wrapperBodyOf(wrapper);
   if (!body) throw new Error("File workflow has no recorded snapshot");
   const file = inputs.source === SUB_WORKFLOW_SOURCE_KINDS.FILE;
@@ -98,12 +136,7 @@ export function buildChildDefinition(
         : { parallelGroups: topology.parallelGroups }),
     };
   }
-  return Object.assign(definition, inputs.settingsDefaults, {
-    _runtime: {
-      settingsDefaultedKeys: Object.keys(inputs.settingsDefaults),
-      cliVarNames: Object.keys(inputs.hostVars),
-    },
-  });
+  return definition;
 }
 
 /** Separate a child's execution state (its `run.json`) from a working file's definition. */
