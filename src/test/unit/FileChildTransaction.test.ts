@@ -128,14 +128,14 @@ suite("joined file child transactions", () => {
       );
       await assert.rejects(
         mutate((view) => ({ ...view, trustedExternalRoots: [root] })),
-        /settings/
+        /locked workflow properties \(trustedExternalRoots\)/
       );
       await assert.rejects(
         mutate((view) => ({
           ...view,
           sourcePath: path.join(root, "forged.yaml"),
         })),
-        /settings/
+        /unknown workflow properties \(sourcePath\)/
       );
       await assert.rejects(
         mutate((view) => ({

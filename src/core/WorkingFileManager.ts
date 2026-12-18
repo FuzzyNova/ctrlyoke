@@ -50,6 +50,7 @@ import {
   IN_FLIGHT_EXECUTION_STATES,
   INITIAL_TIMELINE_REVISION,
   PROMPT_PROPERTIES,
+  RUN_CONTINUATION_ACTIONS,
   QUEUE_POSITION,
   RUN_DEFINITION_DECISIONS,
   RUN_DEFINITION_INTEGRITY,
@@ -130,6 +131,7 @@ import {
   transformFinalStep,
 } from "./orchestration/RunContinuationService";
 import { TimelineRecorder } from "./orchestration/TimelineRecorder";
+import { ChildDefinitionTransaction } from "./orchestration/ChildDefinitionTransaction";
 import {
   childRunStateOf,
   joinedChildStatePath,
@@ -275,8 +277,17 @@ export function recordSettingsSnapshot(
 export interface WorkingFilePropertiesResult {
   workingFile: WorkingFile;
   appliedKeys: string[];
+  /** The joined wrapper's authored values for an inverse property patch. */
+  previousProperties?: Record<string, unknown>;
   /** Linked steps were rewritten because `stepPresets` changed. */
   stepsChanged?: boolean;
+}
+
+interface ChildPropertyWriteOptions {
+  onlyIfUndefined?: boolean;
+  allowDeletes?: boolean;
+  resolveProperties?: (workingFile: WorkingFile) => Record<string, unknown>;
+  stepPresetRenames?: Readonly<Record<string, string>>;
 }
 
 /** Remove the display name from a child's joined run view. */
@@ -1281,12 +1292,17 @@ export class WorkingFileManager {
    * lineage's file after the queue changed working files.
    */
   private assertExpectedDefinitionRevision(workingFile: WorkingFile): void {
-    const expected = this.expectedDefinitionRevision;
-    this.expectedDefinitionRevision = undefined;
+    const expected = this.takeExpectedDefinitionRevision();
     if (expected === undefined) {
       return;
     }
     assertDefinitionRevision(expected, workingFile.definitionRevision);
+  }
+
+  private takeExpectedDefinitionRevision(): number | undefined {
+    const expected = this.expectedDefinitionRevision;
+    this.expectedDefinitionRevision = undefined;
+    return expected;
   }
 
   /**
@@ -2734,6 +2750,65 @@ export class WorkingFileManager {
         appliedKeys: result.appliedKeys,
         stepsChanged: result.stepsChanged,
       })
+    );
+  }
+
+  /**
+   * Edit the authored wrapper body of a started child. The resolver supplies
+   * inherited and defaulted values again after the commit, including for keys
+   * cleared by this patch.
+   */
+  public static async updateChildPropertiesAtRun(
+    stateRoot: string,
+    address: ChildRunAddress,
+    properties: Record<string, unknown>,
+    expectedDefinitionRevision: number,
+    options: ChildPropertyWriteOptions = {},
+    lineageRepository?: WorkflowLineageRepository
+  ) {
+    return ChildDefinitionTransaction.mutate(
+      stateRoot,
+      address,
+      expectedDefinitionRevision,
+      (joined, _ids, authoredRoot) => {
+        const patch = options.resolveProperties?.(joined) ?? properties;
+        const effectiveProperties = options.onlyIfUndefined
+          ? Object.fromEntries(
+              Object.entries(patch).filter(
+                ([key]) => joined[key as keyof WorkingFile] === undefined
+              )
+            )
+          : patch;
+        const before = { ...authoredRoot };
+        const appliedKeys = applyPropertyValues(
+          authoredRoot,
+          effectiveProperties,
+          options
+        );
+        let stepsChanged = false;
+        if (appliedKeys.includes(PROMPT_PROPERTIES.STEP_PRESETS)) {
+          const presetView = {
+            ...joined,
+            stepPresets: authoredRoot.stepPresets as WorkingFile["stepPresets"],
+          };
+          stepsChanged = reexpandLinkedStepsForPresetChange(
+            presetView,
+            joined.stepPresets,
+            address.runRef,
+            options.stepPresetRenames
+          );
+          joined.steps = presetView.steps;
+          joined.finalStep = presetView.finalStep;
+        }
+        const previousProperties = Object.fromEntries(
+          appliedKeys.map((key) => [key, before[key]])
+        );
+        return {
+          workingFile: joined,
+          result: { appliedKeys, stepsChanged, previousProperties },
+        };
+      },
+      { action: RUN_CONTINUATION_ACTIONS.EDIT, lineageRepository }
     );
   }
 
@@ -4271,9 +4346,47 @@ export class WorkingFileManager {
       return null;
     }
 
+    const stateRoot = this.queueAccess.getStateRoot?.();
+    const address =
+      stateRoot &&
+      WorkflowPaths.childRunStatePathForWorkingFile(workingFilePath)
+        ? WorkflowPaths.parseRunAddressFromWorkingFile(
+            stateRoot,
+            workingFilePath
+          )
+        : undefined;
     let result: WorkingFilePropertiesResult | null = null;
 
     const operation = this.operationQueue.then(async () => {
+      if (stateRoot && address?.child) {
+        const commit = await WorkingFileManager.updateChildPropertiesAtRun(
+          stateRoot,
+          address,
+          properties,
+          this.takeExpectedDefinitionRevision() ??
+            this.queueAccess.getDefinitionRevision(),
+          options,
+          this.lineageRepository
+        );
+        const {
+          workingFile,
+          effectiveRootKeys,
+          definitionRevision,
+          timelineRevision,
+        } = commit;
+        this.queueAccess.setDefinitionRevision(definitionRevision);
+        this.queueAccess.setTimelineRevision?.(timelineRevision);
+        for (const key of effectiveRootKeys) {
+          this.queueAccess.updateWorkflowProperty(
+            key,
+            workingFile[key as keyof WorkingFile]
+          );
+        }
+        if (commit.result.stepsChanged)
+          this.resyncQueueFromWorkingFile(workingFile);
+        result = { workingFile, ...commit.result };
+        return;
+      }
       const appliedKeys: string[] = [];
 
       await withRunWriteLock(workingFilePath, async () => {

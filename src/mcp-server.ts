@@ -295,6 +295,7 @@ import {
   MCP_LIST_HARNESSES_TOOL_NAME,
   MCP_SCRIPT_STEP_PROMPT_MARKER,
   MCP_EDIT_STEP_TOOL_NAME,
+  MCP_CHILD_SETTINGS_INDEX,
   MCP_GLOBAL_STATUS_TOOL_NAME,
   MCP_READ_OUTPUT_TOOL_NAME,
   MCP_REMOVE_STEP_TOOL_NAME,
@@ -314,6 +315,7 @@ import {
   type McpAppendStepResult,
   type McpClaimPathsArguments,
   type McpEditStepArguments,
+  type McpEditChildSettingsArguments,
   type McpWorktreePresetUse,
   type McpGlobalStatusArguments,
   type McpReadOutputArguments,
@@ -1114,10 +1116,14 @@ export class CtrlYokeMCPServer {
         return this.queueOperation(() =>
           this.handleAppendStep(call.args, callingContext)
         );
-      case MCP_EDIT_STEP_TOOL_NAME:
+      case MCP_EDIT_STEP_TOOL_NAME: {
+        const edit = call.args;
         return this.queueOperation(() =>
-          this.handleStepEdit(call.args, callingContext)
+          edit.index === MCP_CHILD_SETTINGS_INDEX
+            ? this.handleChildSettingsEdit(edit, callingContext)
+            : this.handleStepEdit(edit, callingContext)
         );
+      }
       case MCP_REMOVE_STEP_TOOL_NAME:
         return this.queueOperation(() =>
           this.handleStepRemove(call.args, callingContext)
@@ -2685,6 +2691,53 @@ export class CtrlYokeMCPServer {
       edited,
       target.definitionRevision,
       { index, ...(warnings.length > 0 ? { warnings } : {}) }
+    );
+  }
+
+  /** Apply the child settings safe for the auto-approved workflow tools. */
+  private async handleChildSettingsEdit(
+    args: McpEditChildSettingsArguments,
+    context: McpToolCallingContext
+  ) {
+    const operation = MCP_EDIT_STEP_TOOL_NAME;
+    const selected = await this.resolveSelectedRun(
+      operation,
+      args.run,
+      context
+    );
+    if (!args.run.child || !isChildRunAddress(selected.address)) {
+      throw new Error(`${operation}: run.child must name a joined child run`);
+    }
+    const patch: Record<string, unknown> = { ...args.updates };
+    for (const key of args.clearProperties ?? []) {
+      if (Object.prototype.hasOwnProperty.call(patch, key))
+        throw new Error(`${operation}: cannot set and clear ${key} together`);
+      patch[key] = undefined;
+    }
+    const target = await RunContinuationService.validateContinuationTarget(
+      this.workspaceRoot,
+      selected.address,
+      lineageRepository,
+      RUN_CONTINUATION_ACTIONS.EDIT,
+      true,
+      undefined,
+      undefined,
+      { scopedMcpMutation: true }
+    );
+    const edited = await RunContinuationService.updateChildPropertiesAtRun(
+      this.workspaceRoot,
+      selected.address,
+      patch,
+      target.definitionRevision,
+      lineageRepository,
+      target.allowInterruptedRun
+    );
+    return this.mutationResponse(
+      operation,
+      selected,
+      edited,
+      target.definitionRevision,
+      { index: args.index }
     );
   }
 

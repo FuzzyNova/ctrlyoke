@@ -16,7 +16,10 @@ import {
   assertExecutedChildStepsUnchanged,
   assertInlineIdsPreserved,
   assertOnlyAddressedBodyChanged,
+  lockedStartedChildRootKeys,
 } from "../../core/orchestration/ChildDefinitionTransaction";
+import { ROOT_KEYS_NOT_ADOPTED_DURING_EXECUTION } from "../../core/RootDefinitionAdoption";
+import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
 
 function step(id: string, runtime: Record<string, unknown> = {}): WorkflowStep {
   return {
@@ -39,6 +42,22 @@ function view(
     },
   } as WorkingFile;
 }
+
+suite("ChildDefinitionTransaction: settings locks", () => {
+  test("uses the root adoption locks and adds file trust roots only for file children", () => {
+    assert.deepStrictEqual(
+      lockedStartedChildRootKeys(SUB_WORKFLOW_SOURCE_KINDS.INLINE),
+      ROOT_KEYS_NOT_ADOPTED_DURING_EXECUTION
+    );
+    assert.deepStrictEqual(
+      lockedStartedChildRootKeys(SUB_WORKFLOW_SOURCE_KINDS.FILE),
+      new Set([
+        ...ROOT_KEYS_NOT_ADOPTED_DURING_EXECUTION,
+        "trustedExternalRoots",
+      ])
+    );
+  });
+});
 
 suite(
   "ChildDefinitionTransaction: assertInlineIdsPreserved (design §6.3)",

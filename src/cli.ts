@@ -2579,7 +2579,11 @@ async function applyAddressedCliPropertyOverrides(
   includeHarnessAndModel: boolean,
   prebuiltOverrides?: ReturnType<typeof buildCliPropertyOverrides>
 ): Promise<void> {
-  const workflow = instance.promptQueue.getWorkflowFile();
+  const queue = instance.promptQueue;
+  const state = queue.getState();
+  const workflow = state.childRun
+    ? structuredClone(queue.getWorkflowFile())
+    : queue.getWorkflowFile();
   const overrides =
     prebuiltOverrides ??
     buildCliPropertyOverrides(
@@ -2604,12 +2608,13 @@ async function applyAddressedCliPropertyOverrides(
       workflowProperties.model = undefined;
     }
     if (Object.keys(workflowProperties).length > 0) {
-      await instance.promptQueue.updateWorkingFileProperties(
-        workflowProperties,
-        {
-          allowDeletes: true,
-        }
-      );
+      // Addressed child writes are checked against the revision that supplied
+      // the overrides, including the base for a tool-permission patch.
+      if (state.childRun)
+        queue.expectDefinitionRevision(state.definitionRevision);
+      await queue.updateWorkingFileProperties(workflowProperties, {
+        allowDeletes: true,
+      });
     }
   }
   if (!options.quiet && !options.json) {

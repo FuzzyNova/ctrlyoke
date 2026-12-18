@@ -4,7 +4,10 @@ import {
   tryParseJson,
   type ToolTerminalLine,
 } from "./shared";
-import { MCP_EDIT_STEP_TOOL_NAME } from "../McpToolDefinitions";
+import {
+  MCP_CHILD_SETTINGS_INDEX,
+  MCP_EDIT_STEP_TOOL_NAME,
+} from "../McpToolDefinitions";
 import {
   displayIndex,
   parseIndex,
@@ -55,6 +58,7 @@ export function parseEditStepResultText(
     if (
       !isRecord(raw) ||
       raw.success !== true ||
+      raw.index === MCP_CHILD_SETTINGS_INDEX ||
       (raw.operation !== undefined && raw.operation !== MCP_EDIT_STEP_TOOL_NAME)
     )
       return undefined;

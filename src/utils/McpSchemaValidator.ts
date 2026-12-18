@@ -1,4 +1,7 @@
 import {
+  MCP_CHILD_SETTINGS_EDIT_SCHEMA,
+  MCP_CHILD_SETTINGS_INDEX,
+  MCP_EDIT_STEP_TOOL_NAME,
   MCP_TOOL_DEFINITIONS,
   type McpToolInputSchema,
   type McpToolName,
@@ -223,11 +226,15 @@ export function validateMcpToolCall(
     throw new Error(`Unknown tool: ${name}`);
   }
   const definition = MCP_TOOL_DEFINITIONS.find((tool) => tool.name === name)!;
-  const validatedArgs = validateMcpInputSchema(
-    definition.inputSchema,
-    args,
-    name
-  );
+  const inputSchema =
+    name === MCP_EDIT_STEP_TOOL_NAME &&
+    typeof args === "object" &&
+    args !== null &&
+    "index" in args &&
+    args.index === MCP_CHILD_SETTINGS_INDEX
+      ? MCP_CHILD_SETTINGS_EDIT_SCHEMA
+      : definition.inputSchema;
+  const validatedArgs = validateMcpInputSchema(inputSchema, args, name);
 
   // The schema is runtime data; this is the single boundary where its checked
   // value is connected to the named TypeScript argument contract.
