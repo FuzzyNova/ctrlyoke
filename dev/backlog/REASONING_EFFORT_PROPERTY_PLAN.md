@@ -125,10 +125,10 @@ low`), so the effort property wins over the suffix rather than failing the launc
 - **Qwen** adds `model.reasoningEffort` to its per-launch system settings. System scope outranks
   the user's own Qwen settings, which is right only because the key is written only when the
   property is set.
-- Placement: ctrlyoke's effort args go before `additionalArgs`, as the model flag does, so a
-  user's own `--effort` in `additionalArgs` still wins. Verify the "last flag wins" assumption
-  per CLI; where it fails, report `REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT` instead of sending
-  both.
+- Placement: ctrlyoke's effort args go before `additionalArgs`, as the model flag does. When
+  `additionalArgs` already sets the effort, ctrlyoke sends nothing and reports
+  `REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT`, so the user's flag wins on every CLI without
+  relying on "last flag wins".
 
 ### `additionalArgs` stops using effort as its example
 
@@ -312,21 +312,39 @@ relies on the old field order.
 
 ### Done
 
-Nothing yet. Round 1 queued 2026-12-18.
+Round 1 (reviewed 2026-12-18; `npm test` green after the review fix):
+
+- 8529c8bd8: the property in the schemas and types, `defaults.reasoningEffort`, resolution in
+  `resolveExecutionProperties` with its source recorded, and `ctrlyoke run --reasoning-effort` /
+  `--reasoning-effort-none` (with `--force`). Inline sub-workflows inherit it through
+  `INLINE_INHERITED_EXECUTION_KEYS`, which is derived from `EXECUTION_PROPERTY_KEYS`. **Gaps,
+  queued as round 2 step 1:** no resolution tests, no tests for the CLI flags, the CLI accepts
+  any string as a level, and `stepMetadataClipboard.ts` doesn't copy the effort.
+- 1c1073b2a: the Harness Setup reorder in both panels.
+- c637899ec: the Effort picker in both panels (Inherit, Harness default, No reasoning, then the
+  levels; an unknown stored level displays and survives), `defaults.reasoningEffort` in Global
+  Settings, the effort chip, the round-trip control ids, the retired `--effort` examples, and
+  the CHANGELOG **Added** entry (which says the value isn't passed to harnesses yet).
+- 3ac05f254: the `reasoning.effort` capability (one table in
+  `src/core/harness/shared/ReasoningCapabilities.ts`), six diagnostic codes, and one shared rule
+  function, `reasoningEffortDiagnostics` in `src/types/ReasoningEffortDiagnostics.ts`. Both
+  `CompatibilityAnalyzer` and `ExecutionPlanBuilder` use it, and the plan builder refuses the
+  launch on its `error`. Per-harness levels, rejection behavior and `additionalArgs` detection
+  are in `src/utils/ReasoningEffortSupport.ts`; `acceptedReasoningEfforts(harness, model)` is
+  the per-model seam. The six claims are `UNPROVEN_CLAIMS`, and there's a placeholder live case
+  that skips itself.
+- 73f87cb7d (review): `reasoning.effort` added to `FEATURES_UNVERIFIED_AT_MINIMUM` in
+  `HarnessVersion.test.ts` (it was probed only at current CLI versions; this broke six tests),
+  plus prettier on round 1's files.
 
 ### Next
 
-- **Round 1 (queued):** (a) schema, types, resolution, `defaults.reasoningEffort`, and a
-  `--reasoning-effort` / `--reasoning-effort-none` override on `ctrlyoke run`; (b) the Harness
-  Setup reorder in both panels (Execution Mode beside an empty Effort slot, Step Color after
-  Additional Args); (c) the Effort picker in both panels and Global Settings, using a static
-  level list, with the `--effort` `additionalArgs` examples retired and the CHANGELOG entry;
-  (d) the `reasoning.effort` capability domain, diagnostic codes and `CompatibilityAnalyzer`
-  rules, with each adapter declaring the capability.
-- **Round 2:** adapters. Claude and Copilot flags, Qwen system settings, OpenCode variant suffix
-  (lanes or sequential, they touch disjoint adapter folders); then Antigravity (flag plus the
-  base-ID rewrite) and Codex (`turn/start` `effort` headless, `-c` interactive, plus the row in
-  `CODEX_CONFIG_OVERRIDE_DEPRECATION_PLAN.md`).
+- **Round 2 (queued):** (1) close round 1's gaps; (2) the shared `IReasoningEffortMapper` seam,
+  `ExecutionPlanBuilder` wiring, the spawn identity, and the Claude and Copilot flags; (3) Qwen
+  system settings and the OpenCode variant suffix; (4) Antigravity (flag plus the base-ID
+  rewrite); (5) Codex (`turn/start` `effort` headless, `-c` interactive, the row in
+  `CODEX_CONFIG_OVERRIDE_DEPRECATION_PLAN.md`). Steps 3–5 also replace their `UNPROVEN_CLAIMS`
+  entries with live cases in `capabilities.harness.test.ts`, written but not run.
 - **Round 3:** per-model levels in `capabilities.json` (Codex `model/list`, OpenCode
   `/api/model`, static lists in `ModelConstants.ts`), the picker reading them with "Harness
   default (low)", Antigravity one-entry-per-family picker, and `sync-models:discover` base-ID
@@ -344,6 +362,22 @@ Nothing yet. Round 1 queued 2026-12-18.
   additive and keeps the CLI at parity with the other execution properties.
 - Until round 3 the picker offers a static level list (the schema's suggestions), filtered by
   nothing; per-model filtering comes with `capabilities.json` levels.
+- The per-harness level lists live in `src/utils/ReasoningEffortSupport.ts`, not
+  `ModelConstants.ts`, because `sync-models:discover` rewrites that file wholesale. Round 3's
+  static per-model lists should go there too, or in a hand-maintained file beside it.
+- The Antigravity suffix-overridden note fires only when the suffix differs from the requested
+  level.
+- Dry Run reuses the plan builder's `allowUnsupportedSandboxPreview` option to report an effort
+  error instead of throwing. Renaming it to something neutral (`previewOnly`) is optional cleanup.
+- **When ctrlyoke sends the effort (decided for round 2):** only when `reasoningEffortDiagnostics`
+  reports none of `UNSUPPORTED`, `LEVEL_UNSUPPORTED`, `DEFAULT_SKIPPED`, `NEEDS_MODEL` or
+  `ADDITIONAL_ARGS_CONFLICT`. On a conflict, the user's own `additionalArgs` flag wins and
+  ctrlyoke sends nothing, so no CLI ever receives two effort values. This settles the spec's
+  "last flag wins" question without probing each CLI. A single helper decides this; adapters
+  never re-derive it.
+- The effort is part of the spawn identity (`ExecutionSpawnIdentity.ts`): a step with a
+  different effort must not reuse a process launched with another one. Codex headless sends it
+  per turn, but keying it for every harness is simpler and safe.
 - Open (needs Nathan): should MCP `append_step` accept `reasoningEffort` like `model`? It would
   let an orchestrator pick effort per step. Not queued until answered; the spec's open
   questions above also still stand.
