@@ -2643,8 +2643,123 @@ export const SANDBOX_MODES = {
 } as const;
 /** Known reasoning effort suggestions; adapters may support additional lowercase levels. */
 export const REASONING_EFFORT_LEVELS = [
-  "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "ultra",
 ] as const;
+export type ReasoningEffortLevel = (typeof REASONING_EFFORT_LEVELS)[number];
+
+/**
+ * Labels for the Effort controls. `none` (a level: the model does not reason)
+ * and None/null (ctrlyoke passes nothing, the harness decides) must never
+ * read alike, hence "No reasoning" versus "Harness default".
+ */
+export const REASONING_EFFORT_UI_LABELS = {
+  FIELD: "Effort",
+  INHERIT: "Inherit",
+  HARNESS_DEFAULT: "Harness default",
+  NO_REASONING: "No reasoning",
+} as const;
+export const REASONING_EFFORT_LABELS: Record<ReasoningEffortLevel, string> = {
+  none: REASONING_EFFORT_UI_LABELS.NO_REASONING,
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra high",
+  max: "Max",
+  ultra: "Ultra",
+};
+/**
+ * Select values for the two choices that are not a level. They contain
+ * underscores, which the schema's lowercase-token pattern excludes, so they
+ * cannot collide with an authored level.
+ */
+export const REASONING_EFFORT_SELECTIONS = {
+  INHERIT: "__inherit__",
+  HARNESS_DEFAULT: "__harness_default__",
+} as const;
+
+/** Whether a value is an authored `reasoningEffort` (a lowercase token, or null for Harness default). */
+export function isReasoningEffortValue(value: unknown): value is string | null {
+  return (
+    value === null ||
+    (typeof value === "string" && /^[a-z][a-z0-9-]*$/.test(value))
+  );
+}
+
+/** Label for a level: the known label, else the token itself. */
+export function reasoningEffortLabel(level: string): string {
+  return (
+    (REASONING_EFFORT_LABELS as Record<string, string | undefined>)[level] ??
+    level
+  );
+}
+
+/**
+ * Select options for an Effort control: Inherit (when `inherited` is given,
+ * naming what it resolves to), Harness default, then each known level. A
+ * stored level outside the list is appended so it displays and survives.
+ */
+export function reasoningEffortSelectOptions(
+  inherited: string | null | undefined,
+  current?: string | null
+): { value: string; label: string }[] {
+  const levels: string[] = [...REASONING_EFFORT_LEVELS];
+  if (typeof current === "string" && !levels.includes(current)) {
+    levels.push(current);
+  }
+  return [
+    ...(inherited === undefined
+      ? []
+      : [
+          {
+            value: REASONING_EFFORT_SELECTIONS.INHERIT,
+            label: `${REASONING_EFFORT_UI_LABELS.INHERIT} (${
+              inherited === null
+                ? REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT
+                : reasoningEffortLabel(inherited)
+            })`,
+          },
+        ]),
+    {
+      value: REASONING_EFFORT_SELECTIONS.HARNESS_DEFAULT,
+      label: REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT,
+    },
+    ...levels.map((level) => ({
+      value: level,
+      label: reasoningEffortLabel(level),
+    })),
+  ];
+}
+
+/** Select value for an authored `reasoningEffort` (undefined inherits, null is Harness default). */
+export function reasoningEffortSelectionFromValue(
+  value: string | null | undefined
+): string {
+  return value === undefined
+    ? REASONING_EFFORT_SELECTIONS.INHERIT
+    : value === null
+      ? REASONING_EFFORT_SELECTIONS.HARNESS_DEFAULT
+      : value;
+}
+
+/** Authored `reasoningEffort` for a select value; Inherit clears it. */
+export function reasoningEffortValueFromSelection(
+  selection: string
+): string | null | undefined {
+  return selection === REASONING_EFFORT_SELECTIONS.INHERIT
+    ? undefined
+    : selection === REASONING_EFFORT_SELECTIONS.HARNESS_DEFAULT
+      ? null
+      : selection;
+}
+
 export type SandboxMode = (typeof SANDBOX_MODES)[keyof typeof SANDBOX_MODES];
 export const DEFAULT_SANDBOX_MODE: SandboxMode = SANDBOX_MODES.WORKSPACE_WRITE;
 /** Narrowest first, for the workspace-settings approval gate. */
@@ -2975,6 +3090,7 @@ export const SETTING_PATHS = {
     "defaults.toolPermissions.headlessApprovalTimeoutSec",
   DEFAULTS_SANDBOX: "defaults.sandbox",
   DEFAULTS_SANDBOX_MODE: "defaults.sandboxMode",
+  DEFAULTS_REASONING_EFFORT: "defaults.reasoningEffort",
   DEFAULTS_WORKTREE: "defaults.worktree",
 } as const;
 

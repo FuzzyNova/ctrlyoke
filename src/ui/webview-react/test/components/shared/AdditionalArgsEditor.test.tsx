@@ -45,6 +45,14 @@ describe("AdditionalArgsEditor", () => {
     postMessage.mockClear();
   });
 
+  it("suggests a flag ctrlyoke has no property for, not an effort flag", () => {
+    const { container } = renderEditor();
+
+    const placeholder = container.querySelector(".cm-placeholder");
+    expect(placeholder).toHaveTextContent("e.g. --max-turns 10");
+    expect(placeholder?.textContent).not.toContain("--effort");
+  });
+
   it("requests completions with the harness id and cursor position", async () => {
     const user = userEvent.setup();
     const { content } = renderEditor({

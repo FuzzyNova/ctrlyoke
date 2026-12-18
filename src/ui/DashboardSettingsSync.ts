@@ -844,6 +844,12 @@ export class DashboardSettingsSync {
         CONFIG_KEYS.DEFAULTS_SANDBOX_MODE,
         value
       );
+    } else if (property === PROMPT_PROPERTIES.REASONING_EFFORT) {
+      // The default is never "inherit": clearing it means Harness default.
+      await ConfigurationUtils.updateSetting(
+        CONFIG_KEYS.DEFAULTS_REASONING_EFFORT,
+        value ?? null
+      );
     } else if (property === PROMPT_PROPERTIES.WORKTREE) {
       const authored = value as WorktreeConfig;
       await ConfigurationUtils.setDefaultWorktree(authored);
@@ -1019,6 +1025,7 @@ export class DashboardSettingsSync {
       },
       sandbox: ConfigurationUtils.getDefaultSandbox(),
       sandboxMode: ConfigurationUtils.getDefaultSandboxMode(),
+      reasoningEffort: ConfigurationUtils.getDefaultReasoningEffort(),
       respectGitignore,
       autoExpandEditorWhenTyping:
         ConfigurationUtils.shouldAutoExpandEditorWhenTyping(),

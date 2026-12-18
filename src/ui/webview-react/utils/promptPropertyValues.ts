@@ -46,6 +46,7 @@ export function buildPropertyUpdateValues(
     "toolPermissions",
     "sandbox",
     "sandboxMode",
+    "reasoningEffort",
   ] as const) {
     if (!has(key)) continue;
     const value = values[key];

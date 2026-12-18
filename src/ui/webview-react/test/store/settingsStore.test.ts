@@ -279,6 +279,7 @@ describe("setGlobalSettings", () => {
       defaultUsageGuard: null,
       sandbox: false,
       sandboxMode: "workspace-write",
+      reasoningEffort: null,
       settingSources: {},
     };
     useSettingsStore.getState().setGlobalSettings(settings);

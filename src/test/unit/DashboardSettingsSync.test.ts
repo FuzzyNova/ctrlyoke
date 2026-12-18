@@ -2697,6 +2697,7 @@ suite("DashboardSettingsSync", () => {
       "toolPermissions",
       "sandbox",
       "sandboxMode",
+      "reasoningEffort",
       "endCondition",
       "preCondition",
       "worktree",
@@ -2925,6 +2926,19 @@ suite("DashboardSettingsSync", () => {
           value: SANDBOX_MODES.READ_ONLY,
           expectedKey: CONFIG_KEYS.DEFAULTS_SANDBOX_MODE,
           expectedValue: SANDBOX_MODES.READ_ONLY,
+        },
+        {
+          property: PROMPT_PROPERTIES.REASONING_EFFORT,
+          value: "high",
+          expectedKey: CONFIG_KEYS.DEFAULTS_REASONING_EFFORT,
+          expectedValue: "high",
+        },
+        {
+          // Harness default is a real value, not a reset to inherit.
+          property: PROMPT_PROPERTIES.REASONING_EFFORT,
+          value: null,
+          expectedKey: CONFIG_KEYS.DEFAULTS_REASONING_EFFORT,
+          expectedValue: null,
         },
         {
           property: PROMPT_PROPERTIES.TOOL_PERMISSIONS,

@@ -21,7 +21,7 @@ export type AdditionalArgsEditorProps = Omit<
 
 // Single-sourced here so every caller shows identical placeholder text
 // instead of each passing its own copy that can drift out of sync.
-const ADDITIONAL_ARGS_PLACEHOLDER = "e.g. --effort high";
+const ADDITIONAL_ARGS_PLACEHOLDER = "e.g. --max-turns 10";
 
 interface CursorArgumentContext {
   prefix: string;

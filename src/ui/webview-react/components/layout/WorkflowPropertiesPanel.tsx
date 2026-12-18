@@ -185,6 +185,10 @@ import {
   SANDBOX_UI_LABELS,
   resolveSandboxRequest,
   workflowSandboxModeVisible,
+  REASONING_EFFORT_UI_LABELS,
+  reasoningEffortSelectionFromValue,
+  reasoningEffortSelectOptions,
+  reasoningEffortValueFromSelection,
   sandboxModeSelectOptions,
   sandboxModeSelectionFromValue,
   sandboxModeValueFromSelection,
@@ -2121,8 +2125,31 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 </FormField>
               </DrawerRow>
 
-              {/* Effort will occupy the left column before Execution Mode. */}
               <DrawerRow narrow={isNarrow}>
+                <FormField
+                  label={REASONING_EFFORT_UI_LABELS.FIELD}
+                  schemaPath="reasoningEffort"
+                  htmlFor="settings-reasoning-effort"
+                >
+                  <CustomSelect
+                    id="settings-reasoning-effort"
+                    schemaPath="reasoningEffort"
+                    triggerAriaLabel={REASONING_EFFORT_UI_LABELS.FIELD}
+                    value={reasoningEffortSelectionFromValue(
+                      workflowProperties.reasoningEffort
+                    )}
+                    onChange={(value) =>
+                      postWorkflowPropertiesUpdate({
+                        reasoningEffort:
+                          reasoningEffortValueFromSelection(value),
+                      })
+                    }
+                    options={reasoningEffortSelectOptions(
+                      globalSettings.reasoningEffort,
+                      workflowProperties.reasoningEffort
+                    )}
+                  />
+                </FormField>
                 <FormField
                   label="Execution Mode"
                   schemaPath="executionMode"

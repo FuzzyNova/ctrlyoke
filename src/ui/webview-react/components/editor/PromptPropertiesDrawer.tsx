@@ -40,6 +40,10 @@ import {
   SANDBOX_UI_LABELS,
   resolveSandboxRequest,
   sandboxModeApplies,
+  REASONING_EFFORT_UI_LABELS,
+  reasoningEffortSelectionFromValue,
+  reasoningEffortSelectOptions,
+  reasoningEffortValueFromSelection,
   sandboxModeSelectOptions,
   sandboxModeSelectionFromValue,
   sandboxModeValueFromSelection,
@@ -925,9 +929,41 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
               </div>
             </DrawerRow>
 
-            {/* Effort will occupy the left column before Execution Mode. */}
-            {/* Execution Mode */}
+            {/* Effort + Execution Mode */}
             <DrawerRow narrow={isNarrow}>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="prop-reasoning-effort"
+                  title={schemaFieldTitle(
+                    REASONING_EFFORT_UI_LABELS.FIELD,
+                    "reasoningEffort"
+                  )}
+                  className="text-xs font-semibold uppercase text-description-fg cursor-help"
+                >
+                  {REASONING_EFFORT_UI_LABELS.FIELD}
+                </label>
+                <CustomSelect
+                  id="prop-reasoning-effort"
+                  schemaPath="reasoningEffort"
+                  triggerAriaLabel={REASONING_EFFORT_UI_LABELS.FIELD}
+                  value={reasoningEffortSelectionFromValue(
+                    displayedProperties.reasoningEffort
+                  )}
+                  onChange={(v) =>
+                    setProperty(
+                      PROMPT_PROPERTIES.REASONING_EFFORT,
+                      reasoningEffortValueFromSelection(v)
+                    )
+                  }
+                  options={reasoningEffortSelectOptions(
+                    workflowProperties.reasoningEffort ??
+                      globalSettings.reasoningEffort,
+                    displayedProperties.reasoningEffort
+                  )}
+                  disabled={fieldDisabled(PROMPT_PROPERTIES.REASONING_EFFORT)}
+                  triggerTitle={bulkEditDisabledReason}
+                />
+              </div>
               <div className="flex flex-col gap-1">
                 <label
                   htmlFor="prop-execution-mode"

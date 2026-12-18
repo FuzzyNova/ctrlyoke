@@ -19,6 +19,7 @@ import {
   SUB_WORKFLOW_STEP_COPY_FIELDS,
   WORKFLOW_PROPERTY_KEYS,
   isSandboxMode,
+  isReasoningEffortValue,
   isSandboxRequest,
 } from "../types/DashboardConstants";
 import {
@@ -828,6 +829,9 @@ function buildClipboardExecutionProperties(
     }),
     ...(isSandboxRequest(step.sandbox) && { sandbox: step.sandbox }),
     ...(isSandboxMode(step.sandboxMode) && { sandboxMode: step.sandboxMode }),
+    ...(isReasoningEffortValue(step.reasoningEffort) && {
+      reasoningEffort: step.reasoningEffort,
+    }),
   };
 }
 
@@ -1612,6 +1616,10 @@ export function buildPromptStepProperties(
     ...(isSandboxRequest(props?.sandbox) && { sandbox: props.sandbox }),
     ...(isSandboxMode(props?.sandboxMode) && {
       sandboxMode: props.sandboxMode,
+    }),
+    // null (Harness default) is an authored value: it passes no effort.
+    ...(isReasoningEffortValue(props?.reasoningEffort) && {
+      reasoningEffort: props.reasoningEffort,
     }),
   };
 }

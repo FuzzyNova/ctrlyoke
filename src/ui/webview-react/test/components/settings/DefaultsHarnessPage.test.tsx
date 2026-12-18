@@ -51,6 +51,68 @@ describe("DefaultsHarnessPage execution defaults", () => {
     expect(onUpdate).toHaveBeenCalledWith("defaults.executionMode", "headless");
   });
 
+  it("renders the reasoning effort default after execution mode and writes it", async () => {
+    const onUpdate = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <DefaultsHarnessPage
+        settings={createSettings()}
+        activeScope={SETTING_SCOPES.USER}
+        onUpdate={onUpdate}
+        onReset={() => {}}
+      />
+    );
+
+    const mode = screen.getByRole("button", {
+      name: /^Interactive, property defaults\.executionMode/,
+    });
+    const effort = screen.getByRole("button", {
+      name: /^Harness default, property defaults\.reasoningEffort/,
+    });
+    expect(
+      mode.compareDocumentPosition(effort) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    await user.click(effort);
+    await user.click(screen.getByRole("button", { name: /^No reasoning/ }));
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      "defaults.reasoningEffort",
+      "none"
+    );
+
+    await user.click(
+      screen.getByRole("button", {
+        name: /^Harness default, property defaults\.reasoningEffort/,
+      })
+    );
+    await user.click(screen.getByRole("button", { name: /^High/ }));
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      "defaults.reasoningEffort",
+      "high"
+    );
+  });
+
+  it("shows a stored default outside the known levels", () => {
+    const settings = createSettings();
+    settings.settings.defaults.reasoningEffort = "turbo";
+
+    render(
+      <DefaultsHarnessPage
+        settings={settings}
+        activeScope={SETTING_SCOPES.USER}
+        onUpdate={() => {}}
+        onReset={() => {}}
+      />
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: /^turbo, property defaults\.reasoningEffort/,
+      })
+    ).toBeInTheDocument();
+  });
+
   it("renders progressive Named worktree defaults with scoped paths", () => {
     const onUpdate = vi.fn();
     const settings = createSettings();

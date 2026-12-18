@@ -161,6 +161,7 @@ export interface GlobalSettings {
   };
   sandbox: SandboxRequest;
   sandboxMode: SandboxMode;
+  reasoningEffort: string | null;
   respectGitignore: boolean;
   autoExpandEditorWhenTyping: boolean;
   atomicContextReferences: boolean;
@@ -598,6 +599,7 @@ const initialGlobalSettings: GlobalSettings = {
   },
   sandbox: CTRLYOKE_SETTINGS_DEFAULTS.defaults.sandbox,
   sandboxMode: CTRLYOKE_SETTINGS_DEFAULTS.defaults.sandboxMode,
+  reasoningEffort: CTRLYOKE_SETTINGS_DEFAULTS.defaults.reasoningEffort,
   respectGitignore: true,
   autoExpandEditorWhenTyping: true,
   atomicContextReferences: false,

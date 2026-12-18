@@ -5,6 +5,8 @@ import {
   EXECUTION_MODES,
   MCP_SERVER_IDS,
   MCP_SKILL_NAMES,
+  REASONING_EFFORT_UI_LABELS,
+  reasoningEffortLabel,
   SESSION_ID_SENTINELS,
   sandboxValueLabel,
 } from "@root/types/DashboardConstants";
@@ -261,6 +263,18 @@ const CHIP_FIELDS = {
         : {
             label: `sandbox mode: ${step.sandboxMode}`,
             title: schemaTitle("sandboxMode", step.sandboxMode),
+          },
+  },
+  reasoningEffort: {
+    chip: (step) =>
+      step.reasoningEffort === undefined
+        ? undefined
+        : {
+            label: `effort: ${(step.reasoningEffort === null
+              ? REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT
+              : reasoningEffortLabel(step.reasoningEffort)
+            ).toLowerCase()}`,
+            title: schemaTitle("reasoningEffort", step.reasoningEffort),
           },
   },
 } satisfies Partial<

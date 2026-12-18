@@ -455,7 +455,7 @@ export interface ExecutionProperties {
   /** Extra CLI flags appended to ctrlyoke's standard argument set.
    * ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally.
    * Tokens are injected before the tool permission args. Applies only to CLI harnesses.
-   * Example: "--effort high --max-turns 10"
+   * Example: "--max-turns 10"
    *
    * - string: Use these additional args (overrides workflow and settings)
    * - null: Explicitly disable additional args (even if workflow/settings define some)

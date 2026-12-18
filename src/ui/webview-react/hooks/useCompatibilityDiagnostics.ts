@@ -109,6 +109,7 @@ function applyPromptProperties(
     toolPermissions: properties.toolPermissions,
     sandbox: properties.sandbox,
     sandboxMode: properties.sandboxMode,
+    reasoningEffort: properties.reasoningEffort,
   };
 }
 

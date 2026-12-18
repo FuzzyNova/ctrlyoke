@@ -10,7 +10,7 @@
  * Does NOT support bash substitution, backticks, or environment variable expansion.
  * Inputs are expected to be static strings from YAML — this is intentional.
  *
- * @param input The raw argument string to parse (e.g., `--effort high --max-turns 10`)
+ * @param input The raw argument string to parse (e.g., `--max-turns 10 --verbose`)
  * @returns Array of parsed tokens
  */
 export function parseArgString(input: string): string[] {

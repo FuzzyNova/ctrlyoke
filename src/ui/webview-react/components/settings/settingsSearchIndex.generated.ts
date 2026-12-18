@@ -263,6 +263,11 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
     "page": "harness"
   },
   {
+    "id": "defaults.reasoningEffort",
+    "tab": "workflow",
+    "page": "harness"
+  },
+  {
     "id": "section:workflow.harness.session",
     "tab": "workflow",
     "page": "harness",

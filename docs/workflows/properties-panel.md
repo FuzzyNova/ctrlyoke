@@ -32,10 +32,17 @@ The Harness tab chooses what runs each prompt and where it runs:
   [Harnesses](/harnesses/) for what each one supports.
 - **Agent** and **Skills** — portable prompt attachments that work the same on
   every harness. See [Agents and skills](/workflows/agents-and-skills).
+- **Effort** — how hard the model reasons. **Inherit** uses the workflow or your
+  default. **Harness default** passes nothing, so the harness keeps its own
+  setting. **No reasoning** asks the model not to reason, which is not the same
+  as Harness default. The other choices request that level. Each harness maps
+  the level to its own setting. Set the default for new workflows under
+  **Execution Defaults** in Global Settings.
 - **Execution Mode** — **Interactive** runs in a live terminal; **Headless** runs
   in the background with output in the dashboard.
 - **Additional Args** — extra CLI flags appended to the ones ctrlyoke manages,
-  such as `--effort high`.
+  such as `--max-turns 10`. Use **Effort**, not an effort flag, to set the
+  reasoning level.
 - **Session** — **Resume Session**, **Session ID**, and **Prior Context** control
   whether and how the harness session continues. See
   [Session management](/workflows/session-management) and
