@@ -119,6 +119,7 @@ import { carryResolvedWorkflow } from "./ResolvedWorkflowSnapshot";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
   assertEditableDuringExecution,
+  assertRunNotImportedViewOnly,
   protectedTerminalFailureOf,
   rewindTargetedFailure,
 } from "./orchestration/RunContinuationService";
@@ -2669,6 +2670,7 @@ export class WorkingFileManager {
       }
       return withFileLock(runFilePath, async () => {
         const source = await readWorkingFileFromDisk(runFilePath);
+        assertRunNotImportedViewOnly(source._runtime?.importedFrom);
         const sourceRevision = source.definitionRevision ?? 1;
         assertDefinitionRevision(expectedDefinitionRevision, sourceRevision);
         const sourceState = source._runtime?.executionState;

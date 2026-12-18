@@ -15,6 +15,7 @@ import { readVerifiedLaunchContext } from "../../core/orchestration/RunLaunchCon
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
+import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
 import type {
   RunRef,
   SubWorkflowStep,
@@ -909,15 +910,29 @@ suite("run bundles carry the settings snapshot (plan §5)", () => {
     };
   }
 
-  async function initGit(): Promise<void> {
+  async function initGit(options: { targetHasBase?: boolean } = {}) {
     await execGit(["init"], { cwd: source });
     await execGit(["config", "user.email", "test@example.com"], {
       cwd: source,
     });
     await execGit(["config", "user.name", "Test"], { cwd: source });
     await execGit(["commit", "--allow-empty", "-m", "base"], { cwd: source });
-    // The importing workspace holds the commit the run continues from.
     await fs.rm(target, { recursive: true, force: true });
+    if (options.targetHasBase === false) {
+      // An unrelated repository: the run's base commit is missing, so the
+      // import keeps its runtime but cannot continue.
+      await fs.mkdir(target, { recursive: true });
+      await execGit(["init"], { cwd: target });
+      await execGit(["config", "user.email", "test@example.com"], {
+        cwd: target,
+      });
+      await execGit(["config", "user.name", "Test"], { cwd: target });
+      await execGit(["commit", "--allow-empty", "-m", "unrelated"], {
+        cwd: target,
+      });
+      return;
+    }
+    // The importing workspace holds the commit the run continues from.
     await execGit(["clone", source, target]);
   }
 
@@ -1038,8 +1053,8 @@ suite("run bundles carry the settings snapshot (plan §5)", () => {
     assert.ok(edited.effectiveRootKeys.includes("model"));
   });
 
-  // A history-only bundle carries no runtime, so the imported root has no
-  // wrapper body to rewrite. No explicit view-only check guards the edit itself.
+  const VIEW_ONLY_MESSAGE = /This run was imported view-only: /;
+
   test("a view-only import refuses a started child's settings edit", async () => {
     const tree = await publishTree(EXECUTION_STATES.COMPLETED);
     const exported = await exportTree(tree);
@@ -1059,7 +1074,71 @@ suite("run bundles carry the settings snapshot (plan §5)", () => {
         (await readRoot(imported)).definitionRevision ?? 1,
         { allowDeletes: true }
       ),
-      /wrapper is missing from the parent run/
+      VIEW_ONLY_MESSAGE
+    );
+  });
+
+  test("a view-only import that keeps its runtime refuses root, step, append and child edits", async () => {
+    await initGit({ targetHasBase: false });
+    const tree = await publishTree(EXECUTION_STATES.STOPPED);
+    const exported = await exportTree(tree);
+    assert.strictEqual(exported.continuable, true);
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+      changes: "checkout",
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+    assert.ok(imported.viewOnlyReason, "the import is view-only");
+    const root = await readRoot(imported);
+    assert.ok(root.steps?.length, "the runtime survived the import");
+    const revision = root.definitionRevision ?? 1;
+
+    await assert.rejects(
+      WorkingFileManager.updatePropertiesAtRun(
+        target,
+        imported.workflowKey,
+        imported.runRef,
+        { model: "edited-model" },
+        revision
+      ),
+      VIEW_ONLY_MESSAGE
+    );
+    await assert.rejects(
+      RunContinuationService.editStepAtRun(
+        target,
+        imported,
+        1,
+        { updates: { prompt: "edited" } },
+        revision
+      ),
+      VIEW_ONLY_MESSAGE
+    );
+    await assert.rejects(
+      RunContinuationService.appendStepsToRun(
+        target,
+        imported,
+        [{ prompt: "more" }],
+        revision,
+        100
+      ),
+      VIEW_ONLY_MESSAGE
+    );
+    await assert.rejects(
+      WorkingFileManager.updateChildPropertiesAtRun(
+        target,
+        childAddressOf(imported, tree.childPath),
+        { model: "edited-model" },
+        revision,
+        { allowDeletes: true }
+      ),
+      VIEW_ONLY_MESSAGE
+    );
+    assert.deepStrictEqual(
+      (await readRoot(imported)).definitionRevision ?? 1,
+      revision,
+      "nothing was written"
     );
   });
 });

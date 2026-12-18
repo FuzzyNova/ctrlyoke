@@ -18,6 +18,8 @@ import {
 import {
   assertEditableDuringExecution,
   assertEditKeepsStepText,
+  assertRunHasWorkToContinue,
+  assertRunNotImportedViewOnly,
   RunContinuationService,
   transformFinalStep,
   type RunStepChange,
@@ -3119,5 +3121,37 @@ suite("RunContinuationService child run addresses", () => {
       "edit"
     );
     assert.strictEqual(target.definitionRevision, 1);
+  });
+});
+
+suite("RunContinuationService view-only import guard", () => {
+  const viewOnly = {
+    viewOnly: { reason: "this bundle contains history only" },
+  };
+  const importedFrom = (extra: object) =>
+    ({ ...extra }) as NonNullable<WorkingFile["_runtime"]>["importedFrom"];
+
+  test("refuses a view-only import with its reason", () => {
+    assert.throws(
+      () => assertRunNotImportedViewOnly(importedFrom(viewOnly)),
+      /This run was imported view-only: this bundle contains history only/
+    );
+  });
+
+  test("accepts a continuable import and a run that was never imported", () => {
+    assert.doesNotThrow(() => assertRunNotImportedViewOnly(undefined));
+    assert.doesNotThrow(() => assertRunNotImportedViewOnly(importedFrom({})));
+  });
+
+  test("continue shares the same message", () => {
+    assert.throws(
+      () =>
+        assertRunHasWorkToContinue(
+          EXECUTION_STATES.STOPPED,
+          false,
+          importedFrom(viewOnly)
+        ),
+      /This run was imported view-only: this bundle contains history only/
+    );
   });
 });

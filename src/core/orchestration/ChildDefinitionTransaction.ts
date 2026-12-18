@@ -75,6 +75,7 @@ import { ChildRunStore, rebuildChildChain } from "./ChildRunStore";
 import type { ChildChainLevel } from "./ChildRunStore";
 import { assertDefinitionRevision } from "./RevisionPrecondition";
 import { writeRunFileAtomic } from "./RunFileWriter";
+import { assertRunNotImportedViewOnly } from "./RunContinuationService";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 
 /**
@@ -604,6 +605,7 @@ export class ChildDefinitionTransaction {
                       untrusted: `Cannot ${action} child run: the root run's definition changed outside ctrlyoke`,
                     }
                   );
+                assertRunNotImportedViewOnly(rootFile._runtime?.importedFrom);
                 const levels = rebuildChildChain(rootFile, address, launches);
                 if (!levels)
                   throw new Error(
