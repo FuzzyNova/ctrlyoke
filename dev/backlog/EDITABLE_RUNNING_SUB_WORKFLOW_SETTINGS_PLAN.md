@@ -507,12 +507,16 @@ Each step keeps `npm test` green.
 
 - **Re-run keeps the source run's snapshot** (§4.1, §9). `seedNewRun` copies the source root's
   backfilled values and `settingsDefaultedKeys` verbatim, so a fresh snapshot would split root and
-  children. Nathan: if Re-run should pick up current settings, that also changes the root's Re-run
-  behavior (re-backfill its settings-defaulted keys); out of scope unless you want it.
+  children. **Confirmed by Nathan (2026-12-18).**
 - Root-key adoption on merge requires a strictly newer disk revision, so an unflushed local edit
   is never overwritten. `vars` is adopted (otherwise the queue's next flush would write stale vars
   back over another process's edit).
 - Until the migration lands, snapshot-less (v0.13.0) roots keep the frozen-record path.
-- Harness choice: after round 1's Codex lanes quit, a Codex prompt that opens with an explicit
-  "finish and commit in this turn" worked in round 2. Round 3 keeps that wording on its Codex lane.
+- Harness choice: in round 1, both Codex (gpt-6.1-terra) lanes gave up on their own after a few
+  reads, about 16 s in ("I couldn't complete the implementation in this turn… did not make or
+  commit any changes"). It wasn't a question or a plan, and nothing failed. A Codex prompt that
+  opens with an explicit "finish and commit in this turn" worked in round 2, and round 3 keeps
+  that wording on its Codex lane. The first-attempt text could only be read from the child's
+  `events.jsonl`; `read_output` cannot show earlier attempts
+  (`dev/bugs/backlog/read-output-cannot-show-earlier-retry-attempts.md`).
   The workflow is paused after pass 3 while Nathan fixes the retry-session bug.
