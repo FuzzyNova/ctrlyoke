@@ -75,7 +75,7 @@ import {
 } from "../../types/DashboardConstants";
 import { withFileLock } from "../../utils/FileLockUtils";
 import { writeRunFileAtomic } from "./RunFileWriter";
-import { withoutChildRunName } from "../WorkingFileManager";
+import { WorkingFileManager, withoutChildRunName } from "../WorkingFileManager";
 import {
   getEffectiveMaxStepsSource,
   resolveWorkflowMaxSteps,
@@ -812,6 +812,32 @@ export class RunContinuationService {
         allowInterruptedRun,
       }
     );
+  }
+
+  /** Edit the workflow settings of an explicitly addressed, joined child. */
+  static async updateChildPropertiesAtRun(
+    workspaceRoot: string,
+    address: ChildRunAddress,
+    properties: Record<string, unknown>,
+    expectedDefinitionRevision: number,
+    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
+    allowInterruptedRun = false
+  ): Promise<RunContinuationMutationResult> {
+    const commit = await WorkingFileManager.updateChildPropertiesAtRun(
+      workspaceRoot,
+      address,
+      properties,
+      expectedDefinitionRevision,
+      {
+        allowDeletes: true,
+        resolveProperties: (joined) => {
+          assertEditableState(joined, allowInterruptedRun);
+          return properties;
+        },
+      },
+      lineageRepository
+    );
+    return commitResultOf(commit);
   }
 
   /**

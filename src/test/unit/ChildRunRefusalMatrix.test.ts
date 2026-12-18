@@ -20,7 +20,6 @@ import {
   ChildRunDirectActionError,
   directContinuationOf,
 } from "../../core/orchestration/ChildRunDirectAction";
-import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import { writeChildRunStateFile } from "../../core/orchestration/ChildRunStateFile";
 import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
@@ -47,7 +46,7 @@ const BODY = ["c1", "c2", "c3", "c4"].map((stepId) => ({
 /**
  * What a caller may do to a joined inline child (phase 4 scope): append, edit,
  * remove and reorder its steps go through `ChildDefinitionTransaction`; its
- * settings, "continue from step N" and Re-run stay refused. This file drives
+ * locked settings, "continue from step N" and Re-run stay refused. This file drives
  * the service entry points the CLI (`step`, `append`, `continue`), the MCP
  * tools and the dashboard host all share; the CLI binary, MCP server and
  * dashboard router have their own cases beside their other tests (the matrix
@@ -253,22 +252,16 @@ suite("joined inline child: allowed and refused actions", () => {
       ["vars", { greeting: "hello" }],
       ["executionMode", EXECUTION_MODES.HEADLESS],
     ] as const) {
-      test(`a transform that changes the child's ${key} is refused by name and writes nothing`, async () => {
-        const { address, revision, rootBytes } = await joinedChild();
-        const before = await rootBytes();
-        await assert.rejects(
-          mutate(address, await revision(), { [key]: value }),
-          (error: unknown) =>
-            error instanceof Error &&
-            error.message.includes(
-              `reaches outside its own definition settings (${key})`
-            )
+      test(`a transform can write the child's ${key}`, async () => {
+        const { address, revision, runPath } = await joinedChild();
+        const commit = await mutate(address, await revision(), {
+          [key]: value,
+        });
+        assert.strictEqual(commit.changed, true);
+        const child = projectInlineDefinition(
+          wrapperBodyOf((await readWorkingFile(runPath)).steps![0])!.body
         );
-        assert.strictEqual(await rootBytes(), before);
-        assert.strictEqual(
-          (await ChildRunStore.readJoined(root, address)).trusted,
-          true
-        );
+        assert.deepStrictEqual(child[key], value);
       });
     }
 
@@ -297,18 +290,19 @@ suite("joined inline child: allowed and refused actions", () => {
       });
     });
 
-    test("several changed settings are all named, sorted", async () => {
+    test("several changed locked keys are all named, sorted", async () => {
       const { address, revision } = await joinedChild();
       await assert.rejects(
         mutate(address, await revision(), {
-          model: "m",
-          harness: HARNESS_IDS.CODEX_CLI,
+          worktree: false,
+          name: "changed",
+          definitionRevision: -1,
         }),
-        /settings \(harness, model\)/
+        /locked workflow properties \(definitionRevision, name, worktree\)/
       );
     });
 
-    test("a settings change alongside a legal step edit refuses the whole change", async () => {
+    test("a locked settings change alongside a legal step edit refuses the whole change", async () => {
       const { address, revision, body } = await joinedChild();
       await assert.rejects(
         ChildDefinitionTransaction.mutate(
@@ -318,7 +312,7 @@ suite("joined inline child: allowed and refused actions", () => {
           (joined) => ({
             workingFile: {
               ...joined,
-              model: "m",
+              worktree: false,
               steps: [
                 ...joined.steps!,
                 { prompt: "c5", _runtime: { stepId: "c5" } },
@@ -328,7 +322,7 @@ suite("joined inline child: allowed and refused actions", () => {
           }),
           { action: RUN_CONTINUATION_ACTIONS.APPEND }
         ),
-        /settings \(model\)/
+        /locked workflow properties \(worktree\)/
       );
       assert.deepStrictEqual(await body(), ["c1", "c2", "c3", "c4"]);
     });
@@ -359,7 +353,7 @@ suite("joined inline child: allowed and refused actions", () => {
       );
     });
 
-    test("changedRootKeys lets a preset catalog gain entries and refuses a changed or removed one", () => {
+    test("changedRootKeys includes preset catalog additions, changes and removals", () => {
       const gate = { usedAs: "any", script: "npm test" } as any;
       const before: WorkingFile = {
         startedAt: 1,
@@ -374,7 +368,7 @@ suite("joined inline child: allowed and refused actions", () => {
           worktreePresets: { isolated: { mode: "managed" } },
           stepPresets: { fix: { step: { prompt: "fix" } } },
         }),
-        []
+        ["conditions", "stepPresets", "worktreePresets"]
       );
       assert.deepStrictEqual(
         changedRootKeys(before, {

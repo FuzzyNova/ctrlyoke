@@ -1112,7 +1112,9 @@ included in a new run seeded from the parent.
 The JSON result includes `child`, ready to paste into `--child`. A selector is
 `<segment>[#<attempt>][/…]`; omitting an attempt selects the latest attempt.
 The root must have stopped, and another process must not hold the tree lock.
-Continuing the child does not change its parent's settled step or resume the parent.
+Continuing the child leaves the parent's execution settled. Workflow property
+overrides passed to `continue --child` or `append --child`, such as
+`--headless`, are saved in the addressed child's recorded definition.
 
 While the child runs, the parent run cannot be continued, re-run or started
 again: each is refused with "A sub-workflow of this run is running; wait for it

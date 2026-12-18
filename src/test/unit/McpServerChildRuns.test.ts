@@ -520,8 +520,7 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
       "joined three, edited",
     ]);
 
-    // The tool surface has no rewind, Re-run or settings edit to refuse: the
-    // only mutations are the four step tools exercised above.
+    // There are no lifecycle controls on the auto-approved tool surface.
     const mutating = MCP_TOOL_DEFINITIONS.map((tool) => tool.name).filter(
       (name) =>
         /rerun|re_run|rewind|continue|setting|propert|harness|model/i.test(name)
@@ -677,6 +676,31 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
       runRef: tree.runRef,
       child: "p2",
     };
+    const settings = responseJson(
+      await server.invokeTool("edit_step", {
+        run,
+        index: "workflow",
+        updates: { model: "child-model" },
+      })
+    );
+    assert.strictEqual(settings.success, true);
+    assert.strictEqual(settings.child, "p2#1");
+    await assert.rejects(
+      server.invokeTool("edit_step", {
+        run: { workflowKey: run.workflowKey, runRef: run.runRef },
+        index: "workflow",
+        updates: { model: "root-model" },
+      }),
+      /run.child/
+    );
+    await assert.rejects(
+      server.invokeTool("edit_step", {
+        run,
+        index: "workflow",
+        updates: { toolPermissions: null },
+      }),
+      /toolPermissions|additional propert/
+    );
     const appended = responseJson(
       await server.invokeTool("append_step", {
         run,
@@ -716,6 +740,11 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
       await fs.readFile(tree.rootFilePath, "utf8")
     ) as WorkingFile;
     assert.strictEqual(rootFile.steps!.length, 2);
+    const wrapper = rootFile.steps![1] as SubWorkflowStep;
+    assert.strictEqual(
+      wrapper.resolvedWorkflow?.definition.model,
+      "child-model"
+    );
     assert.strictEqual(
       await fs.readFile(tree.sourcePath, "utf8"),
       tree.sourceBytes

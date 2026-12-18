@@ -46,6 +46,7 @@ import {
   runAddressFilePath,
 } from "../helpers/childRunTree";
 import { PromptQueue } from "../../core/PromptQueue";
+import { wrapperBodyOf } from "../../core/InlineProjection";
 import {
   builtDefinitionHashOf,
   ChildRunStore,
@@ -6527,6 +6528,140 @@ suite("Sub-workflow host end to end", () => {
       EXECUTION_STATES.COMPLETED
     );
     return { parent, address: recordedChildAddress(parent, 0) };
+  }
+
+  for (const fileChild of [false, true]) {
+    test(`edits and restores a started ${fileChild ? "file" : "inline"} child's settings in its wrapper`, async () => {
+      const workspace = makeTempDir("ctrlyoke-child-settings-");
+      const { createInstance, instances } = makeInstanceFactory(workspace);
+      try {
+        const originalBody = {
+          steps: [{ type: "script", script: touchScript("child-done.txt") }],
+          mcpServers: [],
+        };
+        const childFile = "child.ctrlyoke.json";
+        if (fileChild)
+          await writeJson(path.join(workspace, childFile), originalBody);
+        const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+        await writeJson(parentPath, {
+          steps: [
+            {
+              type: "workflow",
+              workflow: fileChild ? childFile : originalBody,
+            },
+          ],
+        });
+        const parent = createInstance();
+        instances.push(parent);
+        assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+        await parent.executeLoadedPromptFile();
+        assert.strictEqual(
+          parent.promptQueue.getState().status,
+          EXECUTION_STATES.COMPLETED
+        );
+        const address = recordedChildAddress(parent, 0);
+        const readBody = async () =>
+          wrapperBodyOf(
+            (await readRunFileAt(workspace, rootOf(address))).steps![0]
+          )!.body;
+        const bodyBefore = await readBody();
+        const queue = new PromptQueue();
+        queue.setWorkingFileWorkspaceRoot(workspace);
+        const workingFilePath = WorkflowPaths.runStatePath(workspace, address);
+        const initial = await ChildRunStore.readJoined(workspace, address);
+        const before = initial.workingFile;
+        queue.loadPrompts(before, workingFilePath);
+        assert.ok(before._runtime?.settingsDefaultedKeys?.includes("harness"));
+        assert.ok(before.steps![0]._runtime?.startedAt);
+        const patch = {
+          harness:
+            before.harness === HARNESS_IDS.CODEX_CLI
+              ? HARNESS_IDS.CLAUDE_CLI
+              : HARNESS_IDS.CODEX_CLI,
+          model: "edited-model",
+          toolPermissions: { deniedTools: ["Example"] },
+          mcpServers: ["ctrlyoke"],
+        };
+        queue.expectDefinitionRevision(before.definitionRevision);
+        const edit = await queue.updateWorkingFileProperties(patch);
+        assert.deepStrictEqual(edit?.appliedKeys, Object.keys(patch));
+        const authored = (await readBody()) as Record<string, unknown>;
+        const rebuilt = await ChildRunStore.readJoined(workspace, address);
+        assert.strictEqual(rebuilt.trusted, true);
+        for (const key of Object.keys(patch) as Array<keyof typeof patch>) {
+          assert.deepStrictEqual(authored[key], patch[key]);
+          if (key !== "toolPermissions")
+            assert.deepStrictEqual(rebuilt.workingFile[key], patch[key]);
+        }
+        assert.deepStrictEqual(rebuilt.workingFile.toolPermissions, {
+          ...before.toolPermissions,
+          ...patch.toolPermissions,
+        });
+        assert.deepStrictEqual(rebuilt.workingFile.steps, before.steps);
+        const revision = before.definitionRevision! + 1;
+        assert.strictEqual(rebuilt.workingFile.definitionRevision, revision);
+        // The first edit can also record a repair if the child's last
+        // runtime flush left its own definition hash lagging the root.
+        assert.ok(rebuilt.timelineRevision! > initial.timelineRevision!);
+        const manifestPath = WorkflowPaths.runAddressManifestPath(
+          workspace,
+          address
+        );
+        const recorder = new TimelineRecorder();
+        const manifest = await recorder.readManifest(manifestPath);
+        assert.strictEqual(
+          manifest.definitionRevision,
+          rebuilt.timelineRevision
+        );
+        const snapshots = (await recorder.readEvents(manifestPath)).filter(
+          (event) =>
+            event.eventType ===
+            TIMELINE_EVENT_TYPES.DEFINITION_REVISION_COMMITTED
+        );
+        assert.strictEqual(
+          snapshots.at(-1)?.payload.definitionRevision,
+          rebuilt.timelineRevision
+        );
+        assert.strictEqual(edit?.workingFile.model, patch.model);
+        queue.expectDefinitionRevision(before.definitionRevision);
+        await assert.rejects(
+          queue.updateWorkingFileProperties({ model: "stale" }),
+          /definition revision conflict/i
+        );
+        for (const [key, value] of Object.entries({
+          name: "other name",
+          worktree: false,
+          trustedExternalRoots: ["../external"],
+        })) {
+          await assert.rejects(
+            queue.updateWorkingFileProperties({ [key]: value }),
+            new RegExp(key)
+          );
+        }
+        assert.deepStrictEqual(await readBody(), authored);
+        const restore = edit?.previousProperties;
+        assert.ok(restore);
+        await queue.updateWorkingFileProperties({ model: undefined });
+        assert.deepStrictEqual(
+          await readBody(),
+          authored,
+          "omitting allowDeletes keeps the body"
+        );
+        queue.expectDefinitionRevision(revision);
+        await queue.updateWorkingFileProperties(restore, {
+          allowDeletes: true,
+        });
+        assert.deepStrictEqual(await readBody(), bodyBefore);
+        const undone = (await ChildRunStore.readJoined(workspace, address))
+          .workingFile;
+        assert.strictEqual(undone.harness, before.harness);
+        assert.strictEqual(undone.model, before.model);
+        assert.deepStrictEqual(undone.toolPermissions, before.toolPermissions);
+        assert.deepStrictEqual(undone.mcpServers, before.mcpServers);
+      } finally {
+        await disposeAll(instances, workspace);
+      }
+    });
   }
 
   test("an unreadable launch level refuses a direct continuation's mutation with its cause and retries a transient read", async () => {
