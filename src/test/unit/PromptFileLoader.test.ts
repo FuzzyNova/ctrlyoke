@@ -426,6 +426,38 @@ suite("PromptFileLoader Tests", () => {
   });
 
   suite("settings-defaulted keys", () => {
+    test("never marks a merged key the author set partially", async () => {
+      // A partial toolPermissions is completed from settings, but it is
+      // still the author's: marking it defaulted would strip it from what
+      // sub-workflows inherit and from Extract/Save copy.
+      const workspaceRoot = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-settings-defaulted-")
+      );
+      tempDirs.push(workspaceRoot);
+      const queue = new PromptQueue();
+      const loader = new PromptFileLoader(new PromptFileParser(), queue);
+      const workingFilePath = await loader.loadFromMemory(
+        {
+          steps: [{ prompt: "prompt" }],
+          harness: HARNESS_IDS.CLAUDE_CLI,
+          toolPermissions: { deniedTools: ["WebFetch"] },
+        },
+        "settings-defaulted-partial",
+        workspaceRoot
+      );
+      if (!workingFilePath) throw new Error("working file should be created");
+
+      const workingFile = await queue.readWorkingFile(workingFilePath);
+      const defaulted = workingFile._runtime?.settingsDefaultedKeys ?? [];
+      assert.ok(
+        !defaulted.includes("toolPermissions"),
+        JSON.stringify(defaulted)
+      );
+      assert.deepStrictEqual(workingFile.toolPermissions?.deniedTools, [
+        "WebFetch",
+      ]);
+    });
+
     test("records backfilled keys and unmarks one the author then writes", async () => {
       const workspaceRoot = await fs.mkdtemp(
         path.join(os.tmpdir(), "ctrlyoke-settings-defaulted-")

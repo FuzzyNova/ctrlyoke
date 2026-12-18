@@ -390,15 +390,15 @@ export class PromptFileLoader {
 
           // Written even when every property is explicit: the snapshot is the
           // run tree's, not just this root's.
+          // A merged key the author set partially (toolPermissions,
+          // conditions) is still the author's, so it is not marked defaulted.
+          const merged = mergeSettingsDefaults(updates, defaults);
           await this.promptQueue.updateWorkingFileProperties(defaults, {
-            settingsDefaultedKeys: Object.keys(defaults),
+            settingsDefaultedKeys: merged.defaultedKeys,
             settingsSnapshot,
           });
           if (Object.keys(defaults).length > 0) {
-            Object.assign(
-              promptFile,
-              mergeSettingsDefaults(updates, defaults).values
-            );
+            Object.assign(promptFile, merged.values);
             Log.trace(
               `[PromptFileLoader] Populated VS Code defaults for new working file: ${Object.keys(defaults).join(", ")}`
             );

@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Restore native paths in imported sub-workflow launch records.
+- A sub-workflow in an imported run now uses this machine's paths for the settings it inherited, such as MCP server and hook commands. Before, it could keep the exporting machine's path placeholders.
 
 - A headless end-condition retry now continues the session of the attempt it retries, as `resumeSessionOnRetry` (default `true`) documents. Before, it resumed the previous step's session, or started a new session when there was no earlier step on the same harness, so the agent saw only the retry prompt and not the task. If the attempt recorded no session, the retry now starts a new one and sends the original prompt ahead of the retry prompt.
 
