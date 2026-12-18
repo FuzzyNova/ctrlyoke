@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-18 by the orchestrator final step (editable running sub-workflow settings plan, round 1 review)
 - **Area:** `src/core/WorkflowExecutor.ts` (`createSendRetryPromptCallback`), `src/core/EndConditionHandler.ts`
-- **Severity:** high
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
@@ -38,7 +38,29 @@ The docs say an end-condition retry continues the step's session by default
 
 ## Root Cause
 
-Not yet confirmed. `EndConditionHandler` builds the retry step with
+Confirmed, and not specific to lanes: it hit every headless end-condition
+retry, for queue steps and the final step alike. `EndConditionHandler` builds
+the retry step with `resumeSession: true` and no `sessionId`, so
+`SessionResolver` takes its auto-resume path. That path searches only the
+steps _before_ `groupStartBoundary` (the step's own index), never the step's
+own first attempt. A retry on the first step (or on a step with no earlier
+same-harness step) therefore got `resumeSession: true` with no ID and started
+fresh. A later step silently resumed the previous step's session. Interactive
+runs hid this because terminal reuse continues the live TUI anyway. The
+executor's `resumedSessionId` was read correctly but used only for re-sends
+after a failed retry send, and there it went through the same resolver and was
+lost too.
+
+The fix: `createSendRetryPromptCallback` reads the attempt's session through
+`PromptQueue.getRuntimeSessionId(runtimeTarget)` (the object
+`persistSessionId` writes, addressed by step ID) and passes it as the
+dispatch's `preflightSession`, which `CliSessionResolverAdapter` uses instead
+of the resolver. When the attempt recorded no session, the retry sends the
+original prompt ahead of the retry prompt.
+
+### Original hypothesis
+
+`EndConditionHandler` builds the retry step with
 `resumeSession: resumeSessionOnRetry ?? true` and deletes `sessionId`; the
 callback in `WorkflowExecutor.createSendRetryPromptCallback` looks the session
 up through `getExecutionRuntime(state.steps[target.stepIndex])?.sessionId`. In a

@@ -81,7 +81,7 @@ and logs why.
 
 ## Retries
 
-End-condition retries continue the step's session by default. Set `endCondition.resumeSessionOnRetry: false` to start a fresh session for each retry. See [End conditions](/workflows/end-conditions).
+End-condition retries continue the step's session by default. If the attempt recorded no session, for example because the harness exited before reporting one, the retry starts a new session and sends the original prompt ahead of the retry prompt, so the agent still has the task. Set `endCondition.resumeSessionOnRetry: false` to start a fresh session for each retry. See [End conditions](/workflows/end-conditions).
 
 ## Harness-aware behavior
 

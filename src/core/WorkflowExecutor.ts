@@ -6318,7 +6318,8 @@ export class WorkflowExecutor {
       target,
       signedStepIndex,
       runIndex,
-      promptErrorRetryCounter
+      promptErrorRetryCounter,
+      prompt.prompt
     );
 
     const result = await this.endConditionHandler.handleEndConditionResult(
@@ -6712,6 +6713,13 @@ export class WorkflowExecutor {
    * Note: `EndConditionHandler` calls `incrementRetryCount()` on the queue
    * *before* invoking this callback, so `getCurrentRetryCount()` already
    * reflects the current attempt number when the callback fires.
+   *
+   * A resuming retry continues the session of the attempt it retries. The
+   * session resolver cannot find that session by itself: with no `sessionId`
+   * it resumes the most recent *earlier* step, never the target's own
+   * attempt. So the callback names the session explicitly, and when the
+   * attempt recorded none, it sends `originalPromptText` ahead of the retry
+   * prompt so a fresh session still has the task.
    */
   private createSendRetryPromptCallback(
     integration: HarnessIntegration,
@@ -6719,7 +6727,8 @@ export class WorkflowExecutor {
     target: ExecutionTarget,
     signedStepIndex: number | undefined,
     runIndex: number,
-    promptErrorRetryCounter: { count: number }
+    promptErrorRetryCounter: { count: number },
+    originalPromptText: string
   ): SendRetryPromptCallback {
     return async (
       retryPromptStep: PromptStep,
@@ -6777,6 +6786,22 @@ export class WorkflowExecutor {
         context
       );
 
+      // Read where `persistSessionId` recorded the attempt's session, by step
+      // ID: the index-addressed queue copy can lag behind it.
+      const attemptSessionId = this.promptQueue.getRuntimeSessionId(
+        this.runtimeTargetFor(target)
+      );
+      if (resolvedProperties.resumeSession && !attemptSessionId) {
+        Log.warn(
+          `[WorkflowExecutor] ${this.describeExecutionTarget(target)} recorded no session to resume; sending the retry prompt with the original prompt in a new session`
+        );
+        effectiveRetryPrompt.prompt = `${await this.resolveEffectivePrompt(
+          originalPromptText,
+          context,
+          retryVars
+        )}\n\n${effectiveRetryPrompt.prompt}`;
+      }
+
       const mcpNormalization =
         await McpServerNormalizer.applyFromRegistryWithDiagnostics(
           resolvedProperties,
@@ -6829,10 +6854,6 @@ export class WorkflowExecutor {
 
       let sendAttemptIndex = retryAttemptIndex;
       let result: { duration: number } | null;
-      const resumedSessionId =
-        target.kind === FINAL_STEP_PHASES.QUEUE
-          ? getExecutionRuntime(state.steps[target.stepIndex])?.sessionId
-          : getExecutionRuntime(workflowFile.finalStep)?.sessionId;
       while (true) {
         const retryAttemptProperties =
           sendAttemptIndex === retryAttemptIndex
@@ -6840,7 +6861,7 @@ export class WorkflowExecutor {
             : isPhaseRetryPolicy(resolvedProperties.errorBehavior)
               ? {
                   ...resolvedProperties,
-                  resumeSession: Boolean(resumedSessionId),
+                  resumeSession: Boolean(attemptSessionId),
                   sessionId: undefined,
                 }
               : resolvedProperties;
@@ -6903,6 +6924,9 @@ export class WorkflowExecutor {
                     target.stepIndex
                   ),
                 }
+              : {}),
+            ...(retryAttemptProperties.resumeSession
+              ? { preflightSession: { sessionId: attemptSessionId } }
               : {}),
             secretEnvironment: retrySecrets.values,
             finalStepSessionId: getExecutionRuntime(workflowFile.finalStep)

@@ -64,6 +64,7 @@ import {
 import { captureLog } from "../helpers/logCapture";
 import { MERGE_INTO_SHARED_ROOT_GUIDANCE } from "../../core/ParallelGroupPreflight";
 import {
+  CONDITION_ACTIONS,
   EXECUTION_STATES,
   HARNESS_IDS,
   QUEUE_POSITION,
@@ -2080,6 +2081,66 @@ suite("Sub-workflow host end to end", () => {
       assert.ok(inlineChild.includes("alpha-plan"), inlineChild);
       assert.ok(inlineChild.includes("beta-design"), inlineChild);
       assert.ok(!inlineChild.includes("FILE-CHILD"), inlineChild);
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("an end-condition retry in a joined child resumes its own attempt's session", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-retry-session-");
+    // One record across the per-instance harnesses (see ParentReadingHarnesses).
+    const sentPrompts: string[] = [];
+    const recordedSessionIds: string[] = [];
+    const { createInstance, instances } = makeInstanceFactory(workspace, () => {
+      const harness = new MockHarnessIntegration(undefined, false);
+      harness.sentPrompts = sentPrompts;
+      harness.recordedSessionIds = recordedSessionIds;
+      return harness;
+    });
+    try {
+      // Fails the first evaluation, passes every later one.
+      await fs.writeFile(
+        path.join(workspace, "gate.js"),
+        "const fs = require('fs'); const p = require('path').join(__dirname, 'gate-ran'); if (fs.existsSync(p)) process.exit(0); fs.writeFileSync(p, ''); process.exit(1);"
+      );
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        ...HEADLESS,
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [
+                {
+                  prompt: "LANE-TASK",
+                  resumeSession: false,
+                  endCondition: {
+                    script: "gate.js",
+                    onFail: CONDITION_ACTIONS.RETRY,
+                    maxRetries: 1,
+                    retryPrompt: "LANE-RETRY",
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        "completed",
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+
+      // The retry carries only the retry prompt: it continues the session
+      // that already has the task instead of starting a fresh one.
+      assert.deepStrictEqual(sentPrompts, ["LANE-TASK", "LANE-RETRY"]);
+      assert.strictEqual(recordedSessionIds.length, 2);
+      assert.strictEqual(recordedSessionIds[1], recordedSessionIds[0]);
     } finally {
       await disposeAll(instances, workspace);
     }

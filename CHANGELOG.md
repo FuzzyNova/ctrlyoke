@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Restore native paths in imported sub-workflow launch records.
 
+- A headless end-condition retry now continues the session of the attempt it retries, as `resumeSessionOnRetry` (default `true`) documents. Before, it resumed the previous step's session, or started a new session when there was no earlier step on the same harness, so the agent saw only the retry prompt and not the task. If the attempt recorded no session, the retry now starts a new one and sends the original prompt ahead of the retry prompt.
+
 - Images in coordination notes are no longer loaded. A note an agent posted could contain a Markdown or HTML image, and the dashboard fetched its address as soon as the note appeared, which let that agent send a request carrying data of its choosing to any server. **post_note** and **read_notes** results now show "Image not shown" in place of the image.
 
 ## [0.13.0] - 2026-12-17

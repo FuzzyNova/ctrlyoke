@@ -1147,6 +1147,128 @@ suite("WorkflowExecutor condition shell reporting", () => {
     assert.strictEqual(sentResumeValues[2], false);
   });
 
+  test("an end-condition retry resumes its own attempt's session, not the previous step's", async () => {
+    const queue = new PromptQueue();
+    const integration = new MockHarnessIntegration(undefined, false);
+    const evaluator = new RecordingShellEvaluator(new MockPlatform(), [
+      shellEvaluationResult(false),
+      shellEvaluationResult(true),
+    ]);
+    queue.loadPrompts({
+      steps: [
+        { prompt: "step 1" },
+        {
+          prompt: "step 2",
+          // Starts its own session, so auto-resume would reach step 1's.
+          resumeSession: false,
+          endCondition: {
+            script: "check-result",
+            onFail: CONDITION_ACTIONS.RETRY,
+            maxRetries: 1,
+            retryPrompt: "retry",
+          },
+        },
+      ],
+    });
+
+    await makeExecutor(queue, evaluator).execute(
+      integration,
+      makeContext(integration)
+    );
+
+    assert.deepStrictEqual(integration.sentPrompts, [
+      "step 1",
+      "step 2",
+      "retry",
+    ]);
+    assert.deepStrictEqual(integration.recordedSessionIds, [
+      "mock-session-1",
+      "mock-session-2",
+      "mock-session-2",
+    ]);
+    assert.strictEqual(
+      executionRuntime(queue.getState().steps[1])?.sessionId,
+      "mock-session-2"
+    );
+  });
+
+  test("a final-step end-condition retry resumes the final step's session", async () => {
+    const queue = new PromptQueue();
+    const integration = new MockHarnessIntegration(undefined, false);
+    const evaluator = new RecordingShellEvaluator(new MockPlatform(), [
+      shellEvaluationResult(false),
+      shellEvaluationResult(true),
+    ]);
+    queue.loadPrompts({
+      steps: [{ prompt: "step 1" }],
+      finalStep: {
+        prompt: "final",
+        resumeSession: false,
+        endCondition: {
+          script: "check-result",
+          onFail: CONDITION_ACTIONS.RETRY,
+          maxRetries: 1,
+          retryPrompt: "final retry",
+        },
+      },
+    });
+
+    await makeExecutor(queue, evaluator).execute(
+      integration,
+      makeContext(integration)
+    );
+
+    assert.deepStrictEqual(integration.sentPrompts, [
+      "step 1",
+      "final",
+      "final retry",
+    ]);
+    assert.deepStrictEqual(integration.recordedSessionIds, [
+      "mock-session-1",
+      "mock-session-2",
+      "mock-session-2",
+    ]);
+  });
+
+  test("a resuming end-condition retry with no recorded session sends the original prompt with the retry prompt", async () => {
+    const queue = new PromptQueue();
+    const integration = new MockHarnessIntegration(undefined, false);
+    integration.recordsSessions = false;
+    const sentSessionIds: Array<string | undefined> = [];
+    integration.onSend = async (_prompt, workflowContext) => {
+      sentSessionIds.push(workflowContext?.preflightSession?.sessionId);
+      return { responseText: "ok" };
+    };
+    const evaluator = new RecordingShellEvaluator(new MockPlatform(), [
+      shellEvaluationResult(false),
+      shellEvaluationResult(true),
+    ]);
+    queue.loadPrompts({
+      steps: [
+        {
+          prompt: "the task",
+          endCondition: {
+            script: "check-result",
+            onFail: CONDITION_ACTIONS.RETRY,
+            maxRetries: 1,
+            retryPrompt: "retry",
+          },
+        },
+      ],
+    });
+
+    await makeExecutor(queue, evaluator).execute(
+      integration,
+      makeContext(integration)
+    );
+
+    assert.deepStrictEqual(integration.sentPrompts, [
+      "the task",
+      "the task\n\nretry",
+    ]);
+    assert.deepStrictEqual(sentSessionIds, [undefined, undefined]);
+  });
+
   test("resumes the existing session when an end-condition retry send fails under retryPhase", async () => {
     const queue = new PromptQueue();
     const integration = new MockHarnessIntegration(undefined, false);
@@ -1203,6 +1325,11 @@ suite("WorkflowExecutor condition shell reporting", () => {
       "retry",
     ]);
     assert.deepStrictEqual(retryResumeValues, [true, true]);
+    // Both retry sends resume the session the first attempt recorded.
+    assert.deepStrictEqual(integration.recordedSessionIds.slice(1), [
+      "session-1",
+      "session-1",
+    ]);
   });
 
   test("prints harness failure reason when the step continues", async () => {

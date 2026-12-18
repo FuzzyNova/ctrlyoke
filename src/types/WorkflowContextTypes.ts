@@ -274,7 +274,11 @@ export interface WorkflowContext {
   groupStartBoundary?: number;
   /** Final-step pass index; prior-context reads may see only earlier passes. */
   finalStepPassesVisible?: number;
-  /** Session resolution frozen by parallel-group preflight. */
+  /**
+   * A session the executor already resolved, used instead of `SessionResolver`:
+   * frozen by parallel-group preflight, or the retried attempt's own session
+   * for an end-condition retry. `sessionId: undefined` starts a new session.
+   */
   preflightSession?: { readonly sessionId?: string };
   /** Session ID from the most recent finalStep execution. Consumed by SessionResolver
    *  when sessionId is the "finalStep" sentinel on any prompt (queue or finalStep phase).

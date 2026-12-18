@@ -2049,6 +2049,20 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     await this.updateWorkingFile();
   }
 
+  /**
+   * The harness session ID recorded for a target, read from the same runtime
+   * object {@link persistSessionId} writes, so it is current while the
+   * attempt that discovered it is still settling.
+   */
+  public getRuntimeSessionId(
+    target: RuntimeStepTarget | undefined
+  ): string | undefined {
+    const sessionId = target
+      ? getExecutionRuntime(this.getRuntimeStepByTarget(target))?.sessionId
+      : undefined;
+    return typeof sessionId === "string" && sessionId ? sessionId : undefined;
+  }
+
   /** The `_runtime` of a queue step, or of the finalStep at `steps.length`. */
   public getRuntimeStepRuntime(
     promptIndex: number

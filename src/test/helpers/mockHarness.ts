@@ -68,6 +68,34 @@ export class MockHarnessIntegration extends HarnessIntegration {
     workflowContext?: Parameters<HarnessIntegration["sendPrompt"]>[2]
   ) => Promise<SendOutcome>;
 
+  /**
+   * Session IDs this mock recorded, one per send, in send order. Like a real
+   * harness it records one live through `persistSessionId`: the session it
+   * was told to resume, otherwise a new one. Set `recordsSessions = false`
+   * to model a harness that never discovers its session ID.
+   */
+  public recordedSessionIds: string[] = [];
+  public recordsSessions = true;
+  private nextMockSessionNumber = 1;
+
+  private async recordSession(
+    workflowContext?: Parameters<HarnessIntegration["sendPrompt"]>[2]
+  ): Promise<void> {
+    const persist = workflowContext?.workingFilePersistence;
+    if (
+      !this.recordsSessions ||
+      !workflowContext?.runtimeTarget ||
+      !persist?.persistSessionId
+    ) {
+      return;
+    }
+    const sessionId =
+      workflowContext.preflightSession?.sessionId ??
+      `mock-session-${this.nextMockSessionNumber++}`;
+    this.recordedSessionIds.push(sessionId);
+    await persist.persistSessionId(workflowContext.runtimeTarget, sessionId);
+  }
+
   async initialize(): Promise<void> {}
 
   async sendPrompt(
@@ -80,6 +108,7 @@ export class MockHarnessIntegration extends HarnessIntegration {
       : prompt.prompt;
     this.sentPrompts.push(sentPrompt);
     this.promptReadyEmitter.fire({ fullPrompt: sentPrompt });
+    await this.recordSession(workflowContext);
 
     const outcome = this.onSend
       ? await this.onSend(prompt, workflowContext)
