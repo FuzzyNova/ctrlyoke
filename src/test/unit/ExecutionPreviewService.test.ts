@@ -42,6 +42,7 @@ import {
   DEFAULT_ERROR_BEHAVIOR_RETRIES,
   HEADLESS_PROMPT_DELIVERIES,
   FINAL_STEP_PHASES,
+  PREVIEW_PROPERTY_SOURCES,
   PREVIEW_STEP_TYPES,
   PERMISSION_MODES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
@@ -2416,6 +2417,30 @@ suite("ExecutionPreviewService", () => {
       assert.deepStrictEqual(expected.toolPermissions?.deniedTools, [
         "snapshot-denied",
       ]);
+    });
+
+    test("an inline child labels its settings-defaulted values as defaults and its own as the workflow's", async () => {
+      const wrapper = {
+        type: "workflow",
+        name: "lane",
+        workflow: {
+          model: "explicit-model",
+          steps: [{ prompt: "a" }, { prompt: "b" }],
+        },
+      };
+      const preview = await createService().build({
+        workflow: { steps: [{ prompt: "one" }, wrapper] } as never,
+      });
+
+      const sources = nestedOf(preview.steps[1]).steps[0].resolvedProperties
+        .propertySources;
+      // Filled from settings, not written by the child.
+      assert.strictEqual(
+        sources.harness,
+        PREVIEW_PROPERTY_SOURCES.GLOBAL_DEFAULT
+      );
+      // Written by the child.
+      assert.strictEqual(sources.model, PREVIEW_PROPERTY_SOURCES.WORKFLOW);
     });
 
     test("resolves a script step reference to its preset's command and warns when it dangles", async () => {

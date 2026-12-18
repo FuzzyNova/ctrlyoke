@@ -164,6 +164,31 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("shows the step presets read-only in a joined run frame, with a reason", () => {
+    useUiStore.setState({
+      workflowPropertiesActivePage: DRAWER_PAGES.DEFINITIONS,
+    });
+    openProjection([
+      { ...frame(1, "Started child"), mode: INLINE_FRAME_MODES.RUN },
+    ]);
+    useSettingsStore.getState().setWorkflowProperties({
+      stepPresets: { fix: { step: { prompt: "Fix it" } } },
+    });
+
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /^Step presets/ }));
+
+    expect(
+      screen.getByText(
+        "Step presets can't be changed while a sub-workflow runs."
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Remove unused" })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("workflow-step-presets-add")).toBeNull();
+  });
+
   it("keeps a started file child's trusted roots read-only with a reason", () => {
     useUiStore.setState({
       workflowPropertiesActivePage: DRAWER_PAGES.PERMISSIONS,

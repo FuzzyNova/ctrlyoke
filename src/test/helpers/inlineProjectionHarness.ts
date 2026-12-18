@@ -5,6 +5,7 @@ import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLine
 import { WorkflowInstance } from "../../core/WorkflowInstance";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
+import type { RunAddress } from "../../types/SubWorkflowTypes";
 import type {
   RunRef,
   WorkflowKey,
@@ -35,10 +36,19 @@ import { captureRunSettingsSnapshot } from "../../core/orchestration/SettingsDef
 export class InlineTestOrchestrator extends WorkflowOrchestrator {
   /** Exercise adoption without relying on a later host invalidation to rebuild the session. */
   suppressInlineRefresh = false;
+  /** Every match the host asked the inline projections to re-resolve for. */
+  readonly refreshedMatches: Parameters<
+    WorkflowOrchestrator["refreshInlineProjections"]
+  >[0][] = [];
   protected override refreshInlineProjections(
     ...args: Parameters<WorkflowOrchestrator["refreshInlineProjections"]>
   ): void {
+    this.refreshedMatches.push(args[0]);
     if (!this.suppressInlineRefresh) super.refreshInlineProjections(...args);
+  }
+  /** What the registry's `rootPropertiesAdopted` hook runs. */
+  adoptRootProperties(run: RunAddress): void {
+    this.publishAdoptedRootProperties(run);
   }
   commitDefinition(
     ...args: Parameters<InlineTestOrchestrator["commitInlineWrapper"]>

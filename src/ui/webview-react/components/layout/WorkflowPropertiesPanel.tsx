@@ -285,6 +285,10 @@ function isExecutionPropertyKey(
 const STARTED_CHILD_SETTING_LOCK_REASON =
   "Can't change after the sub-workflow starts";
 
+/** The Step presets editor writes through a message a started child's frame doesn't serve. */
+const RUN_FRAME_STEP_PRESETS_LOCK_REASON =
+  "Step presets can't be changed while a sub-workflow runs.";
+
 const WORKFLOW_WORKTREE_OPTIONS = toSelectOptions(
   WORKTREE_SELECTION_OPTIONS_META,
   "worktree"
@@ -2809,15 +2813,17 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       Step presets ({Object.keys(ownStepPresets).length})
                     </span>
                   </button>
-                  <UnusedPresetsActions
-                    names={unusedStepPresetNames}
-                    onRemove={(names) =>
-                      replaceWorkflowStepPresets(
-                        ownStepPresets,
-                        withoutPresets(ownStepPresets, names)
-                      )
-                    }
-                  />
+                  {!isRunModeFrame && (
+                    <UnusedPresetsActions
+                      names={unusedStepPresetNames}
+                      onRemove={(names) =>
+                        replaceWorkflowStepPresets(
+                          ownStepPresets,
+                          withoutPresets(ownStepPresets, names)
+                        )
+                      }
+                    />
+                  )}
                   <OpenPresetLibraryButton
                     catalog="step"
                     landmark={
@@ -2833,6 +2839,11 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       preset, checked or not. To make your own, use Save as
                       preset on a step.
                     </p>
+                    {isRunModeFrame && (
+                      <p className="text-xs text-description-fg">
+                        {RUN_FRAME_STEP_PRESETS_LOCK_REASON}
+                      </p>
+                    )}
                     <StepPresetsEditor
                       idPrefix="workflow-step-presets"
                       presets={Object.fromEntries(
@@ -2860,16 +2871,20 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         )
                       }
                       deletableNames={workflowOnlyPresetNames(stepPresetRows)}
-                      readOnly={stepPresetRows
-                        .filter((row) => !row.included)
-                        .map((row) => row.name)}
+                      readOnly={
+                        isRunModeFrame
+                          ? true
+                          : stepPresetRows
+                              .filter((row) => !row.included)
+                              .map((row) => row.name)
+                      }
                       warnUnusedHidden
                       useCounts={stepPresetUseCounts}
                       reservedNames={[]}
                       canCreate={false}
                       renderLeading={(name) => {
                         const row = stepPresetRows.find((r) => r.name === name);
-                        if (!row) return null;
+                        if (!row || isRunModeFrame) return null;
                         return (
                           <PresetIncludeCheckbox
                             row={row}
@@ -2890,7 +2905,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       }}
                       renderDetails={(name) => {
                         const row = stepPresetRows.find((r) => r.name === name);
-                        if (!row) return null;
+                        if (!row || isRunModeFrame) return null;
                         return (
                           <PresetRowControls
                             row={row}
