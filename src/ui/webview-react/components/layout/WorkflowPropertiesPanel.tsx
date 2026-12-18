@@ -238,6 +238,7 @@ import {
   diagnosticsForPermissions,
   firstCompatibilityProperty,
   formatCompatibilitySource,
+  reasoningEffortDiagnostics,
   sandboxSupportDiagnostic,
   toFieldDiagnostic,
   workflowPermissionDiagnostic,
@@ -614,6 +615,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
   const hookDiagnostics = diagnosticsForHookEvents(compatibility.diagnostics);
   const mcpDiagnostics = diagnosticsForMcpFiltering(compatibility.diagnostics);
   const sandboxSupport = sandboxSupportDiagnostic(compatibility.diagnostics);
+  const reasoningEffortNotes = reasoningEffortDiagnostics(
+    compatibility.diagnostics
+  );
   const steps = useWorkflowStore((s) => s.steps);
   const finalStep = useWorkflowStore((s) => s.finalStep);
   const [presetsExpanded, setPresetsExpanded] = useState(false);
@@ -2149,6 +2153,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       workflowProperties.reasoningEffort
                     )}
                   />
+                  {reasoningEffortNotes.length > 0 && (
+                    <FieldDiagnostic
+                      id="settings-reasoning-effort-diagnostic"
+                      diagnostics={reasoningEffortNotes}
+                      className="mt-1"
+                    />
+                  )}
                 </FormField>
                 <FormField
                   label="Execution Mode"

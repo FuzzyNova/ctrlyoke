@@ -130,6 +130,8 @@ const CASES = {
     "permissions: Codex starts with a read-only custom sandbox",
   codexUntrustedApproval:
     "permissions: Codex accepts the deprecated untrusted approval setting",
+  reasoningEffort:
+    "reasoning: the requested effort reaches the harness (not built yet)",
 } as const;
 
 type CaseId = keyof typeof CASES;
@@ -155,6 +157,9 @@ const CASE_CLAIMS: Record<CaseId, readonly CapabilityPath[]> = {
   unknownModel: [hookPath(HOOK_EVENT_NAMES.ERROR)],
   codexReadOnlySandbox: [],
   codexUntrustedApproval: [],
+  // Declared but unproven (`UNPROVEN_CLAIMS`): the adapters don't pass the
+  // effort yet, so the case is pending until they do.
+  reasoningEffort: ["reasoning.effort"],
 };
 
 /** Cases every harness runs, whatever it declares. */
@@ -801,6 +806,14 @@ suite("Harness capability tests", function () {
           first._runtime.sessionId,
           `${harness}: step 2 did not resume step 1's session`
         );
+      });
+
+      test(`${harness}: ${CASES.reasoningEffort}`, function () {
+        if (!applies("reasoningEffort")) this.skip();
+        // Adapter passing lands in a later round of
+        // dev/backlog/REASONING_EFFORT_PROPERTY_PLAN.md; it replaces this
+        // with a live case and moves the claim out of `UNPROVEN_CLAIMS`.
+        this.skip();
       });
 
       test(`${harness}: ${CASES.unknownModel}`, async function () {

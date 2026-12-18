@@ -201,6 +201,62 @@ suite("ExecutionPlanBuilder", () => {
     }
   });
 
+  test("refuses an authored effort Antigravity and OpenCode don't list, but only warns for defaults.reasoningEffort", async () => {
+    for (const [harnessId, create] of providers) {
+      const refuses =
+        harnessId === HARNESS_IDS.ANTIGRAVITY_CLI ||
+        harnessId === HARNESS_IDS.OPENCODE_CLI;
+      const properties: ResolvedProperties = {
+        ...resolvedProperties,
+        harness: harnessId,
+        reasoningEffort: "bogus",
+      };
+      // No workflow file: the level is treated as authored (fail closed).
+      const authored = createBuilder(create()).plan(
+        createSession("headless", properties)
+      );
+      if (refuses) {
+        await assert.rejects(authored, /doesn't accept the reasoning effort/);
+        // Dry Run reports the problem instead of throwing.
+        const preview = await createBuilder(create()).plan(
+          createSession("headless", properties),
+          { allowUnsupportedSandboxPreview: true }
+        );
+        assert.ok(
+          preview.diagnostics.some(
+            (item) =>
+              item.code ===
+              COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
+          ),
+          harnessId
+        );
+      } else {
+        const plan = await authored;
+        assert.ok(
+          plan.diagnostics.some(
+            (item) =>
+              item.code ===
+              COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
+          ),
+          harnessId
+        );
+      }
+
+      // Neither the step nor the workflow wrote it: defaults did.
+      const inherited = await createBuilder(create()).plan(
+        createSession("headless", properties, { steps: [] })
+      );
+      assert.ok(
+        inherited.diagnostics.some(
+          (item) =>
+            item.code ===
+            COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_DEFAULT_SKIPPED
+        ),
+        harnessId
+      );
+    }
+  });
+
   test("passes Qwen's off switch as a flag and a process environment variable", async () => {
     const provider = new QwenHarnessAdapter();
     const plan = await createBuilder(provider).plan(

@@ -1,3 +1,4 @@
+import { reasoningEffortCapabilities } from "../shared/ReasoningCapabilities";
 import * as path from "path";
 import { pathsEqual } from "../../../utils/PathCasing";
 import {
@@ -349,6 +350,7 @@ export class CodexHarnessAdapter implements IHarnessAdapter {
     return {
       permissions: this.toolPermissionMapper.capabilities,
       sandbox: this.sandboxMapper.capabilities,
+      reasoning: reasoningEffortCapabilities("codex-cli"),
       hooks: CodexNotificationMonitor.CAPABILITIES,
       mcp: {
         perServerToolFiltering: CODEX_MCP_FILTERING_CAPABILITY,

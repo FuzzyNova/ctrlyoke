@@ -1,3 +1,4 @@
+import { reasoningEffortCapabilities } from "../shared/ReasoningCapabilities";
 import * as path from "path";
 import * as WorkflowPaths from "../../../utils/WorkflowPaths";
 import * as fs from "fs/promises";
@@ -212,6 +213,7 @@ export class ClaudeHarnessAdapter implements IHarnessAdapter {
     return {
       permissions: this.toolPermissionMapper.capabilities,
       sandbox: this.sandboxMapper.capabilities,
+      reasoning: reasoningEffortCapabilities("claude-cli"),
       hooks: ClaudeNotificationMonitor.CAPABILITIES,
       mcp: {
         perServerToolFiltering: CLAUDE_MCP_FILTERING_CAPABILITY,

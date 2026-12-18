@@ -1,3 +1,4 @@
+import { reasoningEffortCapabilities } from "../shared/ReasoningCapabilities";
 import { SANDBOX_CAVEAT_CODE } from "../../../types/CompatibilityTypes";
 import {
   UnsupportedSandboxMapper,
@@ -295,6 +296,7 @@ export class QwenHarnessAdapter implements IHarnessAdapter {
     return {
       permissions: this.toolPermissionMapper.capabilities,
       sandbox: this.sandboxMapper.capabilities,
+      reasoning: reasoningEffortCapabilities("qwen-cli"),
       hooks: QwenNotificationMonitor.CAPABILITIES,
       mcp: {
         perServerToolFiltering: QWEN_MCP_FILTERING_CAPABILITY,

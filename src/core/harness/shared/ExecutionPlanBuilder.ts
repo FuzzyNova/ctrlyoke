@@ -40,6 +40,7 @@ import {
   effectiveSandboxLabel,
 } from "../../../types/DashboardConstants";
 import { sandboxUnsupportedDiagnostic } from "../../../types/CompatibilityTypes";
+import { reasoningEffortDiagnostics } from "../../../types/ReasoningEffortDiagnostics";
 import { Log } from "../../../utils/Log";
 import { harnessSettingSandbox } from "./SandboxCapabilities";
 import { createHomeWorkspaceConfigDiagnostics } from "./HomeWorkspaceConfigDiagnostic";
@@ -219,6 +220,26 @@ export class ExecutionPlanBuilder {
         : undefined);
     if (sandboxRefusal && !options.allowUnsupportedSandboxPreview) {
       throw new Error(sandboxRefusal);
+    }
+    // Effort ctrlyoke can't honor fails the launch the same way (Antigravity and
+    // OpenCode refuse a level they don't list); Dry Run reports it instead.
+    const reasoningDiagnostics = reasoningEffortDiagnostics({
+      harnessId: this.deps.provider.config.harnessId,
+      level: session.resolvedProperties?.reasoningEffort,
+      model: session.resolvedProperties?.model,
+      additionalArgs: session.resolvedProperties?.additionalArgs,
+      // Without the workflow file the level is treated as written (fail closed).
+      fromDefaults:
+        session.prompt.reasoningEffort === undefined &&
+        !!authoredWorkflow &&
+        authoredWorkflow.reasoningEffort === undefined,
+      declaration: this.deps.provider.capabilities?.reasoning?.effort,
+    });
+    const reasoningRefusal = reasoningDiagnostics.find(
+      (item) => item.severity === COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR
+    )?.message;
+    if (reasoningRefusal && !options.allowUnsupportedSandboxPreview) {
+      throw new Error(reasoningRefusal);
     }
     const settingsUnwritable = !!sandboxApplication.settings && !workspaceRoot;
     const effectiveSandbox: EffectiveSandbox = sandboxRefusal
@@ -490,6 +511,7 @@ export class ExecutionPlanBuilder {
       diagnostics: [
         ...providerPreparation.diagnostics,
         ...sandboxApplication.diagnostics,
+        ...reasoningDiagnostics,
         ...hookPreparations.flatMap((application) => application.diagnostics),
         ...permissionApplication.diagnostics,
         ...homeWorkspaceDiagnostics,

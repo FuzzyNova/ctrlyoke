@@ -84,6 +84,7 @@ function installed(
       mcp: { perServerToolFiltering: declaration },
       promptInputs: { images: declaration },
       sandbox: { terminal: declaration },
+      reasoning: { effort: declaration },
     },
     effective: {
       permissions: {
@@ -96,6 +97,7 @@ function installed(
       mcp: { perServerToolFiltering: state },
       promptInputs: { images: state },
       sandbox: { terminal: state },
+      reasoning: { effort: state },
     },
   };
 }
@@ -113,6 +115,7 @@ function snapshot(
     enabledDomains: [
       CAPABILITY_DOMAINS.PERMISSIONS,
       CAPABILITY_DOMAINS.SANDBOX,
+      CAPABILITY_DOMAINS.REASONING,
       CAPABILITY_DOMAINS.PROMPT_INPUTS,
       CAPABILITY_DOMAINS.HOOKS,
       CAPABILITY_DOMAINS.MCP,
@@ -1630,5 +1633,231 @@ suite("CompatibilityAnalyzer", () => {
         harnessId
       );
     }
+  });
+});
+
+suite("CompatibilityAnalyzer reasoning effort", () => {
+  const CODES = COMPATIBILITY_DIAGNOSTIC_CODES;
+  const SEVERITIES = COMPATIBILITY_DIAGNOSTIC_SEVERITIES;
+  const MODEL_FOR: Partial<Record<HarnessId, string>> = {
+    [HARNESS_IDS.OPENCODE_CLI]: "opencode/gpt-6-luna",
+  };
+
+  /** Effort diagnostics for a one-step workflow; `defaultEffort` is `defaults.reasoningEffort`. */
+  function effortDiagnostics(
+    workflow: PromptFile,
+    defaultEffort?: string | null
+  ) {
+    const targets = enumerateCompatibilityTargets(workflow, (prompt, file) =>
+      resolveExecutionProperties(prompt, file, {
+        defaults: { ...defaults, reasoningEffort: defaultEffort },
+        hostCanProvidePty: false,
+      })
+    );
+    return analyzeCompatibility({
+      workflow,
+      executionTargets: targets,
+      capabilities: snapshot(),
+    }).filter((item) => item.capability === "effort");
+  }
+
+  const stepWith = (
+    harness: HarnessId,
+    step: Partial<PromptStep> = {},
+    workflow: Partial<PromptFile> = {}
+  ): PromptFile => ({
+    harness,
+    ...(MODEL_FOR[harness] ? { model: MODEL_FOR[harness] } : {}),
+    ...workflow,
+    steps: [{ prompt: "s", ...step } as PromptStep],
+  });
+
+  test("reports nothing without an effort, or with None", () => {
+    for (const harnessId of Object.values(HARNESS_IDS)) {
+      assert.deepStrictEqual(effortDiagnostics(stepWith(harnessId)), []);
+      assert.deepStrictEqual(
+        effortDiagnostics(stepWith(harnessId, { reasoningEffort: null })),
+        []
+      );
+    }
+  });
+
+  test("accepts a level every harness lists", () => {
+    for (const harnessId of Object.values(HARNESS_IDS)) {
+      assert.deepStrictEqual(
+        effortDiagnostics(stepWith(harnessId, { reasoningEffort: "high" })),
+        [],
+        harnessId
+      );
+    }
+  });
+
+  test("fails the step on Antigravity and OpenCode for a level written in the step", () => {
+    for (const harnessId of [
+      HARNESS_IDS.ANTIGRAVITY_CLI,
+      HARNESS_IDS.OPENCODE_CLI,
+    ]) {
+      // `minimal` is Copilot's; `bogus` is nobody's. Antigravity lists neither.
+      const [diagnostic] = effortDiagnostics(
+        stepWith(harnessId, { reasoningEffort: "bogus" })
+      );
+      assert.strictEqual(
+        diagnostic?.code,
+        CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED,
+        harnessId
+      );
+      assert.strictEqual(diagnostic.severity, SEVERITIES.ERROR, harnessId);
+      assert.strictEqual(
+        diagnostic.propertyPointer,
+        "/steps/0/reasoningEffort"
+      );
+      assert.match(diagnostic.message, /"bogus"/);
+    }
+    const [fromWorkflow] = effortDiagnostics(
+      stepWith(HARNESS_IDS.ANTIGRAVITY_CLI, {}, { reasoningEffort: "minimal" })
+    );
+    assert.strictEqual(fromWorkflow.severity, SEVERITIES.ERROR);
+    assert.strictEqual(fromWorkflow.propertyPointer, "/reasoningEffort");
+  });
+
+  test("only warns on Claude, Qwen, Codex and Copilot", () => {
+    const cases: Array<[HarnessId, string]> = [
+      [HARNESS_IDS.CLAUDE_CLI, "minimal"],
+      [HARNESS_IDS.QWEN_CLI, "minimal"],
+      [HARNESS_IDS.CODEX_CLI, "bogus"],
+      [HARNESS_IDS.COPILOT_CLI, "bogus"],
+    ];
+    for (const [harnessId, level] of cases) {
+      const [diagnostic] = effortDiagnostics(
+        stepWith(harnessId, { reasoningEffort: level })
+      );
+      assert.strictEqual(
+        diagnostic?.code,
+        CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED,
+        harnessId
+      );
+      assert.strictEqual(diagnostic.severity, SEVERITIES.WARNING, harnessId);
+    }
+  });
+
+  test("never fails a step over an inherited default", () => {
+    for (const harnessId of [
+      HARNESS_IDS.ANTIGRAVITY_CLI,
+      HARNESS_IDS.OPENCODE_CLI,
+      HARNESS_IDS.CLAUDE_CLI,
+    ]) {
+      const diagnostics = effortDiagnostics(stepWith(harnessId), "bogus");
+      assert.deepStrictEqual(
+        diagnostics.map((item) => [item.code, item.severity]),
+        [[CODES.REASONING_EFFORT_DEFAULT_SKIPPED, SEVERITIES.WARNING]],
+        harnessId
+      );
+      assert.strictEqual(diagnostics[0].propertyPointer, undefined);
+    }
+    // A default the harness accepts is not reported.
+    assert.deepStrictEqual(
+      effortDiagnostics(stepWith(HARNESS_IDS.ANTIGRAVITY_CLI), "low"),
+      []
+    );
+  });
+
+  test("warns that OpenCode needs a model, and does not fail", () => {
+    const [diagnostic] = effortDiagnostics({
+      harness: HARNESS_IDS.OPENCODE_CLI,
+      steps: [{ prompt: "s", reasoningEffort: "high", model: "none" }],
+    });
+    assert.strictEqual(diagnostic?.code, CODES.REASONING_EFFORT_NEEDS_MODEL);
+    assert.strictEqual(diagnostic.severity, SEVERITIES.WARNING);
+    // Another harness has no such need.
+    assert.deepStrictEqual(
+      effortDiagnostics({
+        harness: HARNESS_IDS.CLAUDE_CLI,
+        steps: [{ prompt: "s", reasoningEffort: "high", model: "none" }],
+      }),
+      []
+    );
+  });
+
+  test("warns when Additional Args set the harness's own effort flag", () => {
+    const conflicts: Array<[HarnessId, string]> = [
+      [HARNESS_IDS.CLAUDE_CLI, "--effort high"],
+      [HARNESS_IDS.ANTIGRAVITY_CLI, "--effort=low"],
+      [HARNESS_IDS.COPILOT_CLI, "--reasoning-effort low"],
+      [HARNESS_IDS.CODEX_CLI, '-c model_reasoning_effort="high"'],
+    ];
+    for (const [harnessId, additionalArgs] of conflicts) {
+      const [diagnostic] = effortDiagnostics(
+        stepWith(harnessId, { reasoningEffort: "medium", additionalArgs })
+      );
+      assert.strictEqual(
+        diagnostic?.code,
+        CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT,
+        harnessId
+      );
+      assert.strictEqual(diagnostic.severity, SEVERITIES.WARNING);
+    }
+    // Unrelated flags, another harness's flag, or no effort set: no conflict.
+    for (const [harnessId, additionalArgs, effort] of [
+      [HARNESS_IDS.CLAUDE_CLI, "--max-turns 10", "medium"],
+      [HARNESS_IDS.COPILOT_CLI, "--effort high", "medium"],
+      [HARNESS_IDS.CODEX_CLI, "-c model=gpt-6", "medium"],
+      [HARNESS_IDS.CLAUDE_CLI, "--effort high", null],
+    ] as Array<[HarnessId, string, string | null]>) {
+      assert.deepStrictEqual(
+        effortDiagnostics(
+          stepWith(harnessId, { reasoningEffort: effort, additionalArgs })
+        ),
+        [],
+        `${harnessId} ${additionalArgs}`
+      );
+    }
+  });
+
+  test("notes an Antigravity model suffix the effort replaces", () => {
+    const [diagnostic] = effortDiagnostics(
+      stepWith(HARNESS_IDS.ANTIGRAVITY_CLI, {
+        model: "gemini-4-neon-high",
+        reasoningEffort: "low",
+      })
+    );
+    assert.strictEqual(
+      diagnostic?.code,
+      CODES.REASONING_EFFORT_MODEL_SUFFIX_OVERRIDDEN
+    );
+    assert.strictEqual(diagnostic.severity, SEVERITIES.INFO);
+    assert.match(diagnostic.message, /gemini-4-neon-high/);
+    // The same level, an unsuffixed model, or no effort: nothing to note.
+    for (const step of [
+      { model: "gemini-4-neon-high", reasoningEffort: "high" },
+      { model: "gemini-pro-orchestrator", reasoningEffort: "low" },
+      { model: "gemini-4-neon-high", reasoningEffort: null },
+    ]) {
+      assert.deepStrictEqual(
+        effortDiagnostics(stepWith(HARNESS_IDS.ANTIGRAVITY_CLI, step)),
+        []
+      );
+    }
+  });
+
+  test("a harness without effort support ignores the value with a warning", () => {
+    const harnessId = HARNESS_IDS.QWEN_CLI;
+    const caps = snapshot({
+      [harnessId]: installed(harnessId, true, "unsupported", "verified"),
+    });
+    const workflow = stepWith(harnessId, { reasoningEffort: "high" });
+    const [diagnostic] = analyzeCompatibility({
+      workflow,
+      executionTargets: enumerateCompatibilityTargets(
+        workflow,
+        (prompt, file) =>
+          resolveExecutionProperties(prompt, file, {
+            defaults,
+            hostCanProvidePty: false,
+          })
+      ),
+      capabilities: caps,
+    }).filter((item) => item.capability === "effort");
+    assert.strictEqual(diagnostic?.code, CODES.REASONING_EFFORT_UNSUPPORTED);
+    assert.strictEqual(diagnostic.severity, SEVERITIES.WARNING);
   });
 });

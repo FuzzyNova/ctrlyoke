@@ -44,6 +44,10 @@ export function collectClaims(
   return claims;
 }
 
+const REASONING_EFFORT_UNPROVEN_PATH = "reasoning.effort";
+const REASONING_EFFORT_UNPROVEN_REASON =
+  "Adapter passing lands in a later round of dev/backlog/REASONING_EFFORT_PROPERTY_PLAN.md; a live case replaces this entry then.";
+
 /**
  * Claims the suite cannot trigger with a short, cheap case. Their
  * declarations stay `kind: "manual"`, and the suite reports instead of
@@ -53,20 +57,30 @@ export const UNPROVEN_CLAIMS: Partial<
   Record<HarnessId, Partial<Record<CapabilityPath, string>>>
 > = {
   "codex-cli": {
+    [REASONING_EFFORT_UNPROVEN_PATH]: REASONING_EFFORT_UNPROVEN_REASON,
     "sandbox.terminal":
       "dev/implemented/HARNESS_SANDBOX_PLAN.md#phase-0-results-2026-11-03-macos",
   },
   "claude-cli": {
+    [REASONING_EFFORT_UNPROVEN_PATH]: REASONING_EFFORT_UNPROVEN_REASON,
     "sandbox.terminal":
       "dev/implemented/HARNESS_SANDBOX_PLAN.md#phase-0-results-2026-11-03-macos",
   },
   "copilot-cli": {
+    [REASONING_EFFORT_UNPROVEN_PATH]: REASONING_EFFORT_UNPROVEN_REASON,
     "hooks.error":
       "errorOccurred fires only for a model-call or tool-execution failure inside a session; an unknown model is rejected before the session starts, and a failing tool call is an ordinary tool result.",
   },
   "antigravity-cli": {
+    [REASONING_EFFORT_UNPROVEN_PATH]: REASONING_EFFORT_UNPROVEN_REASON,
     "mcp.perServerToolFiltering":
       "dev/implemented/ANTIGRAVITY_PERMISSION_RULES_PLAN.md#translating-patterns",
+  },
+  "opencode-cli": {
+    [REASONING_EFFORT_UNPROVEN_PATH]: REASONING_EFFORT_UNPROVEN_REASON,
+  },
+  "qwen-cli": {
+    [REASONING_EFFORT_UNPROVEN_PATH]: REASONING_EFFORT_UNPROVEN_REASON,
   },
 };
 

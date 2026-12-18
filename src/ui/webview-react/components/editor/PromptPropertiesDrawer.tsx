@@ -118,6 +118,7 @@ import {
   diagnosticsForPermissions,
   firstCompatibilityProperty,
   formatCompatibilitySource,
+  reasoningEffortDiagnostics,
   sandboxSupportDiagnostic,
   toFieldDiagnostic,
 } from "@utils/compatibilityDiagnostics";
@@ -490,6 +491,9 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
   const hookDiagnostics = diagnosticsForHookEvents(compatibility.diagnostics);
   const mcpDiagnostics = diagnosticsForMcpFiltering(compatibility.diagnostics);
   const sandboxSupport = sandboxSupportDiagnostic(compatibility.diagnostics);
+  const reasoningEffortNotes = reasoningEffortDiagnostics(
+    compatibility.diagnostics
+  );
   const inheritedSandbox = resolveSandboxRequest(
     workflowProperties.sandbox,
     globalSettings.sandbox
@@ -963,6 +967,13 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                   disabled={fieldDisabled(PROMPT_PROPERTIES.REASONING_EFFORT)}
                   triggerTitle={bulkEditDisabledReason}
                 />
+                {reasoningEffortNotes.length > 0 && (
+                  <FieldDiagnostic
+                    id="prop-reasoning-effort-diagnostic"
+                    diagnostics={reasoningEffortNotes}
+                    className="mt-1"
+                  />
+                )}
               </div>
               <div className="flex flex-col gap-1">
                 <label

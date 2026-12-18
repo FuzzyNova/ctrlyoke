@@ -2468,6 +2468,7 @@ export const CAPABILITY_DOMAINS = {
   HOOKS: "hooks",
   MCP: "mcp",
   SANDBOX: "sandbox",
+  REASONING: "reasoning",
 } as const;
 
 export const EFFECTIVE_SANDBOX_KINDS = {
@@ -2826,6 +2827,10 @@ export function effectiveSandboxLabel(
 
 export const SANDBOX_CAPABILITY_KEYS = {
   TERMINAL: "terminal",
+} as const;
+
+export const REASONING_CAPABILITY_KEYS = {
+  EFFORT: "effort",
 } as const;
 
 export const PERMISSION_CAPABILITY_KEYS = {

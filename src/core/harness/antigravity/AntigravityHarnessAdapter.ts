@@ -1,3 +1,4 @@
+import { reasoningEffortCapabilities } from "../shared/ReasoningCapabilities";
 import { SANDBOX_CAVEAT_CODE } from "../../../types/CompatibilityTypes";
 import {
   UnsupportedSandboxMapper,
@@ -222,6 +223,7 @@ export class AntigravityHarnessAdapter implements IHarnessAdapter {
     return {
       permissions: this.toolPermissionMapper.capabilities,
       sandbox: this.sandboxMapper.capabilities,
+      reasoning: reasoningEffortCapabilities("antigravity-cli"),
       hooks: AntigravityNotificationMonitor.CAPABILITIES,
       mcp: {
         perServerToolFiltering: ANTIGRAVITY_MCP_FILTERING_CAPABILITY,

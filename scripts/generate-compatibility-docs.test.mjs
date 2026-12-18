@@ -45,6 +45,7 @@ test("compatibility documentation covers the current registry without uniform fe
   assert.deepEqual(facts.enabledDomains, [
     "permissions",
     "sandbox",
+    "reasoning",
     "promptInputs",
     "headlessControl",
     "hooks",
@@ -55,8 +56,8 @@ test("compatibility documentation covers the current registry without uniform fe
     .filter((line) => line.startsWith("| "));
   assert.equal(
     matrixRows.length,
-    24,
-    "sixteen capability rows, six domain rows, plus the header and divider"
+    26,
+    "seventeen capability rows, seven domain rows, plus the header and divider"
   );
   assert.equal(
     matrixRows[0].split(" | ").length,

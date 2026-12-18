@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   diagnosticsForPermissions,
   diagnosticsForPermissionField,
+  reasoningEffortDiagnostics,
   sandboxSupportDiagnostic,
   workflowPermissionDiagnostic,
 } from "@utils/compatibilityDiagnostics";
@@ -9,6 +10,7 @@ import {
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   HARNESS_IDS,
   PERMISSION_CAPABILITY_KEYS,
+  REASONING_CAPABILITY_KEYS,
 } from "@root/types/DashboardConstants";
 import type { CompatibilityExecutionTarget } from "@root/types/CompatibilityAnalyzer";
 import {
@@ -327,5 +329,35 @@ describe("sandboxSupportDiagnostic", () => {
     );
     expect(sandboxSupportDiagnostic([other, sandbox])).toBe(sandbox);
     expect(sandboxSupportDiagnostic([other])).toBeUndefined();
+  });
+});
+
+describe("reasoningEffortDiagnostics", () => {
+  const diagnostic = (code: string, capability: string) =>
+    ({
+      code,
+      severity: COMPATIBILITY_DIAGNOSTIC_SEVERITIES.WARNING,
+      harnessId: HARNESS_IDS.OPENCODE_CLI,
+      capability,
+      message: code,
+    }) as CompatibilityDiagnostic;
+
+  it("keeps every effort note and ignores other capabilities", () => {
+    const needsModel = diagnostic(
+      COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_MODEL,
+      REASONING_CAPABILITY_KEYS.EFFORT
+    );
+    const conflict = diagnostic(
+      COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT,
+      REASONING_CAPABILITY_KEYS.EFFORT
+    );
+    const sandbox = diagnostic(
+      COMPATIBILITY_DIAGNOSTIC_CODES.SANDBOX_UNSUPPORTED,
+      "terminal"
+    );
+    expect(reasoningEffortDiagnostics([needsModel, sandbox, conflict])).toEqual(
+      [needsModel, conflict]
+    );
+    expect(reasoningEffortDiagnostics([sandbox])).toEqual([]);
   });
 });

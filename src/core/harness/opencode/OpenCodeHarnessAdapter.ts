@@ -1,3 +1,4 @@
+import { reasoningEffortCapabilities } from "../shared/ReasoningCapabilities";
 import { SANDBOX_CAVEAT_CODE } from "../../../types/CompatibilityTypes";
 import {
   UnsupportedSandboxMapper,
@@ -251,6 +252,7 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
     return {
       permissions: this.toolPermissionMapper.capabilities,
       sandbox: this.sandboxMapper.capabilities,
+      reasoning: reasoningEffortCapabilities("opencode-cli"),
       hooks: OpenCodeNotificationMonitor.CAPABILITIES,
       mcp: {
         perServerToolFiltering: OPENCODE_MCP_FILTERING_CAPABILITY,
