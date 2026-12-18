@@ -11,6 +11,11 @@ matching [`defaults.*` setting](/reference/settings#defaults). See
 [How values are inherited](/reference/workflow-schema#how-values-are-inherited)
 for the full order.
 
+In the run view of a started [sub-workflow](/workflows/sub-workflow-steps#editing-running-settings),
+the panel is editable too, and its changes apply to the steps that have not run
+yet. The settings that lock once the sub-workflow starts show read-only with the
+reason.
+
 - **Set as Default** appears next to a field when its value differs from your
   default. Click it to write the current value to the matching `defaults.*`
   setting so new workflows start with it.

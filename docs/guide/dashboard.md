@@ -277,6 +277,8 @@ The arrow beside **Run** opens more ways to send the prompt:
 
 Hover a disabled option to see why it's unavailable.
 
+In a running sub-workflow's view, Workflow Properties is editable too, and Undo and Redo work on it. The settings that lock once it starts (`worktree`, and a file sub-workflow's trusted external roots) show read-only with the reason, and its name can't change. Pending steps pick up the new values. See [Editing a running sub-workflow's settings](/workflows/sub-workflow-steps#editing-running-settings).
+
 ## The steps panel
 
 Each row shows the step's number, status, name or prompt, and any per-step
@@ -466,7 +468,7 @@ A file child with a recorded copy, or a child written inside its parent (an inli
 while you view its run, much as a finished run does. Steps that already ran are
 read-only; pending steps can be edited, dragged and deleted, **+ Add step**,
 insert and the step editor's **Update** work for them, and Undo and Redo apply.
-The workflow's name and settings stay read-only. A file child shows this run's
+The workflow's name stays read-only, and Workflow Properties is editable except for the settings that lock once the child starts (see [Editing a running sub-workflow's settings](/workflows/sub-workflow-steps#editing-running-settings)). A file child shows this run's
 copy of its file: edits and follow-ups stay in this run and never change the file.
 Its copy notice explains this; a warning says when the source file changed or
 is missing. A file outside the workspace, or larger than 1 MiB, is not checked,

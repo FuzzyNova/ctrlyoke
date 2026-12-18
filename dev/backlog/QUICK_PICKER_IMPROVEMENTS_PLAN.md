@@ -131,12 +131,12 @@ everywhere; a sub-workflow does not keep a target of its own. Two things differ:
   resolves step → sub-workflow → parent chain → global settings. Take the baseline from the
   same inherited layer `WorkflowPropertiesPanel` uses, not a second resolver.
 - **A started sub-workflow.** Opening a sub-workflow step that has already started shows its run
-  (an `INLINE_FRAME_MODES.RUN` frame). Today its settings are locked (phase 4 Q3), while its
-  pending steps can still be edited. `dev/backlog/EDITABLE_RUNNING_SUB_WORKFLOW_SETTINGS_PLAN.md`
-  removes that lock; once it lands, the `Workflow` target works there like anywhere else. If
-  this plan ships first, disable the `Workflow` side of the segmented control in a run-mode frame
-  as a stopgap (tooltip: the running sub-workflow's settings can't change yet), without
-  overwriting the remembered target, and drop that rule when the other plan lands.
+  (an `INLINE_FRAME_MODES.RUN` frame). Its settings are editable
+  (`dev/backlog/EDITABLE_RUNNING_SUB_WORKFLOW_SETTINGS_PLAN.md`), so the `Workflow` target writes
+  them like any other run-mode settings edit, and pending steps use the new values. Only the keys
+  that lock once a sub-workflow starts are refused: `worktree`, its name, and a file
+  sub-workflow's `trustedExternalRoots`. Nothing is disabled in a run-mode frame for the other
+  keys.
 
 ### Title bar
 
