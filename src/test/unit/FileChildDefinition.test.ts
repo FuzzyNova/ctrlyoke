@@ -19,7 +19,6 @@ import {
 import { buildChildDefinition } from "../../core/ChildDefinitionBuilder";
 import {
   buildChildLaunch,
-  RebuildWarningLog,
   rebuildChildChain,
   wrapperBodyHashOf,
 } from "../../core/orchestration/ChildRunStore";
@@ -52,13 +51,6 @@ function fileWrapper(
       loadedAt: 1,
     },
   };
-}
-
-const SMALL_WARNING_LIMIT = 3;
-
-/** A rebuild-warning log that evicts after a few reports. */
-class SmallRebuildWarningLog extends RebuildWarningLog {
-  protected override readonly limit = SMALL_WARNING_LIMIT;
 }
 
 suite("file child definition plumbing", () => {
@@ -495,7 +487,7 @@ suite("file child definition plumbing", () => {
     );
   });
 
-  test("an unchanged file snapshot with an older builder warns on a built hash mismatch and still rebuilds", async () => {
+  test("a record from an older builder rebuilds from the current body without a drift warning", async () => {
     const wrapper = fileWrapper(
       { steps: [{ prompt: "unchanged" }] },
       path.join(root, "child.yaml")
@@ -512,105 +504,19 @@ suite("file child definition plumbing", () => {
     const address: ChildRunAddress = childAddressOf(parent, [
       { segment: childSegmentOfInlineSegment(parent.wrapperId), attempt: 1 },
     ]);
-    // A small log reaches its eviction limit in a few reports.
-    const warnings = new SmallRebuildWarningLog();
     const log = captureLog();
     try {
-      const levels = rebuildChildChain(
-        file,
-        address,
-        [
-          {
-            definitionInputs: {
-              ...inputs,
-              builderVersion: inputs.builderVersion - 1,
-              builtDefinitionHash: "old-builder-output",
-            },
+      const levels = rebuildChildChain(file, address, [
+        {
+          definitionInputs: {
+            ...inputs,
+            builderVersion: inputs.builderVersion - 1,
+            builtDefinitionHash: "old-builder-output",
           },
-        ],
-        warnings
-      );
+        },
+      ]);
       assert.deepStrictEqual(levels?.[0].definition, definition);
-      assert.ok(
-        log.lines.some((line) =>
-          /Unchanged child body rebuilt differently.*builder/.test(line.message)
-        ),
-        JSON.stringify(log.lines)
-      );
-      rebuildChildChain(
-        file,
-        address,
-        [
-          {
-            definitionInputs: {
-              ...inputs,
-              builderVersion: inputs.builderVersion - 1,
-              builtDefinitionHash: "old-builder-output",
-            },
-          },
-        ],
-        warnings
-      );
-      assert.strictEqual(
-        log.lines.filter((line) =>
-          /Unchanged child body rebuilt differently/.test(line.message)
-        ).length,
-        1,
-        "repeated rebuilds of the same child and hash pair warn once"
-      );
-      for (let pair = 0; pair < SMALL_WARNING_LIMIT; pair++) {
-        rebuildChildChain(
-          file,
-          address,
-          [
-            {
-              definitionInputs: {
-                ...inputs,
-                builtDefinitionHash: `drift-${pair}`,
-              },
-            },
-          ],
-          warnings
-        );
-      }
-      const beforeEvicted = log.lines.length;
-      rebuildChildChain(
-        file,
-        address,
-        [
-          {
-            definitionInputs: {
-              ...inputs,
-              builtDefinitionHash: "old-builder-output",
-            },
-          },
-        ],
-        warnings
-      );
-      assert.strictEqual(
-        log.lines.length,
-        beforeEvicted + 1,
-        "an evicted pair can warn again"
-      );
-      log.lines.splice(0);
-      rebuildChildChain(
-        file,
-        address,
-        [
-          {
-            definitionInputs: {
-              ...inputs,
-              builderVersion: inputs.builderVersion - 1,
-            },
-          },
-        ],
-        warnings
-      );
-      assert.deepStrictEqual(
-        log.lines,
-        [],
-        "version alone does not imply different output"
-      );
+      assert.deepStrictEqual(log.lines, []);
     } finally {
       log.restore();
     }

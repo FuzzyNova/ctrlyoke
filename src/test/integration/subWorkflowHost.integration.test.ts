@@ -65,6 +65,7 @@ import { captureLog } from "../helpers/logCapture";
 import { MERGE_INTO_SHARED_ROOT_GUIDANCE } from "../../core/ParallelGroupPreflight";
 import {
   EXECUTION_STATES,
+  HARNESS_IDS,
   QUEUE_POSITION,
   STEP_TYPES,
   WORKTREE_LIFECYCLE_STATES,
@@ -4109,6 +4110,64 @@ suite("Sub-workflow host end to end", () => {
         "from-parent"
       );
     } finally {
+      for (const instance of instances) {
+        await instance.outputHistoryManager.flushPendingIndexRefresh();
+        instance.dispose();
+      }
+      removeTempDir(workspace);
+    }
+  });
+
+  test("a child launched after the settings changed resolves with the run's settings snapshot", async () => {
+    const workspace = makeTempDir("ctrlyoke-inline-snapshot-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const modelsOf = (model: string) =>
+      Object.fromEntries(
+        Object.values(HARNESS_IDS).map((harness) => [harness, model] as const)
+      );
+    configService.setCliOverlay({
+      defaults: { models: modelsOf("model-at-run-start") },
+    });
+    try {
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        name: "Snapshot parent",
+        steps: [
+          {
+            type: "workflow",
+            workflow: { type: "script", script: 'node -e ""' },
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      // The settings change after the root run file captured its snapshot.
+      configService.setCliOverlay({
+        defaults: { models: modelsOf("model-changed-later") },
+      });
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(parent.promptQueue.getState().status, "completed");
+      const child = instances[1]!.promptQueue.getWorkflowFile();
+      assert.strictEqual(child.model, "model-at-run-start");
+      const joined = await ChildRunStore.readJoined(
+        workspace,
+        recordedChildAddress(parent, 0)
+      );
+      assert.strictEqual(joined.trusted, true);
+      assert.strictEqual(joined.workingFile.model, "model-at-run-start");
+      // The root's model was backfilled from settings, so the child takes
+      // it from the snapshot too, never as the root's own (Q11).
+      assert.strictEqual(
+        joined.launch?.definitionInputs?.settingsDefaults.model,
+        "model-at-run-start"
+      );
+      assert.strictEqual(
+        "model" in (joined.launch?.definitionInputs?.inherited ?? {}),
+        false
+      );
+    } finally {
+      configService.setCliOverlay({});
       for (const instance of instances) {
         await instance.outputHistoryManager.flushPendingIndexRefresh();
         instance.dispose();

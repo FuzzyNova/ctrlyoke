@@ -49,6 +49,12 @@ import {
 import { stableStringify } from "../../utils/StableJson";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
+  resolveChildChain,
+  resolveChildLevel,
+} from "../ChildDefinitionResolver";
+import type { SettingsDefaultsSource } from "../../types/RunSettingsSnapshot";
+import { SnapshotSettingsSource } from "./SettingsDefaultsSources";
+import {
   buildChildDefinition,
   CHILD_DEFINITION_BUILDER_VERSION,
   childDefinitionOfSnapshot,
@@ -118,7 +124,7 @@ export interface ChildChainLevel {
   readonly wrapper: SubWorkflowStep;
   /** The wrapper's segment in an inline path: its step id, or `finalStep`. */
   readonly pathSegment: string;
-  /** The definition `buildChildDefinition` rebuilds for this level. */
+  /** The definition this level resolves to (`rebuildChildChain`). */
   readonly definition: PromptFile;
 }
 
@@ -188,18 +194,7 @@ async function statStamp(filePath: string): Promise<string> {
   }
 }
 
-/** The host's variable overrides a load applied (the CLI's `--var`). */
-export function hostVarsOf(promptFile: PromptFile): Record<string, string> {
-  const names =
-    (promptFile as PromptFile & { _runtime?: { cliVarNames?: string[] } })
-      ._runtime?.cliVarNames ?? [];
-  const vars = promptFile.vars ?? {};
-  const hostVars: Record<string, string> = {};
-  for (const name of names) {
-    if (vars[name] !== undefined) hostVars[name] = vars[name];
-  }
-  return hostVars;
-}
+export { hostVarsOf } from "../ChildDefinitionResolver";
 
 /** sha256 of a wrapper's inline body with its stable ids removed (§4.4). */
 export function wrapperBodyHashOf(wrapper: SubWorkflowStep): string {
@@ -218,25 +213,16 @@ export function builtDefinitionHashOf(definition: PromptFile): string {
   return runDefinitionHashOf(definition as WorkingFile);
 }
 
-/**
- * A joined child's launch (design §4.3): its launch record, completed from the
- * parent's seed, the host's variable overrides and the settings defaults the
- * launch applies, and the definition `buildChildDefinition` builds from them,
- * which the launch loads straight into the child's queue. The settings
- * defaults are computed once, over the definition built without them
- * (§4.1), exactly as a load's `populateSettingsDefaults` would.
- */
-export function buildChildLaunch(
+/** A launch record before its settings defaults and built hash are known. */
+function launchRecordBase(
   seed: ChildDefinitionSeed,
-  hostVars: Readonly<Record<string, string>>,
-  settingsDefaultsOf: (definition: PromptFile) => Record<string, unknown>,
-  options: { testIsolation?: boolean } = {}
-): { inputs: ChildDefinitionInputs; definition: PromptFile } {
+  hostVars: Readonly<Record<string, string>>
+): ChildDefinitionInputs {
   const body = wrapperBodyOf(seed.wrapper);
   const file = seed.source === SUB_WORKFLOW_SOURCE_KINDS.FILE;
   if (file && body?.kind !== SUB_WORKFLOW_SOURCE_KINDS.FILE)
     throw new Error("File workflow has no recorded snapshot");
-  const base: ChildDefinitionInputs = {
+  return {
     version: 1,
     builderVersion: CHILD_DEFINITION_BUILDER_VERSION,
     ...(file && body?.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE
@@ -254,11 +240,13 @@ export function buildChildLaunch(
     wrapperBodyHash: wrapperBodyHashOf(seed.wrapper),
     builtDefinitionHash: "",
   };
-  const settingsDefaults = structuredClone(
-    settingsDefaultsOf(buildChildDefinition(seed.wrapper, base, options))
-  );
-  const recorded = { ...base, settingsDefaults };
-  const definition = buildChildDefinition(seed.wrapper, recorded, options);
+}
+
+/** The finished launch: the record with its built hash, and the queue's own copy. */
+function finishLaunch(
+  recorded: ChildDefinitionInputs,
+  definition: PromptFile
+): { inputs: ChildDefinitionInputs; definition: PromptFile } {
   return {
     inputs: {
       ...recorded,
@@ -270,119 +258,199 @@ export function buildChildLaunch(
   };
 }
 
+/**
+ * A joined child's launch (design §4.3) for a root run file with no settings
+ * snapshot (a tree a v0.13.0 ctrlyoke started): its launch record, completed
+ * from the parent's seed, the host's variable overrides and the settings
+ * defaults the launch applies, and the definition `buildChildDefinition`
+ * builds from them, which the launch loads straight into the child's queue.
+ * The settings defaults are computed once, over the definition built without
+ * them (§4.1), exactly as a load's `populateSettingsDefaults` would.
+ */
+export function buildChildLaunch(
+  seed: ChildDefinitionSeed,
+  hostVars: Readonly<Record<string, string>>,
+  settingsDefaultsOf: (definition: PromptFile) => Record<string, unknown>,
+  options: { testIsolation?: boolean } = {}
+): { inputs: ChildDefinitionInputs; definition: PromptFile } {
+  const base = launchRecordBase(seed, hostVars);
+  const settingsDefaults = structuredClone(
+    settingsDefaultsOf(buildChildDefinition(seed.wrapper, base, options))
+  );
+  const recorded = { ...base, settingsDefaults };
+  return finishLaunch(
+    recorded,
+    buildChildDefinition(seed.wrapper, recorded, options)
+  );
+}
+
+/**
+ * A joined child's launch through the resolver (editable running sub-workflow
+ * settings plan §4.3), for a root run file with a settings snapshot:
+ * `settings` reads that snapshot and `hostVars` are the root's, so the child
+ * launches with what every later read of it resolves to. The record keeps
+ * its shape: `inherited` and `settingsDefaults` are what the resolver used
+ * and produced, a record of the launch that nothing builds from.
+ */
+export function resolveChildLaunch(
+  seed: ChildDefinitionSeed,
+  hostVars: Readonly<Record<string, string>>,
+  settings: SettingsDefaultsSource,
+  options: { testIsolation?: boolean } = {}
+): { inputs: ChildDefinitionInputs; definition: PromptFile } {
+  const base = launchRecordBase(seed, hostVars);
+  const { definition, settingsDefaults } = resolveChildLevel(
+    seed.wrapper,
+    base,
+    settings,
+    options
+  );
+  return finishLaunch(
+    { ...base, settingsDefaults: structuredClone(settingsDefaults) },
+    definition
+  );
+}
+
 function rootAddressOf(address: RunAddress): RunAddress {
   return { workflowKey: address.workflowKey, runRef: address.runRef };
 }
 
-/** Builder drift is reported once for each child and recorded/rebuilt hash pair. */
-export const MAX_REBUILD_WARNINGS = 256;
-
-/** The drift reports made so far; the oldest is forgotten past `limit`. */
-export class RebuildWarningLog {
-  protected readonly limit: number = MAX_REBUILD_WARNINGS;
-  private readonly keys = new Set<string>();
-
-  has(key: string): boolean {
-    return this.keys.has(key);
-  }
-
-  add(key: string): void {
-    this.keys.add(key);
-    if (this.keys.size > this.limit) {
-      const oldest = this.keys.values().next().value;
-      if (oldest !== undefined) this.keys.delete(oldest);
+/**
+ * Find level `index` of `address` in its container (the root run file, or
+ * the level above's definition) and check it against its launch record:
+ * `undefined` when the wrapper is gone or its source kind or snapshot
+ * identity differs from what the launch recorded.
+ */
+function locateChainLevel(
+  container: PromptFile,
+  address: ChildRunAddress,
+  launches: readonly ChildRunLaunchContext[],
+  index: number
+):
+  | {
+      readonly launch: ChildRunLaunchContext;
+      readonly inputs: ChildDefinitionInputs;
+      readonly wrapper: SubWorkflowStep;
+      readonly pathSegment: string;
     }
+  | undefined {
+  const launch = launches[index];
+  const inputs = launch?.definitionInputs;
+  if (!inputs) return undefined;
+  const entry = address.child[index];
+  const parsed = parseChildRunSegment(entry.segment);
+  if (!parsed) return undefined;
+  let found;
+  try {
+    found =
+      parsed.pass !== undefined
+        ? container.finalStep
+        : resolveChildSegmentStep(container.steps ?? [], entry.segment);
+  } catch {
+    return undefined;
   }
+  if (!found || !isSubWorkflowStep(found)) return undefined;
+  const body = wrapperBodyOf(found);
+  if (!body) return undefined;
+  if (body.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
+    if (
+      inputs.source !== SUB_WORKFLOW_SOURCE_KINDS.FILE ||
+      inputs.snapshot?.sourcePath !== body.snapshot.sourcePath ||
+      inputs.snapshot?.sourceHash !== body.snapshot.sourceHash
+    )
+      return undefined;
+  } else if (inputs.source !== undefined) return undefined;
+  const pathSegment =
+    parsed.pass !== undefined
+      ? STEP_KEY_FORMAT.FINAL_STEP
+      : found._runtime?.stepId;
+  if (!pathSegment) return undefined;
+  return {
+    launch,
+    inputs,
+    wrapper: withWrapperBody(found, withInlineDefinitionIdentities(body.body)),
+    pathSegment,
+  };
 }
-
-const sharedRebuildWarnings = new RebuildWarningLog();
 
 /**
  * Rebuild each level of a joined child's definition from the root run file
  * (design §4.2). Level 1's wrapper is the root step the first segment names
  * (or the root's `finalStep` for `final-<n>`); level _k_'s is found in level
- * _k − 1_'s built definition by stable id. `undefined` when a wrapper is
- * missing, or its source kind or snapshot identity differs from the launch
- * record: the child is orphaned.
+ * _k − 1_'s definition by stable id.
+ *
+ * A root with `_runtime.settingsSnapshot` resolves every level through the
+ * resolver (`resolveChildChain`): each wrapper's current body over the level
+ * above as it is now, settings defaults from the snapshot, host vars from the
+ * root. A root without one (a tree a v0.13.0 ctrlyoke started) rebuilds from
+ * each level's frozen launch record, as it always has.
+ *
+ * `undefined` when a wrapper is missing, its source kind or snapshot identity
+ * differs from the launch record, or a level does not build (a missing
+ * inherited root, an unresolvable worktree preset): the child is orphaned. A
+ * level that does not build is logged once per read.
  */
 export function rebuildChildChain(
   rootFile: WorkingFile,
   address: ChildRunAddress,
-  launches: readonly ChildRunLaunchContext[],
-  warnings: RebuildWarningLog = sharedRebuildWarnings
+  launches: readonly ChildRunLaunchContext[]
 ): ChildChainLevel[] | undefined {
-  const levels: ChildChainLevel[] = [];
-  let container: PromptFile = rootFile;
-  for (let index = 0; index < address.child.length; index++) {
-    const launch = launches[index];
-    const inputs = launch?.definitionInputs;
-    if (!inputs) return undefined;
-    const entry = address.child[index];
-    const parsed = parseChildRunSegment(entry.segment);
-    if (!parsed) return undefined;
-    let found;
-    try {
-      found =
-        parsed.pass !== undefined
-          ? container.finalStep
-          : resolveChildSegmentStep(container.steps ?? [], entry.segment);
-    } catch {
-      return undefined;
-    }
-    if (!found || !isSubWorkflowStep(found)) return undefined;
-    const body = wrapperBodyOf(found);
-    if (!body) return undefined;
-    if (body.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
-      if (
-        inputs.source !== SUB_WORKFLOW_SOURCE_KINDS.FILE ||
-        inputs.snapshot?.sourcePath !== body.snapshot.sourcePath ||
-        inputs.snapshot?.sourceHash !== body.snapshot.sourceHash
-      )
-        return undefined;
-    } else if (inputs.source !== undefined) return undefined;
-    const wrapper = withWrapperBody(
-      found,
-      withInlineDefinitionIdentities(body.body)
-    );
-    const pathSegment =
-      parsed.pass !== undefined
-        ? STEP_KEY_FORMAT.FINAL_STEP
-        : found._runtime?.stepId;
-    if (!pathSegment) return undefined;
-    const definition = buildChildDefinition(wrapper, inputs, {
-      testIsolation: launch.testIsolation === true,
-    });
-    const childAddress = childAddressOf(
-      rootAddressOf(address),
-      address.child.slice(0, index + 1)
-    );
-    const rebuiltHash = builtDefinitionHashOf(definition);
-    const warningKey = JSON.stringify([
-      describeRunAddress(childAddress),
-      inputs.builtDefinitionHash,
-      rebuiltHash,
-    ]);
-    if (
-      !warnings.has(warningKey) &&
-      wrapperBodyHashOf(wrapper) === inputs.wrapperBodyHash &&
-      rebuiltHash !== inputs.builtDefinitionHash
-    ) {
-      warnings.add(warningKey);
-      Log.warn(
-        `[ChildRunStore] Unchanged child body rebuilt differently (recorded builder ${inputs.builderVersion}, current builder ${CHILD_DEFINITION_BUILDER_VERSION}); using the rebuilt definition`
+  try {
+    const snapshot = rootFile._runtime?.settingsSnapshot;
+    if (snapshot) {
+      const resolved = resolveChildChain(
+        rootFile,
+        address.child.length,
+        (container, index) => {
+          const located = locateChainLevel(container, address, launches, index);
+          return located
+            ? {
+                ...located,
+                source: located.inputs.source,
+                displayName: located.inputs.displayName,
+                testIsolation: located.launch.testIsolation === true,
+              }
+            : undefined;
+        },
+        new SnapshotSettingsSource(snapshot)
       );
+      return resolved?.map(({ level, resolved: { definition } }, index) => ({
+        address: childAddressOf(
+          rootAddressOf(address),
+          address.child.slice(0, index + 1)
+        ),
+        launch: level.launch,
+        inputs: level.inputs,
+        wrapper: level.wrapper,
+        pathSegment: level.pathSegment,
+        definition,
+      }));
     }
-    levels.push({
-      address: childAddress,
-      launch,
-      inputs,
-      wrapper,
-      pathSegment,
-      definition,
-    });
-    container = definition;
+    const levels: ChildChainLevel[] = [];
+    let container: PromptFile = rootFile;
+    for (let index = 0; index < address.child.length; index++) {
+      const located = locateChainLevel(container, address, launches, index);
+      if (!located) return undefined;
+      const definition = buildChildDefinition(located.wrapper, located.inputs, {
+        testIsolation: located.launch.testIsolation === true,
+      });
+      levels.push({
+        address: childAddressOf(
+          rootAddressOf(address),
+          address.child.slice(0, index + 1)
+        ),
+        ...located,
+        definition,
+      });
+      container = definition;
+    }
+    return levels;
+  } catch (error) {
+    Log.warn(
+      `[ChildRunStore] Child ${describeRunAddress(address)} does not rebuild from its parent run, so it is read as orphaned: ${getErrorMessage(error)}`
+    );
+    return undefined;
   }
-  return levels;
 }
 
 /** Read access to joined child runs (design §5.1). */

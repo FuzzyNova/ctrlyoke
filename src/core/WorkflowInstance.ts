@@ -134,7 +134,10 @@ import {
   ChildRunStore,
   hostVarsOf,
   buildChildLaunch,
+  resolveChildLaunch,
 } from "./orchestration/ChildRunStore";
+import { mergeSettingsDefaults } from "./SettingsDefaults";
+import { inheritedParentRootOf } from "../utils/InlineSubWorkflowMaterializer";
 import type { RunTreeLockHosts } from "./orchestration/RunTreeLockHost";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
@@ -2643,16 +2646,43 @@ export class WorkflowInstance
     if (!workspaceFolderPath) {
       throw new Error("A child run launch needs a workspace folder");
     }
-    const { inputs, definition } = buildChildLaunch(
-      seed,
-      this.hostVarOverrides(),
-      (definition) =>
-        PromptFileLoader.settingsDefaultsFor(
-          definition,
-          seed.source === SUB_WORKFLOW_SOURCE_KINDS.FILE
-        ),
-      { testIsolation: launchContext.testIsolation === true }
+    const launchOptions = {
+      testIsolation: launchContext.testIsolation === true,
+    };
+    // A run tree whose root holds a settings snapshot resolves its children
+    // from it, so a child launched late in the run uses the settings the run
+    // started with, and the root's host vars; a tree without one (started by
+    // v0.13.0) keeps the frozen-record launch.
+    const rootFile = await this.readLaunchRootFile(
+      workspaceFolderPath,
+      parentRun
     );
+    const snapshot = rootFile?._runtime?.settingsSnapshot;
+    const { inputs, definition } =
+      rootFile && snapshot
+        ? resolveChildLaunch(
+            // A child of the root inherits the root run file's authored keys,
+            // as every later read of it does: the root queue's in-memory copy
+            // does not say which of its keys settings backfilled. A deeper
+            // parent's queue holds its resolved definition, which does.
+            seed.source === SUB_WORKFLOW_SOURCE_KINDS.FILE ||
+              parentRun.child?.length
+              ? seed
+              : { ...seed, inherited: inheritedParentRootOf(rootFile) },
+            hostVarsOf(rootFile),
+            new SnapshotSettingsSource(snapshot),
+            launchOptions
+          )
+        : buildChildLaunch(
+            seed,
+            this.hostVarOverrides(),
+            (definition) =>
+              PromptFileLoader.settingsDefaultsFor(
+                definition,
+                seed.source === SUB_WORKFLOW_SOURCE_KINDS.FILE
+              ),
+            launchOptions
+          );
     this.loadedLaunchContext = { ...launchContext, definitionInputs: inputs };
     const workingFilePath = await this.withLaunchReservation(() =>
       this.promptFileLoader.loadJoinedChildLaunchOrThrow(
@@ -2674,6 +2704,30 @@ export class WorkflowInstance
     }
     this.propagateWorkflowNameToIntegrations();
     return workingFilePath;
+  }
+
+  /**
+   * The root run file of the tree a child launches into, or `undefined` when
+   * it cannot be read here (a host with no run files): the launch then
+   * builds as a tree without a settings snapshot does.
+   */
+  private async readLaunchRootFile(
+    stateRoot: string,
+    parentRun: SubWorkflowParentLink
+  ): Promise<WorkingFile | undefined> {
+    try {
+      return (
+        await ChildRunStore.readRoot(stateRoot, {
+          workflowKey: parentRun.workflowKey,
+          runRef: parentRun.runRef,
+        })
+      ).workingFile;
+    } catch (error) {
+      Log.debug(
+        `[WorkflowInstance] Child launch could not read its root run file: ${getErrorMessage(error)}`
+      );
+      return undefined;
+    }
   }
 
   /**
@@ -5163,25 +5217,14 @@ export class WorkflowInstance
         true,
         new SnapshotSettingsSource(settingsSnapshot)
       );
-      const allInitialValues = { ...defaults, ...explicitValues };
-      // defaults.toolPermissions is always the complete merged object
-      // (explicit sub-fields on top of VS Code defaults). Use it over
-      // the potentially partial explicitValues.toolPermissions.
-      if (defaults.toolPermissions !== undefined) {
-        allInitialValues.toolPermissions = defaults.toolPermissions;
-      }
-      // Likewise defaults.conditions, when set, already contains the explicit
-      // map plus any preset a default condition reference needs.
-      if (defaults.conditions !== undefined) {
-        allInitialValues.conditions = defaults.conditions;
-      }
+      // Explicit values win; the merged toolPermissions/conditions defaults
+      // already hold their explicit part.
+      const merged = mergeSettingsDefaults(explicitValues, defaults);
       // Always written, even with nothing to default: the snapshot belongs to
       // the run tree this root starts, not only to its own defaults.
-      await this.promptQueue.updateWorkingFileProperties(allInitialValues, {
+      await this.promptQueue.updateWorkingFileProperties(merged.values, {
         onlyIfUndefined: true,
-        settingsDefaultedKeys: Object.keys(defaults).filter(
-          (key) => explicitValues[key] === undefined
-        ),
+        settingsDefaultedKeys: merged.defaultedKeys,
         settingsSnapshot,
       });
 
