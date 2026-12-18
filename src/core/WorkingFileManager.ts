@@ -2473,6 +2473,7 @@ export class WorkingFileManager {
           const source = JSON.parse(
             sourceBytes.toString("utf8")
           ) as WorkingFile;
+          assertRunNotImportedViewOnly(source._runtime?.importedFrom);
           const sourceRevision = source.definitionRevision ?? 1;
           assertDefinitionRevision(expectedDefinitionRevision, sourceRevision);
           const topology = normalizeParallelGroupTopology({

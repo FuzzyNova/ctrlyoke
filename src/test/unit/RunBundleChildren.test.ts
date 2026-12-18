@@ -1141,6 +1141,64 @@ suite("run bundles carry the settings snapshot (plan §5)", () => {
       "nothing was written"
     );
   });
+
+  test("a view-only import refuses a pending rewind without changing its run file", async () => {
+    await initGit({ targetHasBase: false });
+    const tree = await publishTree(EXECUTION_STATES.STOPPED);
+    const exported = await exportTree(tree);
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+      changes: "checkout",
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+    assert.ok(imported.viewOnlyReason, "the import is view-only");
+    const root = await readRoot(imported);
+    const runFilePath = WorkflowPaths.runFilePath(
+      target,
+      imported.workflowKey,
+      imported.runRef
+    );
+    const before = await fs.readFile(runFilePath);
+
+    await assert.rejects(
+      WorkingFileManager.beginPendingRewind(
+        target,
+        imported.workflowKey,
+        imported.runRef,
+        1,
+        root.definitionRevision ?? 1,
+        2
+      ),
+      VIEW_ONLY_MESSAGE
+    );
+    assert.deepStrictEqual(await fs.readFile(runFilePath), before);
+  });
+
+  test("a continuable import accepts a pending rewind", async () => {
+    await initGit();
+    const tree = await publishTree(EXECUTION_STATES.STOPPED);
+    const exported = await exportTree(tree);
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+    assert.strictEqual(imported.viewOnlyReason, undefined);
+    const root = await readRoot(imported);
+
+    const rewind = await WorkingFileManager.beginPendingRewind(
+      target,
+      imported.workflowKey,
+      imported.runRef,
+      1,
+      root.definitionRevision ?? 1,
+      2
+    );
+    assert.strictEqual(rewind.workingFile._runtime?.pendingRewind?.fromStepIndex, 1);
+  });
 });
 
 async function listFilesRecursive(dir: string): Promise<string[]> {
