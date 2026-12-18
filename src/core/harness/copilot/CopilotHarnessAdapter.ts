@@ -1,4 +1,5 @@
 import { reasoningEffortCapabilities } from "../shared/ReasoningCapabilities";
+import { CopilotReasoningEffortMapper } from "./CopilotReasoningEffortMapper";
 import { SANDBOX_CAVEAT_CODE } from "../../../types/CompatibilityTypes";
 import {
   UnsupportedSandboxMapper,
@@ -188,6 +189,7 @@ export class CopilotHarnessAdapter implements IHarnessAdapter {
       detail: "Copilot --no-sandbox",
     }
   );
+  readonly reasoningEffortMapper = new CopilotReasoningEffortMapper();
   get capabilities(): HarnessCapabilityFacts {
     return {
       permissions: this.toolPermissionMapper.capabilities,

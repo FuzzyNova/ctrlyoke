@@ -78,6 +78,23 @@ suite("ExecutionSpawnIdentity", () => {
     );
   });
 
+  test("changes when the reasoning effort changes, and folds unset with null", () => {
+    const unset = createResolvedProperties();
+    delete (unset as Partial<ResolvedProperties>).reasoningEffort;
+    assert.strictEqual(
+      spawnIdentityHash(unset),
+      spawnIdentityHash(createResolvedProperties({ reasoningEffort: null }))
+    );
+    assert.notStrictEqual(
+      spawnIdentityHash(createResolvedProperties({ reasoningEffort: null })),
+      spawnIdentityHash(createResolvedProperties({ reasoningEffort: "low" }))
+    );
+    assert.notStrictEqual(
+      spawnIdentityHash(createResolvedProperties({ reasoningEffort: "low" })),
+      spawnIdentityHash(createResolvedProperties({ reasoningEffort: "high" }))
+    );
+  });
+
   test("folds undefined and null together but not empty arrays", () => {
     const absent = createResolvedProperties();
     delete (absent as Partial<ResolvedProperties>).mcpServers;

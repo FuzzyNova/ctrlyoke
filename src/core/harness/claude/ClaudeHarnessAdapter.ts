@@ -1,4 +1,5 @@
 import { reasoningEffortCapabilities } from "../shared/ReasoningCapabilities";
+import { ClaudeReasoningEffortMapper } from "./ClaudeReasoningEffortMapper";
 import * as path from "path";
 import * as WorkflowPaths from "../../../utils/WorkflowPaths";
 import * as fs from "fs/promises";
@@ -209,6 +210,7 @@ export class ClaudeHarnessAdapter implements IHarnessAdapter {
   readonly toolPermissionMapper: IToolPermissionMapper =
     new ClaudeToolPermissionMapper();
   readonly sandboxMapper = new ClaudeSandboxMapper();
+  readonly reasoningEffortMapper = new ClaudeReasoningEffortMapper();
   get capabilities(): HarnessCapabilityFacts {
     return {
       permissions: this.toolPermissionMapper.capabilities,

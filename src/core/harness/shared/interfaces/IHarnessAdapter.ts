@@ -6,6 +6,7 @@ import type {
   ToolPermissionConfig,
 } from "./IToolPermissionMapper";
 import type { ISandboxMapper } from "./ISandboxMapper";
+import type { IReasoningEffortMapper } from "./IReasoningEffortMapper";
 import type { HarnessAdapterPreparation } from "./PreparedMutation";
 import type {
   HeadlessControlChannelOptions,
@@ -182,6 +183,11 @@ export interface IHarnessAdapter {
    * provider without one is treated as unable to sandbox.
    */
   readonly sandboxMapper?: ISandboxMapper;
+  /**
+   * Maps the step's `reasoningEffort` level. A provider without one passes no
+   * effort, and `reasoning.effort` is declared `unsupported` for it.
+   */
+  readonly reasoningEffortMapper?: IReasoningEffortMapper;
 
   /** Log parser component (for log file monitoring in interactive mode) */
   readonly logParser?: ILogParser;

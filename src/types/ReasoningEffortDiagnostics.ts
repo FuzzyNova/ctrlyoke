@@ -152,3 +152,31 @@ export function reasoningEffortDiagnostics(
   }
   return diagnostics;
 }
+
+/** Diagnostics after which ctrlyoke sends no effort (the harness default applies). */
+const WITHHOLDING_EFFORT_CODES: ReadonlySet<string> = new Set([
+  COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_UNSUPPORTED,
+  COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED,
+  COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_DEFAULT_SKIPPED,
+  COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_MODEL,
+  COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT,
+]);
+
+/**
+ * The single decision of whether ctrlyoke passes an effort: the level to send,
+ * or `undefined` for nothing. None (null, absent, "") sends nothing, and so
+ * does any diagnostic that says the harness can't take the level as asked, so
+ * no CLI receives an unknown value or two values (`additionalArgs` wins).
+ * Adapters and mappers never re-derive this.
+ */
+export function reasoningEffortToSend(
+  level: string | null | undefined,
+  diagnostics: readonly CompatibilityDiagnostic[]
+): string | undefined {
+  if (!level) {
+    return undefined;
+  }
+  return diagnostics.some((item) => WITHHOLDING_EFFORT_CODES.has(item.code))
+    ? undefined
+    : level;
+}

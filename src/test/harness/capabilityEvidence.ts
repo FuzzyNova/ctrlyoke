@@ -62,12 +62,10 @@ export const UNPROVEN_CLAIMS: Partial<
       "dev/implemented/HARNESS_SANDBOX_PLAN.md#phase-0-results-2026-11-03-macos",
   },
   "claude-cli": {
-    [REASONING_EFFORT_UNPROVEN_PATH]: REASONING_EFFORT_UNPROVEN_REASON,
     "sandbox.terminal":
       "dev/implemented/HARNESS_SANDBOX_PLAN.md#phase-0-results-2026-11-03-macos",
   },
   "copilot-cli": {
-    [REASONING_EFFORT_UNPROVEN_PATH]: REASONING_EFFORT_UNPROVEN_REASON,
     "hooks.error":
       "errorOccurred fires only for a model-call or tool-execution failure inside a session; an unknown model is rejected before the session starts, and a failing tool call is an ordinary tool result.",
   },

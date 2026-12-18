@@ -51,6 +51,7 @@ import {
   type ExecutionMode,
   type HookEvent,
 } from "../../types/DashboardConstants";
+import { getClaudeConfigDir, getCopilotHomeDir } from "../../utils/HarnessHome";
 import { MODEL_NONE } from "../../utils/ModelConstants";
 import { removeTempDir } from "../helpers/tempWorkspace";
 import {
@@ -130,8 +131,7 @@ const CASES = {
     "permissions: Codex starts with a read-only custom sandbox",
   codexUntrustedApproval:
     "permissions: Codex accepts the deprecated untrusted approval setting",
-  reasoningEffort:
-    "reasoning: the requested effort reaches the harness (not built yet)",
+  reasoningEffort: "reasoning: the requested effort reaches the harness",
 } as const;
 
 type CaseId = keyof typeof CASES;
@@ -157,8 +157,8 @@ const CASE_CLAIMS: Record<CaseId, readonly CapabilityPath[]> = {
   unknownModel: [hookPath(HOOK_EVENT_NAMES.ERROR)],
   codexReadOnlySandbox: [],
   codexUntrustedApproval: [],
-  // Declared but unproven (`UNPROVEN_CLAIMS`): the adapters don't pass the
-  // effort yet, so the case is pending until they do.
+  // Claude and Copilot are proven below; the other harnesses' adapters don't
+  // pass the effort yet (`UNPROVEN_CLAIMS`), so the case skips for them.
   reasoningEffort: ["reasoning.effort"],
 };
 
@@ -181,6 +181,60 @@ function caseApplies(
     (claim) => caseId === "turnHooks" || claim !== "permissions.mode"
   );
   return ownClaims.some((claim) => claims.has(claim));
+}
+
+/** Not the default of either model below, so the log can only show it if it was sent. */
+const REASONING_EFFORT_LEVEL = "low";
+
+/**
+ * How a case sees the effort a harness actually ran at: its own session log
+ * records it. A harness without an entry doesn't pass the effort yet.
+ */
+const REASONING_EFFORT_PROOFS: Partial<
+  Record<
+    HarnessId,
+    {
+      /** Replaces the cheapest model where that one doesn't take an effort. */
+      model?: string;
+      sessionLog: (sessionId: string) => string | undefined;
+      recordsEffort: (level: string) => RegExp;
+    }
+  >
+> = {
+  // Session JSONL records `"perTurnEffort":"<level>"` and the request's
+  // `output_config.effort`. Haiku takes no effort, so the case runs Sonnet.
+  "claude-cli": {
+    model: "sonnet",
+    sessionLog: (sessionId) =>
+      findFile(
+        path.join(getClaudeConfigDir(), "projects"),
+        `${sessionId}.jsonl`
+      ),
+    recordsEffort: (level) => new RegExp(`"perTurnEffort":"${level}"`),
+  },
+  // `events.jsonl` records `"reasoningEffort":"<level>"` on `session.start`.
+  "copilot-cli": {
+    sessionLog: (sessionId) => {
+      const file = path.join(
+        getCopilotHomeDir(),
+        "session-state",
+        sessionId,
+        "events.jsonl"
+      );
+      return fs.existsSync(file) ? file : undefined;
+    },
+    recordsEffort: (level) => new RegExp(`"reasoningEffort":"${level}"`),
+  },
+};
+
+/** The file named `name` one folder below `root`, if any. */
+function findFile(root: string, name: string): string | undefined {
+  if (!fs.existsSync(root)) return undefined;
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    const candidate = path.join(root, entry.name, name);
+    if (entry.isDirectory() && fs.existsSync(candidate)) return candidate;
+  }
+  return undefined;
 }
 
 /**
@@ -808,12 +862,37 @@ suite("Harness capability tests", function () {
         );
       });
 
-      test(`${harness}: ${CASES.reasoningEffort}`, function () {
+      test(`${harness}: ${CASES.reasoningEffort}`, async function () {
         if (!applies("reasoningEffort")) this.skip();
-        // Adapter passing lands in a later round of
-        // dev/backlog/REASONING_EFFORT_PROPERTY_PLAN.md; it replaces this
-        // with a live case and moves the claim out of `UNPROVEN_CLAIMS`.
-        this.skip();
+        const proof = REASONING_EFFORT_PROOFS[harness];
+        // Adapter passing lands harness by harness in
+        // dev/backlog/REASONING_EFFORT_PROPERTY_PLAN.md; each one adds a proof
+        // here and leaves `UNPROVEN_CLAIMS`.
+        if (!proof) this.skip();
+        const result = await runInMode(
+          workflowFor(
+            harness,
+            {
+              reasoningEffort: REASONING_EFFORT_LEVEL,
+              ...(proof.model ? { model: proof.model } : {}),
+            },
+            [{ name: "effort", prompt: "Reply with exactly: OK" }]
+          ),
+          workspace,
+          `${harness}-reasoning-effort`
+        );
+        if (logAndMaybeSkip(harness, result)) return;
+        assertSucceeded(harness, result);
+        const sessionId = readRunSteps(workspace)[0]?._runtime?.sessionId;
+        assert.ok(sessionId, `${harness}: the step has no session`);
+        const sessionLog = proof.sessionLog(sessionId);
+        assert.ok(sessionLog, `${harness}: no session log for ${sessionId}`);
+        console.log(`  ↳ session log: ${sessionLog}`);
+        assert.match(
+          fs.readFileSync(sessionLog, "utf8"),
+          proof.recordsEffort(REASONING_EFFORT_LEVEL),
+          `${harness}: the session log doesn't record effort ${REASONING_EFFORT_LEVEL}`
+        );
       });
 
       test(`${harness}: ${CASES.unknownModel}`, async function () {

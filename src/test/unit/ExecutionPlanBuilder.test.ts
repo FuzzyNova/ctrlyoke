@@ -7,6 +7,8 @@ import { ClaudeHarnessAdapter } from "../../core/harness/claude/ClaudeHarnessAda
 import { PosixClaudeHarnessAdapter } from "../helpers/posixClaudeHarnessAdapter";
 import { CodexHarnessAdapter } from "../../core/harness/codex/CodexHarnessAdapter";
 import { CopilotHarnessAdapter } from "../../core/harness/copilot/CopilotHarnessAdapter";
+import { ClaudeReasoningEffortMapper } from "../../core/harness/claude/ClaudeReasoningEffortMapper";
+import { CopilotReasoningEffortMapper } from "../../core/harness/copilot/CopilotReasoningEffortMapper";
 import { OpenCodeHarnessAdapter } from "../../core/harness/opencode/OpenCodeHarnessAdapter";
 import { QwenHarnessAdapter } from "../../core/harness/qwen/QwenHarnessAdapter";
 import { CliExecutionSession } from "../../core/harness/shared/CliExecutionSession";
@@ -48,6 +50,31 @@ type MutableFsPromises = Pick<
   "writeFile" | "mkdir" | "copyFile"
 >;
 const mutableFsPromises = fsPromises as unknown as MutableFsPromises;
+
+/** Records each level its mapper is asked to prepare. */
+class SpyClaudeEffortMapper extends ClaudeReasoningEffortMapper {
+  readonly levels: string[] = [];
+  override prepare(level: string) {
+    this.levels.push(level);
+    return super.prepare(level);
+  }
+}
+
+class SpyClaudeAdapter extends ClaudeHarnessAdapter {
+  override readonly reasoningEffortMapper = new SpyClaudeEffortMapper();
+}
+
+class SpyCopilotEffortMapper extends CopilotReasoningEffortMapper {
+  readonly levels: string[] = [];
+  override prepare(level: string) {
+    this.levels.push(level);
+    return super.prepare(level);
+  }
+}
+
+class SpyCopilotAdapter extends CopilotHarnessAdapter {
+  override readonly reasoningEffortMapper = new SpyCopilotEffortMapper();
+}
 
 function createSession(
   executionMode: "interactive" | "headless",
@@ -709,6 +736,121 @@ suite("ExecutionPlanBuilder", () => {
       assert.deepStrictEqual(capturedEvents, plan.installEvents);
     } finally {
       await fsPromises.rm(workspaceRoot, { recursive: true, force: true });
+    }
+  });
+  suite("reasoning effort", () => {
+    const EFFORT_FLAGS = {
+      [HARNESS_IDS.CLAUDE_CLI]: "--effort",
+      [HARNESS_IDS.COPILOT_CLI]: "--reasoning-effort",
+    } as const;
+    const spied = [
+      [HARNESS_IDS.CLAUDE_CLI, () => new SpyClaudeAdapter()],
+      [HARNESS_IDS.COPILOT_CLI, () => new SpyCopilotAdapter()],
+    ] as const;
+
+    function effortArgs(args: string[], flag: string): string[] {
+      return args.flatMap((arg, index) =>
+        arg === flag ? [args[index + 1]] : []
+      );
+    }
+
+    for (const [harnessId, create] of spied) {
+      const flag = EFFORT_FLAGS[harnessId];
+      const props = (
+        extra: Partial<ResolvedProperties>
+      ): ResolvedProperties => ({
+        ...resolvedProperties,
+        harness: harnessId,
+        ...extra,
+      });
+
+      for (const mode of ["interactive", "headless"] as const) {
+        test(`${harnessId} ${mode}: sends the level once, before additionalArgs`, async () => {
+          const provider = create();
+          const plan = await createBuilder(provider).plan(
+            createSession(
+              mode,
+              props({
+                reasoningEffort: "high",
+                additionalArgs: "--max-turns 5",
+              })
+            )
+          );
+          assert.deepStrictEqual(effortArgs(plan.cliArgs, flag), ["high"]);
+          assert.ok(
+            plan.cliArgs.indexOf(flag) < plan.cliArgs.indexOf("--max-turns"),
+            plan.cliArgs.join(" ")
+          );
+          assert.strictEqual(plan.reasoningEffort?.level, "high");
+          assert.deepStrictEqual(provider.reasoningEffortMapper.levels, [
+            "high",
+          ]);
+        });
+      }
+
+      for (const level of [undefined, null, ""] as const) {
+        test(`${harnessId}: ${JSON.stringify(level)} sends nothing and never calls the mapper`, async () => {
+          const provider = create();
+          const plan = await createBuilder(provider).plan(
+            createSession(
+              "headless",
+              props({ reasoningEffort: level, additionalArgs: "--max-turns 5" })
+            )
+          );
+          assert.ok(!plan.cliArgs.includes(flag), plan.cliArgs.join(" "));
+          assert.strictEqual(plan.reasoningEffort, undefined);
+          assert.deepStrictEqual(provider.reasoningEffortMapper.levels, []);
+        });
+      }
+
+      test(`${harnessId}: a level the harness doesn't list warns and sends nothing`, async () => {
+        const provider = create();
+        const plan = await createBuilder(provider).plan(
+          createSession("headless", props({ reasoningEffort: "bogus" }))
+        );
+        assert.ok(!plan.cliArgs.includes(flag));
+        assert.deepStrictEqual(provider.reasoningEffortMapper.levels, []);
+        assert.ok(
+          plan.diagnostics.some(
+            (item) =>
+              item.code ===
+              COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
+          )
+        );
+      });
+
+      test(`${harnessId}: an inherited unsupported default is skipped without throwing`, async () => {
+        const provider = create();
+        const plan = await createBuilder(provider).plan(
+          createSession("headless", props({ reasoningEffort: "bogus" }), {
+            steps: [],
+          })
+        );
+        assert.ok(!plan.cliArgs.includes(flag));
+        assert.deepStrictEqual(provider.reasoningEffortMapper.levels, []);
+      });
+
+      test(`${harnessId}: an additionalArgs effort wins and ctrlyoke sends none`, async () => {
+        const provider = create();
+        const plan = await createBuilder(provider).plan(
+          createSession(
+            "headless",
+            props({
+              reasoningEffort: "high",
+              additionalArgs: `${flag} low`,
+            })
+          )
+        );
+        assert.deepStrictEqual(effortArgs(plan.cliArgs, flag), ["low"]);
+        assert.deepStrictEqual(provider.reasoningEffortMapper.levels, []);
+        assert.ok(
+          plan.diagnostics.some(
+            (item) =>
+              item.code ===
+              COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT
+          )
+        );
+      });
     }
   });
 });

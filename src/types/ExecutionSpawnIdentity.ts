@@ -8,6 +8,7 @@ export const SPAWN_IDENTITY_FIELDS = {
   TOOL_PERMISSIONS: "toolPermissions",
   SANDBOX: "sandbox",
   SANDBOX_MODE: "sandboxMode",
+  REASONING_EFFORT: "reasoningEffort",
   HOOKS: "hooks",
   MCP_SERVERS: "mcpServers",
   ADDITIONAL_ARGS: "additionalArgs",
@@ -60,6 +61,10 @@ export function spawnIdentityFields(
       props.sandbox === true
         ? (props.sandboxMode ?? DEFAULT_SANDBOX_MODE)
         : null
+    ),
+    // Unset and null both pass no effort.
+    [SPAWN_IDENTITY_FIELDS.REASONING_EFFORT]: canonicalSerialize(
+      props.reasoningEffort ?? null
     ),
     [SPAWN_IDENTITY_FIELDS.HOOKS]: canonicalSerialize(props.hooks),
     [SPAWN_IDENTITY_FIELDS.MCP_SERVERS]: canonicalSerialize(props.mcpServers),

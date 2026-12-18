@@ -49,6 +49,9 @@ export const CLAUDE_QUEUED_COMMAND_ORIGINS = {
   HUMAN: "human",
 } as const;
 
+/** Claude CLI flag for the reasoning effort. */
+export const CLAUDE_EFFORT_FLAG = "--effort";
+
 export const CLAUDE_MODEL_SENTINELS = {
   SYNTHETIC: "<synthetic>",
 } as const;

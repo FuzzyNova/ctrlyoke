@@ -8,5 +8,6 @@
 export * from "./INotificationMonitor";
 export * from "./IToolPermissionMapper";
 export * from "./ISandboxMapper";
+export * from "./IReasoningEffortMapper";
 export * from "./IHarnessAdapter";
 export * from "./ILogParser";

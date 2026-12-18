@@ -135,3 +135,24 @@ export function formatArgString(args: string[]): string {
     })
     .join(" ");
 }
+
+/**
+ * Inserts `insert` into `args` just before the tokens `additionalArgs` parses
+ * to, so ctrlyoke's own flags precede the user's. Appends when those tokens
+ * aren't a contiguous run in `args`.
+ */
+export function insertBeforeAdditionalArgs(
+  args: readonly string[],
+  additionalArgs: string | undefined,
+  insert: readonly string[]
+): string[] {
+  const tokens = additionalArgs ? parseArgString(additionalArgs) : [];
+  if (tokens.length > 0) {
+    for (let start = 0; start + tokens.length <= args.length; start++) {
+      if (tokens.every((token, offset) => args[start + offset] === token)) {
+        return [...args.slice(0, start), ...insert, ...args.slice(start)];
+      }
+    }
+  }
+  return [...args, ...insert];
+}

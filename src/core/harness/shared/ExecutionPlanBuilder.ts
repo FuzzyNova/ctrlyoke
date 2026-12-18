@@ -40,7 +40,12 @@ import {
   effectiveSandboxLabel,
 } from "../../../types/DashboardConstants";
 import { sandboxUnsupportedDiagnostic } from "../../../types/CompatibilityTypes";
-import { reasoningEffortDiagnostics } from "../../../types/ReasoningEffortDiagnostics";
+import {
+  reasoningEffortDiagnostics,
+  reasoningEffortToSend,
+} from "../../../types/ReasoningEffortDiagnostics";
+import { insertBeforeAdditionalArgs } from "../../../utils/CliArgParser";
+import type { ReasoningEffortApplication } from "./interfaces/IReasoningEffortMapper";
 import { Log } from "../../../utils/Log";
 import { harnessSettingSandbox } from "./SandboxCapabilities";
 import { createHomeWorkspaceConfigDiagnostics } from "./HomeWorkspaceConfigDiagnostic";
@@ -85,6 +90,16 @@ export interface ExecutionPlan {
   readonly effectiveToolPermissions:
     ResolvedProperties["toolPermissions"] | undefined;
   readonly effectiveSandbox?: EffectiveSandbox;
+  /**
+   * The effort ctrlyoke sends, with what its mapper produced. Absent when
+   * nothing is sent (None, or a diagnostic withheld it). `cliArgs` are already
+   * in `args`; the adapter reads the other channels (`modelSuffix`,
+   * `modelOverride`, `systemSettings`, `turnParams`) from here.
+   */
+  readonly reasoningEffort?: {
+    readonly level: string;
+    readonly application: ReasoningEffortApplication;
+  };
   readonly diagnostics: HarnessAdapterPreparation["diagnostics"];
   /**
    * Warnings that this launch writes user-scope harness config because the
@@ -240,6 +255,36 @@ export class ExecutionPlanBuilder {
     )?.message;
     if (reasoningRefusal && !options.allowUnsupportedSandboxPreview) {
       throw new Error(reasoningRefusal);
+    }
+    // The mapper is called only for a level that is safe to send, never for None.
+    const effortLevel = reasoningEffortToSend(
+      session.resolvedProperties?.reasoningEffort,
+      reasoningDiagnostics
+    );
+    const reasoningEffort =
+      effortLevel && this.deps.provider.reasoningEffortMapper
+        ? {
+            level: effortLevel,
+            application: this.deps.provider.reasoningEffortMapper.prepare(
+              effortLevel,
+              {
+                isInteractive,
+                model: session.resolvedProperties?.model,
+                additionalArgs: session.resolvedProperties?.additionalArgs,
+              }
+            ),
+          }
+        : undefined;
+    if (reasoningEffort && reasoningEffort.application.cliArgs.length > 0) {
+      baseArgs.splice(
+        0,
+        baseArgs.length,
+        ...insertBeforeAdditionalArgs(
+          baseArgs,
+          session.resolvedProperties?.additionalArgs,
+          reasoningEffort.application.cliArgs
+        )
+      );
     }
     const settingsUnwritable = !!sandboxApplication.settings && !workspaceRoot;
     const effectiveSandbox: EffectiveSandbox = sandboxRefusal
@@ -508,10 +553,12 @@ export class ExecutionPlanBuilder {
       mcpApplication: providerPreparation,
       effectiveToolPermissions,
       effectiveSandbox,
+      ...(reasoningEffort ? { reasoningEffort } : {}),
       diagnostics: [
         ...providerPreparation.diagnostics,
         ...sandboxApplication.diagnostics,
         ...reasoningDiagnostics,
+        ...(reasoningEffort?.application.diagnostics ?? []),
         ...hookPreparations.flatMap((application) => application.diagnostics),
         ...permissionApplication.diagnostics,
         ...homeWorkspaceDiagnostics,

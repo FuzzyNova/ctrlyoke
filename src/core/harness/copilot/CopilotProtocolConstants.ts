@@ -13,6 +13,7 @@ export const COPILOT_CLI_FLAGS = {
   PRINT_PROMPT: "-p",
   PROMPT: "--prompt",
   INTERACTIVE: "-i",
+  REASONING_EFFORT: "--reasoning-effort",
 } as const;
 
 export const COPILOT_ACP_METHODS = {
