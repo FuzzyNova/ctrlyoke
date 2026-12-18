@@ -2,7 +2,7 @@
 
 **Status:** Ready to implement (2026-12-18). Design decided with Nathan; code audit done (§3).
 
-Last reviewed against code: 2026-12-18 (pass 4).
+Last reviewed against code: 2026-12-18 (pass 5).
 
 **Goal:** a started sub-workflow's settings (harness, model, tools, MCP servers, vars, conditions…)
 can be edited while it runs, exactly like a top-level run's. A step that has not executed yet picks
@@ -515,20 +515,59 @@ Each step keeps `npm test` green.
     (gpt-6.1-terra) committed only host vars in `materializeInlineChain` (e420c0589) before
     quitting. Re-queued in round 4.
 
+- 2026-12-18, round 4 (reviewed in pass 5; three lanes, all merged cleanly; full `npm test`
+  green: 11903 extension, 6986 UI, packaging):
+  - §4.1 anchor (275f70f03): `extractRunDefinition` keeps the root's `_runtime.settingsSnapshot`
+    under the anchored definition's own `_runtime`; diff reports `_runtime.settingsSnapshot`;
+    `restoreTrustedRunDefinition` restores it. All snapshot writers were already anchored writes;
+    the migrator now passes anchor options and keeps `definitionRevision`. A snapshot the anchor
+    does not cover (earlier builds of this branch) is never believed:
+    `isUnanchoredSettingsSnapshotOnly` lets `ensureRunSettingsSnapshot` restore and re-migrate in
+    one anchored write. Known gap: a child write reaching `readRootDefinitionForChildWrite` before
+    any writable load repaired such a root is refused as untrusted (branch-only roots; accepted).
+  - §8 step 3 one preview path (92896c649): `applyLevelSettingsDefaults` (ChildDefinitionResolver)
+    and `settingsSourceForTree` (SettingsDefaultsSources) are the single defaults step and source
+    choice; panel and projection preview apply host vars and worktree resolution; Dry Run fills
+    the child's defaults through them (`withInlineChildSettingsDefaults` deleted); inline Test
+    run no longer seeds catalogs (`seedsCatalogs`); `materializeInlineChain` resolves a file
+    level's catalogs; `buildChildDefinition` deleted. CHANGELOG **Fixed** entry added. Inline
+    levels in `materializeInlineChain` still go through `materializeInlineSubWorkflow` (no catalog
+    difference). Minor: Dry Run now labels a child's settings-defaulted values with the workflow
+    source instead of settings (it strips `_runtime.settingsDefaultedKeys`); fix in round 6.
+  - §8 step 4 backend (84a7bc9bc): `lockedStartedChildRootKeys(kind)` (on top of
+    `ROOT_KEYS_NOT_ADOPTED_DURING_EXECUTION`, plus `trustedExternalRoots` for file children);
+    the transaction accepts any `WORKFLOW_PAYLOAD_PROPERTY_KEYS` root edit and refuses locked and
+    unknown keys by name; `WorkingFileManager.updateChildPropertiesAtRun` and the child arm of
+    `updateWorkingFileProperties` (returns `previousProperties` for undo);
+    `RunContinuationService.updateChildPropertiesAtRun`. CLI `continue --child`/`append --child`
+    property overrides now persist into the child's wrapper (docs updated; CHANGELOG pending,
+    round 6). MCP: see the open question under Decisions.
+
 ### Next
 
-- **Round 4 (queued, three lanes):** (a) anchor `_runtime.settingsSnapshot` (§4.1); (b) one
-  preview path (§8 step 3, the rest of it); (c) editing backend (§8 step 4 minus the dashboard
-  gate): child arm of `updateWorkingFileProperties`, `changedRootKeys` locked keys, CLI/MCP.
-- **Round 5:** router gate (`isInlineRunViewAllowedRequest`) and properties undo for a joined
-  child; §8 step 5 live adoption (descendant notification, settings commits call `notifyCommit`,
-  joined-child root-key merge, a subscriber for `onDidMergeDiskRootProperties` pushing the
-  properties refresh); §8 step 6 dashboard enablement and quick picker stopgap removal.
-- **Round 6:** §8 step 7 bundles (snapshot path/secret transform), docs, CHANGELOG; then a
-  requirement-by-requirement review against §9.
+- **Round 5 (queued, two lanes):** (a) §4.5 live adoption: settings commits (root and child)
+  call `notifyCommit`; `adoptChildDefinitionCommit` nudges the address and every descendant;
+  a joined child's merge adopts root keys from the resolved definition. (b) §4.4 dashboard
+  gate + properties undo for a joined child, §4.6 `WorkflowPropertiesPanel` enablement with
+  locked keys read-only, and a subscriber for `onDidMergeDiskRootProperties` refreshing the
+  properties view.
+- **Round 6:** §8 step 7 bundles (snapshot path/secret transform, §5), docs
+  (`docs/workflows/sub-workflow-steps.md`, `docs/guide/dashboard.md`), CHANGELOG (§7, including
+  the CLI `--child` overrides now persisting), Dry Run source labels, the MCP decision, update
+  `QUICK_PICKER_IMPROVEMENTS_PLAN.md` (its Workflow target is not built, so there is no stopgap
+  to remove; drop its "if this plan ships first" instruction); then a requirement-by-requirement
+  review against §9.
 
 ### Decisions
 
+- **Open question for Nathan: the MCP child-settings write.** §4.4 assumed MCP already had a
+  workflow-settings write to extend to descendants; it has none (MCP edits steps only). Round 4
+  added one anyway: `edit_step` with `index: "workflow"` and `run.child`, limited to `harness` and
+  `model` (`MCP_CHILD_SETTINGS_INDEX`, `handleChildSettingsEdit`). It works only for a child,
+  not the root, which is an odd public surface. Options: (1) keep it as is; (2) widen it to the
+  root too (`run` omitted) so agents can switch the workflow's default harness/model; (3) remove
+  it and leave MCP out of this plan. Until you answer, it stays (unreleased, so removal is cheap
+  before a tag). My recommendation is (2) or (3), not (1).
 - **Re-run keeps the source run's snapshot** (§4.1, §9). `seedNewRun` copies the source root's
   backfilled values and `settingsDefaultedKeys` verbatim, so a fresh snapshot would split root and
   children. **Confirmed by Nathan (2026-12-18).**
