@@ -1,4 +1,5 @@
 import { reasoningEffortCapabilities } from "../shared/ReasoningCapabilities";
+import { QwenReasoningEffortMapper } from "./QwenReasoningEffortMapper";
 import { SANDBOX_CAVEAT_CODE } from "../../../types/CompatibilityTypes";
 import {
   UnsupportedSandboxMapper,
@@ -211,6 +212,7 @@ const QWEN_HEADLESS_STEERING_CAPABILITY = {
  * ```
  */
 export class QwenHarnessAdapter implements IHarnessAdapter {
+  readonly reasoningEffortMapper = new QwenReasoningEffortMapper();
   probeResumableSession(sessionId: string): SessionProbeResult {
     return this.logParser.probeSessionId(sessionId);
   }

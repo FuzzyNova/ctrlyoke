@@ -286,6 +286,14 @@ export class ExecutionPlanBuilder {
         )
       );
     }
+    if (reasoningEffort?.application.modelSuffix) {
+      const modelFlagIndex = baseArgs.findIndex(
+        (arg) => arg === "-m" || arg === "--model"
+      );
+      if (modelFlagIndex >= 0 && baseArgs[modelFlagIndex + 1]) {
+        baseArgs[modelFlagIndex + 1] += reasoningEffort.application.modelSuffix;
+      }
+    }
     const settingsUnwritable = !!sandboxApplication.settings && !workspaceRoot;
     const effectiveSandbox: EffectiveSandbox = sandboxRefusal
       ? { kind: EFFECTIVE_SANDBOX_KINDS.OFF, detail: sandboxRefusal }

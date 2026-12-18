@@ -1,4 +1,5 @@
 import { reasoningEffortCapabilities } from "../shared/ReasoningCapabilities";
+import { OpenCodeReasoningEffortMapper } from "./OpenCodeReasoningEffortMapper";
 import { SANDBOX_CAVEAT_CODE } from "../../../types/CompatibilityTypes";
 import {
   UnsupportedSandboxMapper,
@@ -185,6 +186,7 @@ const OPENCODE_HEADLESS_STEERING_CAPABILITY = {
  * ```
  */
 export class OpenCodeHarnessAdapter implements IHarnessAdapter {
+  readonly reasoningEffortMapper = new OpenCodeReasoningEffortMapper();
   canSendPromptToRunningTerminal(promptText: string): boolean {
     return !promptText.includes(HARNESS_SHELL_ESCAPE_PREFIX);
   }
