@@ -322,6 +322,100 @@ describe("child rows: keys, attempt label and unmatched rows", () => {
   });
 });
 
+describe("a status line recorded before its step started", () => {
+  const status = (
+    stepIndex: number,
+    timestampMs: number,
+    sequence: number
+  ): OrderedHistoryEntry =>
+    ({
+      kind: OUTPUT_HISTORY_KINDS.STATUS,
+      target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex },
+      timestampMs,
+      sequence,
+      statusMessage: {
+        message: `settings notice for step ${stepIndex}`,
+        severity: "info",
+        timestamp: timestampMs,
+      },
+    }) as unknown as OrderedHistoryEntry;
+  const cli = (
+    stepIndex: number,
+    timestampMs: number,
+    sequence: number
+  ): OrderedHistoryEntry =>
+    ({
+      kind: OUTPUT_HISTORY_KINDS.CLI,
+      target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex },
+      runIndex: 0,
+      attemptIndex: 0,
+      timestampMs,
+      sequence,
+      cliOutput: {
+        elapsed: 1,
+        isStreaming: false,
+        structured: {
+          events: [
+            {
+              type: CLI_EVENT_TYPES.TEXT,
+              timestamp: timestampMs,
+              data: { text: `step ${stepIndex} output` },
+            },
+          ],
+          metadata: {},
+        },
+      },
+    }) as unknown as OrderedHistoryEntry;
+  const sectionOrder = (rows: OutputRenderRow[]) =>
+    rows
+      .filter((row) => row.rowKind === OUTPUT_ROW_KINDS.STEP_ANCHOR)
+      .map((row) => row.target.index);
+  const statusTargets = (rows: OutputRenderRow[]) =>
+    rows
+      .filter((row) => row.rowKind === OUTPUT_ROW_KINDS.STATUS)
+      .map((row) => row.target.index);
+
+  it("opens a sub-workflow step's section at its child's start", () => {
+    // Step 1's notice was written while the run was paused, before step 0 ran;
+    // its child started only after step 0 finished.
+    const rows = build(
+      [status(1, 1000, 1), cli(0, 2000, 2), settlement(1, QUEUE_1)],
+      [childRow({ startedAt: 3000 })]
+    );
+
+    expect(sectionOrder(rows)).toEqual([0, 1]);
+    const step1Anchor = rows.findIndex(
+      (row) =>
+        row.rowKind === OUTPUT_ROW_KINDS.STEP_ANCHOR && row.target.index === 1
+    );
+    const step1Status = rows.findIndex(
+      (row) => row.rowKind === OUTPUT_ROW_KINDS.STATUS
+    );
+    expect(step1Status).toBeGreaterThan(step1Anchor);
+  });
+
+  it("opens a prompt step's section at its first output", () => {
+    const rows = build(
+      [
+        status(1, 1000, 1),
+        status(0, 1500, 2),
+        cli(0, 2000, 3),
+        cli(1, 3000, 4),
+      ],
+      []
+    );
+
+    expect(sectionOrder(rows)).toEqual([0, 1]);
+    expect(statusTargets(rows)).toEqual([0, 1]);
+  });
+
+  it("keeps the status lines of a step that never ran where they were", () => {
+    const rows = build([status(1, 1000, 1), cli(0, 2000, 2)], []);
+
+    expect(sectionOrder(rows)).toEqual([1, 0]);
+  });
+});
+
 describe("child output visibility", () => {
   const withOutput = (
     executionState: ChildRunRowData["executionState"]

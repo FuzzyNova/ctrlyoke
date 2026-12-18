@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A headless end-condition retry now continues the session of the attempt it retries, as `resumeSessionOnRetry` (default `true`) documents. Before, it resumed the previous step's session, or started a new session when there was no earlier step on the same harness, so the agent saw only the retry prompt and not the task. If the attempt recorded no session, the retry now starts a new one and sends the original prompt ahead of the retry prompt.
 
+- A step's output now starts where the step started running. Before, a notice written to a step that had not run yet (such as "Sandbox mode has no effect" after you edited a queued step's settings while the run was paused) placed the whole step, and its parallel group, at the time of that notice. The step then appeared above steps that ran before it. The notice now shows at the start of its step's output.
+
 - Images in coordination notes are no longer loaded. A note an agent posted could contain a Markdown or HTML image, and the dashboard fetched its address as soon as the note appeared, which let that agent send a request carrying data of its choosing to any server. **post_note** and **read_notes** results now show "Image not shown" in place of the image.
 
 ## [0.13.0] - 2026-12-17

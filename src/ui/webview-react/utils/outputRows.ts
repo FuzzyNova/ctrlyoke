@@ -2223,16 +2223,73 @@ function groupChildRunRows(
 }
 
 /**
+ * A status line that says nothing about the step having started: not a
+ * sub-workflow settlement, not a child placeholder. One can be recorded long
+ * before the step runs (editing a pending step's settings while the run is
+ * paused writes a settings notice at edit time).
+ */
+function isPlainStatusMessage(message: OutputMessage): boolean {
+  return (
+    message.type === OUTPUT_MESSAGE_TYPES.STATUS &&
+    !message.isSubWorkflowSettlement &&
+    !message.isChildRunPlaceholder
+  );
+}
+
+/**
+ * Orders the messages so that each step's section opens where the step
+ * started, not at its earliest status line: the row builder opens a section
+ * (and its parallel group's header) at the target's first message. First, a
+ * target with child rows and no output of its own gets an inert placeholder at
+ * the child's start time. Then a target's plain status lines that came before
+ * its first other message move to just ahead of that message. A target whose
+ * only messages are plain status lines (a step that never ran) keeps them
+ * where they are.
+ */
+function withMessagesAtStepStart(
+  messages: readonly OutputMessage[],
+  groups: ReadonlyMap<string, ChildRunRowGroup>
+): readonly OutputMessage[] {
+  const withPlaceholders = withChildRunPlaceholders(messages, groups);
+  const startIndexByTarget = new Map<string, number>();
+  for (const [index, message] of withPlaceholders.entries()) {
+    if (isPlainStatusMessage(message)) continue;
+    const key = getTargetKey(message.target);
+    if (!startIndexByTarget.has(key)) startIndexByTarget.set(key, index);
+  }
+  const heldByTarget = new Map<string, OutputMessage[]>();
+  const result: OutputMessage[] = [];
+  for (const [index, message] of withPlaceholders.entries()) {
+    const key = getTargetKey(message.target);
+    const startIndex = startIndexByTarget.get(key);
+    if (startIndex === undefined || index > startIndex) {
+      result.push(message);
+    } else if (index < startIndex) {
+      const held = heldByTarget.get(key) ?? [];
+      held.push(message);
+      heldByTarget.set(key, held);
+    } else {
+      result.push(...(heldByTarget.get(key) ?? []), message);
+      heldByTarget.delete(key);
+    }
+  }
+  return result;
+}
+
+/**
  * Adds an inert message for each target that has child rows and no output of
  * its own, at the child's start time, so the row builder opens that step's
- * section (anchor, label, rows) in chronological place.
+ * section (anchor, label, rows) in chronological place. Plain status lines do
+ * not count as output: they say nothing about when the step started.
  */
 function withChildRunPlaceholders(
   messages: readonly OutputMessage[],
   groups: ReadonlyMap<string, ChildRunRowGroup>
 ): readonly OutputMessage[] {
   const present = new Set(
-    messages.map((message) => getTargetKey(message.target))
+    messages
+      .filter((message) => !isPlainStatusMessage(message))
+      .map((message) => getTargetKey(message.target))
   );
   const missing = [...groups.entries()].filter(([key]) => !present.has(key));
   if (missing.length === 0) return messages;
@@ -3426,9 +3483,11 @@ export function buildOutputRows(
 ): BuildOutputRowsResult {
   const rows: OutputRenderRow[] = [];
   const childRowGroups = groupChildRunRows(input.childRunRows, input.steps);
-  // A step with a child row but no message of its own (a child still running
-  // has not settled) still needs a place in the stream.
-  const allMessages = withChildRunPlaceholders(
+  // Each step's section opens where the step started: a step with a child row
+  // but no message of its own (a child still running has not settled) still
+  // needs a place in the stream, and a status line recorded before the step
+  // ran must not pull its section ahead of the steps that ran first.
+  const allMessages = withMessagesAtStepStart(
     input.allMessages,
     childRowGroups
   );
