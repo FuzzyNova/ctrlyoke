@@ -437,6 +437,12 @@ Durable notice recorded when an inherited worktree default degraded to ordinary 
 
 Workflow-level properties whose value was filled in from settings rather than written by the author, sorted. Writing one of them explicitly removes it from the list.
 
+### `settingsSnapshot` {#workflow-runtime-settingssnapshot}
+
+- **Type:** `object`
+
+The global settings this run's workflow-level defaults are computed from, captured once when the root run's working file is created (the default harness, each harness's default model and additional arguments, default tools, MCP servers, hooks, and the condition, worktree, and step preset libraries with their defaults). The root's backfilled values come from it, and the sub-workflows below the run read it too, so a settings change made after the run started does not reach them. Present on root run files only; a sub-workflow's state never holds one.
+
 ### `cliVarNames` {#workflow-runtime-clivarnames}
 
 - **Type:** `string[]`

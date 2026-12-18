@@ -70,6 +70,7 @@ import {
  */
 type InternalQueueState = Omit<QueueState, keyof WorkflowRuntimeState>;
 import type { WorkingFile } from "../types/CtrlYokeTypes";
+import type { RunSettingsSnapshot } from "../types/RunSettingsSnapshot";
 import type {
   RuntimeStepTarget,
   WorkflowWorkingFilePersistence,
@@ -3223,6 +3224,8 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       settingsDefaultedKeys?: readonly string[];
       /** `vars` names the CLI's `--var` supplied, recorded in `_runtime.cliVarNames`. */
       cliVarNames?: readonly string[];
+      /** The settings the root's defaults were computed from (first write wins). */
+      settingsSnapshot?: RunSettingsSnapshot;
       resolveProperties?: (workingFile: WorkingFile) => Record<string, unknown>;
       /** Step presets this write renames (old name to new name). */
       stepPresetRenames?: Readonly<Record<string, string>>;

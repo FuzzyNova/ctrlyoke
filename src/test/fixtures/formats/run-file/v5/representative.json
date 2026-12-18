@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "steps": [
+    {
+      "prompt": "Run fixture"
+    }
+  ],
+  "_runtime": {
+    "schemaVersion": 5,
+    "lastActivityAt": 1700000000000,
+    "currentIndex": 0,
+    "executionState": "completed",
+    "worktree": {
+      "schemaVersion": 1,
+      "mode": "named",
+      "origin": "discovered",
+      "branchName": "feature/new",
+      "directory": "bug-fix",
+      "previousBranch": "feature/old",
+      "worktreePath": "/repo.worktrees/bug-fix",
+      "executionRoot": "/repo.worktrees/bug-fix",
+      "executionCheckoutRoot": "/repo.worktrees/bug-fix",
+      "sourceCheckoutRoot": "/repo",
+      "namedWorkspaceRoots": [],
+      "baseCommit": "abc123",
+      "lifecycleOwner": "user",
+      "lifecycleState": "ready",
+      "directoryState": "present",
+      "branchState": "present",
+      "updatedAt": 1700000000000
+    },
+    "settingsDefaultedKeys": [
+      "harness",
+      "model"
+    ],
+    "settingsSnapshot": {
+      "defaultHarness": "claude-cli",
+      "modelByHarness": {
+        "copilot-cli": "none",
+        "claude-cli": "none",
+        "codex-cli": "none",
+        "opencode-cli": "none",
+        "qwen-cli": "none",
+        "antigravity-cli": "none"
+      },
+      "additionalArgsByHarness": {
+        "copilot-cli": "",
+        "claude-cli": "",
+        "codex-cli": "",
+        "opencode-cli": "",
+        "qwen-cli": "",
+        "antigravity-cli": ""
+      },
+      "executionMode": "headless",
+      "defaultAgent": "",
+      "defaultSkills": [],
+      "resumeSession": true,
+      "mcpServers": [],
+      "hooks": [],
+      "conditionPresets": {},
+      "defaultConditionPresets": [],
+      "worktreePresets": {},
+      "defaultWorktreePresets": [],
+      "stepPresets": {},
+      "defaultStepPresets": [],
+      "priorContext": "none",
+      "toolPermissionMode": "custom",
+      "allowedTools": [],
+      "deniedTools": []
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { captureRunSettingsSnapshot } from "../../core/orchestration/SettingsDefaultsSources";
 import {
   ChildRunStore,
   buildChildLaunch,
@@ -1675,6 +1676,31 @@ suite("WorkingFileManager", () => {
       assert.strictEqual(run.definitionRevision, 1);
     });
 
+    test("a draft's settings snapshot carries into the run it becomes", async () => {
+      tmpWorkspace = await fs.mkdtemp(path.join(os.tmpdir(), "cy-ws-promote-"));
+      tempPaths.push(tmpWorkspace);
+
+      const creator = new WorkingFileManager(makeMockAccess());
+      const { workflowKey, workingFilePath } = await creator.createWorkingFile(
+        "snapshot-promotion",
+        [{ prompt: "step" }],
+        tmpWorkspace,
+        "Snapshot promotion"
+      );
+      const snapshot = captureRunSettingsSnapshot();
+      await new WorkingFileManager(
+        makeMockAccess(workingFilePath)
+      ).updateWorkingFileProperties({}, { settingsSnapshot: snapshot });
+
+      const promoted = await new WorkingFileManager(
+        makeMockAccess(workingFilePath)
+      ).promoteToNewRun(tmpWorkspace, workflowKey as any, Date.now());
+      const run = JSON.parse(
+        await fs.readFile(promoted.workingFilePath, "utf-8")
+      ) as WorkingFile;
+      assert.deepStrictEqual(run._runtime?.settingsSnapshot, snapshot);
+    });
+
     test("preserves the authored worktree definition but starts without old runtime metadata", async () => {
       tmpWorkspace = await fs.mkdtemp(path.join(os.tmpdir(), "cy-ws-promote-"));
       tempPaths.push(tmpWorkspace);
@@ -1755,6 +1781,34 @@ suite("WorkingFileManager", () => {
       );
       return { workflowKey, runRef };
     }
+
+    test("re-run keeps the settings snapshot its copied defaults came from", async () => {
+      tmpWorkspace = await makeTmpWorkspace();
+      const { workflowKey, runRef } = await makeSourceRun(
+        tmpWorkspace,
+        [],
+        EXECUTION_STATES.COMPLETED
+      );
+      const snapshot = captureRunSettingsSnapshot();
+      await new WorkingFileManager(
+        makeMockAccess(
+          WorkflowPaths.runFilePath(
+            tmpWorkspace,
+            workflowKey as WorkflowKey,
+            runRef as RunRef
+          )
+        )
+      ).updateWorkingFileProperties({}, { settingsSnapshot: snapshot });
+      const seeded = await WorkingFileManager.seedNewRun(
+        tmpWorkspace,
+        workflowKey as WorkflowKey,
+        runRef as RunRef
+      );
+      const run = JSON.parse(
+        await fs.readFile(seeded.workingFilePath, "utf-8")
+      ) as WorkingFile;
+      assert.deepStrictEqual(run._runtime?.settingsSnapshot, snapshot);
+    });
 
     test("re-run preserves a child source context without its parent", async () => {
       tmpWorkspace = await makeTmpWorkspace();

@@ -75,6 +75,7 @@ import type { OutputHistoryManager } from "../../core/orchestration/OutputHistor
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import { ExecutionLeaseConflictError } from "../../core/orchestration/ExecutionRootLeaseManager";
 import { configService } from "../../config/CtrlYokeConfigService";
+import { captureRunSettingsSnapshot } from "../../core/orchestration/SettingsDefaultsSources";
 import { secretGrantsTrustStore } from "../../config/SecretGrantsTrustStore";
 import {
   initPtyProcessManager,
@@ -3368,6 +3369,91 @@ suite("WorkflowInstance eager working file creation", () => {
     await Promise.all([firstEnsure, secondEnsure]);
 
     assert.strictEqual(createCallCount, 1);
+  });
+});
+
+suite("WorkflowInstance root settings snapshot", () => {
+  let workspace: string;
+
+  const newInstance = () => {
+    const platform = new MockPlatform();
+    return new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      workspace
+    );
+  };
+
+  const readRoot = async (instance: WorkflowInstance) =>
+    JSON.parse(
+      await fs.readFile(
+        instance.promptQueue.getState().workingFilePath!,
+        "utf8"
+      )
+    );
+
+  setup(async () => {
+    workspace = await fs.mkdtemp(path.join(os.tmpdir(), "cy-root-snapshot-"));
+  });
+
+  teardown(async () => {
+    configService.setCliOverlay({});
+    await fs.rm(workspace, { recursive: true, force: true });
+  });
+
+  test("an eagerly created working file records the snapshot its defaults came from", async () => {
+    configService.setCliOverlay({
+      defaults: { models: { [HARNESS_IDS.CLAUDE_CLI]: "snapshot-model" } },
+    });
+    const instance = newInstance();
+    await instance.ensureEphemeralWorkingFile({
+      initialProperties: { harness: HARNESS_IDS.CLAUDE_CLI },
+    });
+
+    const root = await readRoot(instance);
+    assert.deepStrictEqual(
+      root._runtime.settingsSnapshot,
+      captureRunSettingsSnapshot()
+    );
+    assert.strictEqual(root.model, "snapshot-model");
+    assert.ok(root._runtime.settingsDefaultedKeys.includes("model"));
+  });
+
+  test("a first prompt on a new workflow records the snapshot", async () => {
+    const instance = newInstance();
+    await instance.initializeEphemeralPrompt("go", {});
+    const root = await readRoot(instance);
+    assert.deepStrictEqual(
+      root._runtime.settingsSnapshot,
+      captureRunSettingsSnapshot()
+    );
+  });
+
+  test("a prompt added to an eagerly created file keeps its snapshot", async () => {
+    configService.setCliOverlay({
+      defaults: { models: { [HARNESS_IDS.CLAUDE_CLI]: "first" } },
+    });
+    const instance = newInstance();
+    await instance.ensureEphemeralWorkingFile({
+      initialProperties: { harness: HARNESS_IDS.CLAUDE_CLI },
+    });
+    const first = (await readRoot(instance))._runtime.settingsSnapshot;
+
+    configService.setCliOverlay({
+      defaults: { models: { [HARNESS_IDS.CLAUDE_CLI]: "second" } },
+    });
+    await instance.executeEphemeralPrompt("go", {}, ACTION_TYPES.QUEUE);
+
+    const root = await readRoot(instance);
+    assert.deepStrictEqual(root._runtime.settingsSnapshot, first);
+    assert.strictEqual(
+      root._runtime.settingsSnapshot.modelByHarness[HARNESS_IDS.CLAUDE_CLI],
+      "first"
+    );
   });
 });
 

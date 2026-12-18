@@ -37,6 +37,7 @@ import type {
   PromptFile,
 } from "../types/CtrlYokeTypes";
 import type { FinalStepRuntimeState } from "../types/CtrlYokeTypes";
+import type { RunSettingsSnapshot } from "../types/RunSettingsSnapshot";
 import type {
   ChildRunAddress,
   ChildRunLaunchContext,
@@ -252,6 +253,22 @@ export function applyWorkflowPropertyWrites(
   }
   if (options.cliVarNames) recordCliVarNames(target, options.cliVarNames);
   return appliedKeys;
+}
+
+/**
+ * Record the root run's settings snapshot in `_runtime.settingsSnapshot`. The
+ * first snapshot wins: the file's defaults were computed from it, so a later
+ * writer cannot replace it. A file with no root `_runtime` records nothing.
+ * Returns whether the file changed.
+ */
+export function recordSettingsSnapshot(
+  target: CliVarRecordTarget,
+  snapshot: RunSettingsSnapshot
+): boolean {
+  const runtime = rootRuntime(target);
+  if (!runtime || runtime.settingsSnapshot !== undefined) return false;
+  runtime.settingsSnapshot = snapshot;
+  return true;
 }
 
 /** What a workflow-level property write reports. */
@@ -523,6 +540,19 @@ function carriedSettingsDefaultedKeys(
     (key) => !explicitKeys.includes(key)
   );
   return keys.length > 0 ? { settingsDefaultedKeys: keys } : {};
+}
+
+/**
+ * The settings snapshot a new run inherits from the file it is built from. It
+ * travels with the run's `settingsDefaultedKeys`: both describe the settings
+ * the root's backfilled values were computed from, and a new run copies those
+ * values from its source.
+ */
+function carriedSettingsSnapshot(
+  source: Pick<WorkingFile, "_runtime"> | undefined
+): Pick<WorkingFileRuntime, "settingsSnapshot"> {
+  const snapshot = source?._runtime?.settingsSnapshot;
+  return snapshot ? { settingsSnapshot: structuredClone(snapshot) } : {};
 }
 
 /** The CLI `--var` names a new run inherits with the `vars` it copies from its source. */
@@ -1604,6 +1634,7 @@ export class WorkingFileManager {
         ...this.getPersistedExecutionTiming(),
         ...(finalStepRuntime ? { finalStep: finalStepRuntime } : {}),
         ...carriedSettingsDefaultedKeys(head),
+        ...carriedSettingsSnapshot(head),
         ...carriedCliVarNames(head),
       },
     };
@@ -2115,6 +2146,7 @@ export class WorkingFileManager {
             (key) => overrides[key as keyof typeof overrides]
           )
         ),
+        ...carriedSettingsSnapshot(source),
         ...carriedCliVarNames(source),
       },
     };
@@ -4208,6 +4240,11 @@ export class WorkingFileManager {
       /** `vars` names the CLI's `--var` supplied, recorded in `_runtime.cliVarNames`. */
       cliVarNames?: readonly string[];
       /**
+       * The settings the root's defaults were computed from, recorded in
+       * `_runtime.settingsSnapshot` when the file has none yet.
+       */
+      settingsSnapshot?: RunSettingsSnapshot;
+      /**
        * Computes the properties to write from the working file read under the
        * lock (so a check against it cannot go stale before the write), and may
        * throw to refuse. Replaces `properties` when set.
@@ -4268,6 +4305,12 @@ export class WorkingFileManager {
             options.stepPresetRenames
           );
         let modified = appliedKeys.length > 0;
+        if (
+          options.settingsSnapshot &&
+          recordSettingsSnapshot(workingFile, options.settingsSnapshot)
+        ) {
+          modified = true;
+        }
 
         if (options.ensureHarnessAndModel) {
           const backfilled: string[] = [];

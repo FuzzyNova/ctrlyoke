@@ -252,7 +252,10 @@ export interface ChildRunState {
   startedAt: number;
   runtime: Omit<
     WorkingFileRuntime,
-    "schemaVersion" | "settingsDefaultedKeys" | "cliVarNames"
+    | "schemaVersion"
+    | "settingsDefaultedKeys"
+    | "settingsSnapshot"
+    | "cliVarNames"
   >;
   stepRuntime: Record<
     string,
