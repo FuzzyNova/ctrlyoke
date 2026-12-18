@@ -24,6 +24,9 @@ import type {
 } from "../../types/WebviewMessageTypes";
 import { MockPlatform } from "./mockHarness";
 import { NoopFileWatcherFactory } from "./NoopFileWatcherFactory";
+import { writeTrustedRunFile } from "./trustedRunFile";
+import { withSettingsSnapshot } from "../../core/orchestration/ChildRunStore";
+import { captureRunSettingsSnapshot } from "../../core/orchestration/SettingsDefaultsSources";
 
 /**
  * Shared scaffolding for the inline-projection suites: a real orchestrator on
@@ -259,6 +262,13 @@ export async function createRunParent(
     () => draft.steps ?? [],
     draft.definitionRevision ?? 1
   ).promoteToNewRun(workspace, created.workflowKey, Date.now());
+  // A root run records the settings it started with, as a run a workflow
+  // instance starts does (a root without one is a v0.13.0 tree to migrate).
+  const run = await readWorkingFile(promoted.workingFilePath);
+  await writeTrustedRunFile(
+    promoted.workingFilePath,
+    withSettingsSnapshot(run, captureRunSettingsSnapshot())
+  );
   return {
     workflowKey: created.workflowKey,
     wrapperId,

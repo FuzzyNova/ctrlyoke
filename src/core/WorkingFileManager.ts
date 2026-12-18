@@ -1760,11 +1760,20 @@ export class WorkingFileManager {
       {
         // A joined child's first state carries the joined (root) revision, so a
         // reader that echoes it is never behind the root.
-        const rootFile = await WorkingFileManager.readTrustedSourceDefinition(
-          WorkflowPaths.runFilePath(
-            workspaceFolderPath,
-            root.workflowKey,
-            root.runRef
+        // A v0.13.0 tree's root has no settings snapshot until its first
+        // writable load migrates it; the launching instance does that before
+        // it publishes, so this is only the in-memory build for a caller that
+        // did not (only the parent run file's lock is held here, too low in
+        // the lock order to take the root's).
+        const rootFile = await ChildRunStore.withRecoveredSettingsSnapshot(
+          workspaceFolderPath,
+          root,
+          await WorkingFileManager.readTrustedSourceDefinition(
+            WorkflowPaths.runFilePath(
+              workspaceFolderPath,
+              root.workflowKey,
+              root.runRef
+            )
           )
         );
         const ancestors = isChildRunAddress(target.parent)

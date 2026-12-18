@@ -1,3 +1,8 @@
+import {
+  captureRunSettingsSnapshot,
+  LIVE_SETTINGS_SOURCE,
+} from "../../core/orchestration/SettingsDefaultsSources";
+import type { RunSettingsSnapshot } from "../../types/RunSettingsSnapshot";
 import { projectInlineDefinition } from "../../core/InlineProjection";
 import type { PromptFile } from "../../types/CtrlYokeTypes";
 import * as assert from "assert";
@@ -5,7 +10,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { buildChildDefinitionSnapshot } from "../../core/ChildDefinitionBuilder";
 import {
-  buildChildLaunch,
+  resolveChildLaunch,
   ChildRunStore,
 } from "../../core/orchestration/ChildRunStore";
 import { withoutChildRunName } from "../../core/WorkingFileManager";
@@ -28,6 +33,7 @@ import {
   type ExecutionState,
 } from "../../types/DashboardConstants";
 import type {
+  ChildDefinitionInputs,
   ChildRunLaunchContext,
   ChildRunPath,
   ChildDefinitionSeed,
@@ -351,6 +357,13 @@ export interface JoinedChildFixture {
    * them (design §5.5).
    */
   followUpStepIds?: readonly string[];
+  /**
+   * The launch as recorded, in place of one resolved here: a tree a v0.13.0
+   * ctrlyoke started (`v013ChildLaunch`) records its own defaults.
+   */
+  launch?: { inputs: ChildDefinitionInputs; definition: PromptFile };
+  /** The child's manifest `startedAt` (default 100). */
+  startedAt?: number;
 }
 
 /**
@@ -384,7 +397,8 @@ export async function writeJoinedChildRunFixture(
           inherited: {},
           displayName: `child ${child.length}`,
         };
-  const { inputs, definition } = buildChildLaunch(seed, {}, () => ({}));
+  const { inputs, definition } =
+    fixture.launch ?? resolveChildLaunch(seed, {}, LIVE_SETTINGS_SOURCE);
   const launchContext: ChildRunLaunchContext = {
     ...fixture.launchExtra,
     definitionInputs: inputs,
@@ -428,7 +442,7 @@ export async function writeJoinedChildRunFixture(
     dir,
     workflowKey,
     rootManifest.runId,
-    100,
+    fixture.startedAt ?? 100,
     state,
     1,
     buildChildDefinitionSnapshot("child", {
@@ -493,15 +507,28 @@ export async function writeRootRunFixture(options: {
   runRef: RunRef;
   steps: WorkflowStep[];
   state?: ExecutionState;
+  /**
+   * The settings the run started with (`_runtime.settingsSnapshot`): current
+   * settings by default, `null` for a root a v0.13.0 ctrlyoke wrote (none).
+   */
+  settingsSnapshot?: RunSettingsSnapshot | null;
 }): Promise<{ runFilePath: string; manifestPath: string }> {
   const { stateRoot, workflowKey, runRef, steps } = options;
   const state = options.state ?? EXECUTION_STATES.COMPLETED;
+  const settingsSnapshot =
+    options.settingsSnapshot === undefined
+      ? captureRunSettingsSnapshot()
+      : options.settingsSnapshot;
   const runFilePath = WorkflowPaths.runFilePath(stateRoot, workflowKey, runRef);
   await writeTrustedRunFile(runFilePath, {
     steps,
     startedAt: 1,
     definitionRevision: 1,
-    _runtime: { currentIndex: steps.length, executionState: state },
+    _runtime: {
+      currentIndex: steps.length,
+      executionState: state,
+      ...(settingsSnapshot ? { settingsSnapshot } : {}),
+    },
   });
   await fs.writeFile(
     WorkflowPaths.descriptorPath(stateRoot, workflowKey),
@@ -747,7 +774,7 @@ export async function writeJoinedRunFileFixture(
       typeof level.wrapper.workflow === "string"
         ? { source: "file", wrapper: level.wrapper, displayName: "child" }
         : { wrapper: level.wrapper, inherited: {}, displayName: "child" };
-    const built = buildChildLaunch(seed, {}, () => ({}));
+    const built = resolveChildLaunch(seed, {}, LIVE_SETTINGS_SOURCE);
     const launchContext = {
       ...(index === levels.length - 1 ? options?.launchContext : {}),
       definitionInputs: built.inputs,

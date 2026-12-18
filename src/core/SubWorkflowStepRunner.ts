@@ -855,8 +855,9 @@ export class SubWorkflowStepRunner {
       ? isolateDescendantWorktree(materialized.definition)
       : materialized.definition;
     const { plan: worktreePlan } = classifyInlineChildWorktree(definition);
-    // A joined child's definition is rebuilt from the root run file's
-    // wrapper plus the inputs its launch records (design §3.3, §4).
+    // A joined child's definition is resolved from the root run file's
+    // wrapper chain (design §3.3, §4); the launch inherits from the parent as
+    // that chain resolves it, and `inherited` is only its fallback.
     const definitionSeed: ChildDefinitionSeed = {
       wrapper: {
         ...authoredStep,

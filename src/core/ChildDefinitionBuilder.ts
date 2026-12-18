@@ -45,10 +45,11 @@ export type ChildDefinitionBaseInputs = Pick<
 >;
 
 /**
- * Build a child solely from its persisted wrapper and launch inputs: the
- * frozen-record path, which applies the settings defaults its launch
- * recorded. A root run file with a settings snapshot resolves its children
- * through `resolveChildLevel` (`ChildDefinitionResolver.ts`) instead.
+ * Build a child from its wrapper and a set of inputs, applying `inputs`'
+ * settings defaults as given. No started child is built this way any more:
+ * every one resolves through `resolveChildLevel` (`ChildDefinitionResolver.ts`)
+ * against its root run's settings snapshot. Kept for the inline chain preview
+ * (`InlineChainMaterializer`) until it moves onto the resolver.
  */
 export function buildChildDefinition(
   wrapper: SubWorkflowStep,

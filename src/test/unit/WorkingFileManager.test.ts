@@ -1,7 +1,10 @@
-import { captureRunSettingsSnapshot } from "../../core/orchestration/SettingsDefaultsSources";
+import {
+  captureRunSettingsSnapshot,
+  LIVE_SETTINGS_SOURCE,
+} from "../../core/orchestration/SettingsDefaultsSources";
 import {
   ChildRunStore,
-  buildChildLaunch,
+  resolveChildLaunch,
 } from "../../core/orchestration/ChildRunStore";
 import {
   parseChildRunSegment,
@@ -184,10 +187,10 @@ async function stageTestChild(root: string, target: ChildRunLaunchTarget) {
       file
     );
   }
-  const built = buildChildLaunch(
+  const built = resolveChildLaunch(
     { wrapper, inherited: {}, displayName: "child" },
     {},
-    () => ({})
+    LIVE_SETTINGS_SOURCE
   );
   const stagePath = await new WorkingFileManager(
     makeMockAccess()
@@ -456,7 +459,7 @@ suite("WorkingFileManager", () => {
           target,
           Date.now(),
           {
-            definitionInputs: buildChildLaunch(
+            definitionInputs: resolveChildLaunch(
               {
                 wrapper: inlineWrapperStep("p1", [
                   { stepId: "c1", prompt: "child" },
@@ -465,7 +468,7 @@ suite("WorkingFileManager", () => {
                 displayName: "child",
               },
               {},
-              () => ({})
+              LIVE_SETTINGS_SOURCE
             ).inputs,
           },
           { steps: [{ prompt: "child" }] }

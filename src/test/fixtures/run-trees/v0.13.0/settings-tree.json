@@ -1,0 +1,67 @@
+{
+  "$comment": "A run tree as ctrlyoke v0.13.0 left it: a schema-4 root run file with no _runtime.settingsSnapshot, its settings-defaulted keys backfilled from the settings the run started with, and three inline children. p1 inherits the root's harness; p2 and p3 run codex-cli. p1 and p2 launched under 'atStart', p3 later under 'later'. Anchors and manifests hash their content, so RunSettingsSnapshotMigrator.test.ts installs this tree through the run-file writers rather than storing their bytes.",
+  "settings": {
+    "atStart": {
+      "harness": "claude-cli",
+      "models": {
+        "claude-cli": "start-claude",
+        "codex-cli": "start-codex",
+        "copilot-cli": "start-copilot"
+      },
+      "mcpServers": ["start-server"]
+    },
+    "later": {
+      "harness": "copilot-cli",
+      "models": {
+        "claude-cli": "later-claude",
+        "codex-cli": "later-codex",
+        "copilot-cli": "later-copilot"
+      },
+      "mcpServers": ["later-server"]
+    }
+  },
+  "root": {
+    "harness": "claude-cli",
+    "model": "start-claude",
+    "mcpServers": ["start-server"],
+    "startedAt": 1,
+    "definitionRevision": 1,
+    "steps": [
+      {
+        "type": "workflow",
+        "workflow": {
+          "steps": [{ "prompt": "child one", "_runtime": { "stepId": "c1" } }]
+        },
+        "_runtime": { "stepId": "p1" }
+      },
+      {
+        "type": "workflow",
+        "workflow": {
+          "harness": "codex-cli",
+          "steps": [{ "prompt": "child two", "_runtime": { "stepId": "c2" } }]
+        },
+        "_runtime": { "stepId": "p2" }
+      },
+      {
+        "type": "workflow",
+        "workflow": {
+          "harness": "codex-cli",
+          "steps": [{ "prompt": "child three", "_runtime": { "stepId": "c3" } }]
+        },
+        "_runtime": { "stepId": "p3" }
+      }
+    ],
+    "_runtime": {
+      "schemaVersion": 4,
+      "currentIndex": 3,
+      "executionState": "completed",
+      "settingsDefaultedKeys": ["harness", "model", "mcpServers"],
+      "cliVarNames": []
+    }
+  },
+  "children": [
+    { "wrapper": "p1", "launchedAt": 100, "settings": "atStart" },
+    { "wrapper": "p2", "launchedAt": 200, "settings": "atStart" },
+    { "wrapper": "p3", "launchedAt": 300, "settings": "later" }
+  ]
+}
