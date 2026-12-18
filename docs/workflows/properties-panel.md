@@ -32,10 +32,10 @@ The Harness tab chooses what runs each prompt and where it runs:
   [Harnesses](/harnesses/) for what each one supports.
 - **Agent** and **Skills** — portable prompt attachments that work the same on
   every harness. See [Agents and skills](/workflows/agents-and-skills).
-- **Additional Args** — extra CLI flags appended to the ones ctrlyoke manages,
-  such as `--effort high`.
 - **Execution Mode** — **Interactive** runs in a live terminal; **Headless** runs
   in the background with output in the dashboard.
+- **Additional Args** — extra CLI flags appended to the ones ctrlyoke manages,
+  such as `--effort high`.
 - **Session** — **Resume Session**, **Session ID**, and **Prior Context** control
   whether and how the harness session continues. See
   [Session management](/workflows/session-management) and

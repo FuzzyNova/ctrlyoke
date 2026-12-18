@@ -2121,6 +2121,50 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 </FormField>
               </DrawerRow>
 
+              {/* Effort will occupy the left column before Execution Mode. */}
+              <DrawerRow narrow={isNarrow}>
+                <FormField
+                  label="Execution Mode"
+                  schemaPath="executionMode"
+                  htmlFor="settings-execution-mode"
+                  description={EXECUTION_MODE_HELP_TEXT}
+                  setAsDefaultButton={
+                    <SetAsDefaultButton
+                      property={PROMPT_PROPERTIES.EXECUTION_MODE}
+                      show={isDifferentFromGlobal(
+                        PROMPT_PROPERTIES.EXECUTION_MODE
+                      )}
+                      onSetDefault={() =>
+                        handleSetAsDefault(
+                          PROMPT_PROPERTIES.EXECUTION_MODE,
+                          workflowProperties.executionMode
+                        )
+                      }
+                    />
+                  }
+                >
+                  <WorkflowVariableValue
+                    value={workflowProperties.executionMode}
+                    vars={workflowVars}
+                    onClear={() =>
+                      postWorkflowPropertiesUpdate({ executionMode: undefined })
+                    }
+                  >
+                    <CustomSelect
+                      id="settings-execution-mode"
+                      schemaPath="executionMode"
+                      triggerAriaLabel="Execution Mode"
+                      value={effectiveExecutionMode}
+                      onChange={handleExecutionModeChange}
+                      options={toSelectOptions(
+                        EXECUTION_MODE_OPTIONS_META,
+                        "executionMode"
+                      )}
+                    />
+                  </WorkflowVariableValue>
+                </FormField>
+              </DrawerRow>
+
               {/* Row 2: Agent + Skills */}
               <DrawerRow narrow={isNarrow}>
                 <FormField
@@ -2255,48 +2299,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   onBlur={() => handleAdditionalArgsChange(additionalArgsInput)}
                   className="w-full text-xs bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border font-mono"
                 />
-              </FormField>
-
-              {/* Row 4: Execution Mode */}
-              <FormField
-                label="Execution Mode"
-                schemaPath="executionMode"
-                htmlFor="settings-execution-mode"
-                description={EXECUTION_MODE_HELP_TEXT}
-                setAsDefaultButton={
-                  <SetAsDefaultButton
-                    property={PROMPT_PROPERTIES.EXECUTION_MODE}
-                    show={isDifferentFromGlobal(
-                      PROMPT_PROPERTIES.EXECUTION_MODE
-                    )}
-                    onSetDefault={() =>
-                      handleSetAsDefault(
-                        PROMPT_PROPERTIES.EXECUTION_MODE,
-                        workflowProperties.executionMode
-                      )
-                    }
-                  />
-                }
-              >
-                <WorkflowVariableValue
-                  value={workflowProperties.executionMode}
-                  vars={workflowVars}
-                  onClear={() =>
-                    postWorkflowPropertiesUpdate({ executionMode: undefined })
-                  }
-                >
-                  <CustomSelect
-                    id="settings-execution-mode"
-                    schemaPath="executionMode"
-                    triggerAriaLabel="Execution Mode"
-                    value={effectiveExecutionMode}
-                    onChange={handleExecutionModeChange}
-                    options={toSelectOptions(
-                      EXECUTION_MODE_OPTIONS_META,
-                      "executionMode"
-                    )}
-                  />
-                </WorkflowVariableValue>
               </FormField>
 
               {/* Session group: resume, session id and prior context */}
