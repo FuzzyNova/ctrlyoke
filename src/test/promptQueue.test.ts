@@ -44,6 +44,7 @@ import * as WorkflowPaths from "../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "./helpers/trustedRunFile";
 import { withFileLock } from "../utils/FileLockUtils";
 import { updateQueueStep } from "./helpers/queueStepMutation";
+import { SettingsPropertyResolver } from "../utils/SettingsPropertyResolver";
 
 /**
  * Helper to wrap prompts array into PromptFile for tests
@@ -4049,6 +4050,192 @@ suite("PromptQueue State Machine Tests", () => {
       } finally {
         await fs.rm(tempRoot, { recursive: true, force: true });
       }
+    });
+  });
+
+  suite("disk merge adopts root settings keys", () => {
+    async function withRootMergeFile(
+      memoryRoot: Record<string, unknown>,
+      steps: PromptStep[],
+      run: (workingFilePath: string) => Promise<void>
+    ): Promise<void> {
+      const tempRoot = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-prompt-queue-root-merge-")
+      );
+      const workingFilePath = path.join(tempRoot, "workflow.json");
+      try {
+        queue.loadPrompts({ ...memoryRoot, steps }, workingFilePath);
+        await run(workingFilePath);
+      } finally {
+        await fs.rm(tempRoot, { recursive: true, force: true });
+      }
+    }
+
+    const writeDisk = (
+      workingFilePath: string,
+      body: Record<string, unknown>
+    ): Promise<void> =>
+      fs.writeFile(workingFilePath, JSON.stringify(body), "utf8");
+
+    test("takes changed, added and removed root keys from a newer disk definition", async () => {
+      const steps: PromptStep[] = [{ prompt: "one" }, { prompt: "two" }];
+      await withRootMergeFile(
+        { model: "old-model", hooks: { onStart: "x" } as any },
+        steps,
+        async (workingFilePath) => {
+          await writeDisk(workingFilePath, {
+            model: "new-model",
+            mcpServers: ["playwright"],
+            toolPermissions: { mode: "plan" },
+            steps,
+            definitionRevision: 2,
+          });
+
+          assert.strictEqual(await queue.mergeStepsFromDisk(), 0);
+
+          const root = queue.getWorkflowFile() as Record<string, unknown>;
+          assert.strictEqual(root.model, "new-model");
+          assert.deepStrictEqual(root.mcpServers, ["playwright"]);
+          assert.deepStrictEqual(root.toolPermissions, { mode: "plan" });
+          assert.strictEqual("hooks" in root, false, "a removed key goes");
+          assert.strictEqual(queue.getState().definitionRevision, 2);
+          assert.strictEqual(
+            SettingsPropertyResolver.resolve(
+              queue.getState().steps[1] as PromptStep,
+              queue.getWorkflowFile()
+            ).model,
+            "new-model",
+            "the next dispatch resolves with the adopted value"
+          );
+        }
+      );
+    });
+
+    test("never adopts keys locked during execution", async () => {
+      const steps: PromptStep[] = [{ prompt: "one" }];
+      await withRootMergeFile(
+        { worktree: { mode: "managed" } as any, name: "mine", model: "m" },
+        steps,
+        async (workingFilePath) => {
+          await writeDisk(workingFilePath, {
+            worktree: { mode: "none" },
+            name: "renamed",
+            model: "m2",
+            steps,
+            definitionRevision: 2,
+          });
+          await queue.mergeStepsFromDisk();
+
+          const root = queue.getWorkflowFile() as Record<string, unknown>;
+          assert.deepStrictEqual(root.worktree, { mode: "managed" });
+          assert.strictEqual(root.name, "mine");
+          assert.strictEqual(root.model, "m2", "unlocked keys still adopt");
+        }
+      );
+    });
+
+    test("leaves executed steps alone while the pending step sees the adopted value", async () => {
+      const done: PromptStep = {
+        prompt: "done",
+        _runtime: { stepId: "s1", startedAt: 1, completedAt: 2 },
+      } as PromptStep;
+      const steps: PromptStep[] = [done, { prompt: "pending" }];
+      await withRootMergeFile(
+        { model: "old" },
+        steps,
+        async (workingFilePath) => {
+          await writeDisk(workingFilePath, {
+            model: "new",
+            steps,
+            definitionRevision: 2,
+          });
+          await queue.mergeStepsFromDisk();
+
+          const state = queue.getState();
+          assert.strictEqual(
+            (state.steps[0] as PromptStep)._runtime?.completedAt,
+            2
+          );
+          assert.strictEqual((state.steps[0] as PromptStep).prompt, "done");
+          assert.strictEqual(
+            SettingsPropertyResolver.resolve(
+              state.steps[1] as PromptStep,
+              queue.getWorkflowFile()
+            ).model,
+            "new"
+          );
+        }
+      );
+    });
+
+    test("does not adopt when the disk revision is not newer", async () => {
+      const steps: PromptStep[] = [{ prompt: "one" }];
+      await withRootMergeFile(
+        { model: "mine" },
+        steps,
+        async (workingFilePath) => {
+          await writeDisk(workingFilePath, {
+            model: "theirs",
+            steps,
+            definitionRevision: 1,
+          });
+          await queue.mergeStepsFromDisk();
+
+          assert.strictEqual(
+            (queue.getWorkflowFile() as Record<string, unknown>).model,
+            "mine"
+          );
+        }
+      );
+    });
+
+    test("an unchanged root is a no-op: no root event, no state change", async () => {
+      const steps: PromptStep[] = [{ prompt: "one" }];
+      await withRootMergeFile(
+        { model: "same", mcpServers: ["a"] as any },
+        steps,
+        async (workingFilePath) => {
+          await writeDisk(workingFilePath, {
+            model: "same",
+            mcpServers: ["a"],
+            steps,
+            definitionRevision: 2,
+          });
+          let stateChanges = 0;
+          let rootEvents = 0;
+          queue.onDidChangeState(() => stateChanges++);
+          queue.onDidMergeDiskRootProperties(() => rootEvents++);
+
+          assert.strictEqual(await queue.mergeStepsFromDisk(), 0);
+
+          assert.strictEqual(stateChanges, 0);
+          assert.strictEqual(rootEvents, 0);
+        }
+      );
+    });
+
+    test("announces the adopted keys and refreshes state once", async () => {
+      const steps: PromptStep[] = [{ prompt: "one" }];
+      await withRootMergeFile(
+        { model: "a" },
+        steps,
+        async (workingFilePath) => {
+          await writeDisk(workingFilePath, {
+            model: "b",
+            steps,
+            definitionRevision: 2,
+          });
+          const adopted: string[][] = [];
+          let stateChanges = 0;
+          queue.onDidChangeState(() => stateChanges++);
+          queue.onDidMergeDiskRootProperties((keys) => adopted.push([...keys]));
+
+          await queue.mergeStepsFromDisk();
+
+          assert.deepStrictEqual(adopted, [["model"]]);
+          assert.strictEqual(stateChanges, 1);
+        }
+      );
     });
   });
 

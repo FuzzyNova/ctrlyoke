@@ -96,6 +96,7 @@ import {
   resolveParallelGroupInsertIndex,
   snapParallelGroupIndex,
 } from "./ParallelGroupTopology";
+import { adoptDiskRootKeys } from "./RootDefinitionAdoption";
 import { Log } from "../utils/Log";
 import {
   isActiveLock,
@@ -217,9 +218,15 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   >();
   private readonly onDiskDefinitionRejectedEmitter =
     new TypedEmitter<RunDefinitionRejection>();
+  private readonly onDiskRootPropertiesMergedEmitter = new TypedEmitter<
+    readonly string[]
+  >();
 
   // Public event for state changes
   public readonly onDidChangeState = this.onStateChanged.event;
+  /** Fired with the root keys a disk merge adopted from a newer definition. */
+  public readonly onDidMergeDiskRootProperties =
+    this.onDiskRootPropertiesMergedEmitter.event;
   /** Fired when a working-file merge discovers new queue members. */
   public readonly onDidMergeDiskSteps = this.onDiskStepsMergedEmitter.event;
   /** Fired when a definition change made outside ctrlyoke was rejected. */
@@ -3354,6 +3361,9 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
    * merged steps belong to (so their snapshot is never committed).
    */
   private mergeDiskDefinition(workingFile: WorkingFile): WorkflowStep[] {
+    const diskIsNewer =
+      (workingFile.definitionRevision ?? 1) >
+      (this.state.definitionRevision ?? 1);
     const newStepsFromDisk = this.mergeDiskSteps(
       workingFile.steps ?? [],
       workingFile.parallelGroups,
@@ -3362,11 +3372,41 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         diskFinalStep: workingFile.finalStep,
       }
     );
+    // Root settings follow the same rule as the steps: the newer definition
+    // wins. An equal or older disk revision is a copy of what this queue
+    // already holds (or lags a local edit not yet flushed), never a source.
+    const adoptedRootKeys = diskIsNewer
+      ? this.adoptDiskRootSettings(workingFile)
+      : [];
     this.state.definitionRevision = Math.max(
       this.state.definitionRevision ?? 1,
       workingFile.definitionRevision ?? 1
     );
+    if (adoptedRootKeys.length > 0) {
+      this.onDiskRootPropertiesMergedEmitter.fire(adoptedRootKeys);
+      this.emitStateChange();
+    }
     return newStepsFromDisk;
+  }
+
+  /**
+   * Take the root settings keys of a newer disk definition into the cached
+   * definition the executor resolves every dispatch against, except the keys
+   * a running workflow locks. `RunStartView` memoizes by authored value, so a
+   * changed root re-resolves on its own. `_runtime.settingsDefaultedKeys` is
+   * disk's alone (the queue's writes carry disk's `_runtime` forward), so it
+   * stays consistent with the adopted values without a copy here.
+   *
+   * @returns the keys that changed
+   */
+  private adoptDiskRootSettings(workingFile: WorkingFile): string[] {
+    if (!this.workflowFile) return [];
+    const { definition, changedKeys } = adoptDiskRootKeys(
+      this.workflowFile,
+      workingFile
+    );
+    this.workflowFile = definition;
+    return changedKeys;
   }
 
   /**
