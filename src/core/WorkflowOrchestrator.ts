@@ -364,7 +364,6 @@ import { mapExecutionPathToSourceCheckout } from "../platform/WorkspaceRootResol
 import type { SubWorkflowQueueTarget } from "../platform/QueueAsSubWorkflowCommand";
 import { SettingsPropertyResolver } from "../utils/SettingsPropertyResolver";
 import type { ExecutionPropertyDefaults } from "../types/ExecutionPropertyResolver";
-import { withInlineChildSettingsDefaults } from "./InlineChildSettingsDefaults";
 import type { UserFeedbackSink } from "./UserFeedbackSink";
 import { notifyUserFeedback } from "./UserFeedbackSink";
 import {
@@ -3528,14 +3527,14 @@ export class WorkflowOrchestrator
   }
 
   /**
-   * Settings defaults for a Dry Run. An open inline projection previews a
-   * child that launches seeded from settings, so it gets the same layer.
+   * Settings defaults for a Dry Run: the bare resolver defaults. An open
+   * inline projection carries its own settings defaults in its definition
+   * (`InlineProjectionService.materializedPreviewDefinition`).
    */
-  private previewDefaults(inlineChild: boolean): ExecutionPropertyDefaults {
-    const defaults = SettingsPropertyResolver.createContext({
+  private previewDefaults(): ExecutionPropertyDefaults {
+    return SettingsPropertyResolver.createContext({
       hostCanProvidePty: true,
     }).defaults;
-    return inlineChild ? withInlineChildSettingsDefaults(defaults) : defaults;
   }
 
   getQueueState(clientId: string): QueueState {
@@ -3670,7 +3669,7 @@ export class WorkflowOrchestrator
           )
         : "";
     const service = new ExecutionPreviewService({
-      defaults: this.previewDefaults(!!projected),
+      defaults: this.previewDefaults(),
       capabilities: await this.compatibilityRegistry.getSnapshot(),
       getHarness: (harnessId, executionWorkspace) =>
         this.getExecutionPreviewHarness(harnessId, executionWorkspace),

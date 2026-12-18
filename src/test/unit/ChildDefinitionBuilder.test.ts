@@ -1,6 +1,6 @@
 import * as assert from "assert";
 import {
-  buildChildDefinition,
+  buildChildDefinitionBase,
   buildChildDefinitionSnapshot,
   childDefinitionOfSnapshot,
   joinChildRun,
@@ -21,7 +21,7 @@ suite("ChildDefinitionBuilder", () => {
     wrapperBodyHash: "body",
     builtDefinitionHash: "definition",
   };
-  test("layers vars, stable ids and recorded settings", () => {
+  test("layers vars and stable ids", () => {
     const wrapper = {
       type: "workflow",
       workflow: {
@@ -29,10 +29,10 @@ suite("ChildDefinitionBuilder", () => {
         steps: [{ prompt: "hello", _runtime: { stepId: "p7" } }],
       },
     } as SubWorkflowStep;
-    const definition = buildChildDefinition(wrapper, inputs);
+    const definition = buildChildDefinitionBase(wrapper, inputs);
     assert.deepStrictEqual(definition.vars, { parent: "p", shared: "host" });
     assert.strictEqual(definition.steps?.[0]._runtime?.stepId, "p7");
-    assert.deepStrictEqual(definition.toolPermissions, { mode: "default" });
+    assert.strictEqual(definition.toolPermissions, undefined);
     assert.strictEqual(definition.name, "child");
   });
   test("a rebuilt inline child resolves its worktree reference from the recorded parent catalog", () => {
@@ -44,7 +44,7 @@ suite("ChildDefinitionBuilder", () => {
         steps: [{ prompt: "hello", _runtime: { stepId: "p7" } }],
       },
     } as SubWorkflowStep;
-    const definition = buildChildDefinition(wrapper, {
+    const definition = buildChildDefinitionBase(wrapper, {
       ...inputs,
       inherited: {
         ...inputs.inherited,
@@ -56,7 +56,7 @@ suite("ChildDefinitionBuilder", () => {
       keep: true,
     });
     assert.throws(
-      () => buildChildDefinition(wrapper, inputs),
+      () => buildChildDefinitionBase(wrapper, inputs),
       /worktree: Preset 'lane' isn't defined in this workflow\./
     );
   });
@@ -65,7 +65,7 @@ suite("ChildDefinitionBuilder", () => {
       type: "workflow",
       workflow: { steps: [{ prompt: "hello", _runtime: { stepId: "p7" } }] },
     } as SubWorkflowStep;
-    const definition = buildChildDefinition(wrapper, inputs);
+    const definition = buildChildDefinitionBase(wrapper, inputs);
     const file: WorkingFile = {
       ...definition,
       startedAt: 123,

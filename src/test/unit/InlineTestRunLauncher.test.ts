@@ -1,4 +1,5 @@
 import * as assert from "assert";
+import { configService } from "../../config/CtrlYokeConfigService";
 import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import * as fs from "fs/promises";
 import * as path from "path";
@@ -14,7 +15,13 @@ import {
   InlineTestRunRefusedError,
   type InlineTestRunBase,
 } from "../../core/orchestration/InlineTestRunLauncher";
+import { resolveChildLevel } from "../../core/ChildDefinitionResolver";
 import { materializeInlineChain } from "../../core/InlineChainMaterializer";
+import {
+  LIVE_SETTINGS_SOURCE,
+  SnapshotSettingsSource,
+  captureRunSettingsSnapshot,
+} from "../../core/orchestration/SettingsDefaultsSources";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { AddressedPriorContextResolver } from "../../core/orchestration/AddressedPriorContextResolver";
 import { RunOutputResolver } from "../../core/orchestration/RunOutputResolver";
@@ -1083,6 +1090,87 @@ suite("InlineTestRunLauncher (I4)", () => {
     assert.strictEqual(parentRun.maxSteps, 7);
   });
 
+  test("a Test run seeds the preset catalogs from settings only for a file level, as a launch does", async () => {
+    configService.setCliOverlay({
+      defaults: { worktreePresets: ["isolated"] },
+    } as never);
+    try {
+      const script = { type: "script", script: "node -e 0" } as WorkflowStep;
+      const file: SubWorkflowStep = {
+        type: "workflow",
+        workflow: "sub/seeded.ctrlyoke.json",
+        resolvedWorkflow: {
+          definition: {
+            name: "Seeded file",
+            worktree: MANAGED,
+            steps: [script],
+          },
+          sourcePath: path.join(workspace, "sub", "seeded.ctrlyoke.json"),
+          sourceHash: "c".repeat(64),
+          loadedAt: 1,
+        },
+      };
+      const inline = {
+        type: "workflow",
+        name: "Inline",
+        workflow: { worktree: MANAGED, steps: [script, script] },
+      } as SubWorkflowStep;
+      const parent = await draftParent([file, inline]);
+
+      const run = async (stepId: string) => {
+        const handle = await launcher.launch({
+          address: inlineAddress(parent.base, [stepId]),
+          expectedDefinitionRevision: 1,
+        });
+        await handle.done;
+        return readWorkingFile(
+          WorkflowPaths.runFilePath(
+            workspace,
+            handle.workflowKey,
+            handle.runRef
+          )
+        );
+      };
+      const fileRun = await run(parent.stepIds[0]);
+      assert.ok(
+        fileRun.worktreePresets?.isolated,
+        "a file level seeds its own worktree presets"
+      );
+      // The test's defaulted values are the ones the resolver gives the level.
+      const agree = (
+        testRun: PromptFile,
+        wrapper: SubWorkflowStep,
+        source: "file" | "inline"
+      ) => {
+        const expected = resolveChildLevel(
+          wrapper,
+          source === "file"
+            ? { source: "file" as never, hostVars: {}, displayName: "x" }
+            : { inherited: {}, hostVars: {}, displayName: "x" },
+          LIVE_SETTINGS_SOURCE
+        ).definition;
+        for (const key of [
+          "model",
+          "toolPermissions",
+          "conditions",
+          "mcpServers",
+        ] as const) {
+          assert.deepStrictEqual(testRun[key], expected[key], key);
+        }
+      };
+      agree(fileRun, file, "file");
+      const inlineRun = await run(parent.stepIds[1]);
+      agree(inlineRun, inline, "inline");
+      assert.strictEqual(
+        inlineRun.worktreePresets,
+        undefined,
+        "an inline level inherits its parent's catalog, so settings seed none"
+      );
+    } finally {
+      configService.setCliOverlay({});
+    }
+  });
+
   suite("reference parent scope (I9 on I4)", () => {
     const script = { type: "script", script: "node -e 0" } as WorkflowStep;
     /** A step that would read the parent's output; disabled so no harness runs it. */
@@ -1424,6 +1512,48 @@ suite("materializeInlineChain", () => {
     assert.strictEqual("maxSteps" in definition, false);
     assert.deepStrictEqual(chain.definition.vars, { a: "1", b: "2" });
     assert.strictEqual(chain.displayName, "Outer · step 2");
+  });
+
+  test("a file level resolves its seeded worktree presets for a grandchild's reference", () => {
+    const settings = new SnapshotSettingsSource({
+      ...captureRunSettingsSnapshot(LIVE_SETTINGS_SOURCE),
+      worktreePresets: { lane: { mode: "managed", keep: true } },
+      defaultWorktreePresets: ["lane"],
+    });
+    const root = {
+      steps: [
+        {
+          type: "workflow",
+          workflow: "sub/lane.ctrlyoke.json",
+          _runtime: { stepId: "s-file" },
+          resolvedWorkflow: {
+            definition: {
+              steps: [
+                { prompt: "a" },
+                {
+                  type: "workflow",
+                  workflow: {
+                    worktree: { use: "lane" },
+                    steps: [{ prompt: "x" }, { prompt: "y" }],
+                  },
+                },
+              ],
+            },
+            sourcePath: "/repo/sub/lane.ctrlyoke.json",
+            sourceHash: "d".repeat(64),
+            loadedAt: 1,
+          },
+        },
+      ],
+    } as unknown as PromptFile;
+    const chain = materializeInlineChain(root, ["s-file", "p2"], "Parent", {
+      settings,
+    });
+    assert.deepStrictEqual(chain.definition.worktree, {
+      mode: "managed",
+      keep: true,
+    });
+    assert.strictEqual(chain.innermostIsFile, false);
   });
 
   test("a nested child's worktree reference resolves against the middle definition's catalog, not the top-level one", () => {

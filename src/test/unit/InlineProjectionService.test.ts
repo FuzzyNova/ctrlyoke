@@ -42,6 +42,10 @@ import {
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import {
+  LIVE_SETTINGS_SOURCE,
+  captureRunSettingsSnapshot,
+} from "../../core/orchestration/SettingsDefaultsSources";
 import { verifyRunDefinitionFile } from "../../utils/RunDefinitionAnchor";
 import { worktreePresetsPatchBetween } from "../../utils/PresetsPatch";
 import {
@@ -2527,6 +2531,43 @@ suite("InlineProjectionService", () => {
         (await orchestrator.getViewDefinition(CLIENT_A))?.inheritedLayer,
         expected
       );
+    });
+
+    test("the previewed child resolves its defaults from the run's snapshot, host vars and a resolved worktree, as execution does", async () => {
+      await seedInheritableRoots();
+      const draft = await readJson(draftPath);
+      draft._runtime = {
+        ...draft._runtime!,
+        cliVarNames: ["region"],
+        settingsSnapshot: {
+          ...captureRunSettingsSnapshot(LIVE_SETTINGS_SOURCE),
+          modelByHarness: {
+            ...captureRunSettingsSnapshot(LIVE_SETTINGS_SOURCE).modelByHarness,
+            "claude-cli": "snapshot-model",
+          },
+        },
+      };
+      const outer = draft.steps![1] as any;
+      outer.workflow = {
+        ...outer.workflow,
+        vars: { region: "inline" },
+      };
+      await writeTrustedRunFile(draftPath, draft);
+      await bindDraftInstance(orchestrator, draftPath);
+      viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      const preview = await (
+        orchestrator as any
+      ).inlineProjectionService.materializedPreviewDefinition(CLIENT_A);
+
+      assert.strictEqual(preview?.model, "snapshot-model");
+      assert.strictEqual(preview?.vars?.region, "eu");
+      assert.ok(preview?._runtime?.settingsDefaultedKeys?.includes("model"));
     });
 
     test("depth 2 layers through the enclosing inline definition", async () => {

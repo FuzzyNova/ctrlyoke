@@ -1671,7 +1671,7 @@ export class WorkingFileManager {
     startedAt: number,
     launchContext?: ChildRunLaunchContext,
     /**
-     * A joined child's launched definition (`buildChildDefinition`, design
+     * A joined child's launched definition (the resolver, design
      * §4.3), as the queue holds it. Its launch staged no draft: this is the
      * definition the published run starts from.
      */
@@ -1710,7 +1710,7 @@ export class WorkingFileManager {
     startedAt: number,
     launchContext?: ChildRunLaunchContext,
     /**
-     * A joined child's launched definition (`buildChildDefinition`, design
+     * A joined child's launched definition (the resolver, design
      * §4.3), as the queue holds it. Its launch staged no draft: this is the
      * definition the published run starts from.
      */

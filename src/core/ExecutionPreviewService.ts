@@ -2,7 +2,9 @@ import {
   analyzeCompatibility,
   type CompatibilityExecutionTarget,
 } from "../types/CompatibilityAnalyzer";
-import { withInlineChildSettingsDefaults } from "./InlineChildSettingsDefaults";
+import { applyLevelSettingsDefaults } from "./ChildDefinitionResolver";
+import { settingsSourceForTree } from "./orchestration/SettingsDefaultsSources";
+import type { SettingsDefaultsSource } from "../types/RunSettingsSnapshot";
 import type {
   CompatibilityDiagnostic,
   HarnessCapabilityRegistrySnapshot,
@@ -210,6 +212,12 @@ export interface ExecutionPreviewHarness {
 
 export interface ExecutionPreviewServiceOptions {
   readonly defaults: ExecutionPropertyDefaults;
+  /**
+   * The settings an inline child's defaults are computed from. Set once for a
+   * previewed tree (`settingsSourceForTree`) and carried to nested children;
+   * absent means the tree's own root decides.
+   */
+  readonly settings?: SettingsDefaultsSource;
   readonly capabilities: HarnessCapabilityRegistrySnapshot;
   /**
    * Resolves the shared planning helpers for one harness. When the workflow
@@ -1213,15 +1221,21 @@ export class ExecutionPreviewService {
     // resolves references and trust from the parent's paths (D13).
     const inlineDefinition = authored.workflow;
     const fullDefinition = isMultiStepInlineDefinition(inlineDefinition);
-    // A launched child seeds its root from settings, so its steps resolve
-    // that settings layer, not the bare defaults the parent resolves against.
+    // A launched child resolves its root as `resolveChildLevel` does: the
+    // settings defaults computed against its own explicit values, from the
+    // run tree's snapshot (or the live settings before it starts).
+    const settings =
+      this.options.settings ?? settingsSourceForTree(authoredWorkflow);
+    const { _runtime: _levelRuntime, ...resolvedDefinition } =
+      applyLevelSettingsDefaults(definition, false, settings).definition;
+    void _levelRuntime;
     const childService = new ExecutionPreviewService({
       ...this.options,
-      defaults: withInlineChildSettingsDefaults(this.options.defaults),
+      settings,
     });
     const childPreview = await childService.buildUnredacted(
       {
-        workflow: definition,
+        workflow: resolvedDefinition,
         // A full definition previews every step; a single-step one is its step.
         scope: fullDefinition
           ? DEFAULT_SCOPE

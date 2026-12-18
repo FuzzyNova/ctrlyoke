@@ -227,6 +227,7 @@ export class InlineTestRunLauncher {
       displayName: chain.displayName,
       // A chain through a file level resolves from that file, not the parent's.
       parentDefinition: chain.referenceBase ?? parentDefinition,
+      seedsCatalogs: chain.innermostIsFile,
       ancestorPaths: uniquePaths([
         parentDefinition.sourceDefinitionPath,
         ...chain.fileSourcePaths,
@@ -454,6 +455,8 @@ export class InlineTestRunLauncher {
     definition: PromptFile;
     displayName: string;
     parentDefinition: InlineParentDefinition;
+    /** Whether the tested workflow is a file's, which seeds its own catalogs. */
+    seedsCatalogs: boolean;
     /** The files whose own cycles the test refuses: the parent's and any file level's. */
     ancestorPaths: readonly string[];
     referenceParent?: ChildRunLaunchContext["referenceParent"];
@@ -494,6 +497,7 @@ export class InlineTestRunLauncher {
           testRun: {
             rootWorkflowKey: input.rootWorkflowKey,
             inlinePathKey: input.inlinePathKey,
+            seedsCatalogs: input.seedsCatalogs,
           },
         }
       );

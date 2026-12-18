@@ -350,7 +350,12 @@ export interface SubWorkflowLoadOptions {
    * Load as a Test run (I4) into the test lineage of `rootWorkflowKey` at
    * `inlinePathKey`. A test run is nobody's child; this is its only link.
    */
-  testRun?: { rootWorkflowKey: WorkflowKey; inlinePathKey: string };
+  testRun?: {
+    rootWorkflowKey: WorkflowKey;
+    inlinePathKey: string;
+    /** See `TestLineageLaunch.seedsCatalogs`. */
+    seedsCatalogs?: boolean;
+  };
 }
 
 /** Durable identity of the parent step requesting the child run. */

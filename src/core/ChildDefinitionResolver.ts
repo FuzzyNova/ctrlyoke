@@ -63,10 +63,30 @@ export function resolveChildLevel(
   options: { testIsolation?: boolean } = {}
 ): ResolvedChildLevel {
   const base = buildChildDefinitionBase(wrapper, inputs, options);
+  return applyLevelSettingsDefaults(
+    base,
+    inputs.source === SUB_WORKFLOW_SOURCE_KINDS.FILE,
+    settings,
+    Object.keys(inputs.hostVars)
+  );
+}
+
+/**
+ * Fill one level's settings defaults into its authored definition: the single
+ * step every preview and the execution resolver share. An explicit value
+ * wins; a file level (`seedCatalogs`) also seeds the condition, worktree and
+ * step preset catalogs, an inline level inherits its parent's.
+ */
+export function applyLevelSettingsDefaults(
+  base: PromptFile,
+  seedCatalogs: boolean,
+  settings: SettingsDefaultsSource,
+  cliVarNames: readonly string[] = []
+): ResolvedChildLevel {
   const explicit = workflowPropertiesOf(base);
   const settingsDefaults = populateSettingsDefaults(
     explicit,
-    inputs.source === SUB_WORKFLOW_SOURCE_KINDS.FILE,
+    seedCatalogs,
     settings
   );
   const merged = mergeSettingsDefaults(explicit, settingsDefaults);
@@ -76,7 +96,7 @@ export function resolveChildLevel(
       ...merged.values,
       _runtime: {
         settingsDefaultedKeys: merged.defaultedKeys,
-        cliVarNames: Object.keys(inputs.hostVars),
+        cliVarNames: [...cliVarNames],
       },
     },
     settingsDefaults,

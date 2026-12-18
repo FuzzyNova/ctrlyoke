@@ -45,31 +45,6 @@ export type ChildDefinitionBaseInputs = Pick<
 >;
 
 /**
- * Build a child from its wrapper and a set of inputs, applying `inputs`'
- * settings defaults as given. No started child is built this way any more:
- * every one resolves through `resolveChildLevel` (`ChildDefinitionResolver.ts`)
- * against its root run's settings snapshot. Kept for the inline chain preview
- * (`InlineChainMaterializer`) until it moves onto the resolver.
- */
-export function buildChildDefinition(
-  wrapper: SubWorkflowStep,
-  inputs: ChildDefinitionBaseInputs &
-    Pick<ChildDefinitionInputs, "settingsDefaults">,
-  options: { testIsolation?: boolean } = {}
-): BuiltChildDefinition {
-  return Object.assign(
-    buildChildDefinitionBase(wrapper, inputs, options),
-    inputs.settingsDefaults,
-    {
-      _runtime: {
-        settingsDefaultedKeys: Object.keys(inputs.settingsDefaults),
-        cliVarNames: Object.keys(inputs.hostVars),
-      },
-    }
-  );
-}
-
-/**
  * One level's definition from its wrapper's current body, before settings
  * defaults: a file level from its snapshot body (with its own
  * `trustedExternalRoots` and the current workflow schema version), an inline

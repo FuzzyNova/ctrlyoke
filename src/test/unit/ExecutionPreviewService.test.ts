@@ -4,6 +4,12 @@ import * as os from "os";
 import * as path from "path";
 import { execFileSync } from "child_process";
 import { suite, teardown, test } from "mocha";
+import { resolveChildLevel } from "../../core/ChildDefinitionResolver";
+import {
+  LIVE_SETTINGS_SOURCE,
+  SnapshotSettingsSource,
+  captureRunSettingsSnapshot,
+} from "../../core/orchestration/SettingsDefaultsSources";
 import {
   ExecutionPreviewService,
   defaultCommandDisplayShell,
@@ -37,6 +43,7 @@ import {
   HEADLESS_PROMPT_DELIVERIES,
   FINAL_STEP_PHASES,
   PREVIEW_STEP_TYPES,
+  PERMISSION_MODES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   formatSubWorkflowRunsLabel,
   type HeadlessPromptDelivery,
@@ -2291,11 +2298,19 @@ suite("ExecutionPreviewService", () => {
       assert.strictEqual(contexts.length, 1);
       assert.strictEqual(contexts[0]?.promptIndex, 0);
       assert.strictEqual(contexts[0]?.allPrompts?.length, 1);
-      assert.strictEqual(contexts[0]?.workflowFile?.priorContext, undefined);
-      assert.strictEqual(contexts[0]?.workflowFile?.resumeSession, undefined);
+      // Not the parent's run-scoped values: the child's own settings defaults.
+      assert.strictEqual(
+        contexts[0]?.workflowFile?.priorContext,
+        LIVE_SETTINGS_SOURCE.read("priorContext")
+      );
+      assert.strictEqual(
+        contexts[0]?.workflowFile?.resumeSession,
+        LIVE_SETTINGS_SOURCE.read("resumeSession")
+      );
+      // The child's own settings default decides, as for any workflow's step.
       assert.strictEqual(
         step.resolvedProperties.continuationMode,
-        "new-session"
+        LIVE_SETTINGS_SOURCE.read("resumeSession") ? "resume" : "new-session"
       );
     });
 
@@ -2308,8 +2323,13 @@ suite("ExecutionPreviewService", () => {
         _runtime: { settingsDefaultedKeys: ["harness", "model"] },
       };
       await service.build({ workflow });
-      assert.strictEqual(contexts[0]?.workflowFile?.harness, undefined);
-      assert.strictEqual(contexts[0]?.workflowFile?.model, undefined);
+      // The parent's backfilled keys are not inherited: the child's own
+      // settings defaults apply instead.
+      assert.strictEqual(
+        contexts[0]?.workflowFile?.harness,
+        LIVE_SETTINGS_SOURCE.read("defaultHarness")
+      );
+      assert.notStrictEqual(contexts[0]?.workflowFile?.model, "stale-model");
     });
 
     test("previews an inline script child with its substituted command", async () => {
@@ -2348,6 +2368,55 @@ suite("ExecutionPreviewService", () => {
       assert.ok(step.subWorkflow.nested, "expected a nested child preview");
       return step.subWorkflow.nested;
     }
+
+    test("an inline child previews with the settings defaults its launch resolves, from the run's snapshot", async () => {
+      const snapshot = {
+        ...captureRunSettingsSnapshot(),
+        toolPermissionMode: PERMISSION_MODES.CUSTOM,
+        allowedTools: ["snapshot-allowed"],
+        deniedTools: ["snapshot-denied"],
+      };
+      const inline = {
+        toolPermissions: {
+          mode: PERMISSION_MODES.CUSTOM,
+          allowedTools: ["own"],
+        },
+        steps: [{ prompt: "a" }, { prompt: "b" }],
+      };
+      const wrapper = { type: "workflow", name: "lane", workflow: inline };
+      const expected = resolveChildLevel(
+        wrapper as never,
+        {
+          inherited: {},
+          hostVars: {},
+          displayName: "lane",
+        } as never,
+        new SnapshotSettingsSource(snapshot)
+      ).definition;
+
+      const preview = await createService().build({
+        workflow: {
+          _runtime: { settingsSnapshot: snapshot },
+          steps: [{ prompt: "one" }, wrapper],
+        } as never,
+      });
+
+      const child = nestedOf(preview.steps[1]);
+      const permissions = child.steps[0].resolvedProperties.permissions;
+      // Computed from the child's own explicit value: its allowed tools stay
+      // and the snapshot fills only what it left unset, as execution does.
+      assert.strictEqual(permissions.mode, expected.toolPermissions?.mode);
+      assert.ok(permissions.allowedRules.some((rule) => rule.includes("own")));
+      assert.ok(
+        permissions.deniedRules.some((rule) =>
+          rule.includes("snapshot-denied")
+        ),
+        JSON.stringify(permissions)
+      );
+      assert.deepStrictEqual(expected.toolPermissions?.deniedTools, [
+        "snapshot-denied",
+      ]);
+    });
 
     test("resolves a script step reference to its preset's command and warns when it dangles", async () => {
       const preview = await createService().build({

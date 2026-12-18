@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The inherited values shown for a running sub-workflow are now the ones it runs with, including the run's variable overrides. Dry Run and Test run also preview a sub-workflow with the same defaults it runs with: its tool permissions fill in only what it leaves unset, and a Test run of an inline workflow no longer adds preset lists from your settings that a real launch does not.
+
 - A sub-workflow in an imported run now uses this machine's paths for the settings it inherited, such as MCP server and hook commands. Before, it could keep the exporting machine's path placeholders.
 
 - A headless end-condition retry now continues the session of the attempt it retries, as `resumeSessionOnRetry` (default `true`) documents. Before, it resumed the previous step's session, or started a new session when there was no earlier step on the same harness, so the agent saw only the retry prompt and not the task. If the attempt recorded no session, the retry now starts a new one and sends the original prompt ahead of the retry prompt.
