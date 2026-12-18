@@ -30,6 +30,7 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
+  HARNESS_IDS,
   RUN_HISTORY_LOCATIONS,
   STEP_TYPES,
   type ExecutionState,
@@ -748,6 +749,65 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
     assert.strictEqual(
       await fs.readFile(tree.sourcePath, "utf8"),
       tree.sourceBytes
+    );
+  });
+
+  test("edit_step on a descendant's workflow settings applies a harness edit and refuses locked and unknown keys by name", async () => {
+    const tree = await createJoinedFileTree();
+    process.env.CTRLYOKE_WORKING_FILE = tree.rootFilePath;
+    const server = newServer();
+    const run = {
+      workflowKey: tree.workflowKey,
+      runRef: tree.runRef,
+      child: "p2",
+    };
+    const readBody = async () =>
+      (JSON.parse(await fs.readFile(tree.rootFilePath, "utf8")) as WorkingFile)
+        .steps![1] as SubWorkflowStep;
+
+    const edited = responseJson(
+      await server.invokeTool("edit_step", {
+        run,
+        index: "workflow",
+        updates: { harness: HARNESS_IDS.CODEX_CLI },
+      })
+    );
+    assert.strictEqual(edited.success, true);
+    assert.strictEqual(
+      (await readBody()).resolvedWorkflow?.definition.harness,
+      HARNESS_IDS.CODEX_CLI
+    );
+
+    const before = await fs.readFile(tree.rootFilePath, "utf8");
+    for (const [key, value] of Object.entries({
+      name: "renamed",
+      worktree: false,
+      trustedExternalRoots: ["../x"],
+      notASetting: 1,
+    })) {
+      await assert.rejects(
+        server.invokeTool("edit_step", {
+          run,
+          index: "workflow",
+          updates: { [key]: value },
+        }),
+        new RegExp(key),
+        `${key} is refused by name`
+      );
+    }
+    await assert.rejects(
+      server.invokeTool("edit_step", {
+        run,
+        index: "workflow",
+        updates: {},
+        clearProperties: ["worktree"],
+      }),
+      /clearProperties/
+    );
+    assert.strictEqual(
+      await fs.readFile(tree.rootFilePath, "utf8"),
+      before,
+      "refusals write nothing"
     );
   });
 

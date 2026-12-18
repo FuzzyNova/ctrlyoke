@@ -14,6 +14,7 @@ import { exportRunBundle } from "../../core/orchestration/RunBundleExporter";
 import { RunBundleImporter } from "../../core/orchestration/RunBundleImporter";
 import { ensureRunSettingsSnapshot } from "../../core/orchestration/RunSettingsSnapshotMigrator";
 import { LIVE_SETTINGS_SOURCE } from "../../core/orchestration/SettingsDefaultsSources";
+import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type {
   PromptFile,
@@ -431,6 +432,37 @@ suite("migrating a v0.13.0 run tree on disk (§6.1)", () => {
     assert.strictEqual(
       (await resolvedChild(stateRoot, "p1")).model,
       "edited-model"
+    );
+  });
+
+  test("a settings edit through the transaction on a migrated tree succeeds and the child resolves with it", async () => {
+    await installTree(stateRoot, { childIds: ["p1", "p2"] });
+    useSettings(fixture.settings.later);
+    const address = addressOf("p2");
+    const joined = await ChildRunStore.readJoined(stateRoot, address);
+    assert.strictEqual(joined.trusted, true);
+    assert.strictEqual(
+      await storedSnapshot(stateRoot),
+      undefined,
+      "the tree starts unmigrated"
+    );
+
+    const edit = await WorkingFileManager.updateChildPropertiesAtRun(
+      stateRoot,
+      address,
+      { model: "edited-model", mcpServers: ["edited-server"] },
+      joined.workingFile.definitionRevision!
+    );
+
+    assert.deepStrictEqual(edit.result.appliedKeys, ["model", "mcpServers"]);
+    assert.ok(await storedSnapshot(stateRoot), "the write migrated the root");
+    const resolved = await resolvedChild(stateRoot, "p2");
+    assert.strictEqual(resolved.model, "edited-model");
+    assert.deepStrictEqual(resolved.mcpServers, ["edited-server"]);
+    // A sibling that was not edited keeps the run-start settings.
+    assert.strictEqual(
+      (await resolvedChild(stateRoot, "p1")).model,
+      "start-claude"
     );
   });
 

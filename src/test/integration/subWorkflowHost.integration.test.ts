@@ -6942,6 +6942,371 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
+  test("an ancestor's harness switch moves an inheriting child's defaulted additionalArgs, and explicit ones are kept", async () => {
+    const argsOf = (value: string) =>
+      Object.fromEntries(
+        Object.values(HARNESS_IDS).map(
+          (harness) => [harness, `${value}-${harness}`] as const
+        )
+      );
+    for (const explicit of [false, true]) {
+      const workspace = makeTempDir("ctrlyoke-live-root-args-");
+      const { createInstance, instances } = makeInstanceFactory(workspace);
+      const nudges = nudgeOnCommit(instances);
+      configService.setCliOverlay({
+        defaults: { additionalArgs: argsOf("--args") },
+      });
+      try {
+        const { parent, execution } = await startHeldInlineChild(
+          workspace,
+          createInstance,
+          instances,
+          heldTree(2, explicit ? { additionalArgs: "--explicit" } : {}, {
+            harness: HARNESS_IDS.CLAUDE_CLI,
+          })
+        );
+        const grandchild = liveAtDepth(instances, 2);
+        assert.strictEqual(
+          pendingDispatch(grandchild).additionalArgs,
+          explicit ? "--explicit" : `--args-${HARNESS_IDS.CLAUDE_CLI}`
+        );
+
+        await parent.updateWorkingFileProperties({
+          harness: HARNESS_IDS.CODEX_CLI,
+        });
+
+        const expected = explicit
+          ? "--explicit"
+          : `--args-${HARNESS_IDS.CODEX_CLI}`;
+        assert.strictEqual(
+          grandchild.promptQueue.getWorkflowFile().additionalArgs,
+          expected
+        );
+        assert.strictEqual(
+          pendingDispatch(grandchild).additionalArgs,
+          expected
+        );
+        await releaseAndFinish(workspace, parent, execution);
+      } finally {
+        configService.setCliOverlay({});
+        nudges.dispose();
+        await fs
+          .writeFile(path.join(workspace, "sentinel"), "go")
+          .catch(() => {});
+        await disposeAll(instances, workspace);
+      }
+    }
+  });
+
+  test("a child settings edit written by another process reaches the child's live queue and its running grandchild", async () => {
+    const workspace = makeTempDir("ctrlyoke-live-external-child-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { parent, execution, address } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        heldTree(2)
+      );
+      const child = liveAtDepth(instances, 1);
+      const grandchild = liveAtDepth(instances, 2);
+      const adopted = new Map<WorkflowInstance, number>([
+        [child, 0],
+        [grandchild, 0],
+      ]);
+      for (const instance of adopted.keys())
+        instance.promptQueue.onDidMergeDiskRootProperties(() =>
+          adopted.set(instance, adopted.get(instance)! + 1)
+        );
+
+      // Another process's anchored write of the child's wrapper body.
+      const rootPath = WorkflowPaths.runStatePath(workspace, rootOf(address));
+      const rootFile = await readRunFileAt(workspace, rootOf(address));
+      const wrapper = rootFile.steps![0] as SubWorkflowStep & {
+        workflow: Record<string, unknown>;
+      };
+      await writeRunFileAtomic(rootPath, {
+        ...rootFile,
+        steps: [
+          {
+            ...wrapper,
+            workflow: {
+              ...(wrapper.workflow as Record<string, unknown>),
+              model: "external",
+            },
+          } as SubWorkflowStep,
+        ],
+        definitionRevision: (rootFile.definitionRevision ?? 1) + 1,
+      });
+      for (let round = 0; round < 2; round++) {
+        await child.adoptDiskDefinition();
+        await grandchild.adoptDiskDefinition();
+      }
+
+      for (const instance of [child, grandchild]) {
+        assert.strictEqual(
+          instance.promptQueue.getWorkflowFile().model,
+          "external",
+          instance === child ? "child" : "grandchild"
+        );
+        assert.strictEqual(pendingDispatch(instance).model, "external");
+        assert.strictEqual(adopted.get(instance), 1);
+      }
+      assert.notStrictEqual(
+        parent.promptQueue.getWorkflowFile().model,
+        "external",
+        "the root's own settings are untouched"
+      );
+      await releaseAndFinish(workspace, parent, execution);
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a working file created after the global settings changed captures the new settings in its snapshot", async () => {
+    expectNoJoinedChildren("it only loads working files");
+    const workspace = makeTempDir("ctrlyoke-snapshot-new-draft-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const modelsOf = (model: string) =>
+      Object.fromEntries(
+        Object.values(HARNESS_IDS).map((harness) => [harness, model] as const)
+      );
+    const snapshotModelOf = async (instance: WorkflowInstance) => {
+      const workingFilePath = instance.promptQueue.getState().workingFilePath;
+      assert.ok(workingFilePath, "the loaded workflow has a working file");
+      const stored = JSON.parse(
+        await fs.readFile(workingFilePath, "utf8")
+      ) as WorkingFile;
+      const snapshot = stored._runtime?.settingsSnapshot;
+      assert.ok(snapshot, "the working file holds a settings snapshot");
+      return snapshot.modelByHarness[HARNESS_IDS.CLAUDE_CLI];
+    };
+    const loadedSnapshotModel = async (name: string) => {
+      const file = path.join(workspace, `${name}.ctrlyoke.json`);
+      await writeJson(file, {
+        name,
+        steps: [{ type: "script", script: NOOP_SCRIPT }],
+      });
+      const instance = createInstance();
+      instances.push(instance);
+      assert.strictEqual(await instance.loadPromptFile(file), true);
+      return snapshotModelOf(instance);
+    };
+    try {
+      configService.setCliOverlay({
+        defaults: { models: modelsOf("model-a") },
+      });
+      assert.strictEqual(await loadedSnapshotModel("first"), "model-a");
+      configService.setCliOverlay({
+        defaults: { models: modelsOf("model-b") },
+      });
+      assert.strictEqual(await loadedSnapshotModel("second"), "model-b");
+      assert.strictEqual(
+        await snapshotModelOf(instances[0]),
+        "model-a",
+        "the first working file keeps the settings it started with"
+      );
+    } finally {
+      configService.setCliOverlay({});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  /** The child's body: an executed prompt, a held script, a pending prompt. */
+  function settingsChildBody(own: Record<string, unknown> = {}) {
+    return {
+      ...own,
+      ...HEADLESS,
+      steps: [
+        { prompt: "executed first" },
+        { type: "script", script: startFinishScript("sentinel") },
+        { prompt: "pending later" },
+      ],
+    };
+  }
+
+  /** A parent whose step 0 is `settingsChildBody` as a file or inline child. */
+  async function startSettingsChild(
+    workspace: string,
+    createInstance: () => WorkflowInstance,
+    instances: WorkflowInstance[],
+    fileChild: boolean,
+    own: Record<string, unknown> = {}
+  ) {
+    const body = settingsChildBody(own);
+    if (fileChild)
+      await writeJson(path.join(workspace, "child.ctrlyoke.json"), body);
+    return startHeldInlineChild(workspace, createInstance, instances, {
+      ...HEADLESS,
+      steps: [
+        {
+          type: "workflow",
+          workflow: fileChild ? "child.ctrlyoke.json" : body,
+        },
+      ],
+    });
+  }
+
+  async function childRevision(
+    workspace: string,
+    address: ChildRunAddress
+  ): Promise<number> {
+    const joined = await ChildRunStore.readJoined(workspace, address);
+    return joined.workingFile.definitionRevision!;
+  }
+
+  for (const fileChild of [false, true]) {
+    test(`editing a started ${fileChild ? "file" : "inline"} child's harness, model, tools and MCP servers reaches its pending step, not its executed one`, async () => {
+      const workspace = makeTempDir("ctrlyoke-child-edit-dispatch-");
+      const { createInstance, instances } = makeInstanceFactory(workspace);
+      const nudges = nudgeOnCommit(instances);
+      try {
+        const { parent, execution, address, child } = await startSettingsChild(
+          workspace,
+          createInstance,
+          instances,
+          fileChild
+        );
+        const executed = () => {
+          const runtime = child.promptQueue.getWorkflowFile().steps![0]
+            ._runtime as
+            | { completedAt?: number; harness?: string; model?: string }
+            | undefined;
+          return {
+            completedAt: runtime?.completedAt,
+            harness: runtime?.harness,
+            model: runtime?.model,
+          };
+        };
+        const executedBefore = executed();
+        assert.ok(executedBefore.completedAt, "the first step already ran");
+        const before = pendingDispatch(child);
+        const harness =
+          before.harness === HARNESS_IDS.CODEX_CLI
+            ? HARNESS_IDS.CLAUDE_CLI
+            : HARNESS_IDS.CODEX_CLI;
+        const patch = {
+          harness,
+          model: "edited-child-model",
+          toolPermissions: { deniedTools: ["EditedTool"] },
+          mcpServers: ["edited-server"],
+        };
+
+        const edit = await WorkingFileManager.updateChildPropertiesAtRun(
+          workspace,
+          address,
+          patch,
+          await childRevision(workspace, address)
+        );
+        assert.deepStrictEqual(edit.result.appliedKeys, Object.keys(patch));
+
+        const after = pendingDispatch(child);
+        assert.strictEqual(after.harness, harness);
+        assert.strictEqual(after.model, "edited-child-model");
+        assert.deepStrictEqual(after.mcpServers, ["edited-server"]);
+        assert.ok(
+          after.toolPermissions?.deniedTools?.includes("EditedTool"),
+          JSON.stringify(after.toolPermissions)
+        );
+        assert.deepStrictEqual(
+          executed(),
+          executedBefore,
+          "the executed step keeps what it ran with"
+        );
+        await releaseAndFinish(workspace, parent, execution);
+      } finally {
+        nudges.dispose();
+        await fs
+          .writeFile(path.join(workspace, "sentinel"), "go")
+          .catch(() => {});
+        await disposeAll(instances, workspace);
+      }
+    });
+  }
+
+  test("an explicit edit over a defaulted child model survives a continue and a reload from disk", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-edit-survives-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const nudges = nudgeOnCommit(instances);
+    try {
+      const { parent, execution, address, child } = await startSettingsChild(
+        workspace,
+        createInstance,
+        instances,
+        false
+      );
+      assert.ok(
+        (
+          child.promptQueue.getWorkflowFile() as WorkingFile
+        )._runtime?.settingsDefaultedKeys?.includes("model"),
+        "the model starts as a settings default"
+      );
+      await WorkingFileManager.updateChildPropertiesAtRun(
+        workspace,
+        address,
+        { model: "explicit-child-model" },
+        await childRevision(workspace, address)
+      );
+      assert.strictEqual(pendingDispatch(child).model, "explicit-child-model");
+
+      // A fresh read of the root file rebuilds the child from its wrapper.
+      const reloaded = (await ChildRunStore.readJoined(workspace, address))
+        .workingFile;
+      assert.strictEqual(reloaded.model, "explicit-child-model");
+      assert.strictEqual(
+        reloaded._runtime?.settingsDefaultedKeys?.includes("model"),
+        false
+      );
+
+      // Stop mid-child, then continue the parent: the continued child is a
+      // new instance built from the root file again.
+      await parent.stop();
+      await execution;
+      const parentState = parent.promptQueue.getState();
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await parent.executeContinuationAtRun(
+        parentState.workflowKey!,
+        parentState.runRef!,
+        parentState.definitionRevision
+      );
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      const continued = instances[instances.length - 1];
+      assert.notStrictEqual(continued, child);
+      assert.strictEqual(
+        continued.promptQueue.getWorkflowFile().model,
+        "explicit-child-model"
+      );
+      const afterRun = (await ChildRunStore.readJoined(workspace, address))
+        .workingFile;
+      assert.strictEqual(afterRun.model, "explicit-child-model");
+      assert.strictEqual(
+        afterRun._runtime?.settingsDefaultedKeys?.includes("model"),
+        false
+      );
+      assert.strictEqual(
+        (
+          wrapperBodyOf(
+            (await readRunFileAt(workspace, rootOf(address))).steps![0]
+          )!.body as { model?: string }
+        ).model,
+        "explicit-child-model"
+      );
+    } finally {
+      nudges.dispose();
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
   test("an unreadable launch level refuses a direct continuation's mutation with its cause and retries a transient read", async () => {
     const workspace = makeTempDir("ctrlyoke-unreadable-level-");
     const { createInstance, instances } = makeInstanceFactory(workspace);

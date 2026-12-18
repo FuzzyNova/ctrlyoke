@@ -524,6 +524,97 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     assert.strictEqual(await authoredModel(), "child-model");
   });
 
+  test("a stale-revision child settings write is refused, the client is resynced to the current revision, and a retry lands", async () => {
+    const { workspace, createInstance } = setUpWorkspace(
+      "ctrlyoke-child-settings-stale-"
+    );
+    const { parent, execution } = await startParent(workspace, createInstance, {
+      steps: [
+        {
+          type: "workflow",
+          workflow: { steps: [script(touchScript("first.txt"))] },
+        },
+      ],
+    });
+    await execution;
+    const child = childOf(parent, 0);
+    const { orchestrator, frame, messages } = await openChildFrame(
+      workspace,
+      child,
+      "child-settings-stale"
+    );
+    const replies = messages.get(CLIENT)!;
+    const postMessage = (message: unknown) => {
+      replies.push(message);
+    };
+    const router = new DashboardMessageRouter(
+      postMessage,
+      new DashboardSettingsSync(postMessage, () => orchestrator),
+      {} as never,
+      () => orchestrator,
+      {} as never,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+    const writeModel = (model: string, revision: number) =>
+      router.route(
+        {
+          type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
+          property: "model",
+          value: model,
+          mutation: inlineMutation(frame, revision),
+        },
+        { clientTag: CLIENT, postMessage }
+      );
+    const authoredModel = async () => {
+      const wrapper = (await readRoot(workspace, child))
+        .steps![0] as SubWorkflowStep;
+      return typeof wrapper.workflow === "object" && "model" in wrapper.workflow
+        ? wrapper.workflow.model
+        : undefined;
+    };
+
+    const stale = await rootRevision(workspace, child);
+    // Another writer moves the revision first.
+    await RunContinuationService.appendStepsToRun(
+      workspace,
+      child,
+      [script("exit 0")],
+      stale,
+      100
+    );
+    const current = await rootRevision(workspace, child);
+    assert.ok(current > stale);
+    const sentBefore = replies.length;
+
+    await writeModel("stale-model", stale);
+
+    const sent = replies.slice(sentBefore);
+    const failedAt = sent.findIndex(
+      (message) =>
+        message.type === MESSAGE_TYPES.INLINE_PROJECTION_COMMIT_FAILED &&
+        message.reason ===
+          INLINE_PROJECTION_COMMIT_FAILURE_REASONS.REVISION_CONFLICT
+    );
+    assert.ok(failedAt >= 0, "the conflict is reported");
+    assert.strictEqual(await authoredModel(), undefined, "nothing was written");
+    assert.strictEqual(await rootRevision(workspace, child), current);
+    const resync = sent
+      .slice(failedAt)
+      .find(
+        (message) =>
+          message.type === MESSAGE_TYPES.INLINE_PROJECTION_VIEW &&
+          message.definitionRevision === current
+      );
+    assert.ok(
+      resync,
+      "the client is resynced to the current revision: " +
+        JSON.stringify(sent.map((message) => message.type))
+    );
+
+    await writeModel("retried-model", current);
+    assert.strictEqual(await authoredModel(), "retried-model");
+  });
+
   test("an edit that would change what ran, or the run's name or worktree, is refused and writes nothing", async () => {
     const { workspace, createInstance } = setUpWorkspace(
       "ctrlyoke-joined-frame-refuse-"
