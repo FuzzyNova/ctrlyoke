@@ -2,7 +2,7 @@
 
 **Status:** Ready to implement (2026-12-18). Design decided with Nathan; code audit done (§3).
 
-Last reviewed against code: 2026-12-18 (pass 3).
+Last reviewed against code: 2026-12-18 (pass 4).
 
 **Goal:** a started sub-workflow's settings (harness, model, tools, MCP servers, vars, conditions…)
 can be edited while it runs, exactly like a top-level run's. A step that has not executed yet picks
@@ -202,8 +202,13 @@ Other findings to fix on the way:
   root's backfilled values and `settingsDefaultedKeys`, and root and children must agree. A fresh
   snapshot is captured only where the root's defaults are freshly computed (the three sites
   above).
-- It is covered by the root run file's existing anchor, so the settings-sourced security values
-  (`toolPermissions`, `trustedExternalRoots`, hooks, MCP servers) stay tamper-evident.
+- It must be covered by the root run file's anchor, so the settings-sourced security values
+  (`toolPermissions`, `trustedExternalRoots`, hooks, MCP servers) stay tamper-evident. The anchor
+  excludes `_runtime` (`extractRunDefinition`, `src/utils/RunDefinitionAnchor.ts`), so
+  `_runtime.settingsSnapshot` is named explicitly: it is part of the anchored definition and
+  `restoreTrustedRunDefinition` puts the trusted copy back. Every write that adds or changes it
+  (root creation, `buildPromotedRunFile`, `seedNewRun`, the migration) is an anchored write.
+  (Round 3 found this was not yet true; round 4 fixes it.)
 - The root itself keeps today's backfill. Only children read the snapshot.
 
 ### 4.2 The resolver
@@ -227,9 +232,7 @@ Details:
   in the root's `vars`. They are no longer read from each record.
 - **Display name** stays from the launch record: it is attempt identity.
 - **A level that fails to resolve** makes that child orphaned (`undefined`), not a thrown chain.
-- **Interim, until the migration lands (§6.1):** a root with no `_runtime.settingsSnapshot` keeps
-  resolving through the frozen-record path, so v0.13.0 trees behave exactly as today. The
-  migration step deletes that fallback.
+- A root with no `_runtime.settingsSnapshot` is migrated (§6.1); the frozen-record path is gone.
 - **Explicit-over-default merge is single-sourced.** The root sites merge `populateSettingsDefaults`
   output as `{ ...defaults, ...explicit }` and then take `toolPermissions` and `conditions` from the
   defaults (they are merged objects). The resolver applies the same rule through one shared helper,
@@ -345,6 +348,15 @@ per-harness model and arguments of every harness a child used.
    that already ran changes.
 
 Recorded values that came through a bundle import are path-restored first (§3.3).
+
+Limits found in implementation (round 3, accepted):
+
+- The condition, worktree and step preset catalogs and their default-name lists cannot be split
+  back out of a recorded merged catalog, so they always come from current settings (rule 3).
+- A setting that was unset at launch was dropped by JSON and also comes from current settings.
+- An imported tree has no root `settingsDefaultedKeys`, so rule 1 never applies to it.
+- A root written before ~58ded89a4 may mark a partly authored `toolPermissions` as defaulted, so
+  rule 1 can treat its explicit sub-fields as settings.
 
 **What changes for a migrated run.** Executed steps are untouched. Pending steps resolve through
 the live chain, so they pick up ancestor edits made after their sub-workflow launched (the intended
@@ -486,22 +498,34 @@ Each step keeps `npm test` green.
     explicit tool rules and Extract dropped them; it now uses `mergeSettingsDefaults`'s
     `defaultedKeys`. Fixed a race in the usage-guard fail-fast group test that hung under load.
 
+- 2026-12-18, round 3 (reviewed in pass 4; full `npm test` green: 11889 extension, 6986 UI,
+  packaging):
+  - §8 step 2 part 2, migration (8351368dc): pure `migrateRunSettingsSnapshot`
+    (`src/core/RunSettingsSnapshotMigration.ts`, mapped type over every snapshot field) and the
+    writer `src/core/orchestration/RunSettingsSnapshotMigrator.ts` (`ensureRunSettingsSnapshot`,
+    `migrateRootUnderLock`), called from `PromptFileLoader.reloadFromWorkingFile`,
+    `readRootDefinitionForChildWrite` and `loadJoinedChildLaunch`; `ChildRunStore.readRoot` and
+    child publication build it in memory. v0.13.0 fixture under
+    `src/test/fixtures/run-trees/v0.13.0/`. `buildChildLaunch` and the snapshot-less branches are
+    gone; `loadJoinedChildLaunch` takes the inherited root from the on-disk chain at every depth.
+    Limits it found are now recorded in §6.1. **It found the snapshot is not anchored** (§4.1
+    corrected; round 4 fixes it). `buildChildDefinition` survives only for
+    `InlineChainMaterializer`.
+  - §8 step 3, one preview path: **mostly not done.** The lane was cancelled and the redo
+    (gpt-6.1-terra) committed only host vars in `materializeInlineChain` (e420c0589) before
+    quitting. Re-queued in round 4.
+
 ### Next
 
-- **Round 3 (queued, two lanes):** (a) §8 step 2 part 2, `migrateRunSettingsSnapshot` (§6.1)
-  with v0.13.0 fixtures, first-writable-load call, in-memory build for read-only consumers, then
-  delete the frozen-record fallback (`buildChildDefinition` frozen arm, `buildChildLaunch`, the
-  snapshot-less branch in `loadJoinedChildLaunch`); (b) §8 step 3, one preview path (panel,
-  projection preview, Test run, Dry Run, `materializeInlineChain` on `resolveChildLevel` with the
-  live source; delete `withInlineChildSettingsDefaults`).
-- **Round 4:** §8 step 4, editing: child arm of `updateWorkingFileProperties`, `changedRootKeys`
-  locked keys (decision 5; build on `ROOT_KEYS_NOT_ADOPTED_DURING_EXECUTION` plus a file child's
-  `trustedExternalRoots`), router gate, properties undo, CLI/MCP.
-- **Round 5:** §8 step 5, descendant notification (`adoptChildDefinitionCommit` nudges the
-  address and below; settings commits call `notifyCommit`), and a subscriber for
-  `onDidMergeDiskRootProperties` that pushes the properties refresh to the dashboard; §8 steps
-  6–7, dashboard enablement, quick picker stopgap removal, bundles (snapshot path/secret
-  transform), docs, CHANGELOG.
+- **Round 4 (queued, three lanes):** (a) anchor `_runtime.settingsSnapshot` (§4.1); (b) one
+  preview path (§8 step 3, the rest of it); (c) editing backend (§8 step 4 minus the dashboard
+  gate): child arm of `updateWorkingFileProperties`, `changedRootKeys` locked keys, CLI/MCP.
+- **Round 5:** router gate (`isInlineRunViewAllowedRequest`) and properties undo for a joined
+  child; §8 step 5 live adoption (descendant notification, settings commits call `notifyCommit`,
+  joined-child root-key merge, a subscriber for `onDidMergeDiskRootProperties` pushing the
+  properties refresh); §8 step 6 dashboard enablement and quick picker stopgap removal.
+- **Round 6:** §8 step 7 bundles (snapshot path/secret transform), docs, CHANGELOG; then a
+  requirement-by-requirement review against §9.
 
 ### Decisions
 
@@ -511,7 +535,13 @@ Each step keeps `npm test` green.
 - Root-key adoption on merge requires a strictly newer disk revision, so an unflushed local edit
   is never overwritten. `vars` is adopted (otherwise the queue's next flush would write stale vars
   back over another process's edit).
-- Until the migration lands, snapshot-less (v0.13.0) roots keep the frozen-record path.
+- **Stop using gpt-6.1-terra (Nathan, 2026-12-18).** It quit early again in round 3 ("I did not
+  complete the implementation… made no code or test changes"). Codex work goes to gpt-6.2-sol or
+  gpt-6-luna; heavy work goes to Claude Code.
+- The snapshot is anchored by naming `_runtime.settingsSnapshot` in the anchored definition, not
+  by moving it out of `_runtime`, so the schema location and readers stay as they are. Roots
+  anchored before that change only exist on this unreleased branch; they need to keep loading,
+  not a compatibility path.
 - Harness choice: in round 1, both Codex (gpt-6.1-terra) lanes gave up on their own after a few
   reads, about 16 s in ("I couldn't complete the implementation in this turn… did not make or
   commit any changes"). It wasn't a question or a plan, and nothing failed. A Codex prompt that
