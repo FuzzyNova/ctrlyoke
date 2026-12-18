@@ -2,7 +2,7 @@
 
 **Status:** Ready to implement (2026-12-18). Design decided with Nathan; code audit done (§3).
 
-Last reviewed against code: 2026-12-18 (pass 6).
+Last reviewed against code: 2026-12-18 (pass 7).
 
 **Goal:** a started sub-workflow's settings (harness, model, tools, MCP servers, vars, conditions…)
 can be edited while it runs, exactly like a top-level run's. A step that has not executed yet picks
@@ -391,7 +391,8 @@ the child manifests and the current settings, so it lives beside the resolver
   sub-workflow steps then follow these rules too.
 - Under **Fixed**: the inherited values shown for a running sub-workflow are the ones it runs
   with; Dry Run and Test run preview a sub-workflow with the same defaults it runs with; an edit to
-  a running workflow's settings from the CLI or MCP reaches the running dashboard.
+  a running workflow's settings written by another process (e.g. the CLI) reaches the running
+  workflow and dashboard. (MCP has no top-level settings write; see Decisions.)
 
 Docs: `docs/workflows/sub-workflow-steps.md` (editing a running sub-workflow, what inherits, the
 snapshot rule), and the Workflow Properties section of `docs/guide/dashboard.md`.
@@ -566,16 +567,43 @@ Each step keeps `npm test` green.
     frame, and `INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE` still says a sub-workflow run's
     settings "can't be changed here" (now wrong; round 6).
 
+- 2026-12-18, round 6 (reviewed in pass 7; three lanes, all merged cleanly; full `npm test`
+  green: 11920 extension, 6991 UI, packaging):
+  - §5 bundles (720f61a20, tests only): the snapshot already went through `mapJsonStrings`
+    (path tokens, secret redaction) on export, came back native and anchored on import; a
+    v0.13.0-era import was already covered in `RunSettingsSnapshotMigrator.test.ts`. **Found:**
+    nothing refuses a settings (or step) edit on a view-only import explicitly; the history-only
+    case is refused only because the root has no wrapper body, and a view-only import that does
+    carry a runtime (missing base commit, failed patch) would accept edits. Round 7 adds the guard.
+  - §7 docs and CHANGELOG (f9f4b180e): **Added** (MCP `edit_step` `index: "workflow"`, own bullet),
+    three **Changed**, one **Fixed**; new `docs/workflows/sub-workflow-steps.md#editing-running-settings`
+    section; dashboard and properties-panel pages; quick picker plan's stopgap removed. Review fix
+    (pass 7): the **Fixed** entry said "CLI or MCP edit" of a top-level run, but MCP has no
+    top-level settings write; now "such as one from the CLI".
+  - Small fixes (54a2d1628): Dry Run labels a child's settings-defaulted values as defaults
+    (`ExecutionPreviewServiceOptions.settingsDefaultedKeys`); `INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE`
+    reworded; Step presets section read-only in a run-mode frame (the editor's
+    `SET_WORKFLOW_STEP_PRESET` path re-expands linked steps, which `applyJoinedProperties` lacks);
+    `WorkflowOrchestratorAdoptedProperties.test.ts` covers the adoption push. Minor, accepted:
+    the panel's "Reset all" still writes `stepPresets` through `UPDATE_WORKFLOW_PROPERTIES`, which
+    a joined frame admits (an ordinary key, harmless).
+  - Pass 7 §9 audit: every bullet has coverage, but several only partly (see round 7). Dry Run
+    never expands a **file** sub-workflow's steps (pre-existing; it shows only the wrapper entry),
+    so it shows no file-child values that could diverge; accepted, not part of decision 7.
+
 ### Next
 
-- **Round 6 (queued):** (a) bundles §5: verify/test the snapshot through export and import
-  (path and secret transform, re-anchoring), and continuable vs. view-only import editing;
-  (b) docs, CHANGELOG (§7, plus the CLI `--child` overrides now persisting) and
-  `QUICK_PICKER_IMPROVEMENTS_PLAN.md`; (c) small fixes: Dry Run source labels for a child's
-  settings-defaulted values, the stale `INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE` wording, a
-  test for the orchestrator's `rootPropertiesAdopted` push, and the joined-frame Step Presets
-  editor (admit `SET_WORKFLOW_STEP_PRESET` for `joinedChild`, or show it read-only with a reason).
-- **Round 7:** requirement-by-requirement review against §9 and the MCP decision; then complete.
+- **Round 7 (queued, two lanes):** (a) view-only import guard: refuse every definition and
+  settings mutation (root and child, dashboard, CLI, MCP) on a run imported view-only, with the
+  `assertRunHasWorkToContinue` message; (b) §9 test gaps: a **file** child's harness/model/tools
+  edit reaching its next pending step; executed steps unchanged; an explicit-over-default child
+  edit surviving continue and a reload from disk; a transaction (not raw) settings edit on a
+  migrated v0.13.0 tree; the stale-revision refusal's resync; a live `additionalArgs` follow on an
+  ancestor harness switch; a child (not only root) settings edit adopted through the other-process
+  path; a draft created after a settings change takes the new snapshot; MCP harness edit and
+  locked/unknown-key refusal.
+- **Round 8:** final requirement-by-requirement check, resolve the MCP decision, mark complete and
+  move to `dev/implemented/`.
 
 ### Decisions
 

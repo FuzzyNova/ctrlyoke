@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A change to a running top-level workflow's settings written by another process, such as a CLI or MCP edit, now reaches the running workflow and the dashboard. Before, the running workflow kept its old settings until the run ended.
+- A change to a running top-level workflow's settings written by another process, such as one from the CLI, now reaches the running workflow and the dashboard. Before, the running workflow kept its old settings until the run ended.
 
 - The inherited values shown for a running sub-workflow are now the ones it runs with, including the run's variable overrides. Dry Run and Test run also preview a sub-workflow with the same defaults it runs with: its tool permissions fill in only what it leaves unset, and a Test run of an inline workflow no longer adds preset lists from your settings that a real launch does not.
 
