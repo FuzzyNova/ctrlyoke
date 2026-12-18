@@ -292,6 +292,39 @@ suite("SettingsPropertyResolver Tests", () => {
   });
 
   suite("execution property precedence contracts", () => {
+    test("resolves reasoning effort through prompt, workflow and defaults including null", () => {
+      const context = SettingsPropertyResolver.createContext();
+      context.defaults.reasoningEffort = "low";
+      const workflow: PromptFile = { steps: [], reasoningEffort: "medium" };
+      const cases = [
+        ["high", workflow, "high", "prompt"],
+        [undefined, workflow, "medium", "workflow"],
+        [null, workflow, null, "prompt"],
+        [undefined, { steps: [] }, "low", "defaults"],
+      ] as Array<
+        [string | null | undefined, PromptFile, string | null, ResolutionSource]
+      >;
+      for (const [value, target, expected, source] of cases) {
+        const result = resolveExecutionProperties(
+          {
+            prompt: "prompt",
+            ...(value !== undefined ? { reasoningEffort: value } : {}),
+          },
+          target,
+          context
+        );
+        assert.strictEqual(result.properties.reasoningEffort, expected);
+        assert.strictEqual(result.sources.reasoningEffort, source);
+      }
+      context.defaults.reasoningEffort = null;
+      const absent = resolveExecutionProperties(
+        { prompt: "prompt" },
+        { steps: [] },
+        context
+      );
+      assert.strictEqual(absent.properties.reasoningEffort, null);
+      assert.strictEqual(absent.sources.reasoningEffort, "defaults");
+    });
     test("resolves headless approval policy and timeout at each precedence tier", () => {
       const context = SettingsPropertyResolver.createContext();
       context.defaults.toolPermissions = {

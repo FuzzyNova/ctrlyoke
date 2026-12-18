@@ -61,6 +61,28 @@ suite("CLI run command definitions", () => {
     }
   });
 
+  test("--reasoning-effort accepts lowercase tokens and rejects invalid values", () => {
+    const program = new Command();
+    registerRunCommand(program, async () => {});
+    const runCommand = program.commands.find(
+      (command) => command.name() === "run"
+    );
+    assert.ok(runCommand);
+    runCommand.exitOverride();
+    runCommand.parse(["node", "run", "--reasoning-effort", "high"]);
+    for (const invalid of ["HIGH", "has space"]) {
+      const command = new Command();
+      registerRunCommand(command, async () => {});
+      const run = command.commands.find((entry) => entry.name() === "run");
+      assert.ok(run);
+      run.exitOverride();
+      assert.throws(
+        () => run.parse(["node", "run", "--reasoning-effort", invalid]),
+        /lowercase token/u
+      );
+    }
+  });
+
   test("--wait-for-quota is registered on run, rerun, continue, and append", () => {
     const program = new Command();
     const noop = async () => {};

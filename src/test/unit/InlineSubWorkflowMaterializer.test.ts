@@ -55,6 +55,7 @@ suite("InlineSubWorkflowMaterializer", () => {
       model: "parent-model",
       sandbox: true,
       sandboxMode: "read-only",
+      reasoningEffort: "high",
       priorContextDetail: "summary",
       toolPermissions: { mode: "allowAll" },
       maxSteps: 7,
@@ -72,6 +73,7 @@ suite("InlineSubWorkflowMaterializer", () => {
     assert.strictEqual(definition.model, "parent-model");
     assert.strictEqual(definition.sandbox, true);
     assert.strictEqual(definition.sandboxMode, "read-only");
+    assert.strictEqual(definition.reasoningEffort, "high");
     assert.strictEqual(definition.priorContextDetail, "summary");
     assert.deepStrictEqual(definition.toolPermissions, { mode: "allowAll" });
     assert.strictEqual(definition.maxSteps, 7);

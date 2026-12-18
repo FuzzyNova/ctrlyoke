@@ -18,6 +18,7 @@ import {
 import type { PromptQueue } from "../core/PromptQueue";
 import { DefinitionRevisionConflictError } from "../core/orchestration/RevisionPrecondition";
 import { retryOnError } from "../utils/RetryUtils";
+import { InvalidArgumentError } from "commander";
 import type { CliExecutionOptions } from "./CliRunCommandDefinitions";
 
 /** CLI property flag names that can be extended to workflow steps. */
@@ -78,7 +79,7 @@ export function buildCliPropertyOverrides(
   if (options.model) workflow.model = options.model;
   if (options.sandboxNone) {
     if (options.sandbox !== undefined) {
-      throw new Error(
+      throw new InvalidArgumentError(
         "--sandbox-none cannot be combined with --sandbox or --no-sandbox"
       );
     }
@@ -91,7 +92,7 @@ export function buildCliPropertyOverrides(
   }
   if (options.reasoningEffortNone) {
     if (options.reasoningEffort !== undefined)
-      throw new Error(
+      throw new InvalidArgumentError(
         "--reasoning-effort-none cannot be combined with --reasoning-effort"
       );
     workflow.reasoningEffort = null;

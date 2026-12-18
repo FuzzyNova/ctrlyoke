@@ -15,6 +15,8 @@ import {
   resolveSandboxRequest,
   sandboxModeApplies,
   sandboxValueLabel,
+  REASONING_EFFORT_UI_LABELS,
+  reasoningEffortLabel,
 } from "@root/types/DashboardConstants";
 import { formatClockDuration } from "./time";
 import { getStepKindLabel } from "./status";
@@ -319,6 +321,20 @@ export function buildStepMetadataClipboardText({
         )
       );
     }
+    lines.push(
+      resolvedLine(
+        "reasoningEffort",
+        step.reasoningEffort,
+        workflowProperties.reasoningEffort !== undefined
+          ? workflowProperties.reasoningEffort
+          : globalSettings.reasoningEffort,
+        (value) =>
+          value === null || value === undefined
+            ? REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT
+            : reasoningEffortLabel(String(value)),
+        REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT
+      )
+    );
     lines.push(
       resolvedLine(
         "endCondition",
