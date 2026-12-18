@@ -197,7 +197,11 @@ Other findings to fix on the way:
   root's backfill and its children's defaults always agree. The simplest guarantee is to build the
   snapshot first and fill the root's defaults through `SnapshotSettingsSource` over it. A joined
   child's launch (`stageChildRunLaunch`) never captures one. A draft's snapshot travels with it
-  when the draft becomes the run; a continue keeps it; a Re-run or new run captures a new one.
+  when the draft becomes the run (`buildPromotedRunFile`); a continue keeps it; a Re-run
+  (`WorkingFileManager.seedNewRun`) copies the source run's, because it also copies the source
+  root's backfilled values and `settingsDefaultedKeys`, and root and children must agree. A fresh
+  snapshot is captured only where the root's defaults are freshly computed (the three sites
+  above).
 - It is covered by the root run file's existing anchor, so the settings-sourced security values
   (`toolPermissions`, `trustedExternalRoots`, hooks, MCP servers) stay tamper-evident.
 - The root itself keeps today's backfill. Only children read the snapshot.
@@ -223,6 +227,13 @@ Details:
   in the root's `vars`. They are no longer read from each record.
 - **Display name** stays from the launch record: it is attempt identity.
 - **A level that fails to resolve** makes that child orphaned (`undefined`), not a thrown chain.
+- **Interim, until the migration lands (§6.1):** a root with no `_runtime.settingsSnapshot` keeps
+  resolving through the frozen-record path, so v0.13.0 trees behave exactly as today. The
+  migration step deletes that fallback.
+- **Explicit-over-default merge is single-sourced.** The root sites merge `populateSettingsDefaults`
+  output as `{ ...defaults, ...explicit }` and then take `toolPermissions` and `conditions` from the
+  defaults (they are merged objects). The resolver applies the same rule through one shared helper,
+  not a copy.
 - **One function for every preview.** The inherited-values panel, projection preview, Test run,
   Dry Run and `materializeInlineChain` call the same layering and defaults code (with the live
   settings source for not-yet-started trees and drafts, and the snapshot for started trees).
@@ -410,7 +421,8 @@ Each step keeps `npm test` green.
 - Ancestor harness change: an inheriting child's defaulted model and additional args follow the
   new harness; a child with an explicit model keeps it.
 - Snapshot: global settings changed mid-run do not affect a child launched afterwards; a Re-run
-  takes the new settings.
+  keeps the source run's snapshot (like its root's backfilled values); a new working file
+  (a fresh draft or file load) takes the new settings.
 - Live adoption reaches a child running in this process and, through the watcher, one running in
   another process.
 - Top-level: a properties edit written by another process reaches the running queue.
@@ -439,27 +451,54 @@ Each step keeps `npm test` green.
 ### Done
 
 - 2026-12-18, pass 1: code audit re-checked against §3/§4.1. Found a third root defaults site
-  (`PromptFileLoader` file load, `:387`) and recorded it in §4.1. No code yet.
+  (`PromptFileLoader` file load, `:387`) and recorded it in §4.1.
+- 2026-12-18, round 1 (reviewed in pass 2):
+  - §8 step 1, settings source and snapshot (d4df8cad4): `SettingsDefaultsSource`,
+    `LiveSettingsSource`/`SnapshotSettingsSource`/`captureRunSettingsSnapshot`
+    (`src/core/orchestration/SettingsDefaultsSources.ts`), `RunSettingsSnapshot` with
+    `RUN_SETTINGS_SNAPSHOT_FIELDS` (`src/types/RunSettingsSnapshot.ts`; a mapped type forces a
+    live reader for every field). All three root sites build the snapshot first and fill the
+    root's defaults through it; `recordSettingsSnapshot` is first-write-wins; the snapshot is
+    carried by `buildPromotedRunFile` and `seedNewRun`; `ChildRunState.runtime` omits it. Run file
+    schema 4 → 5 (stamp-only migration, v5 fixture), `schema:update` done. Nothing reads the
+    snapshot yet.
+  - The other two lanes of round 1 (§4.5 top-level root-key merge; §3.3 orphan-on-throw and
+    bundle path restore) **produced nothing** (empty commits f8388bc99, 4faf652c0). Their Codex
+    agents ended the first attempt in ~16 s without working, and the `made-commits` retry then
+    ran in a fresh session that only saw the retry text. Filed as
+    `dev/bugs/backlog/end-condition-retry-in-lane-starts-fresh-session.md`. Both re-queued in
+    round 2.
 
 ### Next
 
-- **Round 1 (queued, three lanes):** (a) §8 step 1: settings source, snapshot capture at every
-  root creation site, schema field, run file 4 → 5; (b) §4.5 top-level half: a running queue's
-  disk merge adopts root settings keys except locked ones (fixes the cross-process gap); (c) §3.3
-  "other findings": a level that fails to build orphans the child instead of throwing the chain,
-  and bundle import restores native paths inside `definitionInputs.inherited`/`settingsDefaults`.
-- **Round 2:** §8 step 2, resolver and migration (`resolveChildChain`, `migrateRunSettingsSnapshot`,
-  `loadJoinedChildLaunch` through the resolver, host vars from the root, drop drift warning). Likely
-  two steps: resolver + launch, then migration + fixtures.
-- **Round 3:** §8 step 3, one preview path (panel, projection preview, Test run, Dry Run,
-  `materializeInlineChain`); delete `withInlineChildSettingsDefaults`.
-- **Round 4:** §8 steps 4–5, editing (child arm of `updateWorkingFileProperties`, `changedRootKeys`
-  locked keys, router gate, undo, CLI/MCP) and descendant notification for live adoption.
-- **Round 5:** §8 steps 6–7, dashboard enablement, quick picker stopgap removal, bundles
-  (snapshot path/secret transform), docs, CHANGELOG.
+- **Round 2 (queued, three lanes):** (a) §4.5 top-level half, a running queue's disk merge
+  adopts root settings keys except locked ones (re-queue); (b) §3.3 bundle import restores native
+  paths inside `definitionInputs.inherited`/`settingsDefaults` (re-queue); (c) §8 step 2 part 1,
+  the resolver: `resolveChildChain` inside `rebuildChildChain` for roots that have a snapshot,
+  per-level failure → orphan (absorbs the other half of the old §3.3 lane), host vars from the
+  root, `loadJoinedChildLaunch` through the resolver, drift warning dropped, frozen path kept
+  only for snapshot-less roots.
+- **Round 3:** §8 step 2 part 2, `migrateRunSettingsSnapshot` (§6.1) with v0.13.0 fixtures,
+  first-writable-load call, read-only in-memory build; delete the frozen-record fallback.
+  Possibly together with §8 step 3 (one preview path) if the resolver's pure core is ready.
+- **Round 4:** §8 step 3 if not done; §8 step 4, editing (child arm of
+  `updateWorkingFileProperties`, `changedRootKeys` locked keys, router gate, undo, CLI/MCP).
+- **Round 5:** §8 step 5, descendant notification; §8 steps 6–7, dashboard enablement, quick
+  picker stopgap removal, bundles (snapshot path/secret transform), docs, CHANGELOG.
 
 ### Decisions
 
-- Lane (b) lands the generic root-key merge before the resolver exists. That is safe for joined
-  children: until round 2 their disk definition is the frozen rebuild, whose root equals what the
-  child launched with, so adopting it changes nothing.
+- Lane (a) lands the generic root-key merge before the resolver exists. That is safe for joined
+  children: until the resolver lands their disk definition is the frozen rebuild, whose root
+  equals what the child launched with, so adopting it changes nothing.
+- **Re-run keeps the source run's snapshot** (round 1 chose this; §4.1 and §9 updated). The spec
+  said a Re-run captures a new one, but `seedNewRun` copies the source root's backfilled values
+  and `settingsDefaultedKeys` verbatim, so a fresh snapshot would give the root the old settings
+  and its sub-workflows the new ones. Nathan: if Re-run should pick up current settings, that is
+  a change to the root's Re-run behavior too (re-backfill the settings-defaulted keys), out of
+  this plan's scope unless you want it.
+- Until the migration lands, snapshot-less (v0.13.0) roots keep the frozen-record path (§4.2
+  "Interim"), so round 2 changes nothing for existing runs.
+- Round 2 avoids `gpt-6.1-terra` on Codex for the substantial lanes after it quit both round 1
+  lanes; Codex keeps the smaller, well-bounded bundle lane with an explicit "do not end the turn
+  before committing" instruction, since the retry bug means a lane that quits cannot recover.
