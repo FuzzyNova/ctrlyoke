@@ -2,7 +2,7 @@
 
 **Status:** Ready to implement (2026-12-18). Design decided with Nathan; code audit done (§3).
 
-Last reviewed against code: 2026-12-18 (pass 7).
+Last reviewed against code: 2026-12-18 (pass 8).
 
 **Goal:** a started sub-workflow's settings (harness, model, tools, MCP servers, vars, conditions…)
 can be edited while it runs, exactly like a top-level run's. A step that has not executed yet picks
@@ -591,19 +591,34 @@ Each step keeps `npm test` green.
     never expands a **file** sub-workflow's steps (pre-existing; it shows only the wrapper entry),
     so it shows no file-child values that could diverge; accepted, not part of decision 7.
 
+- 2026-12-18, round 7 (reviewed in pass 8; two lanes, both merged cleanly; full `npm test`
+  green: 11933 extension, 6991 UI, packaging):
+  - View-only import guard (2c44cb172): `assertRunNotImportedViewOnly` (RunContinuationService,
+    shared with `assertRunHasWorkToContinue`), called in `WorkingFileManager.mutateRunDefinition`,
+    RunContinuationService's edit/remove/reorder/append paths and `ChildDefinitionTransaction.mutate`
+    (root file decides for the tree). The dashboard has no `viewOnly` notion; a refused edit
+    surfaces through the existing failure path. Review fix (pass 8): CHANGELOG **Fixed** entry
+    (view-only import shipped long before v0.13.0).
+  - §9 test gaps (a0dcc2906, tests only, no bugs found): all eight covered, file and inline child
+    harness/model/tools/MCP edits reaching the pending step and not the executed one, continue +
+    reload survival, transaction edit on a migrated tree, stale-revision resync, live
+    `additionalArgs`, child edit from another process (watcher simulated via
+    `adoptDiskDefinition`, as before), snapshot after a settings change, MCP harness + refusals.
+  - Pass 8 whole-spec audit (subagent, verified): every requirement in §1, §4–§7 met except the
+    two gaps queued as round 8, plus the open MCP decision. Stale `FormatMigrations` comment
+    fixed in review.
+
 ### Next
 
-- **Round 7 (queued, two lanes):** (a) view-only import guard: refuse every definition and
-  settings mutation (root and child, dashboard, CLI, MCP) on a run imported view-only, with the
-  `assertRunHasWorkToContinue` message; (b) §9 test gaps: a **file** child's harness/model/tools
-  edit reaching its next pending step; executed steps unchanged; an explicit-over-default child
-  edit surviving continue and a reload from disk; a transaction (not raw) settings edit on a
-  migrated v0.13.0 tree; the stale-revision refusal's resync; a live `additionalArgs` follow on an
-  ancestor harness switch; a child (not only root) settings edit adopted through the other-process
-  path; a draft created after a settings change takes the new snapshot; MCP harness edit and
-  locked/unknown-key refusal.
-- **Round 8:** final requirement-by-requirement check, resolve the MCP decision, mark complete and
-  move to `dev/implemented/`.
+- **Round 8 (queued, two sequential steps):** (a) `WorkingFileManager.beginPendingRewind` (used
+  by "continue from step N", `RunLifecycleService`, `WorkflowInstance`) rewrites the run file on
+  a view-only import before the continue refuses: guard it; (b) §4.6 / decision 7: in a joined
+  child's run-mode frame the Workflow Properties fallback for unset values is the **live**
+  `globalSettings` (`settingsStore.getEffectiveHarness` etc.), because the inherited layer is
+  built from `authoredWorkingRoot`; after a mid-run settings change the panel shows values the
+  child does not run with. Feed the snapshot-derived defaults into the frame's layers.
+- **Round 9:** review round 8; if Nathan has answered the MCP question, apply it; mark complete
+  and move to `dev/implemented/`.
 
 ### Decisions
 

@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A sub-workflow in an imported run now uses this machine's paths for the settings it inherited, such as MCP server and hook commands. Before, it could keep the exporting machine's path placeholders.
 
+- A run imported view-only now refuses step and settings edits, for the workflow and its sub-workflows, from the dashboard, the CLI, and MCP, with the reason it is view-only. Before, an import that kept its run state (for example one whose base commit is missing) accepted them, although it could never continue.
+
 - A headless end-condition retry now continues the session of the attempt it retries, as `resumeSessionOnRetry` (default `true`) documents. Before, it resumed the previous step's session, or started a new session when there was no earlier step on the same harness, so the agent saw only the retry prompt and not the task. If the attempt recorded no session, the retry now starts a new one and sends the original prompt ahead of the retry prompt.
 
 - Images in coordination notes are no longer loaded. A note an agent posted could contain a Markdown or HTML image, and the dashboard fetched its address as soon as the note appeared, which let that agent send a request carrying data of its choosing to any server. **post_note** and **read_notes** results now show "Image not shown" in place of the image.

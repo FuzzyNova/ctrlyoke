@@ -223,8 +223,8 @@ export const MIGRATIONS: Record<PersistedStore, readonly FormatMigration[]> = {
       from: 4,
       // Stamp only: a v4 root has no `_runtime.settingsSnapshot`, and building
       // one reads child manifests and current settings, which a one-document
-      // migration cannot do. The editable-sub-workflow-settings work does it
-      // beside the child resolver; until then nothing reads the snapshot.
+      // migration cannot do. `ensureRunSettingsSnapshot`
+      // (RunSettingsSnapshotMigrator.ts) builds it beside the child resolver.
       describe: "Allow the root run's settings snapshot",
       migrate: (doc) => doc,
     },
