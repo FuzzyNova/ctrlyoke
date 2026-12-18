@@ -2641,6 +2641,10 @@ export const SANDBOX_MODES = {
   WORKSPACE_WRITE: "workspace-write",
   READ_ONLY: "read-only",
 } as const;
+/** Known reasoning effort suggestions; adapters may support additional lowercase levels. */
+export const REASONING_EFFORT_LEVELS = [
+  "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
+] as const;
 export type SandboxMode = (typeof SANDBOX_MODES)[keyof typeof SANDBOX_MODES];
 export const DEFAULT_SANDBOX_MODE: SandboxMode = SANDBOX_MODES.WORKSPACE_WRITE;
 /** Narrowest first, for the workspace-settings approval gate. */
@@ -6436,6 +6440,7 @@ export const PROMPT_PROPERTIES = {
   TOOL_PERMISSIONS: "toolPermissions",
   SANDBOX: "sandbox",
   SANDBOX_MODE: "sandboxMode",
+  REASONING_EFFORT: "reasoningEffort",
   ERROR_BEHAVIOR: "errorBehavior",
 
   // Template metadata (removed when a template is instantiated)
@@ -6613,6 +6618,7 @@ export const WORKFLOW_PROPERTY_KEYS = [
   PROMPT_PROPERTIES.TOOL_PERMISSIONS,
   PROMPT_PROPERTIES.SANDBOX,
   PROMPT_PROPERTIES.SANDBOX_MODE,
+  PROMPT_PROPERTIES.REASONING_EFFORT,
   PROMPT_PROPERTIES.WORKTREE,
   PROMPT_PROPERTIES.WORKTREE_PRESETS,
   PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,

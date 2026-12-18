@@ -51,6 +51,9 @@ export interface CliExecutionOptions {
   /** `--sandbox-none`: `sandbox: null`, no sandbox flags. */
   sandboxNone?: boolean;
   sandboxMode?: SandboxMode;
+  reasoningEffort?: string;
+  /** `--reasoning-effort-none`: pass no reasoning effort to the harness. */
+  reasoningEffortNone?: boolean;
   allowTool: string[];
   denyTool: string[];
   permissionMode?: PermissionMode;
@@ -327,6 +330,8 @@ function addExecutionOptions(command: Command, allowForce = false): Command {
       ),
       parseSandboxMode
     )
+    .option("--reasoning-effort <level>", "Request a reasoning effort level at workflow scope")
+    .option("--reasoning-effort-none", "Pass no reasoning effort so each harness decides")
     .option(
       "--allow-tool <pattern>",
       workflowPropertyDescription(

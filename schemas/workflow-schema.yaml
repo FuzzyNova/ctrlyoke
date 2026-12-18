@@ -1129,6 +1129,26 @@ $defs:
           `defaults.sandboxMode` setting. Not substituted: Permission posture must match the
           reviewed value.
         title: Sandbox Mode
+      reasoningEffort:
+        oneOf:
+          - type: 'null'
+          - type: string
+            pattern: ^[a-z][a-z0-9-]*$
+            examples:
+              - none
+              - minimal
+              - low
+              - medium
+              - high
+              - xhigh
+              - max
+              - ultra
+        description: >-
+          Reasoning effort requested from the harness. When absent, inherits step → workflow →
+          `defaults.reasoningEffort`. `null` (None) passes nothing so the harness decides; a string
+          requests that level. The level `none` means no reasoning and differs from null (None).
+          Known levels are suggestions; other lowercase tokens are accepted.
+        title: Reasoning Effort
       errorBehavior:
         description: >-
           Internal-error policy for every step phase: pre-conditions, prompts/harnesses,

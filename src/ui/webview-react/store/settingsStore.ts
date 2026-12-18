@@ -259,6 +259,7 @@ export interface WorkflowProperties {
   } | null;
   sandbox?: SandboxRequest;
   sandboxMode?: SandboxMode;
+  reasoningEffort?: string | null;
   worktree?: WorktreeConfig;
   worktreePresets?: WorktreePresets;
   /** The workflow's own step presets (written through `SET_WORKFLOW_STEP_PRESET`, not the generic editors; see `WORKFLOW_READ_ONLY_PROPERTY_KEYS`). */

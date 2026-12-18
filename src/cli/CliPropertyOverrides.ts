@@ -35,6 +35,8 @@ export const ForceableFlag = {
   SANDBOX: "sandbox",
   SANDBOX_NONE: "sandbox-none",
   SANDBOX_MODE: "sandbox-mode",
+  REASONING_EFFORT: "reasoning-effort",
+  REASONING_EFFORT_NONE: "reasoning-effort-none",
 } as const;
 
 export const FORCE_ALL_KEYWORD = "all";
@@ -65,6 +67,8 @@ export function buildCliPropertyOverrides(
     | "sandbox"
     | "sandboxNone"
     | "sandboxMode"
+    | "reasoningEffort"
+    | "reasoningEffortNone"
     | "force"
   >,
   defaultHarness?: HarnessId
@@ -85,6 +89,10 @@ export function buildCliPropertyOverrides(
   if (options.sandboxMode !== undefined) {
     workflow.sandboxMode = options.sandboxMode;
   }
+  if (options.reasoningEffortNone) {
+    if (options.reasoningEffort !== undefined) throw new Error("--reasoning-effort-none cannot be combined with --reasoning-effort");
+    workflow.reasoningEffort = null;
+  } else if (options.reasoningEffort !== undefined) workflow.reasoningEffort = options.reasoningEffort;
   if (options.headless) workflow.executionMode = EXECUTION_MODES.HEADLESS;
   else if (options.interactive)
     workflow.executionMode = EXECUTION_MODES.INTERACTIVE;
@@ -165,6 +173,8 @@ export function applyCliPropertyOverrides(
     workflow.sandbox = overrides.workflow.sandbox;
   if (overrides.workflow.sandboxMode !== undefined)
     workflow.sandboxMode = overrides.workflow.sandboxMode;
+  if (overrides.workflow.reasoningEffort !== undefined)
+    workflow.reasoningEffort = overrides.workflow.reasoningEffort;
 
   const permissions = overrides.workflow.toolPermissions;
   if (permissions) {
@@ -319,6 +329,10 @@ function applyForcedFlagToStep(
         step.sandboxMode = overrides.workflow.sandboxMode;
       }
       return;
+    case ForceableFlag.REASONING_EFFORT:
+    case ForceableFlag.REASONING_EFFORT_NONE:
+      if (isPromptStep(step) && overrides.workflow.reasoningEffort !== undefined) step.reasoningEffort = overrides.workflow.reasoningEffort;
+      return;
   }
 }
 
@@ -339,6 +353,8 @@ function parseAndValidateForcedFlags(
     | "sandbox"
     | "sandboxNone"
     | "sandboxMode"
+    | "reasoningEffort"
+    | "reasoningEffortNone"
   >
 ): Set<ForceableFlag> {
   const requested = (options.force ?? []).flatMap((value) =>
@@ -373,6 +389,8 @@ function parseAndValidateForcedFlags(
     [ForceableFlag.SANDBOX, options.sandbox !== undefined],
     [ForceableFlag.SANDBOX_NONE, options.sandboxNone === true],
     [ForceableFlag.SANDBOX_MODE, options.sandboxMode !== undefined],
+    [ForceableFlag.REASONING_EFFORT, options.reasoningEffort !== undefined],
+    [ForceableFlag.REASONING_EFFORT_NONE, options.reasoningEffortNone === true],
   ]);
   const selected = requested.includes(FORCE_ALL_KEYWORD)
     ? [...passed].filter(([, wasPassed]) => wasPassed).map(([flag]) => flag)

@@ -533,6 +533,7 @@ export interface PromptStep extends StepDisplayProperties {
   toolPermissions?: ToolPermissionsOverride | null;
   sandbox?: SandboxRequest;
   sandboxMode?: SandboxMode;
+  reasoningEffort?: string | null;
   errorBehavior?: ErrorBehavior | null;
   _runtime?: Pick<
     ExecutionProperties,

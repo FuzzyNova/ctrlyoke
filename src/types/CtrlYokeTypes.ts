@@ -484,6 +484,15 @@ export interface ExecutionProperties {
   sandboxMode?: SandboxMode;
 
   /**
+   * Reasoning effort requested from the harness.
+   * - undefined: inherit from step → workflow → `defaults.reasoningEffort`
+   * - null (None): pass nothing so the harness decides
+   * - string: request that reasoning level; `none` means no reasoning and is
+   *   distinct from null
+   */
+  reasoningEffort?: string | null;
+
+  /**
    * Internal-error policy for every phase of the step: pre-condition,
    * harness/prompt, end-condition, and script execution.
    * - object: override the workflow/settings policy
@@ -525,6 +534,7 @@ export const EXECUTION_PROPERTY_KEYS = [
   "toolPermissions",
   "sandbox",
   "sandboxMode",
+  "reasoningEffort",
   "errorBehavior",
   "hooks",
 ] as const satisfies readonly (keyof ExecutionProperties)[];

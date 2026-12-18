@@ -471,6 +471,18 @@ Terminal-command containment, separate from tool approval. `true` turns the harn
 
 How strict `sandbox: true` is. `workspace-write` (the default) lets terminal commands write the workspace roots, approved external roots, temp directories and the harness's own caches. `read-only` lets them write none of the workspace: Codex runs `-s read-only` (which also covers its file edits), and Claude Code denies Bash writes to the workspace roots, while its built-in Write and Edit tools still follow tool permissions. Has no effect unless `sandbox` resolves to `true`. Resolves step → workflow → the `defaults.sandboxMode` setting. Not substituted: Permission posture must match the reviewed value.
 
+### `reasoningEffort` {#execution-properties-reasoningeffort}
+
+- **Type:** `null` or `string`
+- **Settings default:** [`defaults.reasoningEffort`](/reference/settings#defaults-reasoningeffort)
+
+Reasoning effort requested from the harness. When absent, inherits step → workflow → `defaults.reasoningEffort`. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted.
+
+Accepted forms:
+
+- `null`
+- `string` matching `^[a-z][a-z0-9-]*$`
+
 ### `errorBehavior` {#execution-properties-errorbehavior}
 
 - **Type:** [Error behavior](#error-behavior) or `null`

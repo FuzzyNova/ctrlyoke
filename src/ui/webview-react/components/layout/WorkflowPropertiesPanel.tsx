@@ -1721,6 +1721,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
         globalSettings.defaultPreCondition as WorkflowProperties["preCondition"],
       sandbox: undefined,
       sandboxMode: undefined,
+      reasoningEffort: undefined,
       worktree: globalSettings.worktree,
       trustedExternalRoots: undefined,
       conditions,

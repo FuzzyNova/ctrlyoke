@@ -705,6 +705,11 @@ export const ConfigurationUtils = {
   },
 
   /** Get how strict `sandbox: true` is for workflows and steps that omit `sandboxMode`. */
+  getDefaultReasoningEffort(): string | null {
+    const value = configService.get(CONFIG_KEYS.DEFAULTS).reasoningEffort;
+    return typeof value === "string" || value === null ? value : null;
+  },
+
   getDefaultSandboxMode(): SandboxMode {
     const value = configService.get(CONFIG_KEYS.DEFAULTS).sandboxMode;
     return isSandboxMode(value) ? value : DEFAULT_SANDBOX_MODE;

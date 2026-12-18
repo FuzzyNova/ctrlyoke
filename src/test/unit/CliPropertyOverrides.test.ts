@@ -104,6 +104,7 @@ suite("CLI property overrides", () => {
       scriptTimeout: 17,
       sandbox: true,
       sandboxMode: SANDBOX_MODES.READ_ONLY,
+      reasoningEffort: "high",
       force: [FORCE_ALL_KEYWORD],
     });
 
@@ -114,7 +115,8 @@ suite("CLI property overrides", () => {
         Object.values(ForceableFlag).filter(
           (flag) =>
             flag !== ForceableFlag.INTERACTIVE &&
-            flag !== ForceableFlag.SANDBOX_NONE
+            flag !== ForceableFlag.SANDBOX_NONE &&
+            flag !== ForceableFlag.REASONING_EFFORT_NONE
         )
       )
     );
@@ -122,6 +124,7 @@ suite("CLI property overrides", () => {
     const first = workflow.steps![0] as PromptStep;
     assert.strictEqual(first.harness, HARNESS_IDS.COPILOT_CLI);
     assert.strictEqual(first.model, "gpt-test");
+    assert.strictEqual(first.reasoningEffort, "high");
     assert.strictEqual(first.executionMode, "headless");
     assert.strictEqual(first.resumeSession, true);
     assert.strictEqual(first.sessionId, "forced-session");

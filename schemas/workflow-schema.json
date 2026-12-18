@@ -941,6 +941,13 @@
           "enum": ["workspace-write", "read-only"],
           "description": "How strict `sandbox: true` is. `workspace-write` (the default) lets terminal commands write the workspace roots, approved external roots, temp directories and the harness's own caches. `read-only` lets them write none of the workspace: Codex runs `-s read-only` (which also covers its file edits), and Claude Code denies Bash writes to the workspace roots, while its built-in Write and Edit tools still follow tool permissions. Has no effect unless `sandbox` resolves to `true`. Resolves step \u2192 workflow \u2192 the `defaults.sandboxMode` setting. Not substituted: Permission posture must match the reviewed value."
         },
+        "reasoningEffort": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "examples": ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] }
+          ],
+          "description": "Reasoning effort requested from the harness. When absent, inherits step → workflow → `defaults.reasoningEffort`. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted."
+        },
         "errorBehavior": {
           "description": "Internal-error policy for every step phase: pre-conditions, prompts/harnesses, end-conditions, and script steps. Resolves prompt \u2192 workflow \u2192 the `defaults.errorBehavior` setting. Worktree setup is outside this policy: setup runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run is the recovery gesture. Use null to explicitly disable an inherited policy.",
           "$ref": "#/$defs/errorBehaviorDefault"
