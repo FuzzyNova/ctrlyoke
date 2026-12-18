@@ -218,6 +218,16 @@ export const MIGRATIONS: Record<PersistedStore, readonly FormatMigration[]> = {
       describe: "Record the named worktree directory and previous branch",
       migrate: (doc) => doc,
     },
+    {
+      store: PERSISTED_STORES.RUN_FILE,
+      from: 4,
+      // Stamp only: a v4 root has no `_runtime.settingsSnapshot`, and building
+      // one reads child manifests and current settings, which a one-document
+      // migration cannot do. The editable-sub-workflow-settings work does it
+      // beside the child resolver; until then nothing reads the snapshot.
+      describe: "Allow the root run's settings snapshot",
+      migrate: (doc) => doc,
+    },
   ],
   [PERSISTED_STORES.LINEAGE_DESCRIPTOR]: [],
   [PERSISTED_STORES.RUNNER_LOCK]: [],

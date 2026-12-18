@@ -247,7 +247,7 @@ suite("FormatMigrations", () => {
     }
   });
 
-  test("reads a run-file v3 fixture and recognizes the v4 run-file contract", async () => {
+  test("reads a run-file v3 fixture and recognizes the v5 run-file contract", async () => {
     const fixtureRoot = path.resolve(
       __dirname,
       "../../../src/test/fixtures/formats/run-file"
@@ -273,12 +273,32 @@ suite("FormatMigrations", () => {
         "utf8"
       )
     );
-    assert.strictEqual(
-      v4._runtime.schemaVersion,
-      CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUN_FILE]
-    );
+    assert.strictEqual(v4._runtime.schemaVersion, 4);
     assert.strictEqual(v4._runtime.worktree.directory, "bug-fix");
     assert.strictEqual(v4._runtime.worktree.previousBranch, "feature/old");
+    // A v4 root has no snapshot; the migration only recognizes the format, and
+    // the snapshot is built later, beside the child resolver.
+    const migratedV4 = migrateToCurrent(PERSISTED_STORES.RUN_FILE, v4);
+    assert.strictEqual(migratedV4.fromVersion, 4);
+    assert.deepStrictEqual(migratedV4.doc, v4);
+    assert.ok(
+      migratedV4.applied.includes("Allow the root run's settings snapshot")
+    );
+
+    const v5 = JSON.parse(
+      await fs.readFile(
+        path.join(fixtureRoot, "v5/representative.json"),
+        "utf8"
+      )
+    );
+    assert.strictEqual(
+      v5._runtime.schemaVersion,
+      CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUN_FILE]
+    );
+    assert.strictEqual(
+      v5._runtime.settingsSnapshot.defaultHarness,
+      "claude-cli"
+    );
   });
 
   test("settings v1 → v2 moves the Codex sandbox mode to defaults.sandboxMode", () => {

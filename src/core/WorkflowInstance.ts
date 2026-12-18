@@ -274,6 +274,10 @@ import {
   PromptFileLoader,
   type WorkingFileLoadOptions,
 } from "./orchestration/PromptFileLoader";
+import {
+  SnapshotSettingsSource,
+  captureRunSettingsSnapshot,
+} from "./orchestration/SettingsDefaultsSources";
 import { PromptFileWatcher } from "./orchestration/PromptFileWatcher";
 import { createPriorContextResolver } from "./orchestration/AddressedPriorContextResolver";
 import {
@@ -5153,8 +5157,12 @@ export class WorkflowInstance
       // in-progress user selection), preventing a brief reversion in the UI.
       // onlyIfUndefined ensures concurrent calls don't stomp each other.
       const explicitValues = options?.initialProperties ?? {};
-      const defaults =
-        PromptFileLoader.populateSettingsDefaults(explicitValues);
+      const settingsSnapshot = captureRunSettingsSnapshot();
+      const defaults = PromptFileLoader.populateSettingsDefaults(
+        explicitValues,
+        true,
+        new SnapshotSettingsSource(settingsSnapshot)
+      );
       const allInitialValues = { ...defaults, ...explicitValues };
       // defaults.toolPermissions is always the complete merged object
       // (explicit sub-fields on top of VS Code defaults). Use it over
@@ -5167,14 +5175,15 @@ export class WorkflowInstance
       if (defaults.conditions !== undefined) {
         allInitialValues.conditions = defaults.conditions;
       }
-      if (Object.keys(allInitialValues).length > 0) {
-        await this.promptQueue.updateWorkingFileProperties(allInitialValues, {
-          onlyIfUndefined: true,
-          settingsDefaultedKeys: Object.keys(defaults).filter(
-            (key) => explicitValues[key] === undefined
-          ),
-        });
-      }
+      // Always written, even with nothing to default: the snapshot belongs to
+      // the run tree this root starts, not only to its own defaults.
+      await this.promptQueue.updateWorkingFileProperties(allInitialValues, {
+        onlyIfUndefined: true,
+        settingsDefaultedKeys: Object.keys(defaults).filter(
+          (key) => explicitValues[key] === undefined
+        ),
+        settingsSnapshot,
+      });
 
       // Notify the webview so the WorkflowSwitcher header transitions from
       // "No workflow loaded" to showing the new workflow name.
@@ -8630,9 +8639,16 @@ export class WorkflowInstance
     }
 
     // Resolved before any state changes or writes: a conflict refuses it all.
-    const seededDefaults = existingWorkingFile
+    const settingsSnapshot = existingWorkingFile
       ? undefined
-      : PromptFileLoader.populateSettingsDefaults({});
+      : captureRunSettingsSnapshot();
+    const seededDefaults = settingsSnapshot
+      ? PromptFileLoader.populateSettingsDefaults(
+          {},
+          true,
+          new SnapshotSettingsSource(settingsSnapshot)
+        )
+      : undefined;
     const adoptionBase = existingWorkingFile ?? seededDefaults!;
     const mergedPresets = mergePresetsPatch(adoptionBase, presetsPatch);
     // The first step keeps a link only where the target workflow's presets
@@ -8674,14 +8690,13 @@ export class WorkflowInstance
         // any properties already written (e.g. from ensureEphemeralWorkingFile)
         // are not overwritten.
         const defaults = { ...seededDefaults!, ...(mergedPresets ?? {}) };
-        if (Object.keys(defaults).length > 0) {
-          await this.promptQueue.updateWorkingFileProperties(defaults, {
-            onlyIfUndefined: true,
-            settingsDefaultedKeys: Object.keys(seededDefaults!).filter(
-              (key) => !(mergedPresets && key in mergedPresets)
-            ),
-          });
-        }
+        await this.promptQueue.updateWorkingFileProperties(defaults, {
+          onlyIfUndefined: true,
+          settingsDefaultedKeys: Object.keys(seededDefaults!).filter(
+            (key) => !(mergedPresets && key in mergedPresets)
+          ),
+          settingsSnapshot,
+        });
       } catch (error) {
         Log.error("[WorkflowInstance] Failed to create working file:", error);
       }

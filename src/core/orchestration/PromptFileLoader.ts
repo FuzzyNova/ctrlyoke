@@ -6,7 +6,15 @@ import * as path from "path";
 import { PromptFileParser } from "../PromptFileParser";
 import { PromptQueue } from "../PromptQueue";
 import { Log } from "../../utils/Log";
-import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
+import {
+  RUN_SETTINGS_SNAPSHOT_FIELDS,
+  type SettingsDefaultsSource,
+} from "../../types/RunSettingsSnapshot";
+import {
+  LIVE_SETTINGS_SOURCE,
+  SnapshotSettingsSource,
+  captureRunSettingsSnapshot,
+} from "./SettingsDefaultsSources";
 import {
   PromptFile,
   EXECUTION_STATES,
@@ -38,6 +46,7 @@ import {
   WORKFLOW_PROPERTY_KEYS,
   STATUS_MESSAGE_SEVERITY,
   PROMPT_FILE_RELOAD_MODES,
+  type HarnessId,
   type PromptFileReloadMode,
 } from "../../types/DashboardConstants";
 import { notifyUserFeedback, type UserFeedbackSink } from "../UserFeedbackSink";
@@ -47,6 +56,8 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import { readRunLaunchContext } from "./RunLaunchContextReader";
 import { TimelineRecorder } from "./TimelineRecorder";
+
+const F = RUN_SETTINGS_SNAPSHOT_FIELDS;
 
 /** How a working file is being loaded. */
 export interface WorkingFileLoadOptions {
@@ -384,12 +395,22 @@ export class PromptFileLoader {
           // not explicitly specified in the source file. Apply to both the on-disk
           // working file AND the in-memory promptFile so getWorkflowFile() reflects
           // the full resolved configuration (e.g. toolPermissions from --headless).
-          const defaults = PromptFileLoader.populateSettingsDefaults(updates);
+          // The snapshot is what the root's defaults are computed from, and
+          // what its sub-workflows will read, so the two cannot disagree.
+          const settingsSnapshot = captureRunSettingsSnapshot();
+          const defaults = PromptFileLoader.populateSettingsDefaults(
+            updates,
+            true,
+            new SnapshotSettingsSource(settingsSnapshot)
+          );
 
+          // Written even when every property is explicit: the snapshot is the
+          // run tree's, not just this root's.
+          await this.promptQueue.updateWorkingFileProperties(defaults, {
+            settingsDefaultedKeys: Object.keys(defaults),
+            settingsSnapshot,
+          });
           if (Object.keys(defaults).length > 0) {
-            await this.promptQueue.updateWorkingFileProperties(defaults, {
-              settingsDefaultedKeys: Object.keys(defaults),
-            });
             Object.assign(promptFile, defaults);
             Log.trace(
               `[PromptFileLoader] Populated VS Code defaults for new working file: ${Object.keys(defaults).join(", ")}`
@@ -761,16 +782,19 @@ export class PromptFileLoader {
   }
 
   /**
-   * Build an object of default values from VS Code settings for any
-   * ExecutionProperties not already provided in `explicitValues`.
+   * Build an object of default values from global settings for any
+   * ExecutionProperties not already provided in `explicitValues`. Pure over
+   * `source`: the live settings by default, or a run's stored snapshot
+   * (`SnapshotSettingsSource`).
    */
   static populateSettingsDefaults(
     explicitValues: Record<string, unknown>,
-    seedConditions = true
+    seedConditions = true,
+    source: SettingsDefaultsSource = LIVE_SETTINGS_SOURCE
   ): Record<string, unknown> {
     const effectiveHarness =
-      (explicitValues.harness as string | undefined) ??
-      ConfigurationUtils.getIntegrationMode();
+      (explicitValues.harness as HarnessId | undefined) ??
+      source.read(RUN_SETTINGS_SNAPSHOT_FIELDS.DEFAULT_HARNESS);
 
     const defaults: Record<string, unknown> = {};
 
@@ -778,33 +802,27 @@ export class PromptFileLoader {
       defaults.harness = effectiveHarness;
     }
     if (explicitValues.model === undefined) {
-      defaults.model = ConfigurationUtils.getModelForHarness(
-        effectiveHarness as Parameters<
-          typeof ConfigurationUtils.getModelForHarness
-        >[0]
-      );
+      defaults.model = source.read(F.MODEL_BY_HARNESS)[effectiveHarness];
     }
     if (explicitValues.executionMode === undefined) {
-      defaults.executionMode = ConfigurationUtils.getCliExecutionMode();
+      defaults.executionMode = source.read(F.EXECUTION_MODE);
     }
     if (explicitValues.agent === undefined) {
-      defaults.agent = normalizeAgentSelection(
-        ConfigurationUtils.getDefaultAgent()
-      );
+      defaults.agent = normalizeAgentSelection(source.read(F.DEFAULT_AGENT));
     }
     if (explicitValues.skills === undefined) {
-      defaults.skills = ConfigurationUtils.getDefaultSkills();
+      defaults.skills = source.read(F.DEFAULT_SKILLS);
     }
     if (explicitValues.resumeSession === undefined) {
-      defaults.resumeSession = ConfigurationUtils.shouldResumeExistingSession();
+      defaults.resumeSession = source.read(F.RESUME_SESSION);
     }
     if (explicitValues.mcpServers === undefined) {
-      defaults.mcpServers = ConfigurationUtils.getDefaultMcpServers();
+      defaults.mcpServers = source.read(F.MCP_SERVERS);
     }
     if (explicitValues.hooks === undefined) {
-      defaults.hooks = ConfigurationUtils.getDefaultHooks();
+      defaults.hooks = source.read(F.HOOKS);
     }
-    const library = ConfigurationUtils.getConditionPresets();
+    const library = source.read(F.CONDITION_PRESETS);
     const explicitConditions = explicitValues.conditions as
       Record<string, ConditionPreset> | undefined;
     let conditions: Readonly<Record<string, ConditionPreset>> | undefined =
@@ -813,7 +831,7 @@ export class PromptFileLoader {
       const seeded = seedPresets(
         BUILT_IN_CONDITION_PRESETS,
         library,
-        ConfigurationUtils.getDefaultConditions()
+        source.read(F.DEFAULT_CONDITION_PRESETS)
       );
       if (seeded.unknownNames.length)
         Log.warn(
@@ -837,19 +855,19 @@ export class PromptFileLoader {
     seedDefault(
       "endCondition",
       CONDITION_USE_SITES.END_CONDITION,
-      ConfigurationUtils.getDefaultEndConditionSetting()
+      source.read(F.DEFAULT_END_CONDITION)
     );
     seedDefault(
       "preCondition",
       CONDITION_USE_SITES.PRE_CONDITION,
-      ConfigurationUtils.getDefaultPreConditionSetting()
+      source.read(F.DEFAULT_PRE_CONDITION)
     );
     if (conditions !== explicitConditions) defaults.conditions = conditions;
     if (seedConditions && explicitValues.worktreePresets === undefined) {
       const seeded = seedPresets(
         BUILT_IN_WORKTREE_PRESETS,
-        ConfigurationUtils.getWorktreePresets(),
-        ConfigurationUtils.getDefaultWorktreePresets()
+        source.read(F.WORKTREE_PRESETS),
+        source.read(F.DEFAULT_WORKTREE_PRESETS)
       );
       if (seeded.unknownNames.length)
         Log.warn(
@@ -861,8 +879,8 @@ export class PromptFileLoader {
     if (seedConditions && explicitValues.stepPresets === undefined) {
       const seeded = seedPresets(
         BUILT_IN_STEP_PRESETS,
-        ConfigurationUtils.getStepPresets(),
-        ConfigurationUtils.getDefaultStepPresets()
+        source.read(F.STEP_PRESETS),
+        source.read(F.DEFAULT_STEP_PRESETS)
       );
       if (seeded.unknownNames.length)
         Log.warn(
@@ -872,20 +890,18 @@ export class PromptFileLoader {
         defaults.stepPresets = seeded.presets;
     }
     if (explicitValues.priorContext === undefined) {
-      defaults.priorContext = ConfigurationUtils.getPriorContext();
+      defaults.priorContext = source.read(F.PRIOR_CONTEXT);
     }
     if (explicitValues.errorBehavior === undefined) {
-      defaults.errorBehavior = ConfigurationUtils.getDefaultErrorBehavior();
+      defaults.errorBehavior = source.read(F.ERROR_BEHAVIOR);
     }
     if (explicitValues.usageGuard === undefined) {
-      defaults.usageGuard = ConfigurationUtils.getDefaultUsageGuard() ?? null;
+      defaults.usageGuard = source.read(F.USAGE_GUARD) ?? null;
     }
     if (explicitValues.additionalArgs === undefined) {
-      defaults.additionalArgs = ConfigurationUtils.getAdditionalArgsForHarness(
-        effectiveHarness as Parameters<
-          typeof ConfigurationUtils.getAdditionalArgsForHarness
-        >[0]
-      );
+      defaults.additionalArgs = source.read(F.ADDITIONAL_ARGS_BY_HARNESS)[
+        effectiveHarness
+      ];
     }
     // toolPermissions requires sub-field merging: if mode is set but
     // allowedTools/deniedTools are missing, fill in defaults for the missing
@@ -904,14 +920,12 @@ export class PromptFileLoader {
         // not fill in (headlessApprovals, headlessApprovalTimeoutSec) survive.
         defaults.toolPermissions = {
           ...base,
-          mode: needsMode
-            ? ConfigurationUtils.getCliToolPermissions()
-            : base.mode,
+          mode: needsMode ? source.read(F.TOOL_PERMISSION_MODE) : base.mode,
           allowedTools: needsAllowed
-            ? ConfigurationUtils.getCliAllowedTools()
+            ? source.read(F.ALLOWED_TOOLS)
             : base.allowedTools,
           deniedTools: needsDenied
-            ? ConfigurationUtils.getCliDeniedTools()
+            ? source.read(F.DENIED_TOOLS)
             : base.deniedTools,
         };
       }

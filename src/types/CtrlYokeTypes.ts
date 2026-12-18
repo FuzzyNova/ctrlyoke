@@ -1,3 +1,4 @@
+import type { RunSettingsSnapshot } from "./RunSettingsSnapshot";
 import type { ChildRunLevelSelection } from "../utils/ChildRunSelector";
 import {
   EXECUTION_STATES,
@@ -1201,6 +1202,13 @@ export interface WorkingFileRuntime extends PromptFileRuntime {
    * settings, not from the parent.
    */
   settingsDefaultedKeys?: string[];
+  /**
+   * The global settings the run tree's defaults are computed from, captured
+   * once when the root run's working file is created. Root run files only: a
+   * sub-workflow's `run.json` never holds one. Run bookkeeping, never part of
+   * an authored copy or an extracted file.
+   */
+  settingsSnapshot?: RunSettingsSnapshot;
   /**
    * Names of `vars` whose value came from the CLI's `--var` rather than the
    * workflow's author (sorted). Run bookkeeping only: never part of an
