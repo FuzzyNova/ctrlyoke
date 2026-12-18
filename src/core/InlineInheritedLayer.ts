@@ -26,6 +26,25 @@ const INHERITABLE_KEYS: readonly InlineInheritableKey[] = [
   PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
 ] as InlineInheritableKey[];
 
+/**
+ * The workflow keys the dashboard's effective-value getters fall back to
+ * settings for, so the ones a started tree's snapshot defaults (see
+ * `InlineProjectionSettingsDefaults`) can supply.
+ */
+export const INLINE_SETTINGS_DEFAULT_KEYS: readonly string[] = [
+  PROMPT_PROPERTIES.HARNESS,
+  PROMPT_PROPERTIES.MODEL,
+  PROMPT_PROPERTIES.ADDITIONAL_ARGS,
+  PROMPT_PROPERTIES.EXECUTION_MODE,
+  PROMPT_PROPERTIES.AGENT,
+  PROMPT_PROPERTIES.SKILLS,
+  PROMPT_PROPERTIES.RESUME_SESSION,
+  PROMPT_PROPERTIES.MCP_SERVERS,
+  PROMPT_PROPERTIES.HOOKS,
+  PROMPT_PROPERTIES.PRIOR_CONTEXT,
+  PROMPT_PROPERTIES.TOOL_PERMISSIONS,
+];
+
 // Defined beside the launch's `inheritedParentRootOf`, so both take one root.
 export { authoredWorkingRoot, inlineParentRoot };
 

@@ -2497,6 +2497,7 @@ export function createMessageHandlers(
         data.inheritedLayer,
         data.containingWorktreePresets
       );
+      settingsStore.setInheritedSettingsDefaults(data.settingsDefaults ?? null);
       workflowStore.syncIncomingContainingWorktreePresets(
         data.containingWorktreePresets ?? {}
       );

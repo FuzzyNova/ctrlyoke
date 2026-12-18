@@ -1359,6 +1359,8 @@ export interface WorkflowPropertiesUpdateMessage {
    * a projection.
    */
   inheritedLayer?: InlineProjectionInheritedLayer;
+  /** See {@link InlineProjectionViewMessage.settingsDefaults}. */
+  settingsDefaults?: InlineProjectionSettingsDefaults;
   /** See {@link InlineProjectionViewMessage.containingWorktreePresets}. */
   containingWorktreePresets?: WorktreePresets;
 }
@@ -3236,6 +3238,23 @@ export type InlineProjectionInheritedLayer = Readonly<
 >;
 
 /**
+ * The settings defaults a started run tree's child runs with, for the key no
+ * level sets: what the resolver fills from the root run's settings snapshot
+ * (the innermost level's `settingsDefaultedKeys`), not the current global
+ * settings. The panel's effective-value getters read these before
+ * `globalSettings`. Sent only for a frame whose base run holds a snapshot;
+ * absent for drafts, trees not yet started and top-level runs.
+ */
+export interface InlineProjectionSettingsDefaults {
+  /** The defaulted workflow keys (`harness`, `model`, `mcpServers`, ...) and their values. */
+  readonly values: Readonly<Record<string, unknown>>;
+  /** The snapshot's default model per harness, for a step on another harness. */
+  readonly harnessDefaultModels: Readonly<Record<string, string>>;
+  /** The snapshot's default additional arguments per harness. */
+  readonly harnessDefaultAdditionalArgs: Readonly<Record<string, string>>;
+}
+
+/**
  * Extension → Webview: this client's inline-projection stack (design §1). Sent
  * on open, close, every successful commit and every re-resolution, and only to
  * the client whose current address is the stack's innermost frame. An empty
@@ -3266,6 +3285,12 @@ export interface InlineProjectionViewMessage {
    */
   leftForSwitch?: boolean;
   inheritedLayer?: InlineProjectionInheritedLayer;
+  /**
+   * The snapshot defaults the innermost frame's child runs with for keys no
+   * level sets (see {@link InlineProjectionSettingsDefaults}). Absent unless
+   * the frame's base run holds a settings snapshot.
+   */
+  settingsDefaults?: InlineProjectionSettingsDefaults;
   /**
    * The `worktreePresets` the innermost frame's root `worktree: { use }`
    * resolves against: the containing workflow's (the top-level root at depth

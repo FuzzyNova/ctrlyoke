@@ -522,6 +522,9 @@ export class DashboardSettingsSync {
           ...(view?.inheritedLayer
             ? { inheritedLayer: view.inheritedLayer }
             : {}),
+          ...(view?.settingsDefaults
+            ? { settingsDefaults: view.settingsDefaults }
+            : {}),
           ...(view?.containingWorktreePresets
             ? { containingWorktreePresets: view.containingWorktreePresets }
             : {}),

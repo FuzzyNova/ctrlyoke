@@ -575,6 +575,51 @@ describe("inline projection middle layer", () => {
     expect(store().getEffectiveHarness()).toBe(HARNESS_IDS.CODEX_CLI);
   });
 
+  it("falls back to the run's snapshot defaults before live global settings in a run-mode frame", () => {
+    store().updateGlobalSetting("model", "live-model");
+    store().updateGlobalSetting("mcpServers", ["live-server"]);
+    store().setInheritedWorkflowProperties({
+      harness: { value: HARNESS_IDS.CLAUDE_CLI, fromDepth: 0 },
+    });
+    store().setInheritedSettingsDefaults({
+      values: {
+        model: "snapshot-model",
+        agent: "snapshot-agent",
+        mcpServers: ["snapshot-server"],
+        executionMode: EXECUTION_MODES.HEADLESS,
+      },
+      harnessDefaultModels: { [HARNESS_IDS.CODEX_CLI]: "snapshot-codex" },
+      harnessDefaultAdditionalArgs: {},
+    });
+    expect(store().getEffectiveModel()).toBe("snapshot-model");
+    expect(store().getEffectiveAgent()).toBe("snapshot-agent");
+    expect(store().getEffectiveMcpServers()).toEqual(["snapshot-server"]);
+    expect(store().getEffectiveExecutionMode()).toBe(EXECUTION_MODES.HEADLESS);
+    // A step on another harness takes that harness's snapshot default.
+    expect(store().getEffectiveModel(HARNESS_IDS.CODEX_CLI)).toBe(
+      "snapshot-codex"
+    );
+    // An inherited value still beats a default; an explicit one beats both.
+    expect(store().getEffectiveHarness()).toBe(HARNESS_IDS.CLAUDE_CLI);
+    store().setWorkflowProperties({ model: "own-model" });
+    expect(store().getEffectiveModel()).toBe("own-model");
+  });
+
+  it("still reads live global settings with no snapshot defaults", () => {
+    store().updateGlobalSetting("model", "live-model");
+    store().setInheritedWorkflowProperties({});
+    expect(store().getEffectiveModel()).toBe("live-model");
+    expect(store().getEffectiveAgent()).toBe("settings-agent");
+
+    store().setInheritedSettingsDefaults({
+      values: { agent: "snapshot-agent" },
+      harnessDefaultModels: {},
+      harnessDefaultAdditionalArgs: {},
+    });
+    store().setInheritedWorkflowProperties(null);
+    expect(store().getEffectiveAgent()).toBe("settings-agent");
+  });
+
   it("keeps an explicit null override over the inherited value", () => {
     store().setInheritedWorkflowProperties({
       agent: { value: "parent-agent", fromDepth: 0 },

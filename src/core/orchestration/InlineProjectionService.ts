@@ -52,6 +52,7 @@ import type {
   InlineProjectionFramesCommittedMessage,
   InlineProjectionInheritedLayer,
   InlineProjectionReadOnlyState,
+  InlineProjectionSettingsDefaults,
   InlineProjectionViewFrame,
   InlineProjectionViewMessage,
   WorkflowDefinitionMutation,
@@ -67,6 +68,7 @@ import {
   computeContainingWorktreePresets,
   inlineParentRoot,
   computeInlineInheritedLayer,
+  INLINE_SETTINGS_DEFAULT_KEYS,
 } from "../InlineInheritedLayer";
 import {
   changesFileTrustedRoots,
@@ -106,6 +108,7 @@ import { WorktreePresetUnresolvedError } from "../../types/WorktreePresetResolve
 import {
   applyLevelSettingsDefaults,
   hostVarsOf,
+  type ResolvedChildLevel,
 } from "../ChildDefinitionResolver";
 import { settingsSourceForTree } from "./SettingsDefaultsSources";
 import { RevisionConflictError } from "./RevisionPrecondition";
@@ -2167,6 +2170,8 @@ export class InlineProjectionService {
     }
     const inheritedLayer = await this.inheritedLayer(clientId);
     if (inheritedLayer) view.inheritedLayer = inheritedLayer;
+    const settingsDefaults = await this.inheritedSettingsDefaults(clientId);
+    if (settingsDefaults) view.settingsDefaults = settingsDefaults;
     const containing = await this.containingWorktreePresets(clientId);
     if (containing) view.containingWorktreePresets = containing;
     return view;
@@ -2256,6 +2261,55 @@ export class InlineProjectionService {
   async materializedPreviewDefinition(
     clientId: string
   ): Promise<PromptFile | undefined> {
+    return (await this.resolveInnermostLevel(clientId))?.resolved.definition;
+  }
+
+  /**
+   * The settings defaults the innermost frame's child runs with for the keys
+   * no level sets: the resolver's defaults for that level restricted to its
+   * `settingsDefaultedKeys`, with the snapshot's per-harness model and
+   * arguments. Undefined unless the base run holds a settings snapshot, so a
+   * draft, a tree not yet started and a top-level run read live settings as
+   * before (a top-level root already holds its backfilled values).
+   */
+  async inheritedSettingsDefaults(
+    clientId: string
+  ): Promise<InlineProjectionSettingsDefaults | undefined> {
+    const level = await this.resolveInnermostLevel(clientId);
+    const snapshot = (level?.baseDefinition as WorkingFile | undefined)
+      ?._runtime?.settingsSnapshot;
+    if (!level || !snapshot) return undefined;
+    const definition = level.resolved.definition as Record<string, unknown>;
+    const defaulted = new Set(
+      level.resolved.definition._runtime?.settingsDefaultedKeys ?? []
+    );
+    const values: Record<string, unknown> = {};
+    for (const key of INLINE_SETTINGS_DEFAULT_KEYS) {
+      if (defaulted.has(key) && definition[key] !== undefined) {
+        values[key] = structuredClone(definition[key]);
+      }
+    }
+    return {
+      values,
+      harnessDefaultModels: structuredClone(snapshot.modelByHarness ?? {}),
+      harnessDefaultAdditionalArgs: structuredClone(
+        snapshot.additionalArgsByHarness ?? {}
+      ),
+    };
+  }
+
+  /**
+   * Resolve every frame of the client's stack as the child it describes
+   * would run (see {@link materializedPreviewDefinition}) and return the
+   * innermost level with the base definition the tree's settings came from.
+   */
+  private async resolveInnermostLevel(clientId: string): Promise<
+    | {
+        resolved: ResolvedChildLevel;
+        baseDefinition: WorkingFile | PromptFile | undefined;
+      }
+    | undefined
+  > {
     const stack = this.registry.frames(clientId);
     if (!stack.length) return undefined;
     const base = stack[0].base;
@@ -2267,7 +2321,7 @@ export class InlineProjectionService {
     let parent: PromptFile = baseDefinition
       ? authoredWorkingRoot(baseDefinition)
       : { steps: [] };
-    let resolved: PromptFile | undefined;
+    let resolved: ResolvedChildLevel | undefined;
     for (const frame of stack) {
       const projection = currentProjection(frame.session.queue);
       let authored: PromptFile;
@@ -2289,10 +2343,10 @@ export class InlineProjectionService {
         !!frame.fileSource,
         settings,
         Object.keys(hostVars)
-      ).definition;
-      parent = inlineParentRoot(resolved);
+      );
+      parent = inlineParentRoot(resolved.definition);
     }
-    return resolved;
+    return resolved ? { resolved, baseDefinition } : undefined;
   }
 
   // ─────────────────────────────────────────────────────────────────────────

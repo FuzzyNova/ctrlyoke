@@ -2570,6 +2570,64 @@ suite("InlineProjectionService", () => {
       assert.ok(preview?._runtime?.settingsDefaultedKeys?.includes("model"));
     });
 
+    test("a started tree's frame carries the snapshot's defaults, not the live settings", async () => {
+      await seedInheritableRoots();
+      const draft = await readJson(draftPath);
+      const live = captureRunSettingsSnapshot(LIVE_SETTINGS_SOURCE);
+      draft._runtime = {
+        ...draft._runtime!,
+        settingsSnapshot: {
+          ...live,
+          defaultAgent: "snapshot-agent",
+          modelByHarness: {
+            ...live.modelByHarness,
+            "claude-cli": "snapshot-model",
+          },
+        },
+      };
+      await writeTrustedRunFile(draftPath, draft);
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      const defaults = lastView(messages, CLIENT_A).settingsDefaults;
+
+      // `harness` is inherited and `agent` is the level's own (neither is a
+      // default); `model` is a default from the snapshot, whatever the live
+      // settings now say.
+      assert.strictEqual(defaults?.values.model, "snapshot-model");
+      assert.ok(!("harness" in (defaults?.values ?? {})));
+      assert.ok(!("agent" in (defaults?.values ?? {})));
+      assert.strictEqual(
+        defaults?.harnessDefaultModels["claude-cli"],
+        "snapshot-model"
+      );
+      assert.deepStrictEqual(
+        (await orchestrator.getViewDefinition(CLIENT_A))?.settingsDefaults,
+        defaults
+      );
+    });
+
+    test("a tree without a snapshot sends no defaults", async () => {
+      await seedInheritableRoots();
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      assert.strictEqual(
+        lastView(messages, CLIENT_A).settingsDefaults,
+        undefined
+      );
+    });
+
     test("depth 2 layers through the enclosing inline definition", async () => {
       await seedInheritableRoots();
       await bindDraftInstance(orchestrator, draftPath);
