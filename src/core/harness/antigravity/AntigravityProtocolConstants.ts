@@ -178,3 +178,6 @@ export const ANTIGRAVITY_STREAM_JSON_ARGS = {
 export const ANTIGRAVITY_STREAM_JSON_RESULT_STATUSES = {
   ERROR: "ERROR",
 } as const;
+
+/** agy's reasoning-effort flag. It conflicts with an effort suffix on `--model`. */
+export const ANTIGRAVITY_EFFORT_FLAG = "--effort";

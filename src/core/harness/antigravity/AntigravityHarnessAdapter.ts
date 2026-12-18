@@ -1,4 +1,5 @@
 import { reasoningEffortCapabilities } from "../shared/ReasoningCapabilities";
+import { AntigravityReasoningEffortMapper } from "./AntigravityReasoningEffortMapper";
 import { SANDBOX_CAVEAT_CODE } from "../../../types/CompatibilityTypes";
 import {
   UnsupportedSandboxMapper,
@@ -215,6 +216,7 @@ export class AntigravityHarnessAdapter implements IHarnessAdapter {
     new AntigravityNotificationMonitor();
   readonly toolPermissionMapper: IToolPermissionMapper =
     new AntigravityToolPermissionMapper();
+  readonly reasoningEffortMapper = new AntigravityReasoningEffortMapper();
   readonly sandboxMapper = new UnsupportedSandboxMapper(
     HARNESS_IDS.ANTIGRAVITY_CLI,
     unsupportedSandboxCapabilities(SANDBOX_CAVEAT_CODE.ANTIGRAVITY_UNUSABLE)

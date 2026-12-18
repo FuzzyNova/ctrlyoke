@@ -286,12 +286,16 @@ export class ExecutionPlanBuilder {
         )
       );
     }
-    if (reasoningEffort?.application.modelSuffix) {
+    const modelOverride = reasoningEffort?.application.modelOverride;
+    const modelSuffix = reasoningEffort?.application.modelSuffix;
+    if (modelOverride || modelSuffix) {
+      // ctrlyoke's own model flag comes first; one in `additionalArgs` follows.
       const modelFlagIndex = baseArgs.findIndex(
         (arg) => arg === "-m" || arg === "--model"
       );
       if (modelFlagIndex >= 0 && baseArgs[modelFlagIndex + 1]) {
-        baseArgs[modelFlagIndex + 1] += reasoningEffort.application.modelSuffix;
+        baseArgs[modelFlagIndex + 1] =
+          (modelOverride ?? baseArgs[modelFlagIndex + 1]) + (modelSuffix ?? "");
       }
     }
     const settingsUnwritable = !!sandboxApplication.settings && !workspaceRoot;

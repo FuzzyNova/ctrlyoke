@@ -853,4 +853,80 @@ suite("ExecutionPlanBuilder", () => {
       });
     }
   });
+
+  suite("reasoning effort on Antigravity", () => {
+    const props = (extra: Partial<ResolvedProperties>): ResolvedProperties => ({
+      ...resolvedProperties,
+      harness: HARNESS_IDS.ANTIGRAVITY_CLI,
+      ...extra,
+    });
+    const plan = (extra: Partial<ResolvedProperties>) =>
+      createBuilder(new AntigravityHarnessAdapter()).plan(
+        createSession("headless", props(extra))
+      );
+    const valuesOf = (args: string[], flag: string) =>
+      args.flatMap((arg, index) => (arg === flag ? [args[index + 1]] : []));
+    const suffixOverridden = (diagnostics: { code: string }[]) =>
+      diagnostics.some(
+        (item) =>
+          item.code ===
+          COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_MODEL_SUFFIX_OVERRIDDEN
+      );
+
+    test("a suffixed model with a set effort launches under its base ID", async () => {
+      const result = await plan({
+        model: "gemini-4-neon-high",
+        reasoningEffort: "low",
+      });
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--model"), [
+        "gemini-4-neon",
+      ]);
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--effort"), ["low"]);
+      assert.ok(suffixOverridden(result.diagnostics));
+    });
+
+    test("a matching suffix still launches under the base ID, without a note", async () => {
+      const result = await plan({
+        model: "gemini-4-neon-high",
+        reasoningEffort: "high",
+      });
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--model"), [
+        "gemini-4-neon",
+      ]);
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--effort"), ["high"]);
+      assert.ok(!suffixOverridden(result.diagnostics));
+    });
+
+    for (const level of [undefined, null] as const) {
+      test(`${JSON.stringify(level)} keeps the suffixed ID and sends no --effort`, async () => {
+        const result = await plan({
+          model: "gemini-4-neon-high",
+          reasoningEffort: level,
+        });
+        assert.deepStrictEqual(valuesOf(result.cliArgs, "--model"), [
+          "gemini-4-neon-high",
+        ]);
+        assert.ok(!result.cliArgs.includes("--effort"));
+        assert.strictEqual(result.reasoningEffort, undefined);
+      });
+    }
+
+    test("a model with no suffix gets --effort as is", async () => {
+      const result = await plan({
+        model: "gemini-pro-orchestrator",
+        reasoningEffort: "medium",
+      });
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--model"), [
+        "gemini-pro-orchestrator",
+      ]);
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--effort"), ["medium"]);
+    });
+
+    test("an unlisted level written on the step fails before launch", async () => {
+      await assert.rejects(
+        plan({ model: "gemini-4-neon-high", reasoningEffort: "bogus" }),
+        /doesn't accept the reasoning effort/
+      );
+    });
+  });
 });

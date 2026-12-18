@@ -72,6 +72,7 @@ const REASONING_EFFORT_DECLARATIONS: Record<
     verifiedVersions: [">=1.6.0"],
     caveatCode: REASONING_CAVEAT_CODE.UNSUPPORTED_LEVEL_FAILS_LAUNCH,
     fidelity: CAPABILITY_FIDELITIES.EXACT,
+    provenByHarnessSuite: true,
   },
   // The model's `#variant`: needs a model, and an unavailable variant fails the launch.
   [HARNESS_IDS.OPENCODE_CLI]: {

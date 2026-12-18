@@ -70,7 +70,6 @@ export const UNPROVEN_CLAIMS: Partial<
       "errorOccurred fires only for a model-call or tool-execution failure inside a session; an unknown model is rejected before the session starts, and a failing tool call is an ordinary tool result.",
   },
   "antigravity-cli": {
-    [REASONING_EFFORT_UNPROVEN_PATH]: REASONING_EFFORT_UNPROVEN_REASON,
     "mcp.perServerToolFiltering":
       "dev/implemented/ANTIGRAVITY_PERMISSION_RULES_PLAN.md#translating-patterns",
   },

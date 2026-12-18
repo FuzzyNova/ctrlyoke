@@ -15,14 +15,14 @@ export interface ReasoningEffortApplication {
   /** Flags (Claude, Copilot, Antigravity, Codex TUI), placed before `additionalArgs`. */
   cliArgs: string[];
   /**
-   * OpenCode `#variant`, to append to the `--model` value.
-   * TODO(OpenCode step): the adapter reads it from `ExecutionPlan.reasoningEffort`.
+   * OpenCode `#variant`, appended to the `--model` value by `ExecutionPlanBuilder`.
    */
   modelSuffix?: string;
   /**
    * Antigravity: the model ID to launch with instead of the resolved one (a
-   * suffixed ID replaced by its base ID).
-   * TODO(Antigravity step): the adapter reads it from `ExecutionPlan.reasoningEffort`.
+   * suffixed ID replaced by its base ID). `ExecutionPlanBuilder` rewrites the
+   * value of the `--model`/`-m` flag ctrlyoke passed; `_runtime.model` keeps the
+   * model the user chose.
    */
   modelOverride?: string;
   /**

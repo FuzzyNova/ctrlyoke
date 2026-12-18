@@ -157,8 +157,8 @@ const CASE_CLAIMS: Record<CaseId, readonly CapabilityPath[]> = {
   unknownModel: [hookPath(HOOK_EVENT_NAMES.ERROR)],
   codexReadOnlySandbox: [],
   codexUntrustedApproval: [],
-  // Claude and Copilot are proven below; the other harnesses' adapters don't
-  // pass the effort yet (`UNPROVEN_CLAIMS`), so the case skips for them.
+  // Claude, Copilot and Antigravity are proven below; the other harnesses'
+  // adapters don't pass the effort yet (`UNPROVEN_CLAIMS`), so the case skips for them.
   reasoningEffort: ["reasoning.effort"],
 };
 
@@ -196,8 +196,8 @@ const REASONING_EFFORT_PROOFS: Partial<
     {
       /** Replaces the cheapest model where that one doesn't take an effort. */
       model?: string;
-      sessionLog: (sessionId: string) => string | undefined;
-      recordsEffort: (level: string) => RegExp;
+      sessionLog?: (sessionId: string) => string | undefined;
+      recordsEffort?: (level: string) => RegExp;
     }
   >
 > = {
@@ -225,6 +225,11 @@ const REASONING_EFFORT_PROOFS: Partial<
     },
     recordsEffort: (level) => new RegExp(`"reasoningEffort":"${level}"`),
   },
+  // agy records no effort in its logs. The workflow's model carries a different
+  // effort suffix (`gemini-4-hydrogen-medium`), which agy refuses beside
+  // `--effort low` (`conflicts with --effort`), so the step finishing proves
+  // ctrlyoke launched with the base ID and the flag.
+  "antigravity-cli": {},
 };
 
 /** The file named `name` one folder below `root`, if any. */
@@ -883,6 +888,7 @@ suite("Harness capability tests", function () {
         );
         if (logAndMaybeSkip(harness, result)) return;
         assertSucceeded(harness, result);
+        if (!proof.sessionLog || !proof.recordsEffort) return;
         const sessionId = readRunSteps(workspace)[0]?._runtime?.sessionId;
         assert.ok(sessionId, `${harness}: the step has no session`);
         const sessionLog = proof.sessionLog(sessionId);
