@@ -1,4 +1,4 @@
-import { buildChildDefinition } from "../../core/ChildDefinitionBuilder";
+import { buildChildDefinitionBase } from "../../core/ChildDefinitionBuilder";
 import {
   builtDefinitionHashOf,
   resolveChildLaunch,
@@ -25,7 +25,17 @@ export function v013ChildLaunch(
   options: { testIsolation?: boolean } = {}
 ): { inputs: ChildDefinitionInputs; definition: PromptFile } {
   const { inputs } = resolveChildLaunch(seed, hostVars, settings, options);
-  const definition = buildChildDefinition(seed.wrapper, inputs, options);
+  // v0.13.0 assigned the recorded defaults over the built body, last.
+  const definition = Object.assign(
+    buildChildDefinitionBase(seed.wrapper, inputs, options),
+    inputs.settingsDefaults,
+    {
+      _runtime: {
+        settingsDefaultedKeys: Object.keys(inputs.settingsDefaults),
+        cliVarNames: Object.keys(inputs.hostVars),
+      },
+    }
+  );
   return {
     inputs: {
       ...inputs,

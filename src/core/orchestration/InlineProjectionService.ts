@@ -97,7 +97,16 @@ import {
   resolveEffectiveMaxSteps,
   resolveWorkflowMaxSteps,
 } from "../../utils/QueueLimitUtils";
-import { layerInlineRoot } from "../../utils/InlineSubWorkflowMaterializer";
+import {
+  layerInlineRoot,
+  resolveInlineChildWorktree,
+} from "../../utils/InlineSubWorkflowMaterializer";
+import { WorktreePresetUnresolvedError } from "../../types/WorktreePresetResolver";
+import {
+  applyLevelSettingsDefaults,
+  hostVarsOf,
+} from "../ChildDefinitionResolver";
+import { settingsSourceForTree } from "./SettingsDefaultsSources";
 import { RevisionConflictError } from "./RevisionPrecondition";
 import { positionalStepIds } from "../StepIdentity";
 import { sanitizeClipboardWorkflowStep } from "../WorkflowStepSanitizer";
@@ -2130,11 +2139,14 @@ export class InlineProjectionService {
     if (stack.length === 0) return undefined;
     const base = stack[0].base;
     let topLevelRoot: PromptFile = { steps: [] };
+    let hostVars: Record<string, string> = {};
     if (base) {
       try {
-        topLevelRoot = authoredWorkingRoot(
-          (await this.port.readBaseDefinition(base)).definition
-        );
+        const definition = (await this.port.readBaseDefinition(base))
+          .definition;
+        topLevelRoot = authoredWorkingRoot(definition);
+        // The host's `--var` overrides apply at every level a child runs with.
+        hostVars = hostVarsOf(definition);
       } catch (error) {
         Log.debug(
           `[InlineProjectionService] no base root for ${describeViewAddress(base)}: ${getErrorMessage(error)}`
@@ -2146,7 +2158,8 @@ export class InlineProjectionService {
       stack.map((frame) => frame.session.authoredBase),
       new Set(
         stack.flatMap((frame, index) => (frame.fileSource ? [index] : []))
-      )
+      ),
+      hostVars
     );
   }
 
@@ -2183,26 +2196,56 @@ export class InlineProjectionService {
     );
   }
 
-  /** Materialize the live projection through the same root layers as launch. */
+  /**
+   * The live projection as the child it describes would run: each frame
+   * layered over the level above's resolved authored root with the host's
+   * variable overrides and its worktree reference resolved, then the
+   * settings defaults computed against its own explicit values from the run
+   * tree's settings (`settingsSourceForTree`). The same layering and defaults
+   * `resolveChildLevel` applies to a started child. A worktree reference the
+   * enclosing definition does not define is left unresolved here (the launch
+   * reports it).
+   */
   async materializedPreviewDefinition(
     clientId: string
   ): Promise<PromptFile | undefined> {
     const stack = this.registry.frames(clientId);
     if (!stack.length) return undefined;
     const base = stack[0].base;
-    let effective: PromptFile = base
-      ? authoredWorkingRoot(
-          (await this.port.readBaseDefinition(base)).definition
-        )
+    const baseDefinition = base
+      ? (await this.port.readBaseDefinition(base)).definition
+      : undefined;
+    const settings = settingsSourceForTree(baseDefinition);
+    const hostVars = baseDefinition ? hostVarsOf(baseDefinition) : {};
+    let parent: PromptFile = baseDefinition
+      ? authoredWorkingRoot(baseDefinition)
       : { steps: [] };
+    let resolved: PromptFile | undefined;
     for (const frame of stack) {
       const projection = currentProjection(frame.session.queue);
-      // A file level is its own definition: it takes nothing from above.
-      effective = frame.fileSource
-        ? projection
-        : layerInlineRoot(effective, projection);
+      let authored: PromptFile;
+      if (frame.fileSource) {
+        // A file level is its own definition: it takes nothing from above.
+        authored = Object.keys(hostVars).length
+          ? { ...projection, vars: { ...projection.vars, ...hostVars } }
+          : projection;
+      } else {
+        authored = layerInlineRoot(parent, projection, hostVars);
+        try {
+          authored = resolveInlineChildWorktree(parent, authored);
+        } catch (error) {
+          if (!(error instanceof WorktreePresetUnresolvedError)) throw error;
+        }
+      }
+      resolved = applyLevelSettingsDefaults(
+        authored,
+        !!frame.fileSource,
+        settings,
+        Object.keys(hostVars)
+      ).definition;
+      parent = inlineParentRoot(resolved);
     }
-    return effective;
+    return resolved;
   }
 
   // ─────────────────────────────────────────────────────────────────────────

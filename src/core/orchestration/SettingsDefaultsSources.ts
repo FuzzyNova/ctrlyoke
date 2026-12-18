@@ -1,4 +1,5 @@
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
+import type { PromptFile, WorkingFile } from "../../types/CtrlYokeTypes";
 import { HARNESS_IDS, type HarnessId } from "../../types/DashboardConstants";
 import {
   RUN_SETTINGS_SNAPSHOT_FIELDS,
@@ -120,4 +121,18 @@ function copyField<Field extends RunSettingsSnapshotField>(
 ): void {
   const value = source.read(field);
   if (value !== undefined) target[field] = structuredClone(value);
+}
+
+/**
+ * The one choice every preview and resolution makes: the settings a run
+ * tree's defaults are computed from. A started tree (its root run file holds
+ * `_runtime.settingsSnapshot`) reads that snapshot; a draft or a tree not yet
+ * started reads the live settings, which is what its launch will capture.
+ */
+export function settingsSourceForTree(
+  root: PromptFile | undefined
+): SettingsDefaultsSource {
+  const snapshot = (root as WorkingFile | undefined)?._runtime
+    ?.settingsSnapshot;
+  return snapshot ? new SnapshotSettingsSource(snapshot) : LIVE_SETTINGS_SOURCE;
 }

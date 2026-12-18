@@ -219,7 +219,7 @@ export class PromptFileLoader {
 
   /**
    * Load a joined child's launch (design §4.3): `definition` is what
-   * `buildChildDefinition` built, settings defaults included, and it goes
+   * the resolver built, settings defaults included, and it goes
    * straight into the queue. No draft is written: the launch is staged under
    * its parent run and the run is written from the queue when it starts
    * (`PromptQueue.promoteChildRun`). Throws on any failure.
@@ -319,7 +319,7 @@ export class PromptFileLoader {
     // Create the lineage's draft under run storage/<workflowKey>/draft/.
     let workingFilePath: string | undefined;
     if (workspaceFolderPath && joinedChildLaunch) {
-      // The definition is already complete (`buildChildDefinition` applied
+      // The definition is already complete (the resolver applied
       // the recorded settings defaults); nothing is written until it starts.
       workingFilePath = await this.promptQueue.stageChildRunLaunch(
         workspaceFolderPath,
@@ -370,9 +370,11 @@ export class PromptFileLoader {
           // The snapshot is what the root's defaults are computed from, and
           // what its sub-workflows will read, so the two cannot disagree.
           const settingsSnapshot = captureRunSettingsSnapshot();
+          // A Test run of an inline workflow inherits its catalogs from its
+          // parent, as a launch does, so settings seed none of them here.
           const defaults = PromptFileLoader.populateSettingsDefaults(
             updates,
-            true,
+            lineageOptions?.testLineage?.seedsCatalogs !== false,
             new SnapshotSettingsSource(settingsSnapshot)
           );
 

@@ -29,6 +29,16 @@ const INHERITABLE_KEYS: readonly InlineInheritableKey[] = [
 // Defined beside the launch's `inheritedParentRootOf`, so both take one root.
 export { authoredWorkingRoot, inlineParentRoot };
 
+/** A file level's definition with the host's variable overrides on top (the resolver's file arm). */
+function withHostVars(
+  root: PromptFile,
+  hostVars: Readonly<Record<string, string>>
+): PromptFile {
+  return Object.keys(hostVars).length
+    ? { ...root, vars: { ...root.vars, ...hostVars } }
+    : root;
+}
+
 function hasVars(root: PromptFile): boolean {
   return Object.keys(root.vars ?? {}).length > 0;
 }
@@ -44,7 +54,9 @@ function hasVars(root: PromptFile): boolean {
 export function computeInlineInheritedLayer(
   topLevelRoot: PromptFile,
   levels: readonly AuthoredInlineWorkflowDefinition[],
-  fileLevels: ReadonlySet<number> = new Set()
+  fileLevels: ReadonlySet<number> = new Set(),
+  /** The host's variable overrides (the CLI's `--var`), applied at every level as a launch does. */
+  hostVars: Readonly<Record<string, string>> = {}
 ): InlineProjectionInheritedLayer {
   // A file level inherits nothing: its own definition is all it runs.
   if (fileLevels.has(levels.length - 1)) return {};
@@ -67,7 +79,7 @@ export function computeInlineInheritedLayer(
       // A file level is its own definition (phase 5 §3.5): nothing above it
       // reaches it, and its own keys, trust roots included, are what the
       // levels below it inherit.
-      effective = childRoot;
+      effective = withHostVars(childRoot, hostVars);
       sources.clear();
       for (const key of INHERITABLE_KEYS) {
         const supplies =
@@ -78,7 +90,7 @@ export function computeInlineInheritedLayer(
       }
       return;
     }
-    effective = layerInlineRoot(effective, childRoot);
+    effective = layerInlineRoot(effective, childRoot, hostVars);
     for (const key of INHERITABLE_KEYS) {
       // A child's own trustedExternalRoots never applies (I2).
       if (key === PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS) continue;
@@ -91,7 +103,7 @@ export function computeInlineInheritedLayer(
   });
 
   // What the innermost receives is the effective root layered under an empty one.
-  const inherited = layerInlineRoot(effective, { steps: [] });
+  const inherited = layerInlineRoot(effective, { steps: [] }, hostVars);
   const layer: Partial<Record<InlineInheritableKey, InlineInheritedValue>> = {};
   for (const key of INHERITABLE_KEYS) {
     const value = inherited[key];

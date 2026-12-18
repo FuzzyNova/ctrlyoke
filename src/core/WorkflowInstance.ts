@@ -2462,6 +2462,9 @@ export class WorkflowInstance
       testLineage: {
         rootWorkflowKey: testRun.rootWorkflowKey,
         inlinePathKey: testRun.inlinePathKey,
+        ...(testRun.seedsCatalogs !== undefined
+          ? { seedsCatalogs: testRun.seedsCatalogs }
+          : {}),
         reserve: async (workspaceRoot, workflowKey) => {
           this.reservedChildRunRef = await reserveTestLineage(
             workspaceRoot,
