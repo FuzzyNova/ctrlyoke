@@ -1401,6 +1401,20 @@ suite("materializeInlineChain", () => {
     ],
   } as unknown as PromptFile;
 
+  test("applies root host variables over child variables", () => {
+    const root = structuredClone(base) as PromptFile & {
+      _runtime: { cliVarNames: string[]; settingsDefaultedKeys: string[] };
+    };
+    root.vars = { a: "host" };
+    root._runtime.cliVarNames = ["a"];
+    const outer = root.steps![0] as unknown as {
+      workflow: { steps: { workflow?: { vars: Record<string, string> } }[] };
+    };
+    outer.workflow.steps[1].workflow!.vars.a = "child";
+    const chain = materializeInlineChain(root, ["s-outer", "p2"], "Parent");
+    assert.strictEqual(chain.definition.vars?.a, "host");
+  });
+
   test("layers the authored root only, and labels each level by position", () => {
     const chain = materializeInlineChain(base, ["s-outer", "p2"], "Parent");
     const definition = chain.definition as unknown as Record<string, unknown>;

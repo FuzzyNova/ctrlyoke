@@ -10,6 +10,7 @@ import {
   substituteInlineStepName,
 } from "../utils/InlineSubWorkflowMaterializer";
 import { extractWorkflowName } from "../utils/WorkflowName";
+import { hostVarsOf } from "./ChildDefinitionResolver";
 import { buildChildDefinition } from "./ChildDefinitionBuilder";
 import { inlineParentRoot } from "./InlineInheritedLayer";
 import {
@@ -75,6 +76,7 @@ export function materializeInlineChain(
   parentName?: string,
   options: MaterializeInlineChainOptions = {}
 ): MaterializedInlineChain {
+  const hostVars = hostVarsOf(base);
   let level: PromptFile = base;
   let parent: PromptFile = inlineParentRoot(base);
   let name = parentName;
@@ -99,9 +101,7 @@ export function materializeInlineChain(
       const { _runtime: _launchBookkeeping, ...definition } =
         buildChildDefinition(wrapper, {
           source: SUB_WORKFLOW_SOURCE_KINDS.FILE,
-          // §7.2 targets the snapshot body. The independent Test-run load
-          // applies the current host vars and settings, as for inline tests.
-          hostVars: {},
+          hostVars,
           settingsDefaults: {},
           displayName,
         });
@@ -130,7 +130,8 @@ export function materializeInlineChain(
             : { isFinalStep: false, stepIndex }
         ),
         name,
-        substituteInlineStepName(wrapper, vars, stepIndex)
+        substituteInlineStepName(wrapper, vars, stepIndex),
+        hostVars
       );
     }
     parent = materialized.definition;
