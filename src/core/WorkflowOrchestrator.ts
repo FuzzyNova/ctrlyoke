@@ -21,7 +21,10 @@ import {
 } from "./WorkingFileManager";
 import type { ExecutionWorkspace } from "../types/WorkflowContextTypes";
 import { RunContinuationService } from "./orchestration/RunContinuationService";
-import { ChildDefinitionTransaction } from "./orchestration/ChildDefinitionTransaction";
+import {
+  ChildDefinitionTransaction,
+  lockedStartedChildRootKeys,
+} from "./orchestration/ChildDefinitionTransaction";
 import { ChildRunStore } from "./orchestration/ChildRunStore";
 import {
   assertChildRunContinuable,
@@ -127,6 +130,7 @@ import {
   FINAL_STEP_PHASES,
   INLINE_COPY_PROVENANCE_ACTIONS,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
+  INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE,
   IN_FLIGHT_EXECUTION_STATES,
   RUN_CONTINUATION_ACTIONS,
   PROMPT_PROPERTIES,
@@ -3816,6 +3820,10 @@ export class WorkflowOrchestrator
     );
   }
 
+  getJoinedChildAuthoredDefinition(clientId: string): PromptFile | undefined {
+    return this.inlineProjectionService.joinedAuthoredDefinition(clientId);
+  }
+
   /**
    * The definition a client is viewing (see {@link ViewDefinitionSource}). A
    * projection is served from its session in memory with its base's revision
@@ -5008,19 +5016,35 @@ export class WorkflowOrchestrator
         lineageRepository: this.lineageRepository,
       }
     );
+    await this.publishJoinedChildWrite(
+      root,
+      clientId,
+      expectedDefinitionRevision,
+      commit.definitionRevision
+    );
+    return commit.definitionRevision;
+  }
+
+  /** Publish the root revision shared by the child and its wrapper. */
+  private async publishJoinedChildWrite(
+    root: Extract<WorkflowLineageViewAddress, { kind: "run" }>,
+    clientId: string,
+    previousRevision: number,
+    definitionRevision: number
+  ): Promise<void> {
     await this.recordDefinitionWrite(
       root,
       clientId,
-      commit.definitionRevision,
-      expectedDefinitionRevision
+      definitionRevision,
+      previousRevision
     );
-    // Before the invalidation, never after (see `applyRunAddressedMutation`).
-    await this.publishRunRevisionsToViewers(
-      address.workflowKey,
-      address.runRef
+    await this.publishRunRevisionsToViewers(root.workflowKey, root.runRef);
+    // A child's write also changes the wrapper embedded in the root snapshot.
+    // Root viewers need its new body even when the child's own steps did not change.
+    await this.runViewPublisher.invalidateRunViews(
+      root.workflowKey,
+      root.runRef
     );
-    await this.invalidateRunViews(address.workflowKey, address.runRef);
-    return commit.definitionRevision;
   }
 
   /**
@@ -6361,7 +6385,7 @@ export class WorkflowOrchestrator
 
   /**
    * Whether the client's innermost frame shows a joined child run (design
-   * §8.3). The router's run-mode gate then admits that frame's step edits,
+   * §8.3). The router's run-mode gate then admits that frame's definition edits,
    * composer and Continue, which act on the child, never the bound parent.
    */
   showsJoinedChildRun(clientId: string): boolean {
@@ -7255,9 +7279,86 @@ export class WorkflowOrchestrator
       allowDeletes?: boolean;
       /** Presets an inline projection's root `worktree` refers to in its containing workflow. */
       presetsPatch?: PresetsPatch;
+      restoreUndoSnapshot?: boolean;
     } = {},
     clientId: string
   ): Promise<WorkingFilePropertiesResult | null> {
+    if (this.showsJoinedChildRun(clientId)) {
+      if (!mutation)
+        throw new Error("This sub-workflow run is no longer on screen");
+      return this.inlineProjectionService.applyJoinedProperties(
+        clientId,
+        mutation,
+        async (frame) => {
+          if (hasPresetsPatch(options.presetsPatch)) {
+            throw new Error(INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE);
+          }
+          const address = frame.runAddress;
+          const root = {
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+            workflowKey: address.workflowKey,
+            runRef: address.runRef,
+          } as const;
+          const { expectedDefinitionRevision } =
+            this.reconcileExpectedRevisions(
+              root,
+              clientId,
+              mutation.expectedDefinitionRevision,
+              0
+            );
+          const locked = lockedStartedChildRootKeys(
+            frame.fileChild
+              ? SUB_WORKFLOW_SOURCE_KINDS.FILE
+              : SUB_WORKFLOW_SOURCE_KINDS.INLINE
+          );
+          // Undo snapshots also carry fixed fields. The normal write leaves
+          // locked-key validation to the child transaction.
+          const patch = options.restoreUndoSnapshot
+            ? Object.fromEntries(
+                Object.entries(properties).filter(([key]) => !locked.has(key))
+              )
+            : properties;
+          const live =
+            this.workflowInstanceRegistry.findInstanceForRunAddress(address);
+          let result: WorkingFilePropertiesResult;
+          if (live) {
+            live.expectDefinitionRevision(expectedDefinitionRevision);
+            try {
+              const written = await live.updateWorkingFileProperties(
+                patch,
+                options
+              );
+              if (!written)
+                throw new Error("The sub-workflow run has no working file");
+              result = written;
+            } finally {
+              live.expectDefinitionRevision(undefined);
+            }
+          } else {
+            const commit = await WorkingFileManager.updateChildPropertiesAtRun(
+              this.requireWorkspaceRoot(),
+              address,
+              patch,
+              expectedDefinitionRevision,
+              options,
+              this.lineageRepository
+            );
+            result = { workingFile: commit.workingFile, ...commit.result };
+          }
+          const revision =
+            result.workingFile.definitionRevision ?? expectedDefinitionRevision;
+          if (revision !== expectedDefinitionRevision) {
+            await this.publishJoinedChildWrite(
+              root,
+              clientId,
+              expectedDefinitionRevision,
+              revision
+            );
+          }
+          return result;
+        }
+      );
+    }
     return this.dispatchDefinitionMutation(mutation, clientId, {
       draft: async (instance) => {
         const result = await instance.updateWorkingFileProperties(

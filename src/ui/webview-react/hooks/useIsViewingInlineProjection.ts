@@ -50,13 +50,13 @@ export function useIsViewingRunModeFrame(): boolean {
  * read-only. Its executed steps stay locked (`getStepCapabilities`), its
  * pending steps edit, drag and delete as in a finished top-level run, and the
  * follow-up composer works. The host's per-frame read-only state is the whole
- * answer; a file child's frame carries it and so stays read-only.
+ * answer, for both inline and file children.
  */
 export function useIsEditableRunModeFrame(): boolean {
   return useUiStore(isEditableRunModeState);
 }
 
-/** True while the innermost frame shows a child run the host keeps read-only (a file child, or below one). */
+/** True while the innermost frame shows a child run the host keeps read-only. */
 export function useIsReadOnlyRunModeFrame(): boolean {
   return useUiStore(
     (s) =>

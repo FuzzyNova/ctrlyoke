@@ -7,7 +7,6 @@ import {
   WORKFLOW_PAYLOAD_PROPERTY_KEYS,
   INLINE_PROJECTION_NOT_AVAILABLE,
   FINAL_STEP_PHASES,
-  INLINE_FRAME_MODES,
   WORKFLOW_VIEW_ADDRESS_KIND,
   type WorkflowPayloadPropertyKey,
 } from "../types/DashboardConstants";
@@ -632,6 +631,8 @@ export class WorkflowStepHandlers {
     const mutation =
       this.mutationCoordinator.asWorkflowDefinitionMutation(message);
     const orchestrator = this.getOrchestrator();
+    const joinedChild =
+      orchestrator?.showsJoinedChildRun?.(ctx.clientId) === true;
     let latest = await orchestrator?.syncStepsForUndoRedo(
       mutation,
       message.steps,
@@ -639,17 +640,7 @@ export class WorkflowStepHandlers {
       ctx.clientId,
       message.parallelGroups
     );
-    // A run-mode frame's undo history holds step edits only: a run's name and
-    // properties are read-only there (Q3), so the snapshot's copies of them
-    // are the shown values and are not written back.
-    if (
-      orchestrator?.inlineProjectionTopFrameMode?.(ctx.clientId) ===
-      INLINE_FRAME_MODES.RUN
-    ) {
-      await this.mutationCoordinator.publishViewIdentity(ctx);
-      return;
-    }
-    if (typeof message.workflowName === "string") {
+    if (!joinedChild && typeof message.workflowName === "string") {
       // Undo/redo tracks workflowName as part of its zundo-covered state
       // (UndoRedoControl's describeChange shows "Renamed to X" and the
       // client already reverted its local display), but nothing previously
@@ -711,11 +702,10 @@ export class WorkflowStepHandlers {
       // Inside an inline projection the undo entry may also hold the library
       // worktree preset the edit copied into the containing workflow; the
       // patch (removals as `null`) reverts that copy in the same write.
-      const containingPresets = orchestrator?.viewsInlineProjection(
-        ctx.clientId
-      )
-        ? pickPresetsPatch(message)
-        : undefined;
+      const containingPresets =
+        !joinedChild && orchestrator?.viewsInlineProjection(ctx.clientId)
+          ? pickPresetsPatch(message)
+          : undefined;
       if (
         Object.keys(workflowProperties).length > 0 ||
         hasPresetsPatch(containingPresets)
@@ -739,7 +729,8 @@ export class WorkflowStepHandlers {
           workflowProperties,
           ctx.postMessage,
           ctx.clientId,
-          containingPresets
+          containingPresets,
+          true
         );
       }
     }

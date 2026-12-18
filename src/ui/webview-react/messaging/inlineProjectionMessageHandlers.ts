@@ -408,7 +408,8 @@ function applyInlineProjectionView(
   useUiStore.setState({
     displayedViewAddress: message.address,
     appliedViewAddress: message.address,
-    displayedRunDirectory: null,
+    displayedRunDirectory:
+      runMode && sameEpoch ? ui.displayedRunDirectory : null,
     isViewingHistory: runMode,
     ...(typeof message.definitionRevision === "number"
       ? {

@@ -1208,15 +1208,18 @@ export class RunViewPublisher implements RunLifecycleViewPort {
           runRef: shownRun.runRef,
         })
       : this.resolveAddressFilePath(workspaceRoot, address);
-    // Linked steps expand here (the read boundary); `readRunFileForDisplay`
-    // already did, and expansion is idempotent.
+    // Linked steps expand at the read boundary.
+    const joined = shownRun
+      ? await ChildRunStore.readJoined(workspaceRoot, shownRun, {
+          includeAuthoredDefinition: true,
+        })
+      : undefined;
     const workingFile = expandStepPresetReferences(
       stripLegacyWorkingFileLineageMetadata(
-        shownRun
-          ? await ChildRunStore.readRunFileForDisplay(workspaceRoot, shownRun)
-          : (JSON.parse(
-              await fs.promises.readFile(filePath, "utf-8")
-            ) as WorkingFile)
+        joined?.workingFile ??
+          (JSON.parse(
+            await fs.promises.readFile(filePath, "utf-8")
+          ) as WorkingFile)
       )
     );
     Log.debug(`${logPrefix} definition read at ${Date.now() - startTime}ms`);
@@ -1253,7 +1256,8 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       `${logPrefix} summaries/descriptor/history read at ${Date.now() - startTime}ms`
     );
 
-    const { prompt, steps, finalStep, ...workflowProperties } = workingFile;
+    const { prompt, steps, finalStep, ...workflowProperties } =
+      joined?.authoredDefinition ?? workingFile;
     void prompt;
     void steps;
     void finalStep;

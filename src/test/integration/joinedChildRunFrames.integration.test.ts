@@ -2,6 +2,8 @@ import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { suite, teardown, test } from "mocha";
+import { DashboardMessageRouter } from "../../ui/DashboardMessageRouter";
+import { DashboardSettingsSync } from "../../ui/DashboardSettingsSync";
 import { WorkflowInstance } from "../../core/WorkflowInstance";
 import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import { PARENT_RUN_RUNNING_MESSAGE } from "../../core/orchestration/ChildRunDirectAction";
@@ -379,7 +381,150 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     assert.ok(snapshotAt > viewAt, "the run view follows it");
   });
 
-  test("an edit that would change what ran, or the run's name or properties, is refused and writes nothing", async () => {
+  test("the dashboard writes and undoes authored child settings without changing the parent", async () => {
+    const { workspace, createInstance } = setUpWorkspace(
+      "ctrlyoke-child-settings-"
+    );
+    const { parent, execution } = await startParent(workspace, createInstance, {
+      model: "parent-model",
+      steps: [
+        {
+          type: "workflow",
+          workflow: { steps: [script(touchScript("first.txt"))] },
+        },
+      ],
+    });
+    await execution;
+    const child = childOf(parent, 0);
+    const { orchestrator, frame, messages } = await openChildFrame(
+      workspace,
+      child,
+      "child-settings"
+    );
+    const replies = messages.get(CLIENT)!;
+    const postMessage = (message: unknown) => {
+      replies.push(message);
+    };
+    const router = new DashboardMessageRouter(
+      postMessage,
+      new DashboardSettingsSync(postMessage, () => orchestrator),
+      {} as never,
+      () => orchestrator,
+      {} as never,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+    const route = (message: Record<string, unknown>, revision: number) =>
+      router.route(
+        { ...message, mutation: inlineMutation(frame, revision) },
+        { clientTag: CLIENT, postMessage }
+      );
+    const authoredModel = async () => {
+      const root = await readRoot(workspace, child);
+      assert.strictEqual(root.model, "parent-model");
+      const wrapper = root.steps![0] as SubWorkflowStep;
+      return typeof wrapper.workflow === "object" && "model" in wrapper.workflow
+        ? wrapper.workflow.model
+        : undefined;
+    };
+
+    const revision = await rootRevision(workspace, child);
+    await route(
+      {
+        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
+        property: "model",
+        value: "child-model",
+      },
+      revision
+    );
+    assert.strictEqual(await authoredModel(), "child-model");
+    const acknowledgement = replies
+      .filter(
+        (message) => message.type === MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE
+      )
+      .at(-1);
+    assert.strictEqual(
+      acknowledgement?.workflowProperties?.model,
+      "child-model"
+    );
+    assert.ok(acknowledgement?.previousWorkflowProperties);
+    assert.strictEqual(
+      acknowledgement.previousWorkflowProperties.model,
+      undefined
+    );
+
+    const afterWrite = await rootRevision(workspace, child);
+    await route(
+      {
+        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES,
+        properties: { worktree: { mode: "managed" } },
+      },
+      afterWrite
+    );
+    assert.match(
+      replies
+        .filter(
+          (message) =>
+            message.type === MESSAGE_TYPES.INLINE_PROJECTION_COMMIT_FAILED
+        )
+        .at(-1)?.error ?? "",
+      /worktree/
+    );
+
+    // A different writer changes the root revision before the dashboard sync.
+    await RunContinuationService.appendStepsToRun(
+      workspace,
+      child,
+      [script("exit 0")],
+      afterWrite,
+      100
+    );
+    await route(
+      {
+        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
+        property: "model",
+        value: "stale-model",
+      },
+      afterWrite
+    );
+    assert.strictEqual(
+      replies
+        .filter(
+          (message) =>
+            message.type === MESSAGE_TYPES.INLINE_PROJECTION_COMMIT_FAILED
+        )
+        .at(-1)?.reason,
+      INLINE_PROJECTION_COMMIT_FAILURE_REASONS.REVISION_CONFLICT
+    );
+    assert.strictEqual(await authoredModel(), "child-model");
+
+    const joined = await joinedOf(workspace, child);
+    const undoSync = {
+      type: MESSAGE_TYPES.UNDO_REDO_SYNC,
+      steps: joined.steps,
+      finalStep: null,
+    };
+    await route(
+      {
+        ...undoSync,
+        workflowProperties: {},
+        clearedWorkflowProperties: ["model"],
+      },
+      await rootRevision(workspace, child)
+    );
+    assert.strictEqual(await authoredModel(), undefined);
+    assert.strictEqual(
+      (await joinedOf(workspace, child)).model,
+      "parent-model"
+    );
+
+    await route(
+      { ...undoSync, workflowProperties: { model: "child-model" } },
+      await rootRevision(workspace, child)
+    );
+    assert.strictEqual(await authoredModel(), "child-model");
+  });
+
+  test("an edit that would change what ran, or the run's name or worktree, is refused and writes nothing", async () => {
     const { workspace, createInstance } = setUpWorkspace(
       "ctrlyoke-joined-frame-refuse-"
     );
@@ -411,12 +556,11 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     await assert.rejects(
       orchestrator.updateWorkingFileProperties(
         mutation,
-        { model: "another-model" },
+        { worktree: { mode: "managed" } },
         {},
         CLIENT
       ),
-      (error: Error) =>
-        error.message === INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE
+      /locked workflow properties.*worktree/
     );
     await assert.rejects(
       orchestrator.updateWorkflowName(mutation, "Renamed", CLIENT),
@@ -487,7 +631,7 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     });
     assert.strictEqual((await wrapperItems(workspace, child)).length, 2);
 
-    // The child's settings stay read-only, and so does an existing entry.
+    // A step save can add presets, and the settings editor can change them.
     const before = await childFiles(workspace, child);
     await assert.rejects(
       orchestrator.executeEphemeralPrompt(
@@ -501,17 +645,19 @@ suite("Joined child run-mode frames (dashboard host)", () => {
       ),
       /different condition preset named 'tests'/
     );
-    await assert.rejects(
-      orchestrator.updateWorkingFileProperties(
-        inlineMutation(frame, revision + 1),
-        { conditions: { tests: { usedAs: "any", script: "other" } } },
-        {},
-        CLIENT
-      ),
-      (error: Error) =>
-        error.message === INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE
-    );
     assert.deepStrictEqual(await childFiles(workspace, child), before);
+    const result = await orchestrator.updateWorkingFileProperties(
+      inlineMutation(frame, revision + 1),
+      { conditions: { tests: { usedAs: "any", script: "other" } } },
+      {},
+      CLIENT
+    );
+    assert.deepStrictEqual(result?.previousProperties, {
+      conditions: { tests: gate },
+    });
+    assert.deepStrictEqual((await joinedOf(workspace, child)).conditions, {
+      tests: { usedAs: "any", script: "other" },
+    });
   });
 
   test("a running parallel group's members cannot be removed or edited, while a pending step stays editable", async () => {
@@ -925,6 +1071,28 @@ suite("Joined child run-mode frames (dashboard host)", () => {
       (await joinedOf(workspace, child)).steps![0]._runtime?.completedAt
     );
 
+    await orchestrator.updateWorkingFileProperties(
+      inlineMutation(frame, revision + 1),
+      { model: "file-child-model" },
+      {},
+      CLIENT
+    );
+    const editedWrapper = (await readRoot(workspace, child))
+      .steps![0] as SubWorkflowStep;
+    assert.strictEqual(
+      editedWrapper.resolvedWorkflow?.definition?.model,
+      "file-child-model"
+    );
+    await assert.rejects(
+      orchestrator.updateWorkingFileProperties(
+        inlineMutation(frame, revision + 2),
+        { trustedExternalRoots: ["external"] },
+        {},
+        CLIENT
+      ),
+      /locked workflow properties.*trustedExternalRoots/
+    );
+
     // Undo, then redo: the recorded copy follows, the file does not.
     const withAppend = await joinedOf(workspace, child);
     const queued = await rootRevision(workspace, child);
@@ -978,6 +1146,20 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     );
     assert.strictEqual((await fileSnapshotItems(workspace, child)).length, 2);
     assert.strictEqual(orchestrator.isBoundToLiveChildRun(CLIENT), true);
+
+    const settingsWrite = await orchestrator.updateWorkingFileProperties(
+      inlineMutation(frame, await rootRevision(workspace, child)),
+      { model: "live-file-child-model" },
+      {},
+      CLIENT
+    );
+    assert.deepStrictEqual(settingsWrite?.previousProperties, {
+      model: undefined,
+    });
+    assert.strictEqual(
+      (await joinedOf(workspace, child)).model,
+      "live-file-child-model"
+    );
 
     await orchestrator.stopShownChildRun(CLIENT, frame);
     await waitFor(

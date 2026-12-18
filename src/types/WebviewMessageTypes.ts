@@ -1349,6 +1349,10 @@ export interface SkillsUpdateMessage {
 export interface WorkflowPropertiesUpdateMessage {
   type: typeof MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE;
   workflowProperties: Record<string, any>;
+  /** A joined child's authored settings before this client committed the edit. */
+  previousWorkflowProperties?: Record<string, unknown>;
+  /** The projection that owns the undo entry, when one is included. */
+  address?: WorkflowViewAddress;
   /**
    * Inside an inline projection: what its root inherits from its ancestors,
    * the middle layer between its own properties and settings. Absent outside

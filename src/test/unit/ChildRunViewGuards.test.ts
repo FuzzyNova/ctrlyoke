@@ -100,7 +100,7 @@ suite("child run view guards", () => {
     );
   });
 
-  test("a joined child's frame admits step edits, the composer and Continue, never its name or properties", () => {
+  test("a joined child's frame admits step and settings edits, undo/redo, the composer and Continue", () => {
     const joinedOnly = [
       MESSAGE_TYPES.UPDATE_PROMPT,
       MESSAGE_TYPES.UPDATE_STEP_COLOR,
@@ -110,6 +110,8 @@ suite("child run view guards", () => {
       MESSAGE_TYPES.DELETE_PROMPT,
       MESSAGE_TYPES.REORDER_PROMPTS,
       MESSAGE_TYPES.UNDO_REDO_SYNC,
+      MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
+      MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES,
       MESSAGE_TYPES.CONTINUE_CHILD_RUN,
       MESSAGE_TYPES.REQUEST_COMPLETIONS,
       MESSAGE_TYPES.VALIDATE_CONTEXT_REFS,
@@ -129,8 +131,6 @@ suite("child run view guards", () => {
     }
     for (const type of [
       MESSAGE_TYPES.UPDATE_WORKFLOW_NAME,
-      MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-      MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES,
       MESSAGE_TYPES.CONTINUE_RUN,
       MESSAGE_TYPES.APPEND_AND_CONTINUE_RUN,
       MESSAGE_TYPES.RUN,

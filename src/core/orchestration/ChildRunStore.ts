@@ -76,7 +76,11 @@ import {
   stripInlineIdentities,
   withInlineDefinitionIdentities,
 } from "../InlineIdentity";
-import { wrapperBodyOf, withWrapperBody } from "../InlineProjection";
+import {
+  projectInlineDefinition,
+  wrapperBodyOf,
+  withWrapperBody,
+} from "../InlineProjection";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
 import { readWorkingFileFromDisk } from "./RunFileReader";
 import { withFileLock } from "../../utils/FileLockUtils";
@@ -101,6 +105,8 @@ export interface JoinedChildRun {
   /** The root run file's `definitionRevision`. */
   rootRevision: number;
   launch?: ChildRunLaunchContext;
+  /** The editable settings come from the wrapper, before inheritance and defaults. */
+  authoredDefinition?: PromptFile;
   /**
    * Every level's launch context verified with its hash and carrying
    * `definitionInputs`, and the root file trusted (§3.4). Only a trusted
@@ -890,7 +896,8 @@ export class ChildRunStore {
    */
   static async readJoined(
     stateRoot: string,
-    address: ChildRunAddress
+    address: ChildRunAddress,
+    options: { includeAuthoredDefinition?: boolean } = {}
   ): Promise<JoinedChildRun> {
     const state = await this.readState(stateRoot, address);
     const chain = await this.readLaunchChain(stateRoot, address);
@@ -937,7 +944,13 @@ export class ChildRunStore {
     const definition = structuredClone(levels[levels.length - 1].definition);
     if (root.untrusted)
       return untrusted(root.untrusted, rootRevision, definition);
+    const body = options.includeAuthoredDefinition
+      ? wrapperBodyOf(levels[levels.length - 1].wrapper)
+      : undefined;
     return {
+      ...(body
+        ? { authoredDefinition: projectInlineDefinition(body.body) }
+        : {}),
       workingFile: joinChildRun(definition, state, rootRevision),
       rootRevision,
       launch: own.launch,

@@ -75,6 +75,7 @@ import { useIsViewingDeletedWorkflow } from "../../hooks/useIsViewingDeletedWork
 import { useIsSystemGeneratedWorkflow } from "../../hooks/useIsSystemGeneratedWorkflow";
 import {
   useIsInlineProjectionReadOnly,
+  useIsEditableRunModeFrame,
   useIsViewingInlineProjection,
   useIsViewingRunModeFrame,
 } from "../../hooks/useIsViewingInlineProjection";
@@ -281,6 +282,9 @@ function isExecutionPropertyKey(
   );
 }
 
+const STARTED_CHILD_SETTING_LOCK_REASON =
+  "Can't change after the sub-workflow starts";
+
 const WORKFLOW_WORKTREE_OPTIONS = toSelectOptions(
   WORKTREE_SELECTION_OPTIONS_META,
   "worktree"
@@ -413,10 +417,16 @@ const WorkflowPropertiesPanelInner: React.FC<{
   // wrapper step having started makes every control read-only.
   const isInlineProjection = useIsViewingInlineProjection();
   const isInlineProjectionReadOnly = useIsInlineProjectionReadOnly();
-  // A run's name and settings can't change in a run-mode frame, whether or not
-  // its steps do (Q3).
   const isRunModeFrame = useIsViewingRunModeFrame();
-  const isFileFrame = useUiStore((s) => topInlineFrame(s)?.fileChild === true);
+  const isEditableRunModeFrame = useIsEditableRunModeFrame();
+  const frame = useUiStore(topInlineFrame);
+  const isFileFrame = frame?.fileChild === true;
+  const readOnly =
+    isExternallyManaged ||
+    isViewingDeletedWorkflow ||
+    isSystemGeneratedWorkflow ||
+    isInlineProjectionReadOnly ||
+    (isRunModeFrame && !isEditableRunModeFrame);
   const inheritedLayer = useSettingsStore((s) => s.inheritedWorkflowProperties);
   const {
     availableAgents,
@@ -1034,18 +1044,17 @@ const WorkflowPropertiesPanelInner: React.FC<{
         );
       }
 
-      // Snapshot the full workflowProperties after all updates so this action
-      // is tracked as a single undo entry. A pick that copied a preset into
-      // the containing workflow records that catalog in the same entry, so one
-      // undo takes the copy back with the pick.
-      useWorkflowStore
-        .getState()
-        .setUndoWorkflowProperties(
-          useSettingsStore.getState().workflowProperties,
-          containingPresets?.worktreePresets
-            ? useSettingsStore.getState().containingWorktreePresets
-            : undefined
-        );
+      // Joined settings writes record the authored inverse from the host.
+      if (!isEditableRunModeFrame) {
+        useWorkflowStore
+          .getState()
+          .setUndoWorkflowProperties(
+            useSettingsStore.getState().workflowProperties,
+            containingPresets?.worktreePresets
+              ? useSettingsStore.getState().containingWorktreePresets
+              : undefined
+          );
+      }
 
       postWorkflowDefinitionMutation(vscode, {
         type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES,
@@ -1058,16 +1067,17 @@ const WorkflowPropertiesPanelInner: React.FC<{
         ...(containingPresets ?? {}),
       });
     },
-    [vscode]
+    [isEditableRunModeFrame, vscode]
   );
 
   const syncWorkflowPropertiesForUndo = useCallback(() => {
+    if (isEditableRunModeFrame) return;
     useWorkflowStore
       .getState()
       .setUndoWorkflowProperties(
         useSettingsStore.getState().workflowProperties
       );
-  }, []);
+  }, [isEditableRunModeFrame]);
 
   // ============================================================================
   // HANDLERS
@@ -1662,7 +1672,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
       setSessionIdInput("");
       postWorkflowPropertiesUpdate({
         ...Object.fromEntries(
-          WORKFLOW_PROPERTY_KEYS.map((key) => [key, undefined])
+          WORKFLOW_PROPERTY_KEYS.filter(
+            (key) =>
+              !isRunModeFrame ||
+              (key !== PROMPT_PROPERTIES.WORKTREE &&
+                (key !== PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS ||
+                  !isFileFrame))
+          ).map((key) => [key, undefined])
         ),
         conditions,
         worktreePresets,
@@ -1737,6 +1753,8 @@ const WorkflowPropertiesPanelInner: React.FC<{
     stepPresetUseCounts,
     globalSettings,
     isInlineProjection,
+    isFileFrame,
+    isRunModeFrame,
     postWorkflowPropertiesUpdate,
     presetUseCounts,
     worktreePresetUseCounts,
@@ -1904,13 +1922,15 @@ const WorkflowPropertiesPanelInner: React.FC<{
               {sectionHeaderContent}
             </button>
           )}
-          <HeaderResetAllButton
-            label="Reset all to defaults"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleResetAllToDefault();
-            }}
-          />
+          {!readOnly && (
+            <HeaderResetAllButton
+              label="Reset all to defaults"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleResetAllToDefault();
+              }}
+            />
+          )}
         </div>
         {onRequestClose && (
           <ExitButton
@@ -1928,7 +1948,8 @@ const WorkflowPropertiesPanelInner: React.FC<{
       {/* Body - Scrollable (pointer-events disabled in CLI watch mode) */}
       <div
         ref={scrollBodyRef}
-        className={`flex-1 overflow-y-auto${activePage === DRAWER_PAGES.MCP ? " flex flex-col" : ""}${isExternallyManaged || isViewingDeletedWorkflow || isSystemGeneratedWorkflow || isInlineProjectionReadOnly || isRunModeFrame ? " pointer-events-none opacity-60 select-none" : ""}`}
+        inert={readOnly || undefined}
+        className={`flex-1 overflow-y-auto${activePage === DRAWER_PAGES.MCP ? " flex flex-col" : ""}${readOnly ? " pointer-events-none opacity-60 select-none" : ""}`}
       >
         <PageTitle
           title={drawerPageTitle(activePage)}
@@ -1980,6 +2001,15 @@ const WorkflowPropertiesPanelInner: React.FC<{
         >
           {activePage === DRAWER_PAGES.HARNESS && (
             <>
+              {isRunModeFrame && (
+                <FormField label="Name" schemaPath="name">
+                  <div className="text-xs text-foreground">{frame?.label}</div>
+                  <p className="text-xxs text-description-fg">
+                    {STARTED_CHILD_SETTING_LOCK_REASON}
+                  </p>
+                </FormField>
+              )}
+
               {/* Row 1: Harness + Model */}
               <DrawerRow narrow={isNarrow}>
                 <FormField
@@ -2406,6 +2436,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 <WorktreeConfigEditor
                   idPrefix="settings"
                   label="Worktree"
+                  disabled={isRunModeFrame}
                   value={worktreeEditorValue}
                   presets={worktreePresetCatalog}
                   library={worktreeLibrary}
@@ -2446,6 +2477,12 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     />
                   }
                 />
+
+                {isRunModeFrame && (
+                  <p className="text-xxs text-description-fg">
+                    {STARTED_CHILD_SETTING_LOCK_REASON}
+                  </p>
+                )}
 
                 {!isInlineProjection && (
                   <ManagePresetsLink
@@ -3277,6 +3314,11 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     {isInlineProjection ? (
                       <InlineTrustedRootsReadOnly
                         fileChild={isFileFrame}
+                        reason={
+                          isFileFrame && isRunModeFrame
+                            ? STARTED_CHILD_SETTING_LOCK_REASON
+                            : undefined
+                        }
                         roots={
                           isFileFrame
                             ? workflowProperties.trustedExternalRoots ===
