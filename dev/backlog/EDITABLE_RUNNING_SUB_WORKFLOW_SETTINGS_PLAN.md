@@ -2,7 +2,7 @@
 
 **Status:** Ready to implement (2026-12-18). Design decided with Nathan; code audit done (§3).
 
-Last reviewed against code: 2026-12-18 (pass 8).
+Last reviewed against code: 2026-12-18 (pass 9). All work done except the open MCP decision.
 
 **Goal:** a started sub-workflow's settings (harness, model, tools, MCP servers, vars, conditions…)
 can be edited while it runs, exactly like a top-level run's. A step that has not executed yet picks
@@ -608,17 +608,27 @@ Each step keeps `npm test` green.
     two gaps queued as round 8, plus the open MCP decision. Stale `FormatMigrations` comment
     fixed in review.
 
+- 2026-12-18, round 8 (reviewed in pass 9; two sequential steps; full `npm test` green: 11937
+  extension, 6993 UI, packaging):
+  - Rewind guard (3851de5b1): `beginPendingRewind` calls `assertRunNotImportedViewOnly` under
+    the lock before writing; tests in `RunBundleChildren.test.ts` (view-only refused with the
+    file bytes unchanged, continuable accepted). The step found no other unguarded user-initiated
+    run-file rewrite.
+  - Panel snapshot defaults (0aa95402b): `InlineProjectionService.inheritedSettingsDefaults`
+    (shares `resolveInnermostLevel` with `materializedPreviewDefinition`, reuses
+    `applyLevelSettingsDefaults`) sends `InlineProjectionSettingsDefaults` (the innermost level's
+    defaulted values for `INLINE_SETTINGS_DEFAULT_KEYS`, plus the snapshot's per-harness model and
+    args) beside `inheritedLayer`, only when the base run holds a snapshot. `settingsStore`'s
+    effective getters read it before `globalSettings`. Carried beside the layer, not inside it,
+    because the store iterates the layer's keys. Accepted limits: `secrets` and `worktree` still
+    fall back to live settings in the store (`worktree` is not inherited; a defaulted `secrets` is
+    rare); no dedicated test of the panel's "from settings" label for a snapshot value.
+
 ### Next
 
-- **Round 8 (queued, two sequential steps):** (a) `WorkingFileManager.beginPendingRewind` (used
-  by "continue from step N", `RunLifecycleService`, `WorkflowInstance`) rewrites the run file on
-  a view-only import before the continue refuses: guard it; (b) §4.6 / decision 7: in a joined
-  child's run-mode frame the Workflow Properties fallback for unset values is the **live**
-  `globalSettings` (`settingsStore.getEffectiveHarness` etc.), because the inherited layer is
-  built from `authoredWorkingRoot`; after a mid-run settings change the panel shows values the
-  child does not run with. Feed the snapshot-derived defaults into the frame's layers.
-- **Round 9:** review round 8; if Nathan has answered the MCP question, apply it; mark complete
-  and move to `dev/implemented/`.
+- Nothing left but the MCP decision below. Once Nathan answers: apply it (option 2 or 3 is one
+  small step), then mark this plan complete and `git mv` it to `dev/implemented/`. If he picks
+  option 1, mark it complete with no code change.
 
 ### Decisions
 
