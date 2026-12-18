@@ -2,6 +2,7 @@ import { pathsEqual } from "../../utils/PathCasing";
 import { RunTreeLockHosts } from "./RunTreeLockHost";
 import { childPathKey } from "../../utils/ChildRunSelector";
 import { isSameRunAddress } from "../../utils/WorkflowPaths";
+import { isRunAddressWithin } from "../../utils/ChildRunIdentity";
 import * as path from "path";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import { foldDescendantAttention } from "../../utils/DescendantAttention";
@@ -59,6 +60,21 @@ import type { RunLifecycleRegistryPort } from "./RunLifecycleService";
 export interface LineageExecutionClaim {
   instanceId: string;
   promoted: boolean;
+}
+
+/**
+ * Whether the run at `own` must adopt a commit: the root (its file holds every
+ * definition of the tree), the committed run, or a run below it, whose
+ * definition inherits from the committed one.
+ */
+export function adoptsCommittedDefinition(
+  own: RunAddress,
+  committed: Pick<ChildDefinitionCommitted, "address" | "root">
+): boolean {
+  return (
+    isSameRunAddress(own, committed.root) ||
+    isRunAddressWithin(own, committed.address)
+  );
 }
 
 export function isExecutionOwnerState(status: QueueState["status"]): boolean {
@@ -168,6 +184,12 @@ export interface WorkflowInstanceRegistryHost extends WorkflowInstanceRegistryBu
    */
   readonly runSummaryChanged?: (run: RunAddress) => void;
   /**
+   * A running queue adopted root settings another writer committed (an
+   * ancestor's edit, or another process's): viewers of `run` need its
+   * workflow properties again.
+   */
+  readonly rootPropertiesAdopted?: (run: RunAddress) => void;
+  /**
    * A resident instance's queue changed: inline projections open on its draft
    * (`runRef: null`) or run re-resolve against it (design §3).
    */
@@ -272,9 +294,10 @@ export class WorkflowInstanceRegistry
   private readonly childDefinitionCommits: { dispose(): void };
 
   /**
-   * A joined child's definition was committed into its root's run file: the
-   * active root and child in this state root adopt it before their watchers'
-   * next event (design §5.4). Idle residents reconcile when next addressed;
+   * A definition was committed into a root's run file (a joined child's, or
+   * the root's own settings): the active root, the committed run and every
+   * run below it in this state root adopt it before their watchers' next
+   * event (design §5.4). Idle residents reconcile when next addressed;
    * reloading them here could adopt another process's RUNNING state.
    */
   private async adoptChildDefinitionCommit({
@@ -296,7 +319,7 @@ export class WorkflowInstanceRegistry
             pathsEqual(instanceRoot, stateRoot) &&
             ACTIVE_EXECUTION_STATES.has(instance.getQueueState().status) &&
             own !== undefined &&
-            (isSameRunAddress(own, root) || isSameRunAddress(own, address))
+            adoptsCommittedDefinition(own, { address, root })
           );
         })
         .map((instance) => instance.adoptDiskDefinition())
@@ -937,6 +960,10 @@ export class WorkflowInstanceRegistry
           runRef: state.runRef,
         });
       }
+    });
+    instance.promptQueue.onDidMergeDiskRootProperties(() => {
+      const run = instance.getRunAddress();
+      if (run) host.rootPropertiesAdopted?.(run);
     });
     let lastLineageIdentity = "";
     let lastStatus: ExecutionState | undefined;

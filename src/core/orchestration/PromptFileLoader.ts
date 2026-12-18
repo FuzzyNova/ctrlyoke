@@ -24,7 +24,11 @@ import type {
   ParsedPromptFile,
   WorkflowLineageCreationOptions,
 } from "../../types/CtrlYokeTypes";
-import type { ChildRunLaunchTarget } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunLaunchTarget,
+  RunAddress,
+} from "../../types/SubWorkflowTypes";
+import { tryEnsureRunSettingsSnapshot } from "./RunSettingsSnapshotMigrator";
 import { HiddenLineageBusyError } from "./HiddenLineageReservation";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import type { CompatibilityDiagnostic } from "../../types/CompatibilityTypes";
@@ -215,7 +219,7 @@ export class PromptFileLoader {
 
   /**
    * Load a joined child's launch (design §4.3): `definition` is what
-   * `buildChildDefinition` built, settings defaults included, and it goes
+   * the resolver built, settings defaults included, and it goes
    * straight into the queue. No draft is written: the launch is staged under
    * its parent run and the run is written from the queue when it starts
    * (`PromptQueue.promoteChildRun`). Throws on any failure.
@@ -241,22 +245,6 @@ export class PromptFileLoader {
       target
     );
     return workingFilePath;
-  }
-
-  /**
-   * The settings defaults a load applies to `promptFile`: every execution
-   * property it does not set, from settings (see `populateSettingsDefaults`).
-   * An inline child passes `seedConditions: false`: it inherits its parent's
-   * condition presets, so the settings library must not seed its own.
-   */
-  static settingsDefaultsFor(
-    promptFile: PromptFile,
-    seedConditions = true
-  ): Record<string, unknown> {
-    return PromptFileLoader.populateSettingsDefaults(
-      PromptFileLoader.extractWorkflowProperties(promptFile),
-      seedConditions
-    );
   }
 
   /**
@@ -331,7 +319,7 @@ export class PromptFileLoader {
     // Create the lineage's draft under run storage/<workflowKey>/draft/.
     let workingFilePath: string | undefined;
     if (workspaceFolderPath && joinedChildLaunch) {
-      // The definition is already complete (`buildChildDefinition` applied
+      // The definition is already complete (the resolver applied
       // the recorded settings defaults); nothing is written until it starts.
       workingFilePath = await this.promptQueue.stageChildRunLaunch(
         workspaceFolderPath,
@@ -382,9 +370,11 @@ export class PromptFileLoader {
           // The snapshot is what the root's defaults are computed from, and
           // what its sub-workflows will read, so the two cannot disagree.
           const settingsSnapshot = captureRunSettingsSnapshot();
+          // A Test run of an inline workflow inherits its catalogs from its
+          // parent, as a launch does, so settings seed none of them here.
           const defaults = PromptFileLoader.populateSettingsDefaults(
             updates,
-            true,
+            lineageOptions?.testLineage?.seedsCatalogs !== false,
             new SnapshotSettingsSource(settingsSnapshot)
           );
 
@@ -455,6 +445,27 @@ export class PromptFileLoader {
   }
 
   /**
+   * Give the run tree `workingFilePath` belongs to (a root run, or a child
+   * addressed under one) its settings snapshot (`ensureRunSettingsSnapshot`).
+   * A draft has no tree; a root that cannot be migrated is read as it is.
+   */
+  private async migrateRunTree(
+    stateRoot: string,
+    workingFilePath: string
+  ): Promise<void> {
+    let address: RunAddress | undefined;
+    try {
+      address = WorkflowPaths.parseRunAddressFromWorkingFile(
+        stateRoot,
+        workingFilePath
+      );
+    } catch {
+      return;
+    }
+    if (address?.runRef) await tryEnsureRunSettingsSnapshot(stateRoot, address);
+  }
+
+  /**
    * Reload queue from working file
    * Handles three scenarios:
    * - 'replace': Loading a different session (resume/auto-load) → Clear queue and restore state
@@ -475,6 +486,11 @@ export class PromptFileLoader {
       // A joined child is read through `ChildRunStore`, which resolves its
       // root run file from the state root.
       this.promptQueue.setWorkingFileWorkspaceRoot?.(workspaceFolderPath);
+      // A run this instance may write gets its tree's settings snapshot
+      // before anything resolves a child of it (a tree a v0.13.0 ctrlyoke
+      // started). A merge is the live queue re-reading its own file.
+      if (mode !== PROMPT_FILE_RELOAD_MODES.MERGE && workspaceFolderPath)
+        await this.migrateRunTree(workspaceFolderPath, workingFilePath);
       // Read working file
       const workingFile =
         await this.promptQueue.readWorkingFile(workingFilePath);

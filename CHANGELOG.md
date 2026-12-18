@@ -7,9 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An agent can change a running sub-workflow's default harness or model over MCP: `edit_step` with `index: "workflow"` and `run.child` naming the sub-workflow. See [MCP tools](https://ctrlyoke.dev/docs/reference/mcp-tools).
+
+### Changed
+
+- A running sub-workflow's settings can now be edited, the way a running top-level workflow's can: harness, model, tools, MCP servers, variables, conditions, and the rest. Use Workflow Properties in its run view (Undo and Redo work), or `continue --child` and `append --child` property overrides in the CLI, which are now saved into the sub-workflow's definition in the run. Steps that have not run yet use the new values, and steps that already ran are unchanged. Its `worktree`, its name, and a file sub-workflow's `trustedExternalRoots` can't change once it has started; they show as read-only with the reason. See [Editing a running sub-workflow's settings](https://ctrlyoke.dev/docs/workflows/sub-workflow-steps#editing-running-settings).
+- Changing a workflow's settings while it runs now reaches the pending steps of the running sub-workflows below it that inherit the setting, at any depth, including a change made from another process. A sub-workflow that sets the value itself keeps its own.
+- A sub-workflow fills the settings it leaves unset from the global settings the run started with, even when it starts later in the run. Before, it used the settings in effect when it launched. A Re-run keeps the settings of the run it copies. A run started by an earlier version is converted the first time you open it, and the pending steps of its sub-workflows then follow these rules too.
+
 ### Fixed
 
+- A change to a running top-level workflow's settings written by another process, such as one from the CLI, now reaches the running workflow and the dashboard. Before, the running workflow kept its old settings until the run ended.
+
+- The inherited values shown for a running sub-workflow are now the ones it runs with, including the run's variable overrides. Dry Run and Test run also preview a sub-workflow with the same defaults it runs with: its tool permissions fill in only what it leaves unset, and a Test run of an inline workflow no longer adds preset lists from your settings that a real launch does not.
+
 - A sub-workflow in an imported run now uses this machine's paths for the settings it inherited, such as MCP server and hook commands. Before, it could keep the exporting machine's path placeholders.
+
+- A run imported view-only now refuses step and settings edits, for the workflow and its sub-workflows, from the dashboard, the CLI, and MCP, with the reason it is view-only. Before, an import that kept its run state (for example one whose base commit is missing) accepted them, although it could never continue.
 
 - A headless end-condition retry now continues the session of the attempt it retries, as `resumeSessionOnRetry` (default `true`) documents. Before, it resumed the previous step's session, or started a new session when there was no earlier step on the same harness, so the agent saw only the retry prompt and not the task. If the attempt recorded no session, the retry now starts a new one and sends the original prompt ahead of the retry prompt.
 

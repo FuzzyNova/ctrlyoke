@@ -1,3 +1,4 @@
+import { LIVE_SETTINGS_SOURCE } from "../../core/orchestration/SettingsDefaultsSources";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as os from "os";
@@ -17,7 +18,7 @@ import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import { getWorkflowStepText } from "../../types/CtrlYokeTypes";
 
 import {
-  buildChildLaunch,
+  resolveChildLaunch,
   ChildRunStore,
 } from "../../core/orchestration/ChildRunStore";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
@@ -62,10 +63,10 @@ suite("child launch definition adoption", () => {
     const wrapper = inlineWrapperStep("p1", [
       { stepId: "c1", prompt: "child" },
     ]);
-    const { inputs, definition } = buildChildLaunch(
+    const { inputs, definition } = resolveChildLaunch(
       { wrapper, inherited: {}, displayName: "child" },
       {},
-      () => ({})
+      LIVE_SETTINGS_SOURCE
     );
     try {
       await writeRootRunFixture({
@@ -114,10 +115,10 @@ suite("child launch definition adoption", () => {
     };
     const wrapper = inlineWrapperStep("p1", [{ stepId: "c1", prompt: "old" }]);
     const updated = inlineWrapperStep("p1", [{ stepId: "c1", prompt: "new" }]);
-    const { inputs, definition } = buildChildLaunch(
+    const { inputs, definition } = resolveChildLaunch(
       { wrapper, inherited: {}, displayName: "child" },
       {},
-      () => ({})
+      LIVE_SETTINGS_SOURCE
     );
     try {
       const fixture = await writeRootRunFixture({
@@ -160,10 +161,10 @@ suite("child launch definition adoption", () => {
       assert.strictEqual(joined.trusted, true);
       assert.strictEqual(
         joined.launch?.definitionInputs?.wrapperBodyHash,
-        buildChildLaunch(
+        resolveChildLaunch(
           { wrapper: updated, inherited: {}, displayName: "child" },
           {},
-          () => ({})
+          LIVE_SETTINGS_SOURCE
         ).inputs.wrapperBodyHash
       );
       const manifest = await new TimelineRecorder().readManifest(

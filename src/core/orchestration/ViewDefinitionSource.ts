@@ -4,7 +4,10 @@ import type {
   WorkingFile,
   WorktreePresets,
 } from "../../types/CtrlYokeTypes";
-import type { InlineProjectionInheritedLayer } from "../../types/WebviewMessageTypes";
+import type {
+  InlineProjectionInheritedLayer,
+  InlineProjectionSettingsDefaults,
+} from "../../types/WebviewMessageTypes";
 
 /**
  * The definition a dashboard client is viewing, resolved from its view address
@@ -25,6 +28,8 @@ export interface ViewDefinition {
   trustIdentityPath?: string;
   /** A projection only: what its root inherits from its ancestors (design §3). */
   inheritedLayer?: InlineProjectionInheritedLayer;
+  /** A projection of a started run tree only: the snapshot defaults its child runs with. */
+  settingsDefaults?: InlineProjectionSettingsDefaults;
   /** A projection only: the catalog its root worktree reference resolves against. */
   containingWorktreePresets?: WorktreePresets;
 }

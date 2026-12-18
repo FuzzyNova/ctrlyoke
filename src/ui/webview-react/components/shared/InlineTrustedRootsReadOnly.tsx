@@ -12,7 +12,8 @@ import {
 export const InlineTrustedRootsReadOnly: React.FC<{
   roots: readonly string[] | null;
   fileChild?: boolean;
-}> = ({ roots, fileChild }) => (
+  reason?: string;
+}> = ({ roots, fileChild, reason }) => (
   <div data-testid="inline-trusted-roots" className="flex flex-col gap-1">
     {roots === null || roots.length === 0 ? (
       <p className="m-0 text-xs text-foreground">None</p>
@@ -26,9 +27,10 @@ export const InlineTrustedRootsReadOnly: React.FC<{
       </ul>
     )}
     <p className="m-0 text-xxs text-description-fg">
-      {fileChild
-        ? FILE_WORKFLOW_TEXT.TRUSTED_ROOTS
-        : INLINE_PROJECTION_UI_TEXT.TRUSTED_ROOTS_PARENT_NOTE}
+      {reason ??
+        (fileChild
+          ? FILE_WORKFLOW_TEXT.TRUSTED_ROOTS
+          : INLINE_PROJECTION_UI_TEXT.TRUSTED_ROOTS_PARENT_NOTE)}
     </p>
   </div>
 );

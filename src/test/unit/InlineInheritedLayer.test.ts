@@ -78,4 +78,21 @@ suite("InlineInheritedLayer", () => {
       "middle-gate"
     );
   });
+
+  test("host variable overrides win over every enclosing level's own vars, as in a launch", () => {
+    const withVars: PromptFile = { vars: { region: "host" }, steps: [] };
+    const layer = computeInlineInheritedLayer(
+      withVars,
+      [
+        {
+          vars: { region: "middle", tier: "gold" },
+          steps: [{ prompt: "x" }],
+        } as unknown as AuthoredInlineWorkflowDefinition,
+        { steps: [{ prompt: "y" }] } as AuthoredInlineWorkflowDefinition,
+      ],
+      new Set(),
+      { region: "host" }
+    );
+    assert.deepStrictEqual(layer.vars?.value, { region: "host", tier: "gold" });
+  });
 });

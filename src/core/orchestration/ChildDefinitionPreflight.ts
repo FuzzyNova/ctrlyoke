@@ -18,6 +18,7 @@ import {
 import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { ChildRunStore } from "./ChildRunStore";
+import { migrateRootUnderLock } from "./RunSettingsSnapshotMigrator";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 
 export interface RootDefinitionRefusals {
@@ -26,7 +27,12 @@ export interface RootDefinitionRefusals {
   readonly untrusted: string;
 }
 
-/** Verified root read; callers hold the descriptor and root run-file locks. */
+/**
+ * Verified root read; callers hold the descriptor and root run-file locks. A
+ * root a v0.13.0 ctrlyoke started gets its settings snapshot written here
+ * first (`migrateRootUnderLock`), so the child write that follows resolves,
+ * and writes the root, with the snapshot every later read sees.
+ */
 export async function readRootDefinitionForChildWrite(
   stateRoot: string,
   root: RunAddress,
@@ -45,7 +51,10 @@ export async function readRootDefinitionForChildWrite(
     throw new Error(messages.untrusted);
   const rootFile = expandStepPresetReferences(verified.workingFile);
   assertWritableSchema(PERSISTED_STORES.RUN_FILE, rootFile._runtime, rootPath);
-  return { descriptor, rootFile };
+  return {
+    descriptor,
+    rootFile: await migrateRootUnderLock(stateRoot, root, rootFile),
+  };
 }
 
 export interface JoinedChainRefusals {

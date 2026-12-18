@@ -133,7 +133,7 @@ import {
 import {
   ChildRunStore,
   hostVarsOf,
-  buildChildLaunch,
+  rebuildChildChain,
   resolveChildLaunch,
 } from "./orchestration/ChildRunStore";
 import { mergeSettingsDefaults } from "./SettingsDefaults";
@@ -278,9 +278,11 @@ import {
   type WorkingFileLoadOptions,
 } from "./orchestration/PromptFileLoader";
 import {
+  LIVE_SETTINGS_SOURCE,
   SnapshotSettingsSource,
   captureRunSettingsSnapshot,
 } from "./orchestration/SettingsDefaultsSources";
+import { tryEnsureRunSettingsSnapshot } from "./orchestration/RunSettingsSnapshotMigrator";
 import { PromptFileWatcher } from "./orchestration/PromptFileWatcher";
 import { createPriorContextResolver } from "./orchestration/AddressedPriorContextResolver";
 import {
@@ -2460,6 +2462,9 @@ export class WorkflowInstance
       testLineage: {
         rootWorkflowKey: testRun.rootWorkflowKey,
         inlinePathKey: testRun.inlinePathKey,
+        ...(testRun.seedsCatalogs !== undefined
+          ? { seedsCatalogs: testRun.seedsCatalogs }
+          : {}),
         reserve: async (workspaceRoot, workflowKey) => {
           this.reservedChildRunRef = await reserveTestLineage(
             workspaceRoot,
@@ -2631,10 +2636,13 @@ export class WorkflowInstance
 
   /**
    * Launch a joined child (design §4.3): complete its launch record (§3.3)
-   * from the parent's seed, the host's variable overrides and the settings
-   * defaults, build its definition with `buildChildDefinition`, and load that
-   * straight into the queue. No draft is written; the publish writes the
-   * run from the queue and records the launch context with its hash.
+   * from the parent's seed, resolve its definition exactly as every later
+   * read of it will (`resolveChildLaunch`: the root run's settings snapshot,
+   * its host vars, the parent as the on-disk chain resolves it), and load
+   * that straight into the queue. No draft is written; the publish writes the
+   * run from the queue and records the launch context with its hash. A tree a
+   * v0.13.0 ctrlyoke started gets its settings snapshot written first, so the
+   * defaults this launch records are the ones later reads compute.
    */
   private async loadJoinedChildLaunch(
     displayName: string,
@@ -2649,40 +2657,32 @@ export class WorkflowInstance
     const launchOptions = {
       testIsolation: launchContext.testIsolation === true,
     };
-    // A run tree whose root holds a settings snapshot resolves its children
-    // from it, so a child launched late in the run uses the settings the run
-    // started with, and the root's host vars; a tree without one (started by
-    // v0.13.0) keeps the frozen-record launch.
-    const rootFile = await this.readLaunchRootFile(
-      workspaceFolderPath,
-      parentRun
-    );
-    const snapshot = rootFile?._runtime?.settingsSnapshot;
-    const { inputs, definition } =
-      rootFile && snapshot
-        ? resolveChildLaunch(
-            // A child of the root inherits the root run file's authored keys,
-            // as every later read of it does: the root queue's in-memory copy
-            // does not say which of its keys settings backfilled. A deeper
-            // parent's queue holds its resolved definition, which does.
-            seed.source === SUB_WORKFLOW_SOURCE_KINDS.FILE ||
-              parentRun.child?.length
-              ? seed
-              : { ...seed, inherited: inheritedParentRootOf(rootFile) },
-            hostVarsOf(rootFile),
-            new SnapshotSettingsSource(snapshot),
-            launchOptions
-          )
-        : buildChildLaunch(
-            seed,
-            this.hostVarOverrides(),
-            (definition) =>
-              PromptFileLoader.settingsDefaultsFor(
-                definition,
-                seed.source === SUB_WORKFLOW_SOURCE_KINDS.FILE
-              ),
-            launchOptions
-          );
+    const root = await this.readLaunchRoot(workspaceFolderPath, parentRun);
+    const { inputs, definition } = root
+      ? resolveChildLaunch(
+          seed.source === SUB_WORKFLOW_SOURCE_KINDS.FILE
+            ? seed
+            : {
+                ...seed,
+                inherited: await this.launchParentRootOf(
+                  workspaceFolderPath,
+                  root,
+                  parentRun,
+                  seed
+                ),
+              },
+          hostVarsOf(root),
+          new SnapshotSettingsSource(root._runtime!.settingsSnapshot!),
+          launchOptions
+        )
+      : // No root run file to read (a host without run files): the parent's
+        // own seed and the current settings are all there is.
+        resolveChildLaunch(
+          seed,
+          this.hostVarOverrides(),
+          LIVE_SETTINGS_SOURCE,
+          launchOptions
+        );
     this.loadedLaunchContext = { ...launchContext, definitionInputs: inputs };
     const workingFilePath = await this.withLaunchReservation(() =>
       this.promptFileLoader.loadJoinedChildLaunchOrThrow(
@@ -2707,26 +2707,67 @@ export class WorkflowInstance
   }
 
   /**
-   * The root run file of the tree a child launches into, or `undefined` when
-   * it cannot be read here (a host with no run files): the launch then
-   * builds as a tree without a settings snapshot does.
+   * The root run file of the tree a child launches into, migrated first when
+   * a v0.13.0 ctrlyoke started it (so it holds a settings snapshot), or
+   * `undefined` when it cannot be read here (a host with no run files).
    */
-  private async readLaunchRootFile(
+  private async readLaunchRoot(
     stateRoot: string,
     parentRun: SubWorkflowParentLink
   ): Promise<WorkingFile | undefined> {
+    const rootAddress = {
+      workflowKey: parentRun.workflowKey,
+      runRef: parentRun.runRef,
+    };
     try {
-      return (
-        await ChildRunStore.readRoot(stateRoot, {
-          workflowKey: parentRun.workflowKey,
-          runRef: parentRun.runRef,
-        })
-      ).workingFile;
+      await tryEnsureRunSettingsSnapshot(stateRoot, rootAddress);
+      return (await ChildRunStore.readRoot(stateRoot, rootAddress)).workingFile;
     } catch (error) {
       Log.debug(
         `[WorkflowInstance] Child launch could not read its root run file: ${getErrorMessage(error)}`
       );
       return undefined;
+    }
+  }
+
+  /**
+   * The authored root an inline child launched under `parentRun` inherits:
+   * the parent as every later read resolves it from the root run file (the
+   * root itself, or a joined parent's chain), with its settings-defaulted
+   * keys stripped (Q11). The parent queue's in-memory root is not used: a
+   * root queue does not say which of its keys settings backfilled. Only when
+   * a joined parent's chain cannot be read here does the seed's copy of the
+   * parent queue's root stand in.
+   */
+  private async launchParentRootOf(
+    stateRoot: string,
+    root: WorkingFile,
+    parentRun: SubWorkflowParentLink,
+    seed: ChildDefinitionSeed
+  ): Promise<PromptFile | undefined> {
+    if (!parentRun.child?.length) return inheritedParentRootOf(root);
+    const parentAddress: ChildRunAddress = WorkflowPaths.childAddressOf(
+      parentRun,
+      parentRun.child
+    );
+    try {
+      const chain = await ChildRunStore.readLaunchChain(
+        stateRoot,
+        parentAddress
+      );
+      const launches = chain.levels.map((level) => {
+        if (level.rejection || !level.launch)
+          throw new Error(level.rejection ?? "its launch record is missing");
+        return level.launch;
+      });
+      const parent = rebuildChildChain(root, parentAddress, launches)?.at(-1);
+      if (parent) return inheritedParentRootOf(parent.definition);
+      throw new Error("its wrapper is missing from the root run");
+    } catch (error) {
+      Log.debug(
+        `[WorkflowInstance] Child launch inherits its parent queue's root: the parent chain does not resolve (${getErrorMessage(error)})`
+      );
+      return seed.inherited;
     }
   }
 

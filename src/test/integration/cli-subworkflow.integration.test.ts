@@ -523,10 +523,11 @@ suite("CLI sub-workflow runs", () => {
     delete original.definitionRevision;
     // The pending step was removed while the child ran.
     original.steps[0].workflow.steps.pop();
+    original.steps[0].workflow.executionMode = "headless";
     assert.deepStrictEqual(after, original);
   });
 
-  test("continue --child --headless applies per-invocation without modifying the root run file", async function () {
+  test("continue --child --headless persists the setting on the addressed wrapper", async function () {
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-joined-continue-headless-");
     const env = { CTRLYOKE_HOME: path.join(root, "state") };
@@ -601,9 +602,9 @@ suite("CLI sub-workflow runs", () => {
     assert.strictEqual(await fs.readFile(childDone, "utf8"), "ran");
     await assert.rejects(() => fs.access(parentAfter), { code: "ENOENT" });
 
-    // `--headless` applies in memory only; the root run file's wrapper body
-    // and workflow settings are unchanged.
     const after = JSON.parse(await fs.readFile(rootFile, "utf8"));
+    before.steps[0].workflow.executionMode = "headless";
+    before.definitionRevision++;
     assert.deepStrictEqual(after, before);
   });
 

@@ -3,7 +3,7 @@ import * as assert from "assert";
 import * as path from "path";
 import { PromptFileParser } from "../../core/PromptFileParser";
 import { snapshotDefinitionOf } from "../../core/ResolvedWorkflowSnapshot";
-import { buildChildLaunch } from "../../core/orchestration/ChildRunStore";
+import { buildChildDefinitionBase } from "../../core/ChildDefinitionBuilder";
 import { withPositionalStepIds } from "../../core/StepIdentity";
 import { stripInlineIdentities } from "../../core/InlineIdentity";
 import { mergeCliVarsIntoWorkflow } from "../../cli/CliVarOverrides";
@@ -51,34 +51,20 @@ export async function assertFileChildShadow(
     { shared: "host", extra: "override" },
   ];
   for (const hostVars of overrides) {
-    // Deliberately collide with authored keys: captured settings overwrite them.
-    const settings = {
-      executionMode: "headless",
-      model: "settings-model",
-      maxSteps: 987,
-    };
-    const { definition } = buildChildLaunch(
-      {
-        wrapper,
-        source: SUB_WORKFLOW_SOURCE_KINDS.FILE,
-        displayName: parsed.name ?? path.basename(sourcePath),
-      },
+    // Settings only fill what the file leaves unset, so the definition before
+    // defaults is the file's own load.
+    const definition = buildChildDefinitionBase(wrapper, {
+      source: SUB_WORKFLOW_SOURCE_KINDS.FILE,
       hostVars,
-      () => settings
-    );
+      displayName: parsed.name ?? path.basename(sourcePath),
+    });
     const prepared: PromptFile = structuredClone(parsed);
     mergeCliVarsIntoWorkflow(prepared, hostVars);
-    const loaded: PromptFile = Object.assign(
-      withPositionalStepIds(prepared),
-      settings
-    );
     assert.deepStrictEqual(
       comparable(definition),
-      comparable(loaded),
+      comparable(withPositionalStepIds(prepared)),
       sourcePath
     );
-    assert.strictEqual(definition.model, settings.model);
-    assert.strictEqual(definition.maxSteps, settings.maxSteps);
   }
 }
 

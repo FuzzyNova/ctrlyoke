@@ -995,6 +995,12 @@ export interface TestLineageLaunch {
   /** The `inlinePathKey` of the tested inline workflow. */
   inlinePathKey: string;
   /**
+   * Whether the tested workflow's own load seeds the condition, worktree and
+   * step preset catalogs from settings. A file workflow does; an inline one
+   * inherits its parent's, as a real launch does. Omitted means it does.
+   */
+  seedsCatalogs?: boolean;
+  /**
    * Takes the test lineage's start reservation (its runner lock). Called
    * after the lineage is resolved and before anything in it is touched;
    * throws when an older run still owns the lineage.

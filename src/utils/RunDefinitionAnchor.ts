@@ -68,6 +68,8 @@ import { hasErrnoCode } from "./ErrorUtils";
  * Only the definition is anchored. `_runtime` blocks are written constantly by
  * the executor and are not authored, so they are excluded; the copy keeps each
  * step's `_runtime.stepId` (unhashed) so a restore can match runtime to steps.
+ * The one exception is the root's `_runtime.settingsSnapshot`, which is hashed
+ * and restored like a setting: the run tree's defaults are computed from it.
  *
  * Node-only and `vscode`-free: imported by the extension, CLI and MCP bundles.
  */
@@ -206,9 +208,30 @@ function definitionStep(step: unknown): unknown {
 }
 
 /**
+ * The one workflow-level `_runtime` field that is anchored: the root run's
+ * settings snapshot. A started sub-workflow's default `toolPermissions`,
+ * hooks, MCP servers and `trustedExternalRoots` are computed from it, so an
+ * edit to it must be caught like an edit to the root's own settings. It is
+ * kept in the anchored definition under the definition's own `_runtime` (the
+ * way a step keeps its `stepId`), where no authored workflow field can
+ * collide with it. A file without one extracts exactly as before the
+ * snapshot existed, so anchors of older runs still verify.
+ */
+const ANCHORED_SETTINGS_SNAPSHOT = "settingsSnapshot";
+
+/** How a changed snapshot is named in a change report. */
+const SETTINGS_SNAPSHOT_CHANGE_FIELD = `_runtime.${ANCHORED_SETTINGS_SNAPSHOT}`;
+
+function anchoredSettingsSnapshotOf(definition: RunDefinition): unknown {
+  const runtime = definition._runtime;
+  return isRecord(runtime) ? runtime[ANCHORED_SETTINGS_SNAPSHOT] : undefined;
+}
+
+/**
  * The definition of a working file as anchored: everything except `_runtime`
- * blocks (a step keeps only its `stepId`, which is not hashed) and the format
- * stamp. Linked steps are taken as the write boundary writes them
+ * blocks (a step keeps only its `stepId`, which is not hashed; the workflow
+ * keeps only its settings snapshot, {@link ANCHORED_SETTINGS_SNAPSHOT}) and
+ * the format stamp. Linked steps are taken as the write boundary writes them
  * (`collapseLinkedSteps`), so an expanded in-memory definition anchors and
  * hashes exactly like the file it is written as. Returned as a detached JSON
  * copy, so it hashes exactly like the bytes a reader parses.
@@ -220,7 +243,7 @@ function extractRunDefinition(source: unknown): RunDefinition {
     return definition;
   }
   const {
-    _runtime: _runtimeState,
+    _runtime: runtimeState,
     schemaVersion: _schemaVersion,
     steps,
     finalStep,
@@ -232,6 +255,12 @@ function extractRunDefinition(source: unknown): RunDefinition {
   }
   if (finalStep !== undefined) {
     definition.finalStep = definitionStep(finalStep);
+  }
+  const settingsSnapshot = isRecord(runtimeState)
+    ? runtimeState[ANCHORED_SETTINGS_SNAPSHOT]
+    : undefined;
+  if (settingsSnapshot !== undefined) {
+    definition._runtime = { [ANCHORED_SETTINGS_SNAPSHOT]: settingsSnapshot };
   }
   return cloneJson(definition);
 }
@@ -374,15 +403,23 @@ function diffRunDefinitions(
   const {
     steps: trustedSteps,
     finalStep: trustedFinal,
+    _runtime: _trustedRuntime,
     ...trustedWorkflow
   } = authoredDefinition(trusted);
   const {
     steps: currentSteps,
     finalStep: currentFinal,
+    _runtime: _currentRuntime,
     ...currentWorkflow
   } = authoredDefinition(current);
 
   const workflowFields = changedFields(trustedWorkflow, currentWorkflow);
+  if (
+    stableStringify(anchoredSettingsSnapshotOf(trusted)) !==
+    stableStringify(anchoredSettingsSnapshotOf(current))
+  ) {
+    workflowFields.push(SETTINGS_SNAPSHOT_CHANGE_FIELD);
+  }
   if (workflowFields.length > 0) {
     changes.push({
       scope: RUN_DEFINITION_CHANGE_SCOPES.WORKFLOW,
@@ -725,15 +762,43 @@ export async function verifyRunDefinitionFile(
 }
 
 /**
+ * `current`'s workflow `_runtime` with the anchored settings snapshot in place
+ * of its own: one an outside writer added is dropped, one it changed or
+ * removed comes back.
+ */
+function runtimeWithTrustedSnapshot(
+  current: WorkingFile["_runtime"],
+  trustedSnapshot: unknown
+): WorkingFile["_runtime"] {
+  if (!current && trustedSnapshot === undefined) return undefined;
+  const { [ANCHORED_SETTINGS_SNAPSHOT]: _untrusted, ...runtime } =
+    current ?? ({} as NonNullable<WorkingFile["_runtime"]>);
+  return {
+    ...runtime,
+    ...(trustedSnapshot !== undefined
+      ? { [ANCHORED_SETTINGS_SNAPSHOT]: trustedSnapshot }
+      : {}),
+  } as WorkingFile["_runtime"];
+}
+
+/**
  * The trusted definition from `anchor`, carrying `current`'s runtime: the
- * workflow `_runtime` as is, and each step's `_runtime` by `stepId`. Fields an
- * outside writer added are dropped and fields it changed or removed come back.
+ * workflow `_runtime` (but for its anchored settings snapshot, which comes
+ * from the anchor), and each step's `_runtime` by `stepId`. Fields an outside
+ * writer added are dropped and fields it changed or removed come back.
  */
 export function restoreTrustedRunDefinition(
   current: WorkingFile,
   anchor: RunDefinitionAnchor
 ): WorkingFile {
-  const trusted = cloneJson(anchor.definition) as unknown as WorkingFile;
+  const { _runtime: anchoredRuntime, ...anchoredDefinition } =
+    anchor.definition;
+  const trusted = cloneJson(anchoredDefinition) as unknown as WorkingFile;
+  const anchoredSnapshot = isRecord(anchoredRuntime)
+    ? anchoredRuntime[ANCHORED_SETTINGS_SNAPSHOT]
+    : undefined;
+  const trustedSnapshot =
+    anchoredSnapshot === undefined ? undefined : cloneJson(anchoredSnapshot);
   const runtimeByStepId = new Map<string, WorkflowStep["_runtime"]>();
   for (const step of current.steps ?? []) {
     const stepId = step._runtime?.stepId;
@@ -757,12 +822,48 @@ export function restoreTrustedRunDefinition(
           },
         }
       : trusted.finalStep;
+  const runtime = runtimeWithTrustedSnapshot(current._runtime, trustedSnapshot);
   return {
     ...trusted,
     ...(trusted.steps ? { steps } : {}),
     ...(finalStep ? { finalStep } : {}),
-    ...(current._runtime ? { _runtime: current._runtime } : {}),
+    ...(runtime ? { _runtime: runtime } : {}),
   };
+}
+
+/**
+ * Whether the only outside change in `verdict` is a settings snapshot the
+ * anchor never covered: the file holds one, the anchor holds none, and
+ * without it the file is exactly the anchored definition.
+ *
+ * Only a run written before the snapshot was anchored (an unreleased
+ * development build recorded snapshots in an unanchored `_runtime`) has that
+ * shape legitimately, but an outside writer adding a snapshot to an older
+ * root looks the same, so the snapshot is never believed: the caller restores
+ * the trusted definition (which drops it, {@link restoreTrustedRunDefinition})
+ * and records a snapshot of its own, in an anchored write. Every reader still
+ * sees such a file as changed until that happens.
+ */
+export function isUnanchoredSettingsSnapshotOnly(
+  verdict: RunDefinitionVerdict,
+  workingFile: unknown
+): boolean {
+  if (verdict.status !== RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE) {
+    return false;
+  }
+  const definition = extractRunDefinition(workingFile);
+  if (
+    anchoredSettingsSnapshotOf(verdict.anchor.definition) !== undefined ||
+    anchoredSettingsSnapshotOf(definition) === undefined
+  ) {
+    return false;
+  }
+  const { _runtime: _snapshot, ...withoutSnapshot } = definition;
+  const hash = hashRunDefinition(withoutSnapshot);
+  return (
+    hash === verdict.anchor.definitionHash ||
+    hash === verdict.anchor.previousDefinitionHash
+  );
 }
 
 export interface AnchoredWriteOptions {

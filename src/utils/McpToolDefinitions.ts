@@ -1,5 +1,6 @@
 import {
   EXECUTION_MODES,
+  HARNESS_IDS,
   QUEUE_POSITION,
   type ExecutionMode,
   type ConditionPresetUsedAs,
@@ -204,6 +205,15 @@ export interface McpEditStepArguments {
   index: number;
   updates: McpStepUpdateArguments;
   clearProperties?: string[];
+}
+
+export const MCP_CHILD_SETTINGS_INDEX = "workflow";
+
+export interface McpEditChildSettingsArguments {
+  index: typeof MCP_CHILD_SETTINGS_INDEX;
+  run: NonNullable<McpReadOutputArguments["run"]>;
+  updates: Pick<PromptStep, "harness" | "model">;
+  clearProperties?: Array<"harness" | "model">;
 }
 
 export interface McpRemoveStepArguments {
@@ -584,6 +594,32 @@ const MCP_STEP_CLEARABLE_FIELDS = MCP_STEP_UPDATE_FIELDS.filter(
   (field) => !(MCP_CONDITION_PRESET_FIELDS as readonly string[]).includes(field)
 );
 
+/** This auto-approved edit is limited to execution defaults also settable on a step. */
+export const MCP_CHILD_SETTINGS_EDIT_SCHEMA: McpToolInputSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    run: {
+      ...MCP_DESCENDANT_RUN_SCHEMA,
+      required: ["workflowKey", "runRef", "child"],
+    },
+    index: { type: "string", enum: [MCP_CHILD_SETTINGS_INDEX] },
+    updates: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        harness: { type: "string", enum: Object.values(HARNESS_IDS) },
+        model: MCP_STEP_UPDATE_SCHEMA.properties!.model,
+      },
+    },
+    clearProperties: {
+      type: "array",
+      items: { type: "string", enum: ["harness", "model"] },
+    },
+  },
+  required: ["run", "index", "updates"],
+};
+
 const MCP_MUTATION_RUN_DESCRIPTION =
   "Pass run to adjust a descendant child run; omit it to adjust your own queue.";
 
@@ -677,15 +713,19 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
     name: MCP_EDIT_STEP_TOOL_NAME,
     description:
       "Change the prompt or configuration of one pending step when you discover that its work needs correction or different settings. A lane queued with worktree { use } is edited like a prompt step: its prompt, name, model and other fields change in place. Set worktree { use } to move a prompt step into its own worktree or switch a lane's preset, and clear worktree to turn a lane back into a plain prompt step. Editing a step queued from a step preset changes that step only: it stops following later edits to the preset. Any other workflow step (a file reference, an inline script, a child with onFail or without a managed worktree) cannot be edited here. " +
-      MCP_MUTATION_RUN_DESCRIPTION,
+      MCP_MUTATION_RUN_DESCRIPTION +
+      ' Use index "workflow" with run.child to set or clear the child\'s default harness or model.',
     inputSchema: {
       type: "object",
       properties: {
         run: MCP_DESCENDANT_RUN_SCHEMA,
         index: {
-          type: "number",
-          minimum: 0,
-          description: "Zero-based index of the step to edit.",
+          oneOf: [
+            { type: "number", minimum: 0 },
+            { type: "string", enum: [MCP_CHILD_SETTINGS_INDEX] },
+          ],
+          description:
+            "Zero-based step index, or the workflow selector for child settings.",
         },
         updates: MCP_STEP_UPDATE_SCHEMA,
         clearProperties: {
@@ -904,7 +944,7 @@ export const MCP_WORKFLOW_TOOL_NAMES = [
 ] as const;
 
 /**
- * The subset of workflow tools that mutate the step list. Keeping this list
+ * The subset of workflow tools that mutate a definition. Keeping this list
  * separate lets permission checks and generated skill documentation share the
  * same mutation family while preserving the user's explicit `deniedTools`
  * opt-out.
@@ -956,7 +996,8 @@ export interface McpToolArgumentsByName {
   [MCP_LIST_HARNESSES_TOOL_NAME]: Record<string, unknown>;
   [MCP_READ_OUTPUT_TOOL_NAME]: McpReadOutputArguments;
   [MCP_GLOBAL_STATUS_TOOL_NAME]: McpGlobalStatusArguments;
-  [MCP_EDIT_STEP_TOOL_NAME]: McpEditStepArguments;
+  [MCP_EDIT_STEP_TOOL_NAME]:
+    McpEditStepArguments | McpEditChildSettingsArguments;
   [MCP_REMOVE_STEP_TOOL_NAME]: McpRemoveStepArguments;
   [MCP_REORDER_STEPS_TOOL_NAME]: McpReorderStepsArguments;
   [MCP_SUBMIT_COMMIT_MESSAGE_TOOL_NAME]: McpSubmitCommitMessageArguments;

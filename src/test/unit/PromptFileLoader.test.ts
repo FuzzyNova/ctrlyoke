@@ -1,3 +1,8 @@
+import {
+  populateSettingsDefaults,
+  workflowPropertiesOf,
+} from "../../core/SettingsDefaults";
+import { LIVE_SETTINGS_SOURCE } from "../../core/orchestration/SettingsDefaultsSources";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as os from "os";
@@ -77,9 +82,10 @@ suite("PromptFileLoader Tests", () => {
       steps: [{ type: "script" as const, script: "echo hi" }],
     };
     for (const inline of [false, true]) {
-      const defaults = PromptFileLoader.settingsDefaultsFor(
-        definition,
-        !inline
+      const defaults = populateSettingsDefaults(
+        workflowPropertiesOf(definition),
+        !inline,
+        LIVE_SETTINGS_SOURCE
       );
       assert.ok(Object.prototype.hasOwnProperty.call(defaults, "harness"));
       assert.strictEqual(

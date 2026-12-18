@@ -30,6 +30,7 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
+  HARNESS_IDS,
   RUN_HISTORY_LOCATIONS,
   STEP_TYPES,
   type ExecutionState,
@@ -520,8 +521,7 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
       "joined three, edited",
     ]);
 
-    // The tool surface has no rewind, Re-run or settings edit to refuse: the
-    // only mutations are the four step tools exercised above.
+    // There are no lifecycle controls on the auto-approved tool surface.
     const mutating = MCP_TOOL_DEFINITIONS.map((tool) => tool.name).filter(
       (name) =>
         /rerun|re_run|rewind|continue|setting|propert|harness|model/i.test(name)
@@ -677,6 +677,31 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
       runRef: tree.runRef,
       child: "p2",
     };
+    const settings = responseJson(
+      await server.invokeTool("edit_step", {
+        run,
+        index: "workflow",
+        updates: { model: "child-model" },
+      })
+    );
+    assert.strictEqual(settings.success, true);
+    assert.strictEqual(settings.child, "p2#1");
+    await assert.rejects(
+      server.invokeTool("edit_step", {
+        run: { workflowKey: run.workflowKey, runRef: run.runRef },
+        index: "workflow",
+        updates: { model: "root-model" },
+      }),
+      /run.child/
+    );
+    await assert.rejects(
+      server.invokeTool("edit_step", {
+        run,
+        index: "workflow",
+        updates: { toolPermissions: null },
+      }),
+      /toolPermissions|additional propert/
+    );
     const appended = responseJson(
       await server.invokeTool("append_step", {
         run,
@@ -716,9 +741,73 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
       await fs.readFile(tree.rootFilePath, "utf8")
     ) as WorkingFile;
     assert.strictEqual(rootFile.steps!.length, 2);
+    const wrapper = rootFile.steps![1] as SubWorkflowStep;
+    assert.strictEqual(
+      wrapper.resolvedWorkflow?.definition.model,
+      "child-model"
+    );
     assert.strictEqual(
       await fs.readFile(tree.sourcePath, "utf8"),
       tree.sourceBytes
+    );
+  });
+
+  test("edit_step on a descendant's workflow settings applies a harness edit and refuses locked and unknown keys by name", async () => {
+    const tree = await createJoinedFileTree();
+    process.env.CTRLYOKE_WORKING_FILE = tree.rootFilePath;
+    const server = newServer();
+    const run = {
+      workflowKey: tree.workflowKey,
+      runRef: tree.runRef,
+      child: "p2",
+    };
+    const readBody = async () =>
+      (JSON.parse(await fs.readFile(tree.rootFilePath, "utf8")) as WorkingFile)
+        .steps![1] as SubWorkflowStep;
+
+    const edited = responseJson(
+      await server.invokeTool("edit_step", {
+        run,
+        index: "workflow",
+        updates: { harness: HARNESS_IDS.CODEX_CLI },
+      })
+    );
+    assert.strictEqual(edited.success, true);
+    assert.strictEqual(
+      (await readBody()).resolvedWorkflow?.definition.harness,
+      HARNESS_IDS.CODEX_CLI
+    );
+
+    const before = await fs.readFile(tree.rootFilePath, "utf8");
+    for (const [key, value] of Object.entries({
+      name: "renamed",
+      worktree: false,
+      trustedExternalRoots: ["../x"],
+      notASetting: 1,
+    })) {
+      await assert.rejects(
+        server.invokeTool("edit_step", {
+          run,
+          index: "workflow",
+          updates: { [key]: value },
+        }),
+        new RegExp(key),
+        `${key} is refused by name`
+      );
+    }
+    await assert.rejects(
+      server.invokeTool("edit_step", {
+        run,
+        index: "workflow",
+        updates: {},
+        clearProperties: ["worktree"],
+      }),
+      /clearProperties/
+    );
+    assert.strictEqual(
+      await fs.readFile(tree.rootFilePath, "utf8"),
+      before,
+      "refusals write nothing"
     );
   });
 

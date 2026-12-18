@@ -8,6 +8,7 @@ import type {
   SubWorkflowStep,
   WorkflowStep,
   WorkingFile,
+  WorkingFileRuntime,
 } from "../../types/CtrlYokeTypes";
 import { isSubWorkflowStep } from "../../types/CtrlYokeTypes";
 import {
@@ -52,10 +53,21 @@ import {
   resolveChildChain,
   resolveChildLevel,
 } from "../ChildDefinitionResolver";
-import type { SettingsDefaultsSource } from "../../types/RunSettingsSnapshot";
-import { SnapshotSettingsSource } from "./SettingsDefaultsSources";
+import type {
+  RunSettingsSnapshot,
+  SettingsDefaultsSource,
+} from "../../types/RunSettingsSnapshot";
 import {
-  buildChildDefinition,
+  migrateRunSettingsSnapshot,
+  type RecordedChildSettings,
+} from "../RunSettingsSnapshotMigration";
+import { workflowPropertiesOf } from "../SettingsDefaults";
+import {
+  LIVE_SETTINGS_SOURCE,
+  SnapshotSettingsSource,
+} from "./SettingsDefaultsSources";
+import {
+  buildChildDefinitionBase,
   CHILD_DEFINITION_BUILDER_VERSION,
   childDefinitionOfSnapshot,
   joinChildRun,
@@ -64,7 +76,11 @@ import {
   stripInlineIdentities,
   withInlineDefinitionIdentities,
 } from "../InlineIdentity";
-import { wrapperBodyOf, withWrapperBody } from "../InlineProjection";
+import {
+  projectInlineDefinition,
+  wrapperBodyOf,
+  withWrapperBody,
+} from "../InlineProjection";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
 import { readWorkingFileFromDisk } from "./RunFileReader";
 import { withFileLock } from "../../utils/FileLockUtils";
@@ -89,6 +105,8 @@ export interface JoinedChildRun {
   /** The root run file's `definitionRevision`. */
   rootRevision: number;
   launch?: ChildRunLaunchContext;
+  /** The editable settings come from the wrapper, before inheritance and defaults. */
+  authoredDefinition?: PromptFile;
   /**
    * Every level's launch context verified with its hash and carrying
    * `definitionInputs`, and the root file trusted (§3.4). Only a trusted
@@ -166,7 +184,7 @@ const manifestCache = new BoundedLruCache<
 >(CACHE_LIMIT);
 const rootCache = new BoundedLruCache<
   string,
-  { stamp: string; workingFile: WorkingFile; untrusted?: string }
+  ChildTreeRoot & { stamp: string }
 >(CACHE_LIMIT);
 const chainCache = new BoundedLruCache<string, ChildChainLevel[] | undefined>(
   CACHE_LIMIT
@@ -256,32 +274,6 @@ function finishLaunch(
     // not share its objects.
     definition: structuredClone(definition),
   };
-}
-
-/**
- * A joined child's launch (design §4.3) for a root run file with no settings
- * snapshot (a tree a v0.13.0 ctrlyoke started): its launch record, completed
- * from the parent's seed, the host's variable overrides and the settings
- * defaults the launch applies, and the definition `buildChildDefinition`
- * builds from them, which the launch loads straight into the child's queue.
- * The settings defaults are computed once, over the definition built without
- * them (§4.1), exactly as a load's `populateSettingsDefaults` would.
- */
-export function buildChildLaunch(
-  seed: ChildDefinitionSeed,
-  hostVars: Readonly<Record<string, string>>,
-  settingsDefaultsOf: (definition: PromptFile) => Record<string, unknown>,
-  options: { testIsolation?: boolean } = {}
-): { inputs: ChildDefinitionInputs; definition: PromptFile } {
-  const base = launchRecordBase(seed, hostVars);
-  const settingsDefaults = structuredClone(
-    settingsDefaultsOf(buildChildDefinition(seed.wrapper, base, options))
-  );
-  const recorded = { ...base, settingsDefaults };
-  return finishLaunch(
-    recorded,
-    buildChildDefinition(seed.wrapper, recorded, options)
-  );
 }
 
 /**
@@ -379,16 +371,19 @@ function locateChainLevel(
  * (or the root's `finalStep` for `final-<n>`); level _k_'s is found in level
  * _k − 1_'s definition by stable id.
  *
- * A root with `_runtime.settingsSnapshot` resolves every level through the
- * resolver (`resolveChildChain`): each wrapper's current body over the level
- * above as it is now, settings defaults from the snapshot, host vars from the
- * root. A root without one (a tree a v0.13.0 ctrlyoke started) rebuilds from
- * each level's frozen launch record, as it always has.
+ * Every level resolves through the resolver (`resolveChildChain`): each
+ * wrapper's current body over the level above as it is now, settings
+ * defaults from the root's `_runtime.settingsSnapshot`, host vars from the
+ * root. A root run file read through {@link ChildRunStore.readRoot} always
+ * holds a snapshot (a tree a v0.13.0 ctrlyoke started gets one built in
+ * memory, `migrateRunSettingsSnapshot`); a caller that reads the root itself
+ * must migrate it first (`ensureRunSettingsSnapshot`).
  *
  * `undefined` when a wrapper is missing, its source kind or snapshot identity
- * differs from the launch record, or a level does not build (a missing
- * inherited root, an unresolvable worktree preset): the child is orphaned. A
- * level that does not build is logged once per read.
+ * differs from the launch record, a level does not build (a missing
+ * inherited root, an unresolvable worktree preset), or the root has no
+ * settings snapshot: the child is orphaned. A level that does not build is
+ * logged once per read.
  */
 export function rebuildChildChain(
   rootFile: WorkingFile,
@@ -396,61 +391,77 @@ export function rebuildChildChain(
   launches: readonly ChildRunLaunchContext[]
 ): ChildChainLevel[] | undefined {
   try {
-    const snapshot = rootFile._runtime?.settingsSnapshot;
-    if (snapshot) {
-      const resolved = resolveChildChain(
-        rootFile,
-        address.child.length,
-        (container, index) => {
-          const located = locateChainLevel(container, address, launches, index);
-          return located
-            ? {
-                ...located,
-                source: located.inputs.source,
-                displayName: located.inputs.displayName,
-                testIsolation: located.launch.testIsolation === true,
-              }
-            : undefined;
-        },
-        new SnapshotSettingsSource(snapshot)
-      );
-      return resolved?.map(({ level, resolved: { definition } }, index) => ({
-        address: childAddressOf(
-          rootAddressOf(address),
-          address.child.slice(0, index + 1)
-        ),
-        launch: level.launch,
-        inputs: level.inputs,
-        wrapper: level.wrapper,
-        pathSegment: level.pathSegment,
-        definition,
-      }));
-    }
-    const levels: ChildChainLevel[] = [];
-    let container: PromptFile = rootFile;
-    for (let index = 0; index < address.child.length; index++) {
-      const located = locateChainLevel(container, address, launches, index);
-      if (!located) return undefined;
-      const definition = buildChildDefinition(located.wrapper, located.inputs, {
-        testIsolation: located.launch.testIsolation === true,
-      });
-      levels.push({
-        address: childAddressOf(
-          rootAddressOf(address),
-          address.child.slice(0, index + 1)
-        ),
-        ...located,
-        definition,
-      });
-      container = definition;
-    }
-    return levels;
+    return resolveRecordedChain(rootFile, address, launches);
   } catch (error) {
     Log.warn(
       `[ChildRunStore] Child ${describeRunAddress(address)} does not rebuild from its parent run, so it is read as orphaned: ${getErrorMessage(error)}`
     );
     return undefined;
   }
+}
+
+/** {@link rebuildChildChain} without its catch: throws what a level throws. */
+function resolveRecordedChain(
+  rootFile: WorkingFile,
+  address: ChildRunAddress,
+  launches: readonly ChildRunLaunchContext[]
+): ChildChainLevel[] | undefined {
+  const snapshot = rootFile._runtime?.settingsSnapshot;
+  if (!snapshot) throw new Error("its root run has no settings snapshot");
+  const resolved = resolveChildChain(
+    rootFile,
+    address.child.length,
+    (container, index) => {
+      const located = locateChainLevel(container, address, launches, index);
+      return located
+        ? {
+            ...located,
+            source: located.inputs.source,
+            displayName: located.inputs.displayName,
+            testIsolation: located.launch.testIsolation === true,
+          }
+        : undefined;
+    },
+    new SnapshotSettingsSource(snapshot)
+  );
+  return resolved?.map(({ level, resolved: { definition } }, index) => ({
+    address: childAddressOf(
+      rootAddressOf(address),
+      address.child.slice(0, index + 1)
+    ),
+    launch: level.launch,
+    inputs: level.inputs,
+    wrapper: level.wrapper,
+    pathSegment: level.pathSegment,
+    definition,
+  }));
+}
+
+/** `rootFile` with `snapshot` as its `_runtime.settingsSnapshot`. */
+export function withSettingsSnapshot<T extends WorkingFile>(
+  rootFile: T,
+  snapshot: RunSettingsSnapshot
+): T {
+  return {
+    ...rootFile,
+    _runtime: {
+      ...rootFile._runtime,
+      settingsSnapshot: snapshot,
+    } as WorkingFileRuntime,
+  };
+}
+
+/** A verified root run file, as {@link ChildRunStore.readRoot} returns it. */
+export interface ChildTreeRoot {
+  /**
+   * The root run file, its linked steps expanded. It always holds a
+   * `_runtime.settingsSnapshot`: the recorded one, or for a tree a v0.13.0
+   * ctrlyoke started one built in memory (see `settingsSnapshotRecorded`).
+   */
+  workingFile: WorkingFile;
+  untrusted?: string;
+  /** Whether the file on disk holds the snapshot (false: built in memory). */
+  settingsSnapshotRecorded: boolean;
 }
 
 /** Read access to joined child runs (design §5.1). */
@@ -523,11 +534,16 @@ export class ChildRunStore {
     return { levels };
   }
 
-  /** The root run file, verified against its anchor; cached by its stamp. */
+  /**
+   * The root run file, verified against its anchor; cached by its stamp. A
+   * root with no settings snapshot (a tree a v0.13.0 ctrlyoke started) comes
+   * back with one built in memory from its records
+   * ({@link migratedSettingsSnapshotOf}); nothing is written here.
+   */
   static async readRoot(
     stateRoot: string,
     address: RunAddress
-  ): Promise<{ workingFile: WorkingFile; untrusted?: string }> {
+  ): Promise<ChildTreeRoot> {
     const rootPath = WorkflowPaths.runStatePath(
       stateRoot,
       rootAddressOf(address)
@@ -537,16 +553,134 @@ export class ChildRunStore {
     if (cached && cached.stamp === stamp) return cached;
     const verified = await verifyRunDefinitionFile(rootPath);
     if (!verified) throw new Error(`Root run file is missing: ${rootPath}`);
+    // Linked steps come back expanded (the run file read boundary).
+    const workingFile = expandStepPresetReferences(verified.workingFile);
+    const settingsSnapshotRecorded =
+      workingFile._runtime?.settingsSnapshot !== undefined;
     const entry = {
       stamp,
-      // Linked steps come back expanded (the run file read boundary).
-      workingFile: expandStepPresetReferences(verified.workingFile),
+      workingFile: await this.withRecoveredSettingsSnapshot(
+        stateRoot,
+        rootAddressOf(address),
+        workingFile
+      ),
+      settingsSnapshotRecorded,
       ...(isUntrustedRunDefinition(verified.verdict)
         ? { untrusted: "the root run's definition changed outside ctrlyoke" }
         : {}),
     };
     rootCache.set(rootPath, entry);
     return entry;
+  }
+
+  /**
+   * The settings snapshot of a tree whose root run file (`rootFile`, as read
+   * from disk) has none (§6.1): `migrateRunSettingsSnapshot` over the root's
+   * backfilled values, every started child's recorded defaults and the
+   * current settings. The same function serves the migration's write and a
+   * read-only consumer's in-memory build.
+   */
+  /**
+   * `rootFile` with a settings snapshot: its own, or one built in memory from
+   * the tree's records when it has none ({@link migratedSettingsSnapshotOf}).
+   * Nothing is written.
+   */
+  static async withRecoveredSettingsSnapshot<T extends WorkingFile>(
+    stateRoot: string,
+    rootAddress: RunAddress,
+    rootFile: T
+  ): Promise<T> {
+    return rootFile._runtime?.settingsSnapshot !== undefined
+      ? rootFile
+      : withSettingsSnapshot(
+          rootFile,
+          await this.migratedSettingsSnapshotOf(
+            stateRoot,
+            rootAddress,
+            rootFile
+          )
+        );
+  }
+
+  static async migratedSettingsSnapshotOf(
+    stateRoot: string,
+    rootAddress: RunAddress,
+    rootFile: WorkingFile
+  ): Promise<RunSettingsSnapshot> {
+    return migrateRunSettingsSnapshot(
+      rootFile,
+      await this.readRecordedChildSettings(stateRoot, rootAddress, rootFile),
+      LIVE_SETTINGS_SOURCE
+    );
+  }
+
+  /**
+   * What every started child of the tree recorded of the settings it
+   * launched with: its `definitionInputs.settingsDefaults`, its own explicit
+   * values at launch, and its manifest's `startedAt`. The explicit values are
+   * rebuilt from the child's wrapper with its recorded `inherited` root, which
+   * is what its launch layered: a v0.13.0 child could not change its own root
+   * keys, and its recorded parent is the parent as it was then. A child whose
+   * launch record is missing, untrusted or no longer locates its wrapper is
+   * left out (it contributes nothing it can be trusted for).
+   */
+  private static async readRecordedChildSettings(
+    stateRoot: string,
+    rootAddress: RunAddress,
+    rootFile: WorkingFile
+  ): Promise<RecordedChildSettings[]> {
+    // Wrappers are located the same way under any snapshot; this one only
+    // lets the chain resolve.
+    const locating = withSettingsSnapshot(
+      rootFile,
+      migrateRunSettingsSnapshot(rootFile, [], LIVE_SETTINGS_SOURCE)
+    );
+    const recorder = new TimelineRecorder();
+    const records: RecordedChildSettings[] = [];
+    for await (const child of WorkflowPaths.listChildRunDirs(
+      WorkflowPaths.runDir(
+        stateRoot,
+        rootAddress.workflowKey,
+        rootAddress.runRef
+      )
+    )) {
+      const address = childAddressOf(
+        rootAddress,
+        child.path
+      ) as ChildRunAddress;
+      try {
+        const chain = await this.readLaunchChain(stateRoot, address);
+        if (
+          chain.levels.some(
+            (level) => !level.claimsJoined || level.rejection || !level.launch
+          )
+        )
+          continue;
+        const launches = chain.levels.map((level) => level.launch!);
+        const own = launches[launches.length - 1];
+        const inputs = own.definitionInputs!;
+        const level = resolveRecordedChain(locating, address, launches)?.at(-1);
+        if (!level) continue;
+        const explicit = workflowPropertiesOf(
+          buildChildDefinitionBase(level.wrapper, inputs, {
+            testIsolation: own.testIsolation === true,
+          })
+        );
+        const manifest = await recorder.readManifest(
+          WorkflowPaths.runAddressManifestPath(stateRoot, address)
+        );
+        records.push({
+          settingsDefaults: inputs.settingsDefaults,
+          explicit,
+          launchedAt: manifest.startedAt,
+        });
+      } catch (error) {
+        Log.debug(
+          `[ChildRunStore] Child ${describeRunAddress(address)} records no settings to migrate: ${getErrorMessage(error)}`
+        );
+      }
+    }
+    return records;
   }
 
   /** The child's `run.json`; throws when it is missing or unreadable. */
@@ -762,7 +896,8 @@ export class ChildRunStore {
    */
   static async readJoined(
     stateRoot: string,
-    address: ChildRunAddress
+    address: ChildRunAddress,
+    options: { includeAuthoredDefinition?: boolean } = {}
   ): Promise<JoinedChildRun> {
     const state = await this.readState(stateRoot, address);
     const chain = await this.readLaunchChain(stateRoot, address);
@@ -809,7 +944,13 @@ export class ChildRunStore {
     const definition = structuredClone(levels[levels.length - 1].definition);
     if (root.untrusted)
       return untrusted(root.untrusted, rootRevision, definition);
+    const body = options.includeAuthoredDefinition
+      ? wrapperBodyOf(levels[levels.length - 1].wrapper)
+      : undefined;
     return {
+      ...(body
+        ? { authoredDefinition: projectInlineDefinition(body.body) }
+        : {}),
       workingFile: joinChildRun(definition, state, rootRevision),
       rootRevision,
       launch: own.launch,

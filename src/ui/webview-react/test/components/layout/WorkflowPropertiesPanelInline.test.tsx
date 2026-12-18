@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -14,6 +15,8 @@ import {
   it,
   vi,
 } from "vitest";
+import { UndoRedoControl } from "@components/shared/UndoRedoControl";
+import { createMessageHandlers } from "@messaging/inboundMessageRouter";
 import { WorkflowPropertiesPanel } from "@components/layout/WorkflowPropertiesPanel";
 import { useEditorStore } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
@@ -22,6 +25,7 @@ import { useWorkflowStore } from "@store/workflowStore";
 import { useSecretRegistryStore } from "@store/secretRegistryStore";
 import { DRAWER_PAGES } from "@/types/drawerPages";
 import {
+  INLINE_FRAME_MODES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_PROJECTION_UI_TEXT,
   MESSAGE_TYPES,
@@ -81,6 +85,136 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
   });
 
   afterEach(cleanup);
+
+  it("edits settings in a joined run frame and leaves its name and worktree locked", () => {
+    openProjection([
+      { ...frame(1, "Started child"), mode: INLINE_FRAME_MODES.RUN },
+    ]);
+    useSettingsStore.getState().setWorkflowProperties({ model: "opus" });
+
+    render(<WorkflowPropertiesPanel />);
+
+    expect(screen.getByText("Started child")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Worktree/ })).toBeDisabled();
+    expect(
+      screen.getAllByText("Can't change after the sub-workflow starts")
+    ).toHaveLength(2);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reset all to defaults" })
+    );
+    expect(lastPropertiesUpdate()?.clearedProperties).toContain("model");
+    expect(lastPropertiesUpdate()?.clearedProperties).not.toContain("worktree");
+  });
+
+  it("uses the committed authored inverse for undo and redo", () => {
+    openProjection([
+      { ...frame(1, "Started child"), mode: INLINE_FRAME_MODES.RUN },
+    ]);
+    useSettingsStore.getState().setInheritedWorkflowProperties({
+      model: { value: "parent-model", fromDepth: 0 },
+    });
+    useSettingsStore.getState().setWorkflowProperties({ model: "child-model" });
+    render(<UndoRedoControl isRunning={false} isPaused={false} />);
+    const updateProperties =
+      createMessageHandlers(false)[MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE];
+
+    act(() =>
+      updateProperties({
+        workflowProperties: { model: "child-model" },
+        previousWorkflowProperties: {},
+      })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.UNDO_REDO_SYNC,
+        clearedWorkflowProperties: expect.arrayContaining(["model"]),
+      })
+    );
+    expect(
+      useSettingsStore.getState().workflowProperties.model
+    ).toBeUndefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Redo" }));
+    expect(postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.UNDO_REDO_SYNC,
+        workflowProperties: expect.objectContaining({ model: "child-model" }),
+      })
+    );
+  });
+
+  it("keeps a read-only run frame disabled", () => {
+    openProjection([
+      { ...frame(1, "Started child"), mode: INLINE_FRAME_MODES.RUN },
+    ]);
+    useUiStore.setState({
+      inlineProjectionReadOnly: {
+        reason: INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED,
+        message: "started",
+      },
+    });
+
+    const { container } = render(<WorkflowPropertiesPanel />);
+
+    expect(container.querySelector("[inert]")).not.toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Reset all to defaults" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the step presets read-only in a joined run frame, with a reason", () => {
+    useUiStore.setState({
+      workflowPropertiesActivePage: DRAWER_PAGES.DEFINITIONS,
+    });
+    openProjection([
+      { ...frame(1, "Started child"), mode: INLINE_FRAME_MODES.RUN },
+    ]);
+    useSettingsStore.getState().setWorkflowProperties({
+      stepPresets: { fix: { step: { prompt: "Fix it" } } },
+    });
+
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /^Step presets/ }));
+
+    expect(
+      screen.getByText(
+        "Step presets can't be changed while a sub-workflow runs."
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Remove unused" })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("workflow-step-presets-add")).toBeNull();
+  });
+
+  it("keeps a started file child's trusted roots read-only with a reason", () => {
+    useUiStore.setState({
+      workflowPropertiesActivePage: DRAWER_PAGES.PERMISSIONS,
+    });
+    openProjection([
+      {
+        ...frame(1, "File child"),
+        mode: INLINE_FRAME_MODES.RUN,
+        fileChild: true,
+      },
+    ]);
+    useSettingsStore
+      .getState()
+      .setWorkflowProperties({ trustedExternalRoots: ["/file/root"] });
+
+    render(<WorkflowPropertiesPanel />);
+
+    const roots = screen.getByTestId("inline-trusted-roots");
+    expect(roots).toHaveTextContent("/file/root");
+    expect(roots).toHaveTextContent(
+      "Can't change after the sub-workflow starts"
+    );
+    expect(
+      screen.queryByRole("button", { name: "Trusted External Roots" })
+    ).not.toBeInTheDocument();
+  });
 
   it("labels an unset value with the parent it comes from", () => {
     openProjection([frame(1, "Step 2")]);

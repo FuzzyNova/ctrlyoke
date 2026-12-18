@@ -2,7 +2,7 @@
 
 **Status:** Ready to implement (2026-12-18). Design decided with Nathan; code audit done (§3).
 
-Last reviewed against code: 2026-12-18 (pass 3).
+Last reviewed against code: 2026-12-18 (pass 9). All work done except the open MCP decision.
 
 **Goal:** a started sub-workflow's settings (harness, model, tools, MCP servers, vars, conditions…)
 can be edited while it runs, exactly like a top-level run's. A step that has not executed yet picks
@@ -202,8 +202,13 @@ Other findings to fix on the way:
   root's backfilled values and `settingsDefaultedKeys`, and root and children must agree. A fresh
   snapshot is captured only where the root's defaults are freshly computed (the three sites
   above).
-- It is covered by the root run file's existing anchor, so the settings-sourced security values
-  (`toolPermissions`, `trustedExternalRoots`, hooks, MCP servers) stay tamper-evident.
+- It must be covered by the root run file's anchor, so the settings-sourced security values
+  (`toolPermissions`, `trustedExternalRoots`, hooks, MCP servers) stay tamper-evident. The anchor
+  excludes `_runtime` (`extractRunDefinition`, `src/utils/RunDefinitionAnchor.ts`), so
+  `_runtime.settingsSnapshot` is named explicitly: it is part of the anchored definition and
+  `restoreTrustedRunDefinition` puts the trusted copy back. Every write that adds or changes it
+  (root creation, `buildPromotedRunFile`, `seedNewRun`, the migration) is an anchored write.
+  (Round 3 found this was not yet true; round 4 fixes it.)
 - The root itself keeps today's backfill. Only children read the snapshot.
 
 ### 4.2 The resolver
@@ -227,9 +232,7 @@ Details:
   in the root's `vars`. They are no longer read from each record.
 - **Display name** stays from the launch record: it is attempt identity.
 - **A level that fails to resolve** makes that child orphaned (`undefined`), not a thrown chain.
-- **Interim, until the migration lands (§6.1):** a root with no `_runtime.settingsSnapshot` keeps
-  resolving through the frozen-record path, so v0.13.0 trees behave exactly as today. The
-  migration step deletes that fallback.
+- A root with no `_runtime.settingsSnapshot` is migrated (§6.1); the frozen-record path is gone.
 - **Explicit-over-default merge is single-sourced.** The root sites merge `populateSettingsDefaults`
   output as `{ ...defaults, ...explicit }` and then take `toolPermissions` and `conditions` from the
   defaults (they are merged objects). The resolver applies the same rule through one shared helper,
@@ -346,6 +349,15 @@ per-harness model and arguments of every harness a child used.
 
 Recorded values that came through a bundle import are path-restored first (§3.3).
 
+Limits found in implementation (round 3, accepted):
+
+- The condition, worktree and step preset catalogs and their default-name lists cannot be split
+  back out of a recorded merged catalog, so they always come from current settings (rule 3).
+- A setting that was unset at launch was dropped by JSON and also comes from current settings.
+- An imported tree has no root `settingsDefaultedKeys`, so rule 1 never applies to it.
+- A root written before ~58ded89a4 may mark a partly authored `toolPermissions` as defaulted, so
+  rule 1 can treat its explicit sub-fields as settings.
+
 **What changes for a migrated run.** Executed steps are untouched. Pending steps resolve through
 the live chain, so they pick up ancestor edits made after their sub-workflow launched (the intended
 new behavior), and a child launched after a global settings change moves to the run-start value
@@ -379,7 +391,8 @@ the child manifests and the current settings, so it lives beside the resolver
   sub-workflow steps then follow these rules too.
 - Under **Fixed**: the inherited values shown for a running sub-workflow are the ones it runs
   with; Dry Run and Test run preview a sub-workflow with the same defaults it runs with; an edit to
-  a running workflow's settings from the CLI or MCP reaches the running dashboard.
+  a running workflow's settings written by another process (e.g. the CLI) reaches the running
+  workflow and dashboard. (MCP has no top-level settings write; see Decisions.)
 
 Docs: `docs/workflows/sub-workflow-steps.md` (editing a running sub-workflow, what inherits, the
 snapshot rule), and the Workflow Properties section of `docs/guide/dashboard.md`.
@@ -486,33 +499,165 @@ Each step keeps `npm test` green.
     explicit tool rules and Extract dropped them; it now uses `mergeSettingsDefaults`'s
     `defaultedKeys`. Fixed a race in the usage-guard fail-fast group test that hung under load.
 
+- 2026-12-18, round 3 (reviewed in pass 4; full `npm test` green: 11889 extension, 6986 UI,
+  packaging):
+  - §8 step 2 part 2, migration (8351368dc): pure `migrateRunSettingsSnapshot`
+    (`src/core/RunSettingsSnapshotMigration.ts`, mapped type over every snapshot field) and the
+    writer `src/core/orchestration/RunSettingsSnapshotMigrator.ts` (`ensureRunSettingsSnapshot`,
+    `migrateRootUnderLock`), called from `PromptFileLoader.reloadFromWorkingFile`,
+    `readRootDefinitionForChildWrite` and `loadJoinedChildLaunch`; `ChildRunStore.readRoot` and
+    child publication build it in memory. v0.13.0 fixture under
+    `src/test/fixtures/run-trees/v0.13.0/`. `buildChildLaunch` and the snapshot-less branches are
+    gone; `loadJoinedChildLaunch` takes the inherited root from the on-disk chain at every depth.
+    Limits it found are now recorded in §6.1. **It found the snapshot is not anchored** (§4.1
+    corrected; round 4 fixes it). `buildChildDefinition` survives only for
+    `InlineChainMaterializer`.
+  - §8 step 3, one preview path: **mostly not done.** The lane was cancelled and the redo
+    (gpt-6.1-terra) committed only host vars in `materializeInlineChain` (e420c0589) before
+    quitting. Re-queued in round 4.
+
+- 2026-12-18, round 4 (reviewed in pass 5; three lanes, all merged cleanly; full `npm test`
+  green: 11903 extension, 6986 UI, packaging):
+  - §4.1 anchor (275f70f03): `extractRunDefinition` keeps the root's `_runtime.settingsSnapshot`
+    under the anchored definition's own `_runtime`; diff reports `_runtime.settingsSnapshot`;
+    `restoreTrustedRunDefinition` restores it. All snapshot writers were already anchored writes;
+    the migrator now passes anchor options and keeps `definitionRevision`. A snapshot the anchor
+    does not cover (earlier builds of this branch) is never believed:
+    `isUnanchoredSettingsSnapshotOnly` lets `ensureRunSettingsSnapshot` restore and re-migrate in
+    one anchored write. Known gap: a child write reaching `readRootDefinitionForChildWrite` before
+    any writable load repaired such a root is refused as untrusted (branch-only roots; accepted).
+  - §8 step 3 one preview path (92896c649): `applyLevelSettingsDefaults` (ChildDefinitionResolver)
+    and `settingsSourceForTree` (SettingsDefaultsSources) are the single defaults step and source
+    choice; panel and projection preview apply host vars and worktree resolution; Dry Run fills
+    the child's defaults through them (`withInlineChildSettingsDefaults` deleted); inline Test
+    run no longer seeds catalogs (`seedsCatalogs`); `materializeInlineChain` resolves a file
+    level's catalogs; `buildChildDefinition` deleted. CHANGELOG **Fixed** entry added. Inline
+    levels in `materializeInlineChain` still go through `materializeInlineSubWorkflow` (no catalog
+    difference). Minor: Dry Run now labels a child's settings-defaulted values with the workflow
+    source instead of settings (it strips `_runtime.settingsDefaultedKeys`); fix in round 6.
+  - §8 step 4 backend (84a7bc9bc): `lockedStartedChildRootKeys(kind)` (on top of
+    `ROOT_KEYS_NOT_ADOPTED_DURING_EXECUTION`, plus `trustedExternalRoots` for file children);
+    the transaction accepts any `WORKFLOW_PAYLOAD_PROPERTY_KEYS` root edit and refuses locked and
+    unknown keys by name; `WorkingFileManager.updateChildPropertiesAtRun` and the child arm of
+    `updateWorkingFileProperties` (returns `previousProperties` for undo);
+    `RunContinuationService.updateChildPropertiesAtRun`. CLI `continue --child`/`append --child`
+    property overrides now persist into the child's wrapper (docs updated; CHANGELOG pending,
+    round 6). MCP: see the open question under Decisions.
+
+- 2026-12-18, round 5 (reviewed in pass 6; two lanes, both merged cleanly; full `npm test`
+  green: 11914 extension, 6990 UI, packaging):
+  - §4.5 live adoption (de29c6290): root property commits (`updateWorkingFileProperties` and
+    the static `updatePropertiesAtRun`) call `notifyCommit` after the operation queue;
+    `adoptsCommittedDefinition` (WorkflowInstanceRegistry) nudges the root, the committed run
+    and every run below it (`isRunAddressWithin`). A joined child's queue merges with its own
+    locked set (`setLockedRootKeys`, set by `readJoinedChild`); `lockedStartedChildRootKeys`
+    moved to `RootDefinitionAdoption.ts`. The registry relays `onDidMergeDiskRootProperties` to
+    the host's `rootPropertiesAdopted` → `invalidateRunViewProperties` (top level) and
+    `refreshInlineProjections`. Cross-process needed no new code: a joined child's watcher
+    already watches the root run file. Tests cover MCP-server and harness inheritance two levels
+    down, explicit child values kept, and a simulated other-process write. Untested: the
+    orchestrator's `rootPropertiesAdopted` wiring itself.
+  - §4.4 dashboard gate + §4.6 panel (ef5801640): `JOINED_CHILD_RUN_VIEW_MUTATION_TYPES` admits
+    `UPDATE_WORKFLOW_PROPERTY(IES)` (name still refused); `updateWorkingFileProperties` in the
+    orchestrator routes a joined-child frame through `InlineProjectionService.applyJoinedProperties`
+    to the live child instance or `WorkingFileManager.updateChildPropertiesAtRun`; the panel shows
+    the wrapper's **authored** settings (`ChildRunStore.readJoined(..., { includeAuthoredDefinition })`),
+    and undo/redo carries `previousWorkflowProperties`. Locked keys are read-only with a reason.
+    Deferred: the Step Presets editor's `SET_WORKFLOW_STEP_PRESET` is still refused in a joined
+    frame, and `INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE` still says a sub-workflow run's
+    settings "can't be changed here" (now wrong; round 6).
+
+- 2026-12-18, round 6 (reviewed in pass 7; three lanes, all merged cleanly; full `npm test`
+  green: 11920 extension, 6991 UI, packaging):
+  - §5 bundles (720f61a20, tests only): the snapshot already went through `mapJsonStrings`
+    (path tokens, secret redaction) on export, came back native and anchored on import; a
+    v0.13.0-era import was already covered in `RunSettingsSnapshotMigrator.test.ts`. **Found:**
+    nothing refuses a settings (or step) edit on a view-only import explicitly; the history-only
+    case is refused only because the root has no wrapper body, and a view-only import that does
+    carry a runtime (missing base commit, failed patch) would accept edits. Round 7 adds the guard.
+  - §7 docs and CHANGELOG (f9f4b180e): **Added** (MCP `edit_step` `index: "workflow"`, own bullet),
+    three **Changed**, one **Fixed**; new `docs/workflows/sub-workflow-steps.md#editing-running-settings`
+    section; dashboard and properties-panel pages; quick picker plan's stopgap removed. Review fix
+    (pass 7): the **Fixed** entry said "CLI or MCP edit" of a top-level run, but MCP has no
+    top-level settings write; now "such as one from the CLI".
+  - Small fixes (54a2d1628): Dry Run labels a child's settings-defaulted values as defaults
+    (`ExecutionPreviewServiceOptions.settingsDefaultedKeys`); `INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE`
+    reworded; Step presets section read-only in a run-mode frame (the editor's
+    `SET_WORKFLOW_STEP_PRESET` path re-expands linked steps, which `applyJoinedProperties` lacks);
+    `WorkflowOrchestratorAdoptedProperties.test.ts` covers the adoption push. Minor, accepted:
+    the panel's "Reset all" still writes `stepPresets` through `UPDATE_WORKFLOW_PROPERTIES`, which
+    a joined frame admits (an ordinary key, harmless).
+  - Pass 7 §9 audit: every bullet has coverage, but several only partly (see round 7). Dry Run
+    never expands a **file** sub-workflow's steps (pre-existing; it shows only the wrapper entry),
+    so it shows no file-child values that could diverge; accepted, not part of decision 7.
+
+- 2026-12-18, round 7 (reviewed in pass 8; two lanes, both merged cleanly; full `npm test`
+  green: 11933 extension, 6991 UI, packaging):
+  - View-only import guard (2c44cb172): `assertRunNotImportedViewOnly` (RunContinuationService,
+    shared with `assertRunHasWorkToContinue`), called in `WorkingFileManager.mutateRunDefinition`,
+    RunContinuationService's edit/remove/reorder/append paths and `ChildDefinitionTransaction.mutate`
+    (root file decides for the tree). The dashboard has no `viewOnly` notion; a refused edit
+    surfaces through the existing failure path. Review fix (pass 8): CHANGELOG **Fixed** entry
+    (view-only import shipped long before v0.13.0).
+  - §9 test gaps (a0dcc2906, tests only, no bugs found): all eight covered, file and inline child
+    harness/model/tools/MCP edits reaching the pending step and not the executed one, continue +
+    reload survival, transaction edit on a migrated tree, stale-revision resync, live
+    `additionalArgs`, child edit from another process (watcher simulated via
+    `adoptDiskDefinition`, as before), snapshot after a settings change, MCP harness + refusals.
+  - Pass 8 whole-spec audit (subagent, verified): every requirement in §1, §4–§7 met except the
+    two gaps queued as round 8, plus the open MCP decision. Stale `FormatMigrations` comment
+    fixed in review.
+
+- 2026-12-18, round 8 (reviewed in pass 9; two sequential steps; full `npm test` green: 11937
+  extension, 6993 UI, packaging):
+  - Rewind guard (3851de5b1): `beginPendingRewind` calls `assertRunNotImportedViewOnly` under
+    the lock before writing; tests in `RunBundleChildren.test.ts` (view-only refused with the
+    file bytes unchanged, continuable accepted). The step found no other unguarded user-initiated
+    run-file rewrite.
+  - Panel snapshot defaults (0aa95402b): `InlineProjectionService.inheritedSettingsDefaults`
+    (shares `resolveInnermostLevel` with `materializedPreviewDefinition`, reuses
+    `applyLevelSettingsDefaults`) sends `InlineProjectionSettingsDefaults` (the innermost level's
+    defaulted values for `INLINE_SETTINGS_DEFAULT_KEYS`, plus the snapshot's per-harness model and
+    args) beside `inheritedLayer`, only when the base run holds a snapshot. `settingsStore`'s
+    effective getters read it before `globalSettings`. Carried beside the layer, not inside it,
+    because the store iterates the layer's keys. Accepted limits: `secrets` and `worktree` still
+    fall back to live settings in the store (`worktree` is not inherited; a defaulted `secrets` is
+    rare); no dedicated test of the panel's "from settings" label for a snapshot value.
+
 ### Next
 
-- **Round 3 (queued, two lanes):** (a) §8 step 2 part 2, `migrateRunSettingsSnapshot` (§6.1)
-  with v0.13.0 fixtures, first-writable-load call, in-memory build for read-only consumers, then
-  delete the frozen-record fallback (`buildChildDefinition` frozen arm, `buildChildLaunch`, the
-  snapshot-less branch in `loadJoinedChildLaunch`); (b) §8 step 3, one preview path (panel,
-  projection preview, Test run, Dry Run, `materializeInlineChain` on `resolveChildLevel` with the
-  live source; delete `withInlineChildSettingsDefaults`).
-- **Round 4:** §8 step 4, editing: child arm of `updateWorkingFileProperties`, `changedRootKeys`
-  locked keys (decision 5; build on `ROOT_KEYS_NOT_ADOPTED_DURING_EXECUTION` plus a file child's
-  `trustedExternalRoots`), router gate, properties undo, CLI/MCP.
-- **Round 5:** §8 step 5, descendant notification (`adoptChildDefinitionCommit` nudges the
-  address and below; settings commits call `notifyCommit`), and a subscriber for
-  `onDidMergeDiskRootProperties` that pushes the properties refresh to the dashboard; §8 steps
-  6–7, dashboard enablement, quick picker stopgap removal, bundles (snapshot path/secret
-  transform), docs, CHANGELOG.
+- Nothing left but the MCP decision below. Once Nathan answers: apply it (option 2 or 3 is one
+  small step), then mark this plan complete and `git mv` it to `dev/implemented/`. If he picks
+  option 1, mark it complete with no code change.
 
 ### Decisions
 
+- **Open question for Nathan: the MCP child-settings write.** §4.4 assumed MCP already had a
+  workflow-settings write to extend to descendants; it has none (MCP edits steps only). Round 4
+  added one anyway: `edit_step` with `index: "workflow"` and `run.child`, limited to `harness` and
+  `model` (`MCP_CHILD_SETTINGS_INDEX`, `handleChildSettingsEdit`). It works only for a child,
+  not the root, which is an odd public surface. Options: (1) keep it as is; (2) widen it to the
+  root too (`run` omitted) so agents can switch the workflow's default harness/model; (3) remove
+  it and leave MCP out of this plan. Until you answer, it stays (unreleased, so removal is cheap
+  before a tag). My recommendation is (2) or (3), not (1).
 - **Re-run keeps the source run's snapshot** (§4.1, §9). `seedNewRun` copies the source root's
   backfilled values and `settingsDefaultedKeys` verbatim, so a fresh snapshot would split root and
-  children. Nathan: if Re-run should pick up current settings, that also changes the root's Re-run
-  behavior (re-backfill its settings-defaulted keys); out of scope unless you want it.
+  children. **Confirmed by Nathan (2026-12-18).**
 - Root-key adoption on merge requires a strictly newer disk revision, so an unflushed local edit
   is never overwritten. `vars` is adopted (otherwise the queue's next flush would write stale vars
   back over another process's edit).
-- Until the migration lands, snapshot-less (v0.13.0) roots keep the frozen-record path.
-- Harness choice: after round 1's Codex lanes quit, a Codex prompt that opens with an explicit
-  "finish and commit in this turn" worked in round 2. Round 3 keeps that wording on its Codex lane.
+- **Stop using gpt-6.1-terra (Nathan, 2026-12-18).** It quit early again in round 3 ("I did not
+  complete the implementation… made no code or test changes"). Codex work goes to gpt-6.2-sol or
+  gpt-6-luna; heavy work goes to Claude Code.
+- The snapshot is anchored by naming `_runtime.settingsSnapshot` in the anchored definition, not
+  by moving it out of `_runtime`, so the schema location and readers stay as they are. Roots
+  anchored before that change only exist on this unreleased branch; they need to keep loading,
+  not a compatibility path.
+- Harness choice: in round 1, both Codex (gpt-6.1-terra) lanes gave up on their own after a few
+  reads, about 16 s in ("I couldn't complete the implementation in this turn… did not make or
+  commit any changes"). It wasn't a question or a plan, and nothing failed. A Codex prompt that
+  opens with an explicit "finish and commit in this turn" worked in round 2, and round 3 keeps
+  that wording on its Codex lane. The first-attempt text could only be read from the child's
+  `events.jsonl`; `read_output` cannot show earlier attempts
+  (`dev/bugs/backlog/read-output-cannot-show-earlier-retry-attempts.md`).
   The workflow is paused after pass 3 while Nathan fixes the retry-session bug.

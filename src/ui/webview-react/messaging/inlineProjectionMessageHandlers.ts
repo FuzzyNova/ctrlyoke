@@ -390,6 +390,7 @@ function applyInlineProjectionView(
     message.inheritedLayer ?? {},
     message.containingWorktreePresets
   );
+  settings.setInheritedSettingsDefaults(message.settingsDefaults ?? null);
   // An empty catalog, not undefined: inside a projection, "the containing
   // workflow had none" is something an undo restores.
   useWorkflowStore
@@ -408,7 +409,8 @@ function applyInlineProjectionView(
   useUiStore.setState({
     displayedViewAddress: message.address,
     appliedViewAddress: message.address,
-    displayedRunDirectory: null,
+    displayedRunDirectory:
+      runMode && sameEpoch ? ui.displayedRunDirectory : null,
     isViewingHistory: runMode,
     ...(typeof message.definitionRevision === "number"
       ? {

@@ -1,7 +1,10 @@
-import { captureRunSettingsSnapshot } from "../../core/orchestration/SettingsDefaultsSources";
+import {
+  captureRunSettingsSnapshot,
+  LIVE_SETTINGS_SOURCE,
+} from "../../core/orchestration/SettingsDefaultsSources";
 import {
   ChildRunStore,
-  buildChildLaunch,
+  resolveChildLaunch,
 } from "../../core/orchestration/ChildRunStore";
 import {
   parseChildRunSegment,
@@ -53,6 +56,7 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
+  PERMISSION_MODES,
   RUN_DEFINITION_INTEGRITY,
   STEP_STATUS,
   STEP_TYPES,
@@ -76,7 +80,10 @@ import type {
   SubWorkflowParentLink,
 } from "../../types/SubWorkflowTypes";
 import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
-import { anchorRunDefinitionOnDisk } from "../../utils/RunDefinitionAnchor";
+import {
+  anchorRunDefinitionOnDisk,
+  verifyRunDefinitionFile,
+} from "../../utils/RunDefinitionAnchor";
 
 // ─── Minimal mock for IWorkingFileQueueAccess ────────────────────────────────
 
@@ -113,6 +120,32 @@ function makeMockAccess(
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+/**
+ * Asserts the file at `filePath` verifies, and that its anchor covers its
+ * settings snapshot: an outside edit of the snapshot is caught. The file is
+ * put back afterwards.
+ */
+async function assertSettingsSnapshotAnchored(filePath: string): Promise<void> {
+  const bytes = await fs.readFile(filePath, "utf-8");
+  assert.strictEqual(
+    (await verifyRunDefinitionFile(filePath))?.verdict.status,
+    RUN_DEFINITION_INTEGRITY.TRUSTED,
+    "the write anchored the file it wrote"
+  );
+  const tampered = JSON.parse(bytes) as WorkingFile;
+  assert.ok(tampered._runtime?.settingsSnapshot, "the file holds a snapshot");
+  tampered._runtime.settingsSnapshot.deniedTools = ["tampered"];
+  tampered._runtime.settingsSnapshot.toolPermissionMode =
+    PERMISSION_MODES.DANGEROUSLY_ALLOW_ALL;
+  await fs.writeFile(filePath, JSON.stringify(tampered), "utf-8");
+  assert.strictEqual(
+    (await verifyRunDefinitionFile(filePath))?.verdict.status,
+    RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE,
+    "an outside edit of the snapshot is caught"
+  );
+  await fs.writeFile(filePath, bytes, "utf-8");
+}
 
 async function writeTempJson(filePath: string, data: unknown): Promise<void> {
   await fs.writeFile(filePath, JSON.stringify(data, null, 2), "utf-8");
@@ -184,10 +217,10 @@ async function stageTestChild(root: string, target: ChildRunLaunchTarget) {
       file
     );
   }
-  const built = buildChildLaunch(
+  const built = resolveChildLaunch(
     { wrapper, inherited: {}, displayName: "child" },
     {},
-    () => ({})
+    LIVE_SETTINGS_SOURCE
   );
   const stagePath = await new WorkingFileManager(
     makeMockAccess()
@@ -456,7 +489,7 @@ suite("WorkingFileManager", () => {
           target,
           Date.now(),
           {
-            definitionInputs: buildChildLaunch(
+            definitionInputs: resolveChildLaunch(
               {
                 wrapper: inlineWrapperStep("p1", [
                   { stepId: "c1", prompt: "child" },
@@ -465,7 +498,7 @@ suite("WorkingFileManager", () => {
                 displayName: "child",
               },
               {},
-              () => ({})
+              LIVE_SETTINGS_SOURCE
             ).inputs,
           },
           { steps: [{ prompt: "child" }] }
@@ -1691,6 +1724,7 @@ suite("WorkingFileManager", () => {
       await new WorkingFileManager(
         makeMockAccess(workingFilePath)
       ).updateWorkingFileProperties({}, { settingsSnapshot: snapshot });
+      await assertSettingsSnapshotAnchored(workingFilePath);
 
       const promoted = await new WorkingFileManager(
         makeMockAccess(workingFilePath)
@@ -1699,6 +1733,7 @@ suite("WorkingFileManager", () => {
         await fs.readFile(promoted.workingFilePath, "utf-8")
       ) as WorkingFile;
       assert.deepStrictEqual(run._runtime?.settingsSnapshot, snapshot);
+      await assertSettingsSnapshotAnchored(promoted.workingFilePath);
     });
 
     test("preserves the authored worktree definition but starts without old runtime metadata", async () => {
@@ -1808,6 +1843,7 @@ suite("WorkingFileManager", () => {
         await fs.readFile(seeded.workingFilePath, "utf-8")
       ) as WorkingFile;
       assert.deepStrictEqual(run._runtime?.settingsSnapshot, snapshot);
+      await assertSettingsSnapshotAnchored(seeded.workingFilePath);
     });
 
     test("re-run preserves a child source context without its parent", async () => {

@@ -484,7 +484,8 @@ export class DashboardSettingsSync {
    */
   async sendWorkflowPropertiesToSettings(
     postMessage: PostMessageFn = this.postMessage,
-    clientId: string
+    clientId: string,
+    previousProperties?: Record<string, unknown>
   ): Promise<void> {
     const orchestrator = this.getOrchestrator();
     if (!orchestrator) {
@@ -495,22 +496,34 @@ export class DashboardSettingsSync {
     // for it: serve the projection's own root from memory, or nothing.
     if (orchestrator.viewsInlineProjection(clientId)) {
       const view = await orchestrator.getViewDefinition(clientId);
-      const definition = view?.definition as
-        Record<string, unknown> | undefined;
+      const definition = (orchestrator.getJoinedChildAuthoredDefinition?.(
+        clientId
+      ) ?? view?.definition) as Record<string, unknown> | undefined;
+      const workflowProperties = definition
+        ? Object.fromEntries(
+            WORKFLOW_PAYLOAD_PROPERTY_KEYS.map((key) => [key, definition[key]])
+          )
+        : {};
+
       this.emitMessage(
         {
           type: MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE,
-          workflowProperties: definition
-            ? Object.fromEntries(
-                WORKFLOW_PAYLOAD_PROPERTY_KEYS.map((key) => [
-                  key,
-                  definition[key],
-                ])
-              )
-            : {},
+          workflowProperties,
+          ...(previousProperties && view?.address
+            ? {
+                previousWorkflowProperties: {
+                  ...workflowProperties,
+                  ...previousProperties,
+                },
+                address: view.address,
+              }
+            : {}),
           // The middle layer between the projection's own root and settings.
           ...(view?.inheritedLayer
             ? { inheritedLayer: view.inheritedLayer }
+            : {}),
+          ...(view?.settingsDefaults
+            ? { settingsDefaults: view.settingsDefaults }
             : {}),
           ...(view?.containingWorktreePresets
             ? { containingWorktreePresets: view.containingWorktreePresets }
@@ -685,7 +698,8 @@ export class DashboardSettingsSync {
     postMessage: PostMessageFn = this.postMessage,
     clientId: string,
     /** Presets an inline projection's root `worktree` refers to in its containing workflow. */
-    presetsPatch?: PresetsPatch
+    presetsPatch?: PresetsPatch,
+    restoreUndoSnapshot = false
   ): Promise<boolean> {
     if (Object.keys(properties).length === 0) {
       return false;
@@ -729,7 +743,7 @@ export class DashboardSettingsSync {
       }
     }
 
-    await orchestrator.updateWorkingFileProperties(
+    const result = await orchestrator.updateWorkingFileProperties(
       mutation,
       properties,
       {
@@ -737,20 +751,27 @@ export class DashboardSettingsSync {
           (propertyValue) => propertyValue === undefined
         ),
         presetsPatch,
+        ...(restoreUndoSnapshot ? { restoreUndoSnapshot } : {}),
       },
       clientId
     );
 
     const trustedExternalRoots =
       properties[PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS];
-    if (Array.isArray(trustedExternalRoots)) {
+    if (Array.isArray(trustedExternalRoots) && !result?.previousProperties) {
       await this.recordInteractiveWorkflowExternalRootDecision(
         clientId,
         trustedExternalRoots
       );
     }
 
-    await this.sendWorkflowPropertiesToSettings(postMessage, clientId);
+    await this.sendWorkflowPropertiesToSettings(
+      postMessage,
+      clientId,
+      !restoreUndoSnapshot && result?.appliedKeys.length
+        ? result.previousProperties
+        : undefined
+    );
     return createdWorkingFile;
   }
 

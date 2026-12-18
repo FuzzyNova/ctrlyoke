@@ -5,13 +5,20 @@ import {
 import type { InlinePath, PromptFile } from "../types/CtrlYokeTypes";
 import { STEP_KEY_FORMAT } from "../types/DashboardConstants";
 import {
+  authoredWorkingRoot,
   getInlineSubWorkflowPosition,
   materializeInlineSubWorkflow,
   substituteInlineStepName,
 } from "../utils/InlineSubWorkflowMaterializer";
 import { extractWorkflowName } from "../utils/WorkflowName";
-import { buildChildDefinition } from "./ChildDefinitionBuilder";
+import type { SettingsDefaultsSource } from "../types/RunSettingsSnapshot";
+import {
+  applyLevelSettingsDefaults,
+  hostVarsOf,
+} from "./ChildDefinitionResolver";
+import { buildChildDefinitionBase } from "./ChildDefinitionBuilder";
 import { inlineParentRoot } from "./InlineInheritedLayer";
+import { LIVE_SETTINGS_SOURCE } from "./orchestration/SettingsDefaultsSources";
 import {
   projectInlineDefinition,
   resolveInlineWrapper,
@@ -35,6 +42,8 @@ export interface MaterializedInlineChain {
    * chain is built, once, rather than building the chain twice.
    */
   fileSourcePaths: string[];
+  /** Whether the innermost level is a file workflow (it seeds its own catalogs). */
+  innermostIsFile: boolean;
   /**
    * Where the definition resolves references and workflow-scoped trust from,
    * when the chain crossed a file level: that file's own location (design
@@ -48,6 +57,11 @@ export interface MaterializedInlineChain {
 export interface MaterializeInlineChainOptions {
   /** The checkout a file level's `sourcePath` lives in. */
   sourceCheckoutRoot?: string;
+  /**
+   * The settings a file level's seeded catalogs come from; the live settings
+   * for a tree that has not started (a Test run's own tree is new).
+   */
+  settings?: SettingsDefaultsSource;
 }
 
 /** A path segment that no longer names a workflow step with a body to run. */
@@ -75,11 +89,14 @@ export function materializeInlineChain(
   parentName?: string,
   options: MaterializeInlineChainOptions = {}
 ): MaterializedInlineChain {
+  const hostVars = hostVarsOf(base);
   let level: PromptFile = base;
   let parent: PromptFile = inlineParentRoot(base);
   let name = parentName;
   let materialized: { definition: PromptFile; displayName: string } | undefined;
   let referenceBase: InlineParentDefinition | undefined;
+  let lastIsFile = false;
+  let seededParent: PromptFile | undefined;
   const ancestors: PromptFile[] = [];
   const fileSourcePaths: string[] = [];
   for (const segment of path) {
@@ -87,6 +104,7 @@ export function materializeInlineChain(
     const body = wrapperBodyOf(wrapper);
     if (!wrapper || !body) throw new InlineChainSegmentMissingError(segment);
     ancestors.push(parent);
+    lastIsFile = body.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE;
     if (body.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
       // A file level is its own definition (§3.5): built from its snapshot
       // with no layering over the level above, and it becomes the reference
@@ -94,17 +112,24 @@ export function materializeInlineChain(
       const displayName =
         (typeof body.body.name === "string" && body.body.name.trim()) ||
         extractWorkflowName(body.snapshot.sourcePath);
-      // The builder's run bookkeeping (`_runtime`) is a launch's; a Test
-      // run's own load adds its own.
-      const { _runtime: _launchBookkeeping, ...definition } =
-        buildChildDefinition(wrapper, {
+      // A file level resolves as a launch resolves it: its settings defaults
+      // computed against its own values, so the catalogs a file seeds (the
+      // `worktreePresets` a grandchild's `worktree: { use }` resolves
+      // against) are the ones it runs with. The definition handed back stays
+      // authored (the Test run's own load backfills it), and only the next
+      // level's parent keeps the seeded catalogs.
+      const fileLevel = applyLevelSettingsDefaults(
+        buildChildDefinitionBase(wrapper, {
           source: SUB_WORKFLOW_SOURCE_KINDS.FILE,
-          // §7.2 targets the snapshot body. The independent Test-run load
-          // applies the current host vars and settings, as for inline tests.
-          hostVars: {},
-          settingsDefaults: {},
+          hostVars,
           displayName,
-        });
+        }),
+        true,
+        options.settings ?? LIVE_SETTINGS_SOURCE,
+        Object.keys(hostVars)
+      ).definition;
+      const definition = authoredWorkingRoot(fileLevel);
+      seededParent = inlineParentRoot(fileLevel);
       materialized = { definition, displayName };
       referenceBase = {
         sourceDefinitionPath: body.snapshot.sourcePath,
@@ -130,10 +155,12 @@ export function materializeInlineChain(
             : { isFinalStep: false, stepIndex }
         ),
         name,
-        substituteInlineStepName(wrapper, vars, stepIndex)
+        substituteInlineStepName(wrapper, vars, stepIndex),
+        hostVars
       );
     }
-    parent = materialized.definition;
+    parent = seededParent ?? materialized.definition;
+    seededParent = undefined;
     name = materialized.displayName;
     level = projectInlineDefinition(body.body);
   }
@@ -142,6 +169,7 @@ export function materializeInlineChain(
   }
   return {
     ...materialized,
+    innermostIsFile: path.length > 0 && lastIsFile,
     ancestors,
     fileSourcePaths,
     ...(referenceBase ? { referenceBase } : {}),

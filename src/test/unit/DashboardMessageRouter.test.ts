@@ -5112,10 +5112,7 @@ suite("DashboardMessageRouter — run-mode inline frame gate", () => {
     assert.deepStrictEqual(failures(replies), [MESSAGE_TYPES.UPDATE_PROMPT]);
   });
 
-  test("a joined child's frame refuses settings edits, continue-from-step, Re-run and the parent's continue", async () => {
-    // Phase 4 scope: only the child's step definitions, Queue/Run composer and
-    // Continue are served. Each message below would otherwise reach the bound
-    // parent (or a lineage seed) through the host.
+  test("a joined child's frame refuses continue-from-step, Re-run and the parent's continue", async () => {
     const { router, reached } = makeRouter(false, true);
     const replies: any[] = [];
     const ctx = {
@@ -5123,10 +5120,7 @@ suite("DashboardMessageRouter — run-mode inline frame gate", () => {
       postMessage: (message: unknown) => replies.push(message),
     };
     const refused: Array<Record<string, unknown>> = [
-      // Settings: the child's settings are its parent wrapper's.
       { type: MESSAGE_TYPES.UPDATE_WORKFLOW_NAME },
-      { type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY },
-      { type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES },
       // Continue from step N (a rewind) and discarding a pending one.
       { type: MESSAGE_TYPES.SET_START_POSITION },
       { type: MESSAGE_TYPES.DISCARD_CONTINUATION },
@@ -5195,14 +5189,13 @@ suite("DashboardMessageRouter — run-mode inline frame gate", () => {
     assert.deepStrictEqual(failures(replies), []);
   });
 
-  test("a joined child's frame still refuses its name and properties, Run in Parallel, and other runs' Continue", async () => {
+  test("a joined child's frame still refuses its name, Run in Parallel, and other runs' Continue", async () => {
     const { router, reached } = makeRouter(false, true);
     const replies: any[] = [];
     const ctx = {
       clientTag: "browser:joined-child-refused",
       postMessage: (message: unknown) => replies.push(message),
     };
-    await router.route({ type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY }, ctx);
     await router.route({ type: MESSAGE_TYPES.UPDATE_WORKFLOW_NAME }, ctx);
     await router.route(
       {
@@ -5216,7 +5209,6 @@ suite("DashboardMessageRouter — run-mode inline frame gate", () => {
     for (let i = 0; i < 5; i += 1) await Promise.resolve();
     assert.deepStrictEqual(reached, []);
     assert.deepStrictEqual(failures(replies), [
-      MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
       MESSAGE_TYPES.UPDATE_WORKFLOW_NAME,
       MESSAGE_TYPES.EXECUTE_PROMPT,
       MESSAGE_TYPES.CONTINUE_RUN,

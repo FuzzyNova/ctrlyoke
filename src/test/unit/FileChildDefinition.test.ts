@@ -16,9 +16,14 @@ import {
   materializeInlineChain,
   InlineChainSegmentMissingError,
 } from "../../core/InlineChainMaterializer";
-import { buildChildDefinition } from "../../core/ChildDefinitionBuilder";
+import { resolveChildLevel } from "../../core/ChildDefinitionResolver";
 import {
-  buildChildLaunch,
+  captureRunSettingsSnapshot,
+  LIVE_SETTINGS_SOURCE,
+} from "../../core/orchestration/SettingsDefaultsSources";
+import {
+  resolveChildLaunch,
+  withSettingsSnapshot,
   rebuildChildChain,
   wrapperBodyHashOf,
 } from "../../core/orchestration/ChildRunStore";
@@ -34,6 +39,7 @@ import { PromptFileLoader } from "../../core/orchestration/PromptFileLoader";
 import type {
   SubWorkflowStep,
   ResolvedWorkflowDefinition,
+  WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 
@@ -51,6 +57,11 @@ function fileWrapper(
       loadedAt: 1,
     },
   };
+}
+
+/** A root run file holding the current settings as its snapshot. */
+function snapshotted(rootFile: WorkingFile): WorkingFile {
+  return withSettingsSnapshot(rootFile, captureRunSettingsSnapshot());
 }
 
 suite("file child definition plumbing", () => {
@@ -234,7 +245,7 @@ suite("file child definition plumbing", () => {
         },
         path.join(root, "flows", "child.ctrlyoke.yaml")
       );
-      const { inputs, definition } = buildChildLaunch(
+      const { inputs, definition } = resolveChildLaunch(
         {
           wrapper: file,
           source: "file",
@@ -242,7 +253,7 @@ suite("file child definition plumbing", () => {
           displayName: "child",
         },
         { shared: "host" },
-        () => ({ toolPermissions: { mode: "default" } })
+        LIVE_SETTINGS_SOURCE
       );
       assert.strictEqual(inputs.source, "file");
       assert.strictEqual(inputs.inherited, undefined);
@@ -256,16 +267,23 @@ suite("file child definition plumbing", () => {
         trustedExternalRoots
       );
       assert.strictEqual(definition.model, "own-model");
-      assert.deepStrictEqual(definition.toolPermissions, { mode: "default" });
+      // The file's own mode wins; settings fill only the lists it leaves out.
+      assert.strictEqual(
+        (definition.toolPermissions as { mode?: string }).mode,
+        "none"
+      );
       assert.ok(definition.finalStep?.type === "workflow");
       assert.strictEqual(
         definition.finalStep.workflow,
         "./final.ctrlyoke.yaml"
       );
-      assert.deepStrictEqual(buildChildDefinition(file, inputs), definition);
-      const isolated = buildChildDefinition(file, inputs, {
+      assert.deepStrictEqual(
+        resolveChildLevel(file, inputs, LIVE_SETTINGS_SOURCE).definition,
+        definition
+      );
+      const isolated = resolveChildLevel(file, inputs, LIVE_SETTINGS_SOURCE, {
         testIsolation: true,
-      });
+      }).definition;
       assert.ok(
         typeof isolated.worktree === "object" && isolated.worktree !== null
       );
@@ -274,14 +292,14 @@ suite("file child definition plumbing", () => {
       assert.strictEqual(wrapperBodyHashOf(file), inputs.wrapperBodyHash);
       assert.throws(
         () =>
-          buildChildLaunch(
+          resolveChildLaunch(
             {
               wrapper: { type: "workflow", workflow: "missing" },
               source: "file",
               displayName: "missing",
             },
             {},
-            () => ({})
+            LIVE_SETTINGS_SOURCE
           ),
         /no recorded snapshot/
       );
@@ -297,18 +315,18 @@ suite("file child definition plumbing", () => {
       type: "workflow",
       workflow: { steps: [nested] },
     };
-    const { definition } = buildChildLaunch(
+    const { definition } = resolveChildLaunch(
       { wrapper: inline, inherited: {}, displayName: "inline" },
       {},
-      () => ({})
+      LIVE_SETTINGS_SOURCE
     );
     const built = definition.steps![0];
     assert.ok(built.type === "workflow");
     assert.deepStrictEqual(built.resolvedWorkflow, nested.resolvedWorkflow);
-    const child = buildChildLaunch(
+    const child = resolveChildLaunch(
       { wrapper: built, source: "file", displayName: "file" },
       {},
-      () => ({})
+      LIVE_SETTINGS_SOURCE
     );
     assert.strictEqual(child.definition.steps![0]._runtime!.stepId, "p1");
   });
@@ -321,10 +339,10 @@ suite("file child definition plumbing", () => {
       },
       path.join(root, "permissions.ctrlyoke.yaml")
     );
-    const { inputs, definition } = buildChildLaunch(
+    const { inputs, definition } = resolveChildLaunch(
       { wrapper, source: "file", displayName: "permissions" },
       {},
-      (built) => PromptFileLoader.populateSettingsDefaults({ ...built })
+      LIVE_SETTINGS_SOURCE
     );
     const expected = Object.assign(
       { toolPermissions: { allowedTools: ["Read"] } },
@@ -336,7 +354,10 @@ suite("file child definition plumbing", () => {
       definition.toolPermissions,
       expected.toolPermissions
     );
-    assert.deepStrictEqual(buildChildDefinition(wrapper, inputs), definition);
+    assert.deepStrictEqual(
+      resolveChildLevel(wrapper, inputs, LIVE_SETTINGS_SOURCE).definition,
+      definition
+    );
     const changed = withWrapperBody(wrapper, { steps: [{ prompt: "edited" }] });
     assert.notStrictEqual(
       wrapperBodyHashOf(changed),
@@ -357,20 +378,20 @@ suite("file child definition plumbing", () => {
       { steps: [{ prompt: "outer" }], finalStep: final },
       path.join(root, "outer.yaml")
     );
-    const first = buildChildLaunch(
+    const first = resolveChildLaunch(
       { wrapper: outer, source: "file", displayName: "outer" },
       {},
-      () => ({})
+      LIVE_SETTINGS_SOURCE
     );
     assert.ok(first.definition.finalStep?.type === "workflow");
-    const second = buildChildLaunch(
+    const second = resolveChildLaunch(
       {
         wrapper: first.definition.finalStep,
         source: "file",
         displayName: "final",
       },
       {},
-      () => ({})
+      LIVE_SETTINGS_SOURCE
     );
     assert.deepStrictEqual(second.definition.steps, [
       { prompt: "final child", _runtime: { stepId: "p1" } },
@@ -383,16 +404,16 @@ suite("file child definition plumbing", () => {
     const rootFile = await readWorkingFile(parent.runPath);
     const top = rootFile.steps![0];
     assert.ok(top.type === "workflow");
-    const launch = buildChildLaunch(
+    const launch = resolveChildLaunch(
       { wrapper: top, source: "file", displayName: "outer" },
       {},
-      () => ({})
+      LIVE_SETTINGS_SOURCE
     );
     const address = childAddressOf(parent, [
       { segment: childSegmentOfInlineSegment(parent.wrapperId), attempt: 1 },
       { segment: "final-1", attempt: 1 },
     ]);
-    const levels = rebuildChildChain(rootFile, address, [
+    const levels = rebuildChildChain(snapshotted(rootFile), address, [
       { definitionInputs: launch.inputs },
       { definitionInputs: second.inputs },
     ]);
@@ -417,10 +438,10 @@ suite("file child definition plumbing", () => {
       path.join(root, "outer.yaml")
     );
     const before = structuredClone(outer);
-    const first = buildChildLaunch(
+    const first = resolveChildLaunch(
       { wrapper: outer, source: "file", displayName: "outer" },
       {},
-      () => ({}),
+      LIVE_SETTINGS_SOURCE,
       { testIsolation: true }
     );
     assert.deepStrictEqual(first.definition.worktree, {
@@ -429,10 +450,10 @@ suite("file child definition plumbing", () => {
     });
     const nested = first.definition.steps![0];
     assert.ok(nested.type === "workflow");
-    const second = buildChildLaunch(
+    const second = resolveChildLaunch(
       { wrapper: nested, inherited: first.definition, displayName: "middle" },
       {},
-      () => ({}),
+      LIVE_SETTINGS_SOURCE,
       { testIsolation: true }
     );
     assert.deepStrictEqual(second.definition.worktree, {
@@ -442,10 +463,10 @@ suite("file child definition plumbing", () => {
     });
     const deepest = second.definition.steps![0];
     assert.ok(deepest.type === "workflow");
-    const third = buildChildLaunch(
+    const third = resolveChildLaunch(
       { wrapper: deepest, source: "file", displayName: "leaf" },
       {},
-      () => ({}),
+      LIVE_SETTINGS_SOURCE,
       { testIsolation: true }
     );
     assert.strictEqual(Object.hasOwn(third.definition, "worktree"), false);
@@ -463,10 +484,10 @@ suite("file child definition plumbing", () => {
       { steps: [{ prompt: "own" }], parallelGroups: [] },
       file
     );
-    const { definition } = buildChildLaunch(
+    const { definition } = resolveChildLaunch(
       { wrapper, source: "file", displayName: "own" },
       {},
-      () => ({})
+      LIVE_SETTINGS_SOURCE
     );
     const { parallelGroups, ...rest } = definition;
     assert.deepStrictEqual(definition, { ...rest, parallelGroups: [] });
@@ -496,17 +517,17 @@ suite("file child definition plumbing", () => {
     const file = await readWorkingFile(parent.runPath);
     const actual = file.steps![0];
     assert.ok(actual.type === "workflow");
-    const { inputs, definition } = buildChildLaunch(
+    const { inputs, definition } = resolveChildLaunch(
       { wrapper: actual, source: "file", displayName: "child" },
       {},
-      () => ({})
+      LIVE_SETTINGS_SOURCE
     );
     const address: ChildRunAddress = childAddressOf(parent, [
       { segment: childSegmentOfInlineSegment(parent.wrapperId), attempt: 1 },
     ]);
     const log = captureLog();
     try {
-      const levels = rebuildChildChain(file, address, [
+      const levels = rebuildChildChain(snapshotted(file), address, [
         {
           definitionInputs: {
             ...inputs,

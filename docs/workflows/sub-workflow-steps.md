@@ -86,13 +86,16 @@ An undefined name fails the step when it launches. See
 What the child inherits is the parent's _authored_ workflow settings: the ones
 written in the parent's file or inline definition, not the ones ctrlyoke filled in
 from your settings when the parent started. The child fills what is still unset
-from your settings when it launches, so a parent you resume after changing a
-setting (the harness, say) starts new children with the current setting, while
-the parent itself keeps the value it started with. A partly written
-`toolPermissions` keeps its authored fields and takes the rest from settings. The
-Dry Run preview, the inherited values in the inline editor and **Test run** show
-the same values. A child that has already started keeps the settings it launched
-with. A run started by ctrlyoke 0.10.0 or earlier did not record which settings it filled in, so an inline step added to that run inherits those filled-in values.
+from the global settings the run started with, whether the child starts first
+or last. Changing a global setting after the run started does not reach it, as
+it does not reach the parent. A partly written `toolPermissions` keeps its
+authored fields and takes the rest from settings. The Dry Run preview, the
+inherited values in the inline editor and **Test run** show the same values.
+A child that has already started follows later changes to its own and its
+ancestors' settings; see
+[Editing a running sub-workflow's settings](#editing-running-settings). A run started by
+ctrlyoke 0.10.0 or earlier did not record which settings it filled in, so an
+inline step added to that run inherits those filled-in values.
 
 Without its own `worktree`, the child runs where the parent runs, including
 the parent's worktree. Relative file references in the inline step resolve
@@ -976,8 +979,9 @@ of the parent reads the file again and does not carry these follow-ups forward.
 
 - **Steps that ran are read-only.** Pending steps can be edited, dragged and
   deleted, and **+ Add step**, insert and **Update** work on them. A step that has
-  started can't be changed, and the child's name and settings can't be changed
-  from its run view. In a file definition frame, trusted external roots are
+  started can't be changed. The child's settings can be changed from its run
+  view, except the ones that [lock once it starts](#editing-running-settings),
+  and its name can't. In a file definition frame, trusted external roots are
   read-only and come from the file itself.
 - **Queue** appends the step to the child. It runs the next time the child runs,
   whether the parent re-enters the step or you continue the child.
@@ -1032,6 +1036,57 @@ returns to the step's current attempt, or to its definition, with a short notice
 The delete is refused while the parent workflow is running, and for an attempt,
 or any child run inside it, that is running or paused (stop it first). Any other viewer of the run is refreshed.
 
+### Editing a running sub-workflow's settings {#editing-running-settings}
+
+A sub-workflow that has started keeps its settings editable, like a running
+top-level workflow's: harness, model, tools, MCP servers, variables, conditions,
+and the rest. A step that has not run yet uses the new values when it runs, and
+a step that already ran is unchanged. Inline and file sub-workflows work the
+same way. The change is saved in the parent run's recorded definition of the
+sub-workflow, so a file sub-workflow's file is never changed.
+
+- **Dashboard.** Open the sub-workflow's run view and edit Workflow Properties.
+  Undo and Redo work.
+- **CLI.** Property overrides passed to `ctrlyoke continue --child` or
+  `ctrlyoke append --child`, such as `--headless`, are saved into the child's
+  definition, so they apply to its later steps and later passes too.
+- **MCP.** An agent can change the child's default harness or model with
+  `edit_step`, passing `index: "workflow"` and `run.child`; see
+  [MCP tools](/reference/mcp-tools).
+
+Some settings lock once the sub-workflow starts, because something already
+depends on them. They show as read-only in Workflow Properties, with the
+reason, and a CLI or MCP edit to one is refused with the setting named:
+
+- `worktree`, because the sub-workflow's checkout already exists.
+- The sub-workflow's name, which identifies its attempts.
+- A file sub-workflow's `trustedExternalRoots`, because approvals belong to the
+  file's identity.
+- Its steps and `finalStep`, which you edit through the steps panel, and the
+  run bookkeeping fields.
+
+A change to a workflow's settings also reaches the pending steps of every
+running sub-workflow below it that inherits that setting, at any depth, even
+when the change is made from another process. Take a long workflow where later
+steps need Playwright: enable the MCP server on the workflow, and each pending
+step of its running sub-workflows gets it. A sub-workflow that sets the value
+itself keeps its own. Changing the harness changes the model a sub-workflow
+inherits, as it does at the top level, while a sub-workflow with its own model
+keeps it.
+
+A sub-workflow fills what it leaves unset from the global settings the run
+started with, kept in the run, so changing a global setting mid-run does not
+change it, and a sub-workflow that starts late in the run sees the same
+defaults as one that started first. A **Re-run** keeps the settings of the run
+it copies. A run started by an earlier version is converted the first time you
+open it. The conversion uses the values its sub-workflows already launched with
+and your current settings for anything no sub-workflow used, so steps that ran
+are unchanged. Opened read-only (for example from `ctrlyoke history show`), such
+a run is converted in memory and nothing is written.
+
+In an imported run, settings edits work when the run can continue and are
+refused when it is view-only; see [Export and import](/guide/export-import).
+
 ### Editing after a run {#editing-after-a-run}
 
 Steps that already ran stay read-only; pending steps and follow-ups in a
@@ -1043,7 +1098,8 @@ checked, so no notice or marker appears for it.
 **Re-run** of the parent reads the file again, without this run's follow-ups.
 The wrapper row and summary card show the copy's step count and a marker when
 the source changed or disappeared. In a file definition frame, properties are
-editable except trusted external roots; in run mode, all properties are read-only.
+editable except trusted external roots; in run mode, properties are editable
+except the [locked ones](#editing-running-settings).
 
 To change an inline workflow for a new parent run, choose
 **Edit in a new run**, in the breadcrumb bar of a child run or in the read-only
@@ -1112,7 +1168,9 @@ included in a new run seeded from the parent.
 The JSON result includes `child`, ready to paste into `--child`. A selector is
 `<segment>[#<attempt>][/…]`; omitting an attempt selects the latest attempt.
 The root must have stopped, and another process must not hold the tree lock.
-Continuing the child does not change its parent's settled step or resume the parent.
+Continuing the child leaves the parent's execution settled. Workflow property
+overrides passed to `continue --child` or `append --child`, such as
+`--headless`, are saved in the addressed child's recorded definition.
 
 While the child runs, the parent run cannot be continued, re-run or started
 again: each is refused with "A sub-workflow of this run is running; wait for it

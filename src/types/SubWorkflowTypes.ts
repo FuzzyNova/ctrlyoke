@@ -222,7 +222,11 @@ export interface ChildDefinitionSeed {
   readonly wrapper: SubWorkflowStep;
   /** Absent on existing inline launch seeds. */
   readonly source?: SubWorkflowSourceKind;
-  /** Inline only: the parent root `layerInlineRoot` saw (`inheritedParentRootOf`). */
+  /**
+   * Inline only: the launching queue's root (`inheritedParentRootOf`). The
+   * launch inherits from the parent as the root run file resolves it; this
+   * copy stands in only where that cannot be read (a host without run files).
+   */
   readonly inherited?: PromptFile;
   /** The dispatch-substituted display name. */
   readonly displayName: string;
@@ -346,7 +350,12 @@ export interface SubWorkflowLoadOptions {
    * Load as a Test run (I4) into the test lineage of `rootWorkflowKey` at
    * `inlinePathKey`. A test run is nobody's child; this is its only link.
    */
-  testRun?: { rootWorkflowKey: WorkflowKey; inlinePathKey: string };
+  testRun?: {
+    rootWorkflowKey: WorkflowKey;
+    inlinePathKey: string;
+    /** See `TestLineageLaunch.seedsCatalogs`. */
+    seedsCatalogs?: boolean;
+  };
 }
 
 /** Durable identity of the parent step requesting the child run. */

@@ -45,30 +45,6 @@ export type ChildDefinitionBaseInputs = Pick<
 >;
 
 /**
- * Build a child solely from its persisted wrapper and launch inputs: the
- * frozen-record path, which applies the settings defaults its launch
- * recorded. A root run file with a settings snapshot resolves its children
- * through `resolveChildLevel` (`ChildDefinitionResolver.ts`) instead.
- */
-export function buildChildDefinition(
-  wrapper: SubWorkflowStep,
-  inputs: ChildDefinitionBaseInputs &
-    Pick<ChildDefinitionInputs, "settingsDefaults">,
-  options: { testIsolation?: boolean } = {}
-): BuiltChildDefinition {
-  return Object.assign(
-    buildChildDefinitionBase(wrapper, inputs, options),
-    inputs.settingsDefaults,
-    {
-      _runtime: {
-        settingsDefaultedKeys: Object.keys(inputs.settingsDefaults),
-        cliVarNames: Object.keys(inputs.hostVars),
-      },
-    }
-  );
-}
-
-/**
  * One level's definition from its wrapper's current body, before settings
  * defaults: a file level from its snapshot body (with its own
  * `trustedExternalRoots` and the current workflow schema version), an inline

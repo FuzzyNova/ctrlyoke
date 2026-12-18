@@ -3644,12 +3644,12 @@ export const INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE =
 
 /**
  * Refusal for presets destined for the workflow containing a joined child's
- * run-mode frame: the frame edits the child run itself, whose root (the
- * `worktree` those presets are for) is read-only, so nothing may be copied
- * into the containing workflow on its behalf.
+ * run-mode frame: the frame edits the child run itself, and its `worktree`
+ * (what those presets are for) is fixed once it starts, so nothing may be
+ * copied into the containing workflow on its behalf.
  */
 export const INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE =
-  "A sub-workflow run's settings can't be changed here, so no preset can be copied into the workflow that contains it; use Edit in a new run to change them.";
+  "Presets can't be copied into the workflow that contains a running sub-workflow. Use Edit in a new run to change that workflow.";
 
 /** Why re-resolution closed some of a client's inline-projection frames (`INLINE_PROJECTION_VIEW.notice`). */
 export const INLINE_PROJECTION_NOTICES = {
@@ -4315,11 +4315,9 @@ const INLINE_RUN_VIEW_TEST_RUN_TYPES: ReadonlySet<string> = new Set([
 
 /**
  * What a run-mode frame showing a joined child run (`joinedChild`) also
- * serves (design §8.3): the step-definition edits, each committed into the
+ * serves: step and settings edits, including Undo/Redo, committed into the
  * root run through the child's definition transaction, and Continue. The
- * workflow name and properties stay read-only there (Q3), so
- * `UPDATE_WORKFLOW_NAME`, `UPDATE_WORKFLOW_PROPERTY` and
- * `UPDATE_WORKFLOW_PROPERTIES` are not here. `EXECUTE_PROMPT` passes by its
+ * workflow name is fixed once the child starts. `EXECUTE_PROMPT` passes by its
  * action ({@link INLINE_RUN_VIEW_COMPOSER_ACTIONS}).
  */
 const JOINED_CHILD_RUN_VIEW_MUTATION_TYPES: ReadonlySet<string> = new Set([
@@ -4330,6 +4328,8 @@ const JOINED_CHILD_RUN_VIEW_MUTATION_TYPES: ReadonlySet<string> = new Set([
   MESSAGE_TYPES.UPDATE_FINAL_PROMPT,
   MESSAGE_TYPES.DELETE_PROMPT,
   MESSAGE_TYPES.REORDER_PROMPTS,
+  MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
+  MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES,
   MESSAGE_TYPES.UNDO_REDO_SYNC,
   MESSAGE_TYPES.CONTINUE_CHILD_RUN,
 ]);
@@ -4400,7 +4400,7 @@ export interface InlineRunViewGateOptions {
  * run-naming messages when they name the shown run or a descendant
  * (`namesShownRun`), and the live controls while the client is bound to the
  * live child (`boundToLiveChild`). A joined child (`joinedChild`) also serves
- * its step-definition edits, the step editor's reads, the composer and
+ * its step and settings edits, the step editor's reads, the composer and
  * Continue, which the host routes to the child, never the bound parent.
  */
 export function isInlineRunViewAllowedRequest(

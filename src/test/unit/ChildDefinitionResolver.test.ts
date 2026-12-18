@@ -7,10 +7,8 @@ import {
 import {
   mergeSettingsDefaults,
   populateSettingsDefaults,
-  workflowPropertiesOf,
 } from "../../core/SettingsDefaults";
 import {
-  buildChildLaunch,
   rebuildChildChain,
   resolveChildLaunch,
   type ChildChainLevel,
@@ -44,6 +42,7 @@ import { childAddressOf } from "../../utils/ChildRunIdentity";
 import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import { inheritedParentRootOf } from "../../utils/InlineSubWorkflowMaterializer";
 import { captureLog } from "../helpers/logCapture";
+import { v013ChildLaunch } from "../helpers/v013ChildLaunch";
 import { fileWrapperStep, inlineWrapperStep } from "../helpers/childRunTree";
 
 const ROOT = {
@@ -142,7 +141,7 @@ function frozenLaunches(
   const definitions: PromptFile[] = [];
   let container: PromptFile = rootFile;
   for (const { id, file } of stepIds) {
-    const { inputs, definition } = buildChildLaunch(
+    const { inputs, definition } = v013ChildLaunch(
       {
         wrapper: wrapperIn(container, id),
         ...(file
@@ -151,8 +150,7 @@ function frozenLaunches(
         displayName: id,
       },
       hostVarsOf(rootFile),
-      (built) =>
-        populateSettingsDefaults(workflowPropertiesOf(built), !!file, source)
+      source
     );
     launches.push({ definitionInputs: inputs });
     definitions.push(definition);
@@ -201,14 +199,10 @@ suite("ChildDefinitionResolver", () => {
           snapshot
         );
         const address = addressOf(...chain.map((level) => level.id));
-        const frozen = definitionsOf(
-          rebuildChildChain(withoutSnapshot(rootFile), address, launches)
-        );
         const resolved = definitionsOf(
           rebuildChildChain(rootFile, address, launches)
         );
-        assert.deepStrictEqual(frozen, definitions);
-        assert.deepStrictEqual(resolved, frozen);
+        assert.deepStrictEqual(resolved, definitions);
       });
     }
 
@@ -225,12 +219,10 @@ suite("ChildDefinitionResolver", () => {
         hostVarsOf(rootFile),
         new SnapshotSettingsSource(snapshot)
       );
-      const frozen = buildChildLaunch(seed, {}, (built) =>
-        populateSettingsDefaults(
-          workflowPropertiesOf(built),
-          false,
-          new SnapshotSettingsSource(snapshot)
-        )
+      const frozen = v013ChildLaunch(
+        seed,
+        {},
+        new SnapshotSettingsSource(snapshot)
       );
       assert.deepStrictEqual(inputs, frozen.inputs);
       assert.deepStrictEqual(definition, frozen.definition);
@@ -269,11 +261,6 @@ suite("ChildDefinitionResolver", () => {
         resolved as { _runtime?: { settingsDefaultedKeys?: string[] } }
       )._runtime?.settingsDefaultedKeys?.includes("model")
     );
-    // The frozen path is the overwrite this replaces.
-    const [frozen] = definitionsOf(
-      rebuildChildChain(withoutSnapshot(edited), addressOf("p1"), launches)
-    );
-    assert.strictEqual(frozen.model, `model-${HARNESS_IDS.CLAUDE_CLI}`);
   });
 
   test("an ancestor's root edit reaches an inheriting child, and a child's own value wins", () => {
@@ -387,8 +374,8 @@ suite("ChildDefinitionResolver", () => {
   });
 
   suite("a level that does not build orphans the child", () => {
-    for (const withSnapshot of [true, false]) {
-      test(`an unresolvable worktree preset (${withSnapshot ? "resolver" : "frozen"} path)`, () => {
+    {
+      test("an unresolvable worktree preset", () => {
         const snapshot = snapshotWith();
         const rootFile = rootRunFile([inlineChild()], {}, snapshot);
         const { launches } = frozenLaunches(rootFile, [{ id: "p1" }], snapshot);
@@ -400,11 +387,7 @@ suite("ChildDefinitionResolver", () => {
         ).workflow.worktree = { use: "missing-preset" };
         const log = captureLog();
         try {
-          const levels = rebuildChildChain(
-            withSnapshot ? edited : withoutSnapshot(edited),
-            addressOf("p1"),
-            launches
-          );
+          const levels = rebuildChildChain(edited, addressOf("p1"), launches);
           assert.strictEqual(levels, undefined);
           const warnings = log.lines.filter((line) =>
             /does not rebuild from its parent run.*missing-preset/.test(
@@ -419,52 +402,40 @@ suite("ChildDefinitionResolver", () => {
       });
     }
 
-    test("a frozen inline record with no inherited root", () => {
+    test("a root with no settings snapshot (an unmigrated tree)", () => {
       const snapshot = snapshotWith();
       const rootFile = withoutSnapshot(
         rootRunFile([inlineChild()], {}, snapshot)
       );
       const { launches } = frozenLaunches(rootFile, [{ id: "p1" }], snapshot);
-      const { inherited: _inherited, ...rest } = launches[0].definitionInputs!;
-      void _inherited;
       const log = captureLog();
       try {
         assert.strictEqual(
-          rebuildChildChain(rootFile, addressOf("p1"), [
-            { definitionInputs: rest as ChildDefinitionInputs },
-          ]),
+          rebuildChildChain(rootFile, addressOf("p1"), launches),
           undefined
         );
         assert.ok(
-          log.lines.some((line) => /no inherited root/.test(line.message))
+          log.lines.some((line) => /no settings snapshot/.test(line.message))
         );
       } finally {
         log.restore();
       }
     });
-  });
 
-  test("a snapshot-less root rebuilds from its launch records", () => {
-    const snapshot = snapshotWith();
-    const rootFile = withoutSnapshot(
-      rootRunFile([inlineChild()], {}, snapshot)
-    );
-    const { launches, definitions } = frozenLaunches(
-      rootFile,
-      [{ id: "p1" }],
-      snapshot
-    );
-    // An ancestor edit does not reach a frozen child (the v0.13.0 behavior).
-    const edited = structuredClone(rootFile);
-    edited.mcpServers = ["playwright"];
-    edited._runtime!.settingsDefaultedKeys =
-      edited._runtime!.settingsDefaultedKeys!.filter(
-        (key) => key !== "mcpServers"
+    test("an inline record with no inherited root still resolves from the chain", () => {
+      const snapshot = snapshotWith();
+      const rootFile = rootRunFile([inlineChild()], {}, snapshot);
+      const { launches } = frozenLaunches(rootFile, [{ id: "p1" }], snapshot);
+      const { inherited: _inherited, ...rest } = launches[0].definitionInputs!;
+      void _inherited;
+      // Nothing builds from the recorded `inherited`: the level above is the
+      // chain's own resolution.
+      assert.ok(
+        rebuildChildChain(rootFile, addressOf("p1"), [
+          { definitionInputs: rest as ChildDefinitionInputs },
+        ])
       );
-    assert.deepStrictEqual(
-      definitionsOf(rebuildChildChain(edited, addressOf("p1"), launches)),
-      definitions
-    );
+    });
   });
 
   test("resolveChildLevel fills only what nothing sets and keeps merged objects whole", () => {

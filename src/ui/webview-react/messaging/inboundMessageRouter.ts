@@ -2466,12 +2466,29 @@ export function createMessageHandlers(
 
     // Handle both message.data and direct message structure (like vanilla implementation)
     const data = message.data || message;
+    if (
+      data.address &&
+      !areWorkflowAddressesEqual(
+        data.address,
+        useUiStore.getState().displayedViewAddress
+      )
+    )
+      return;
     if (Object.prototype.hasOwnProperty.call(data, "workflowProperties")) {
       const normalized = normalizeWorkflowProperties(data.workflowProperties);
       settingsStore.setWorkflowProperties(normalized);
       // Incoming messages represent the full working-file workflow properties.
       // Replace rather than merge so cleared overrides from undo/redo actually disappear.
-      workflowStore.syncIncomingWorkflowProperties(normalized);
+      if (data.previousWorkflowProperties) {
+        // Use the transaction's inverse patch. Effective values inherited
+        // before the edit must not become authored overrides on undo.
+        workflowStore.syncIncomingWorkflowProperties(
+          normalizeWorkflowProperties(data.previousWorkflowProperties)
+        );
+        workflowStore.setUndoWorkflowProperties(normalized);
+      } else {
+        workflowStore.syncIncomingWorkflowProperties(normalized);
+      }
     }
     // A projection's push carries the layer it inherits; outside one there is
     // none. A projection push without one keeps the layer the view published.
@@ -2480,6 +2497,7 @@ export function createMessageHandlers(
         data.inheritedLayer,
         data.containingWorktreePresets
       );
+      settingsStore.setInheritedSettingsDefaults(data.settingsDefaults ?? null);
       workflowStore.syncIncomingContainingWorktreePresets(
         data.containingWorktreePresets ?? {}
       );
@@ -3112,7 +3130,9 @@ export function createMessageHandlers(
       preserveUndoHistory,
     });
     const normalized = normalizeWorkflowProperties(
-      liveState?.workflowProperties ?? workflowProperties
+      isInlineRunSnapshot && isEditableRunModeState(uiStore)
+        ? workflowProperties
+        : (liveState?.workflowProperties ?? workflowProperties)
     );
     useSettingsStore.getState().setWorkflowProperties(normalized);
     useWorkflowStore.getState().syncIncomingWorkflowProperties(normalized);

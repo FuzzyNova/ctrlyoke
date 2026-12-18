@@ -15,6 +15,7 @@ import { readVerifiedLaunchContext } from "../../core/orchestration/RunLaunchCon
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
+import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
 import type {
   RunRef,
   SubWorkflowStep,
@@ -28,6 +29,13 @@ import {
 } from "../../types/DashboardConstants";
 import type { RunBundleManifest } from "../../types/RunBundleTypes";
 import type { ChildRunPath } from "../../types/SubWorkflowTypes";
+import type { RunSettingsSnapshot } from "../../types/RunSettingsSnapshot";
+import { captureRunSettingsSnapshot } from "../../core/orchestration/SettingsDefaultsSources";
+import { ensureRunSettingsSnapshot } from "../../core/orchestration/RunSettingsSnapshotMigrator";
+import {
+  isUntrustedRunDefinition,
+  verifyRunDefinitionFile,
+} from "../../utils/RunDefinitionAnchor";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import { execGit } from "../../utils/GitUtils";
 import { BUNDLE_WORKSPACE_TOKEN } from "../../utils/RunBundlePaths";
@@ -36,6 +44,7 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   assertNoDerivedCopy,
   fileWrapperStep,
+  inlineWrapperStep,
   writeChildRunFixture,
   writeJoinedChildRunFixture,
   writeStagingChildDir,
@@ -870,6 +879,328 @@ suite("run bundles with child runs", () => {
   });
 });
 
+suite("run bundles carry the settings snapshot (plan §5)", () => {
+  let root: string;
+  let source: string;
+  let target: string;
+  const SECRET = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+
+  setup(async () => {
+    root = makeTempDir("ctrlyoke-bundle-snapshot-");
+    source = path.join(root, "source");
+    target = path.join(root, "target");
+    await fs.mkdir(source, { recursive: true });
+    await fs.mkdir(target, { recursive: true });
+  });
+
+  teardown(() => removeTempDir(root));
+
+  function snapshotWithPaths(): RunSettingsSnapshot {
+    return {
+      ...captureRunSettingsSnapshot(),
+      mcpServers: [
+        {
+          id: "local",
+          command: path.join(source, "bin", "server"),
+          args: [path.join(source, "data")],
+          env: { API_TOKEN: SECRET },
+        },
+      ],
+      hooks: [{ event: "stop", command: path.join(source, "hooks", "a.sh") }],
+    };
+  }
+
+  async function initGit(options: { targetHasBase?: boolean } = {}) {
+    await execGit(["init"], { cwd: source });
+    await execGit(["config", "user.email", "test@example.com"], {
+      cwd: source,
+    });
+    await execGit(["config", "user.name", "Test"], { cwd: source });
+    await execGit(["commit", "--allow-empty", "-m", "base"], { cwd: source });
+    await fs.rm(target, { recursive: true, force: true });
+    if (options.targetHasBase === false) {
+      // An unrelated repository: the run's base commit is missing, so the
+      // import keeps its runtime but cannot continue.
+      await fs.mkdir(target, { recursive: true });
+      await execGit(["init"], { cwd: target });
+      await execGit(["config", "user.email", "test@example.com"], {
+        cwd: target,
+      });
+      await execGit(["config", "user.name", "Test"], { cwd: target });
+      await execGit(["commit", "--allow-empty", "-m", "unrelated"], {
+        cwd: target,
+      });
+      return;
+    }
+    // The importing workspace holds the commit the run continues from.
+    await execGit(["clone", source, target]);
+  }
+
+  const readRoot = async (address: {
+    workflowKey: WorkflowKey;
+    runRef: RunRef;
+  }) =>
+    JSON.parse(
+      await fs.readFile(
+        WorkflowPaths.runFilePath(target, address.workflowKey, address.runRef),
+        "utf8"
+      )
+    ) as WorkingFile;
+
+  /** A started inline child under a root that has `state`. */
+  async function publishTree(state: ExecutionState) {
+    const wrapper = inlineWrapperStep("p1", [{ stepId: "c1", prompt: "one" }]);
+    const published = await publishRootRun(source, {
+      steps: [wrapper, { prompt: "pending", _runtime: { stepId: "p2" } }],
+      state,
+      currentIndex: 1,
+      settingsSnapshot: snapshotWithPaths(),
+    });
+    const childPath: ChildRunPath = [
+      { segment: childSegmentOfInlineSegment("p1"), attempt: 1 },
+    ];
+    await writeJoinedChildRunFixture({
+      stateRoot: source,
+      ...published,
+      child: childPath,
+      wrapper,
+      state: EXECUTION_STATES.COMPLETED,
+    });
+    return { ...published, childPath };
+  }
+
+  const exportTree = (tree: { workflowKey: WorkflowKey; runRef: RunRef }) =>
+    exportRunBundle({
+      stateRoot: source,
+      workspaceRoot: source,
+      ...tree,
+      bundleDir: path.join(root, "snap.ctrlyokerun"),
+      exportedByVersion: "test",
+      homeDir: root,
+    });
+
+  test("the snapshot's paths are portable and its secrets redacted in the bundle, and come back native and anchored", async () => {
+    await initGit();
+    const tree = await publishTree(EXECUTION_STATES.STOPPED);
+    const exported = await exportTree(tree);
+    assert.strictEqual(exported.continuable, true);
+
+    const runtimeText = await fs.readFile(
+      path.join(exported.bundleDir, RUN_BUNDLE_FILES.RUNTIME),
+      "utf8"
+    );
+    assert.ok(!runtimeText.includes(source), "no exporter path");
+    assert.ok(!runtimeText.includes(await fs.realpath(source)));
+    assert.ok(!runtimeText.includes(SECRET), "secret redacted");
+    const bundled = JSON.parse(runtimeText) as WorkingFile;
+    assert.deepStrictEqual(bundled._runtime?.settingsSnapshot?.hooks, [
+      { event: "stop", command: `${BUNDLE_WORKSPACE_TOKEN}/hooks/a.sh` },
+    ]);
+
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+    const stored = await readRoot(imported);
+    const snapshot = stored._runtime?.settingsSnapshot;
+    assert.deepStrictEqual(snapshot?.hooks, [
+      { event: "stop", command: path.join(target, "hooks", "a.sh") },
+    ]);
+    const server = (
+      snapshot?.mcpServers as unknown as {
+        command: string;
+        args: string[];
+        env: Record<string, string>;
+      }[]
+    )[0];
+    assert.strictEqual(server.command, path.join(target, "bin", "server"));
+    assert.deepStrictEqual(server.args, [path.join(target, "data")]);
+    assert.notStrictEqual(server.env.API_TOKEN, SECRET);
+    assert.ok(!JSON.stringify(snapshot).includes(SECRET));
+
+    // The anchor covers the imported snapshot: nothing is repaired or flagged.
+    const verified = await verifyRunDefinitionFile(
+      WorkflowPaths.runFilePath(target, imported.workflowKey, imported.runRef)
+    );
+    assert.ok(verified && !isUntrustedRunDefinition(verified.verdict));
+    assert.strictEqual(
+      await ensureRunSettingsSnapshot(target, imported),
+      false
+    );
+  });
+
+  test("a continuable import accepts a started child's settings edit", async () => {
+    await initGit();
+    const tree = await publishTree(EXECUTION_STATES.STOPPED);
+    const exported = await exportTree(tree);
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+    assert.strictEqual(imported.viewOnlyReason, undefined);
+
+    const edited = await WorkingFileManager.updateChildPropertiesAtRun(
+      target,
+      childAddressOf(imported, tree.childPath),
+      { model: "edited-model" },
+      (await readRoot(imported)).definitionRevision ?? 1,
+      { allowDeletes: true }
+    );
+    assert.ok(edited.effectiveRootKeys.includes("model"));
+  });
+
+  const VIEW_ONLY_MESSAGE = /This run was imported view-only: /;
+
+  test("a view-only import refuses a started child's settings edit", async () => {
+    const tree = await publishTree(EXECUTION_STATES.COMPLETED);
+    const exported = await exportTree(tree);
+    assert.strictEqual(exported.continuable, false);
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+
+    await assert.rejects(
+      WorkingFileManager.updateChildPropertiesAtRun(
+        target,
+        childAddressOf(imported, tree.childPath),
+        { model: "edited-model" },
+        (await readRoot(imported)).definitionRevision ?? 1,
+        { allowDeletes: true }
+      ),
+      VIEW_ONLY_MESSAGE
+    );
+  });
+
+  test("a view-only import that keeps its runtime refuses root, step, append and child edits", async () => {
+    await initGit({ targetHasBase: false });
+    const tree = await publishTree(EXECUTION_STATES.STOPPED);
+    const exported = await exportTree(tree);
+    assert.strictEqual(exported.continuable, true);
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+      changes: "checkout",
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+    assert.ok(imported.viewOnlyReason, "the import is view-only");
+    const root = await readRoot(imported);
+    assert.ok(root.steps?.length, "the runtime survived the import");
+    const revision = root.definitionRevision ?? 1;
+
+    await assert.rejects(
+      WorkingFileManager.updatePropertiesAtRun(
+        target,
+        imported.workflowKey,
+        imported.runRef,
+        { model: "edited-model" },
+        revision
+      ),
+      VIEW_ONLY_MESSAGE
+    );
+    await assert.rejects(
+      RunContinuationService.editStepAtRun(
+        target,
+        imported,
+        1,
+        { updates: { prompt: "edited" } },
+        revision
+      ),
+      VIEW_ONLY_MESSAGE
+    );
+    await assert.rejects(
+      RunContinuationService.appendStepsToRun(
+        target,
+        imported,
+        [{ prompt: "more" }],
+        revision,
+        100
+      ),
+      VIEW_ONLY_MESSAGE
+    );
+    await assert.rejects(
+      WorkingFileManager.updateChildPropertiesAtRun(
+        target,
+        childAddressOf(imported, tree.childPath),
+        { model: "edited-model" },
+        revision,
+        { allowDeletes: true }
+      ),
+      VIEW_ONLY_MESSAGE
+    );
+    assert.deepStrictEqual(
+      (await readRoot(imported)).definitionRevision ?? 1,
+      revision,
+      "nothing was written"
+    );
+  });
+
+  test("a view-only import refuses a pending rewind without changing its run file", async () => {
+    await initGit({ targetHasBase: false });
+    const tree = await publishTree(EXECUTION_STATES.STOPPED);
+    const exported = await exportTree(tree);
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+      changes: "checkout",
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+    assert.ok(imported.viewOnlyReason, "the import is view-only");
+    const root = await readRoot(imported);
+    const runFilePath = WorkflowPaths.runFilePath(
+      target,
+      imported.workflowKey,
+      imported.runRef
+    );
+    const before = await fs.readFile(runFilePath);
+
+    await assert.rejects(
+      WorkingFileManager.beginPendingRewind(
+        target,
+        imported.workflowKey,
+        imported.runRef,
+        1,
+        root.definitionRevision ?? 1,
+        2
+      ),
+      VIEW_ONLY_MESSAGE
+    );
+    assert.deepStrictEqual(await fs.readFile(runFilePath), before);
+  });
+
+  test("a continuable import accepts a pending rewind", async () => {
+    await initGit();
+    const tree = await publishTree(EXECUTION_STATES.STOPPED);
+    const exported = await exportTree(tree);
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+    assert.strictEqual(imported.viewOnlyReason, undefined);
+    const root = await readRoot(imported);
+
+    const rewind = await WorkingFileManager.beginPendingRewind(
+      target,
+      imported.workflowKey,
+      imported.runRef,
+      1,
+      root.definitionRevision ?? 1,
+      2
+    );
+    assert.strictEqual(rewind.workingFile._runtime?.pendingRewind?.fromStepIndex, 1);
+  });
+});
+
 async function listFilesRecursive(dir: string): Promise<string[]> {
   const files: string[] = [];
   for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
@@ -902,6 +1233,7 @@ async function publishRootRun(
     steps?: WorkflowStep[];
     state?: ExecutionState;
     currentIndex?: number;
+    settingsSnapshot?: RunSettingsSnapshot;
   } = {}
 ): Promise<{ workflowKey: WorkflowKey; runRef: RunRef }> {
   const repository = new WorkflowLineageRepository();
@@ -924,6 +1256,9 @@ async function publishRootRun(
       currentIndex: options.currentIndex ?? steps.length,
       executionState: state,
       executionEndTime: 200,
+      ...(options.settingsSnapshot
+        ? { settingsSnapshot: options.settingsSnapshot }
+        : {}),
     },
   } as WorkingFile;
   await WorkingFileManager.writeWorkingFileAtomic(

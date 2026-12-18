@@ -5,7 +5,6 @@ import {
 } from "./ChildDefinitionPreflight";
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
-import { PRESETS_PATCH_KIND_LIST } from "../../types/PresetsPatch";
 import type {
   AuthoredInlineWorkflowDefinition,
   SubWorkflowStep,
@@ -19,6 +18,7 @@ import {
   INLINE_ID_FORMAT,
   NODE_ERROR_CODES,
   STEP_KEY_FORMAT,
+  WORKFLOW_PAYLOAD_PROPERTY_KEYS,
   type RunContinuationAction,
 } from "../../types/DashboardConstants";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
@@ -65,6 +65,7 @@ import {
   toRunInlineDefinition,
 } from "../InlineProjection";
 import { inlineWorkflowIssues } from "../PromptFileParser";
+import { lockedStartedChildRootKeys } from "../RootDefinitionAdoption";
 import { assertStartedStepPositionsPreserved } from "../StepIdentity";
 import { withoutChildRunName } from "../WorkingFileManager";
 import { stripViewOnlyWorkflowStepFields } from "../WorkflowStepSanitizer";
@@ -74,6 +75,7 @@ import { ChildRunStore, rebuildChildChain } from "./ChildRunStore";
 import type { ChildChainLevel } from "./ChildRunStore";
 import { assertDefinitionRevision } from "./RevisionPrecondition";
 import { writeRunFileAtomic } from "./RunFileWriter";
+import { assertRunNotImportedViewOnly } from "./RunContinuationService";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 
 /**
@@ -83,8 +85,12 @@ import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
  */
 export type ChildDefinitionTransform<T> = (
   joined: WorkingFile,
-  ids: InlineIdAllocator
+  ids: InlineIdAllocator,
+  /** The authored root of the wrapper body, before inheritance and defaults. */
+  authoredRoot: Record<string, unknown>
 ) => { workingFile: WorkingFile; result: T };
+
+export { lockedStartedChildRootKeys };
 
 export interface ChildDefinitionCommit<T> {
   result: T;
@@ -98,6 +104,9 @@ export interface ChildDefinitionCommit<T> {
   /** The root run file's revision after the commit. */
   rootDefinitionRevision: number;
   descriptorRevision: number;
+  timelineRevision: number;
+  /** Effective root settings changed by the rebuilt definition. */
+  effectiveRootKeys: string[];
   /** Whether anything was written; an identical result writes nothing. */
   changed: boolean;
 }
@@ -122,6 +131,9 @@ type CommitListener = (committed: ChildDefinitionCommitted) => unknown;
 const commitListeners = new Set<CommitListener>();
 
 type Obj = Record<string, unknown>;
+const childSettingsKeys: ReadonlySet<string> = new Set(
+  WORKFLOW_PAYLOAD_PROPERTY_KEYS
+);
 
 /** A step's definition: everything but `_runtime` and view-only fields. */
 function definitionOf(step: WorkflowStep | undefined): unknown {
@@ -593,6 +605,7 @@ export class ChildDefinitionTransaction {
                       untrusted: `Cannot ${action} child run: the root run's definition changed outside ctrlyoke`,
                     }
                   );
+                assertRunNotImportedViewOnly(rootFile._runtime?.importedFrom);
                 const levels = rebuildChildChain(rootFile, address, launches);
                 if (!levels)
                   throw new Error(
@@ -621,20 +634,44 @@ export class ChildDefinitionTransaction {
                   throw new Error(
                     `Cannot ${action} child run while a continuation from an earlier step is pending`
                   );
-                const body = wrapperBodyOf(level.wrapper)!.body;
-                const joined = joinedViewOf(body, copy, action);
+                const { body, kind } = wrapperBodyOf(level.wrapper)!;
+                const projection = projectInlineDefinition(body);
+                const beforeRoot = rootKeysOf(projection);
+                const nextRoot: Obj = structuredClone(beforeRoot);
+                const joined = joinedViewOf(projection, copy, action);
 
                 // 4. The transform, with ids in the body's scheme.
                 const { workingFile: next, result } = transform(
                   structuredClone(joined),
-                  inlineIdAllocator(joined)
+                  inlineIdAllocator(joined),
+                  nextRoot
                 );
 
-                const changedSettings = changedRootKeys(joined, next);
-                if (changedSettings.length > 0)
+                const changedKeys = changedRootKeys(joined, next);
+                const locked = lockedStartedChildRootKeys(kind);
+                const rootEdits = [
+                  ...new Set([
+                    ...changedKeys,
+                    ...differentKeys(beforeRoot, nextRoot),
+                  ]),
+                ].sort();
+                const refused = rootEdits.filter((key) => locked.has(key));
+                if (refused.length > 0)
                   throw new Error(
-                    `Cannot ${action} child run: the change reaches outside its own definition settings (${changedSettings.join(", ")}); a child's settings are fixed by its parent's wrapper`
+                    `Cannot ${action} child run: locked workflow properties (${refused.join(", ")})`
                   );
+                const unknown = rootEdits.filter(
+                  (key) => !childSettingsKeys.has(key)
+                );
+                if (unknown.length > 0)
+                  throw new Error(
+                    `Cannot ${action} child run: unknown workflow properties (${unknown.join(", ")})`
+                  );
+                const transformedRoot: Obj = rootKeysOf(next);
+                for (const key of changedKeys) {
+                  if (transformedRoot[key] === undefined) delete nextRoot[key];
+                  else nextRoot[key] = transformedRoot[key];
+                }
 
                 // 5. Nested-path guard.
                 assertStartedStepPositionsPreserved(
@@ -683,12 +720,7 @@ export class ChildDefinitionTransaction {
                   )
                 );
                 const unchangedDefinition =
-                  isDeepStrictEqual(joined.conditions, next.conditions) &&
-                  isDeepStrictEqual(
-                    joined.worktreePresets,
-                    next.worktreePresets
-                  ) &&
-                  isDeepStrictEqual(joined.stepPresets, next.stepPresets) &&
+                  isDeepStrictEqual(beforeRoot, nextRoot) &&
                   isDeepStrictEqual(
                     (joined.steps ?? []).map(definitionOf),
                     (next.steps ?? []).map(definitionOf)
@@ -712,6 +744,8 @@ export class ChildDefinitionTransaction {
                     definitionRevision: rootRevision,
                     rootDefinitionRevision: rootRevision,
                     descriptorRevision: descriptor.revision,
+                    timelineRevision: currentState.timelineRevision,
+                    effectiveRootKeys: [],
                     changed: false,
                   } satisfies ChildDefinitionCommit<T>;
                 }
@@ -719,8 +753,7 @@ export class ChildDefinitionTransaction {
                 // 6. The new body, validated as a workflow of its own.
                 const newBody = toRunInlineDefinition(
                   {
-                    ...projectionRootOf(body),
-                    ...presetCatalogsOf(next),
+                    ...nextRoot,
                     steps: (next.steps ?? []).map(reduceToId),
                     ...(next.parallelGroups?.length
                       ? { parallelGroups: next.parallelGroups }
@@ -783,6 +816,10 @@ export class ChildDefinitionTransaction {
                   definitionRevision: newRoot.definitionRevision ?? 1,
                   rootDefinitionRevision: newRoot.definitionRevision ?? 1,
                   descriptorRevision: descriptor.revision,
+                  timelineRevision: nextState.timelineRevision,
+                  effectiveRootKeys: changedRootKeys(copy, newCopy).filter(
+                    (key) => !locked.has(key)
+                  ),
                   changed: true,
                 } satisfies ChildDefinitionCommit<T>;
 
@@ -1007,59 +1044,19 @@ function rootKeysOf<T extends PromptFileWithRuntime>(
 }
 
 /**
- * The root keys whose value differs between `before` and `after`, sorted. A
- * preset catalog (`conditions`, `worktreePresets`, `stepPresets`) that only
- * gained entries is not a change: a catalog is definition the child's own
- * steps resolve against, and a step save's presets patch adds to it. Changing
- * or removing an entry still counts.
+ * The root keys whose value differs between `before` and `after`, sorted.
  */
 export function changedRootKeys(
   before: PromptFile,
   after: PromptFile
 ): string[] {
-  const oldRoot = rootKeysOf(before);
-  const newRoot = rootKeysOf(after);
-  const oldEntries = new Map(Object.entries(oldRoot));
-  const newEntries = new Map(Object.entries(newRoot));
-  return [...new Set([...oldEntries.keys(), ...newEntries.keys()])]
-    .filter((key) => {
-      const was = oldEntries.get(key);
-      const now = newEntries.get(key);
-      return !(
-        isDeepStrictEqual(was, now) ||
-        (isPresetCatalogKey(key) && onlyGainedEntries(was, now))
-      );
-    })
-    .sort();
+  return differentKeys(rootKeysOf(before), rootKeysOf(after)).sort();
 }
 
-function isPresetCatalogKey(key: string): boolean {
-  return (PRESETS_PATCH_KIND_LIST as readonly string[]).includes(key);
-}
-
-/** Whether `now` holds every entry `was` held, unchanged (and `was` may be absent). */
-function onlyGainedEntries(was: unknown, now: unknown): boolean {
-  if (typeof now !== "object" || now === null) return false;
-  if (was === undefined) return true;
-  if (typeof was !== "object" || was === null) return false;
-  const after = now as Record<string, unknown>;
-  return Object.entries(was).every(([name, preset]) =>
-    isDeepStrictEqual(preset, after[name])
+function differentKeys(before: Obj, after: Obj): string[] {
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
+    (key) => !isDeepStrictEqual(before[key], after[key])
   );
-}
-
-/** The preset catalogs `next` holds, to carry into the committed body. */
-function presetCatalogsOf(next: PromptFile): Partial<PromptFile> {
-  const catalogs: Record<string, unknown> = {};
-  for (const kind of PRESETS_PATCH_KIND_LIST) {
-    if (next[kind] !== undefined) catalogs[kind] = next[kind];
-  }
-  return catalogs as Partial<PromptFile>;
-}
-
-/** The body's projection without its steps, groups and final step. */
-function projectionRootOf(body: AuthoredInlineWorkflowDefinition): PromptFile {
-  return rootKeysOf(projectInlineDefinition(body));
 }
 
 function reduceToId(step: WorkflowStep): WorkflowStep {
@@ -1078,11 +1075,10 @@ function reduceToId(step: WorkflowStep): WorkflowStep {
  * parent and nothing is committed.
  */
 function joinedViewOf(
-  body: AuthoredInlineWorkflowDefinition,
+  projection: PromptFile,
   copy: WorkingFile,
   action: string
 ): WorkingFile {
-  const projection = projectInlineDefinition(body);
   const projectedIds = (projection.steps ?? []).map(idOf);
   const copyIds = (copy.steps ?? []).map(idOf);
   const projectedGroups = (projection.parallelGroups ?? []).map((g) => g.id);
@@ -1155,7 +1151,7 @@ function rewriteCopy(
   copy: WorkingFile,
   joined: WorkingFile,
   next: WorkingFile,
-  rebuilt: PromptFile,
+  rebuilt: PromptFile & { _runtime?: Partial<WorkingFile["_runtime"]> },
   rootRevision: number
 ): WorkingFile {
   const copyById = new Map((copy.steps ?? []).map((s) => [idOf(s), s]));
@@ -1179,18 +1175,16 @@ function rewriteCopy(
   });
   // A run file never holds `name` (the manifest names a child), so the copy
   // regenerated from the join does not either.
-  const { parallelGroups: _oldGroups, ...copyWithoutGroups } =
-    withoutChildRunName(copy);
+  const { name: _displayName, ...definition } = rebuilt;
   const newCopy: WorkingFile = {
-    ...copyWithoutGroups,
+    ...definition,
+    startedAt: copy.startedAt,
     steps,
-    ...(rebuilt.parallelGroups !== undefined
-      ? { parallelGroups: rebuilt.parallelGroups }
-      : {}),
     definitionRevision: rootRevision,
     _runtime: {
       ...copy._runtime!,
       ...next._runtime,
+      ...rebuilt._runtime,
       lastActivityAt: Date.now(),
     },
   };

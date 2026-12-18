@@ -1,3 +1,4 @@
+import type { WorkingFilePropertiesResult } from "../WorkingFileManager";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
 import { isDeepStrictEqual } from "util";
 import {
@@ -51,6 +52,7 @@ import type {
   InlineProjectionFramesCommittedMessage,
   InlineProjectionInheritedLayer,
   InlineProjectionReadOnlyState,
+  InlineProjectionSettingsDefaults,
   InlineProjectionViewFrame,
   InlineProjectionViewMessage,
   WorkflowDefinitionMutation,
@@ -66,6 +68,7 @@ import {
   computeContainingWorktreePresets,
   inlineParentRoot,
   computeInlineInheritedLayer,
+  INLINE_SETTINGS_DEFAULT_KEYS,
 } from "../InlineInheritedLayer";
 import {
   changesFileTrustedRoots,
@@ -97,7 +100,17 @@ import {
   resolveEffectiveMaxSteps,
   resolveWorkflowMaxSteps,
 } from "../../utils/QueueLimitUtils";
-import { layerInlineRoot } from "../../utils/InlineSubWorkflowMaterializer";
+import {
+  layerInlineRoot,
+  resolveInlineChildWorktree,
+} from "../../utils/InlineSubWorkflowMaterializer";
+import { WorktreePresetUnresolvedError } from "../../types/WorktreePresetResolver";
+import {
+  applyLevelSettingsDefaults,
+  hostVarsOf,
+  type ResolvedChildLevel,
+} from "../ChildDefinitionResolver";
+import { settingsSourceForTree } from "./SettingsDefaultsSources";
 import { RevisionConflictError } from "./RevisionPrecondition";
 import { positionalStepIds } from "../StepIdentity";
 import { sanitizeClipboardWorkflowStep } from "../WorkflowStepSanitizer";
@@ -498,9 +511,9 @@ export function assertFileTrustedRootsUnchanged(
 }
 
 /**
- * A joined projection's workflow-level keys (name and properties): read-only
- * in run mode (Q3). The preset catalogs are left out: they are definition, not
- * settings, and {@link presetAdditions} governs what an edit may do to them.
+ * Workflow-level keys guarded on the joined step-edit path. Settings writes
+ * go through the authored property transaction. Preset additions made by
+ * a step edit are checked separately by {@link presetAdditions}.
  */
 function childRootKeys(projection: PromptFile): Partial<WorkingFile> {
   const {
@@ -890,6 +903,14 @@ export class InlineProjectionService {
       : undefined;
   }
 
+  joinedAuthoredDefinition(clientId: string): PromptFile | undefined {
+    const frame = this.registry.top(clientId);
+    if (frame && isJoinedRunFrame(frame)) {
+      return projectInlineDefinition(frame.session.authoredBase);
+    }
+    return undefined;
+  }
+
   /**
    * The file the client's innermost file level was read from, which is where
    * every definition below that level resolves its relative references and
@@ -1210,6 +1231,30 @@ export class InlineProjectionService {
     send(left);
   }
 
+  /** Commit a settings patch to the same child and through the same chain as a step edit. */
+  async applyJoinedProperties(
+    clientId: string,
+    mutation: WorkflowDefinitionMutation,
+    write: (frame: JoinedRunFrame) => Promise<WorkingFilePropertiesResult>
+  ): Promise<WorkingFilePropertiesResult> {
+    const frame = this.requireTargetFrame(clientId, mutation.address);
+    return this.chainCommit(frame.base, clientId, async () => {
+      if (this.registry.top(clientId) !== frame || !isJoinedRunFrame(frame)) {
+        throw new Error(STALE_TARGET_MESSAGE);
+      }
+      const result = await this.commitWithRecovery(clientId, frame, () =>
+        write(frame)
+      );
+      await this.reloadJoinedSession(frame);
+      await this.publishView(clientId, {
+        force: result.stepsChanged,
+        withAncestors: true,
+      });
+      if (frame.base) this.refreshLinkedViewers(frame.base, clientId);
+      return result;
+    });
+  }
+
   /**
    * Stage `edit` on the client's innermost projection and commit it to the
    * parent as one wrapper replacement (design §2, "The commit, step by step").
@@ -1287,8 +1332,8 @@ export class InlineProjectionService {
           throw new Error(INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE);
         }
         const after = currentProjection(session.queue);
-        // Q3: a run's workflow name and properties stay read-only. Preset
-        // catalogs may only gain entries (a step save's presets patch).
+        // This path writes steps and any presets a step save adds. Workflow
+        // settings use applyJoinedProperties so clears preserve inheritance.
         const additions = presetAdditions(staged, after);
         if (
           additions === null ||
@@ -1331,42 +1376,56 @@ export class InlineProjectionService {
         expectedDefinitionRevision: mutation?.expectedDefinitionRevision ?? 0,
         expectedDescriptorRevision: mutation?.expectedDescriptorRevision ?? 0,
       };
-      try {
-        if (frame.committed) {
-          await this.commitFrame(
-            clientId,
-            frame,
-            authored,
-            expected,
-            childPresets,
-            parentPresets
-          );
-        } else {
-          await this.commitUncommittedChain(
-            clientId,
-            authored!,
-            expected,
-            parentPresets
-          );
-        }
-      } catch (error) {
-        restoreSessionQueue(session, staged);
-        const failure = classifyCommitFailure(error);
-        Log.warn(
-          `[InlineProjectionService] commit to ${describeViewAddress(frame.base)} refused (${failure.reason}): ${failure.message}`
-        );
-        this.sendCommitFailed(clientId, frame, failure);
-        // Every committed frame of the stack is re-resolved: the refused edit
-        // may have been based on a stale ancestor session (an uncommitted
-        // frame's first edit writes through its committed parent), the wrapper
-        // may have started (read-only) or gone (its frames close).
-        await this.reresolveClient(clientId, { force: true });
-        throw failure;
-      }
+      await this.commitWithRecovery(
+        clientId,
+        frame,
+        async () => {
+          if (frame.committed) {
+            await this.commitFrame(
+              clientId,
+              frame,
+              authored,
+              expected,
+              childPresets,
+              parentPresets
+            );
+          } else {
+            await this.commitUncommittedChain(
+              clientId,
+              authored!,
+              expected,
+              parentPresets
+            );
+          }
+        },
+        () => restoreSessionQueue(session, staged)
+      );
       await this.publishView(clientId, { force: true, withAncestors: true });
       if (frame.base) this.refreshLinkedViewers(frame.base, clientId);
       return result;
     });
+  }
+
+  private async commitWithRecovery<T>(
+    clientId: string,
+    frame: InlineProjectionFrame,
+    commit: () => Promise<T>,
+    restore?: () => void
+  ): Promise<T> {
+    try {
+      return await commit();
+    } catch (error) {
+      restore?.();
+      const failure = classifyCommitFailure(error);
+      Log.warn(
+        `[InlineProjectionService] commit to ${describeViewAddress(frame.base)} refused (${failure.reason}): ${failure.message}`
+      );
+      this.sendCommitFailed(clientId, frame, failure);
+      // A refused edit may have been based on a stale ancestor session, or a
+      // wrapper that started or disappeared. Refresh the whole stack.
+      await this.reresolveClient(clientId, { force: true });
+      throw failure;
+    }
   }
 
   /**
@@ -2111,6 +2170,8 @@ export class InlineProjectionService {
     }
     const inheritedLayer = await this.inheritedLayer(clientId);
     if (inheritedLayer) view.inheritedLayer = inheritedLayer;
+    const settingsDefaults = await this.inheritedSettingsDefaults(clientId);
+    if (settingsDefaults) view.settingsDefaults = settingsDefaults;
     const containing = await this.containingWorktreePresets(clientId);
     if (containing) view.containingWorktreePresets = containing;
     return view;
@@ -2130,11 +2191,14 @@ export class InlineProjectionService {
     if (stack.length === 0) return undefined;
     const base = stack[0].base;
     let topLevelRoot: PromptFile = { steps: [] };
+    let hostVars: Record<string, string> = {};
     if (base) {
       try {
-        topLevelRoot = authoredWorkingRoot(
-          (await this.port.readBaseDefinition(base)).definition
-        );
+        const definition = (await this.port.readBaseDefinition(base))
+          .definition;
+        topLevelRoot = authoredWorkingRoot(definition);
+        // The host's `--var` overrides apply at every level a child runs with.
+        hostVars = hostVarsOf(definition);
       } catch (error) {
         Log.debug(
           `[InlineProjectionService] no base root for ${describeViewAddress(base)}: ${getErrorMessage(error)}`
@@ -2146,7 +2210,8 @@ export class InlineProjectionService {
       stack.map((frame) => frame.session.authoredBase),
       new Set(
         stack.flatMap((frame, index) => (frame.fileSource ? [index] : []))
-      )
+      ),
+      hostVars
     );
   }
 
@@ -2183,26 +2248,105 @@ export class InlineProjectionService {
     );
   }
 
-  /** Materialize the live projection through the same root layers as launch. */
+  /**
+   * The live projection as the child it describes would run: each frame
+   * layered over the level above's resolved authored root with the host's
+   * variable overrides and its worktree reference resolved, then the
+   * settings defaults computed against its own explicit values from the run
+   * tree's settings (`settingsSourceForTree`). The same layering and defaults
+   * `resolveChildLevel` applies to a started child. A worktree reference the
+   * enclosing definition does not define is left unresolved here (the launch
+   * reports it).
+   */
   async materializedPreviewDefinition(
     clientId: string
   ): Promise<PromptFile | undefined> {
+    return (await this.resolveInnermostLevel(clientId))?.resolved.definition;
+  }
+
+  /**
+   * The settings defaults the innermost frame's child runs with for the keys
+   * no level sets: the resolver's defaults for that level restricted to its
+   * `settingsDefaultedKeys`, with the snapshot's per-harness model and
+   * arguments. Undefined unless the base run holds a settings snapshot, so a
+   * draft, a tree not yet started and a top-level run read live settings as
+   * before (a top-level root already holds its backfilled values).
+   */
+  async inheritedSettingsDefaults(
+    clientId: string
+  ): Promise<InlineProjectionSettingsDefaults | undefined> {
+    const level = await this.resolveInnermostLevel(clientId);
+    const snapshot = (level?.baseDefinition as WorkingFile | undefined)
+      ?._runtime?.settingsSnapshot;
+    if (!level || !snapshot) return undefined;
+    const definition = level.resolved.definition as Record<string, unknown>;
+    const defaulted = new Set(
+      level.resolved.definition._runtime?.settingsDefaultedKeys ?? []
+    );
+    const values: Record<string, unknown> = {};
+    for (const key of INLINE_SETTINGS_DEFAULT_KEYS) {
+      if (defaulted.has(key) && definition[key] !== undefined) {
+        values[key] = structuredClone(definition[key]);
+      }
+    }
+    return {
+      values,
+      harnessDefaultModels: structuredClone(snapshot.modelByHarness ?? {}),
+      harnessDefaultAdditionalArgs: structuredClone(
+        snapshot.additionalArgsByHarness ?? {}
+      ),
+    };
+  }
+
+  /**
+   * Resolve every frame of the client's stack as the child it describes
+   * would run (see {@link materializedPreviewDefinition}) and return the
+   * innermost level with the base definition the tree's settings came from.
+   */
+  private async resolveInnermostLevel(clientId: string): Promise<
+    | {
+        resolved: ResolvedChildLevel;
+        baseDefinition: WorkingFile | PromptFile | undefined;
+      }
+    | undefined
+  > {
     const stack = this.registry.frames(clientId);
     if (!stack.length) return undefined;
     const base = stack[0].base;
-    let effective: PromptFile = base
-      ? authoredWorkingRoot(
-          (await this.port.readBaseDefinition(base)).definition
-        )
+    const baseDefinition = base
+      ? (await this.port.readBaseDefinition(base)).definition
+      : undefined;
+    const settings = settingsSourceForTree(baseDefinition);
+    const hostVars = baseDefinition ? hostVarsOf(baseDefinition) : {};
+    let parent: PromptFile = baseDefinition
+      ? authoredWorkingRoot(baseDefinition)
       : { steps: [] };
+    let resolved: ResolvedChildLevel | undefined;
     for (const frame of stack) {
       const projection = currentProjection(frame.session.queue);
-      // A file level is its own definition: it takes nothing from above.
-      effective = frame.fileSource
-        ? projection
-        : layerInlineRoot(effective, projection);
+      let authored: PromptFile;
+      if (frame.fileSource) {
+        // A file level is its own definition: it takes nothing from above.
+        authored = Object.keys(hostVars).length
+          ? { ...projection, vars: { ...projection.vars, ...hostVars } }
+          : projection;
+      } else {
+        authored = layerInlineRoot(parent, projection, hostVars);
+        try {
+          authored = resolveInlineChildWorktree(parent, authored);
+        } catch (error) {
+          if (!(error instanceof WorktreePresetUnresolvedError)) throw error;
+        }
+      }
+      resolved = applyLevelSettingsDefaults(
+        authored,
+        !!frame.fileSource,
+        settings,
+        Object.keys(hostVars)
+      );
+      parent = inlineParentRoot(resolved.definition);
     }
-    return effective;
+    return resolved ? { resolved, baseDefinition } : undefined;
   }
 
   // ─────────────────────────────────────────────────────────────────────────

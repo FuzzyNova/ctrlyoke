@@ -9,6 +9,7 @@ import {
 import {
   isRunDefinitionChangedError,
   writeAnchoredRunDefinition,
+  type AnchoredWriteOptions,
 } from "../../utils/RunDefinitionAnchor";
 import { runStateWriteOptions } from "../../utils/RunStateWrites";
 import { withInlineIdentities } from "../InlineIdentity";
@@ -39,11 +40,14 @@ export function collapseLinkedStepsForWrite<T extends WorkingFile>(
  * reader holding the destination for a few milliseconds failed the whole run.
  *
  * `invalidateRunSummaryFor` is the write-through hook `RunSummaryCache`
- * requires of every in-process writer of a cached run file.
+ * requires of every in-process writer of a cached run file. `anchor` is
+ * passed to the anchored write; only a writer whose content does not derive
+ * from an outside change may set `overwriteChangedDefinition`.
  */
 export async function writeRunFileAtomic(
   filePath: string,
-  workingFile: WorkingFile
+  workingFile: WorkingFile,
+  anchor: AnchoredWriteOptions = {}
 ): Promise<void> {
   // No run-storage file is written with an inline body missing its ids
   // (`withInlineIdentities`), so a step or group keeps its name from here on.
@@ -54,12 +58,16 @@ export async function writeRunFileAtomic(
   try {
     // Every transaction here builds its content from the file it read, so a
     // definition changed outside ctrlyoke is refused rather than anchored.
-    await writeAnchoredRunDefinition(filePath, stamped, () =>
-      writeFileAtomic(
-        filePath,
-        JSON.stringify(stamped, null, 2),
-        runStateWriteOptions(filePath, "RunContinuationService")
-      )
+    await writeAnchoredRunDefinition(
+      filePath,
+      stamped,
+      () =>
+        writeFileAtomic(
+          filePath,
+          JSON.stringify(stamped, null, 2),
+          runStateWriteOptions(filePath, "RunContinuationService")
+        ),
+      anchor
     );
   } catch (error) {
     if (isRunDefinitionChangedError(error) || isNewerSchemaError(error)) {

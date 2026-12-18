@@ -1,12 +1,18 @@
 import * as assert from "assert";
-import { buildChildDefinition } from "../../core/ChildDefinitionBuilder";
+import { buildChildDefinitionBase } from "../../core/ChildDefinitionBuilder";
 import {
   authoredWorkingRoot,
   computeInlineInheritedLayer,
 } from "../../core/InlineInheritedLayer";
 import { materializeInlineChain } from "../../core/InlineChainMaterializer";
 import { PromptFileLoader } from "../../core/orchestration/PromptFileLoader";
-import { buildChildLaunch } from "../../core/orchestration/ChildRunStore";
+import { resolveChildLaunch } from "../../core/orchestration/ChildRunStore";
+import {
+  captureRunSettingsSnapshot,
+  LIVE_SETTINGS_SOURCE,
+  SnapshotSettingsSource,
+} from "../../core/orchestration/SettingsDefaultsSources";
+import type { RunSettingsSnapshot } from "../../types/RunSettingsSnapshot";
 import { inheritedParentRootOf } from "../../utils/InlineSubWorkflowMaterializer";
 import type { PromptFile } from "../../types/CtrlYokeTypes";
 import type {
@@ -36,21 +42,22 @@ suite("child launch inherits the parent's authored root (Q11)", () => {
 
   function launch(
     parent: PromptFile,
-    settings: Record<string, unknown>
+    settings: Partial<RunSettingsSnapshot>
   ): { inputs: ChildDefinitionInputs; definition: PromptFile } {
     const seed: ChildDefinitionSeed = {
       wrapper,
       inherited: inheritedParentRootOf(parent),
       displayName: "child",
     };
-    // Settings supply a key only where the built child leaves it unset, as
-    // `populateSettingsDefaults` does.
-    return buildChildLaunch(seed, {}, (built) =>
-      Object.fromEntries(
-        Object.entries(settings).filter(
-          ([key]) => (built as Record<string, unknown>)[key] === undefined
-        )
-      )
+    // Settings supply a key only where the built child leaves it unset
+    // (`populateSettingsDefaults`).
+    return resolveChildLaunch(
+      seed,
+      {},
+      new SnapshotSettingsSource({
+        ...captureRunSettingsSnapshot(),
+        ...settings,
+      })
     );
   }
 
@@ -62,7 +69,7 @@ suite("child launch inherits the parent's authored root (Q11)", () => {
     );
     const frozen = structuredClone(parent);
     const { inputs, definition } = launch(parent, {
-      harness: "codex-cli",
+      defaultHarness: "codex-cli",
       executionMode: "interactive",
     });
     assert.strictEqual(definition.harness, "codex-cli");
@@ -76,10 +83,9 @@ suite("child launch inherits the parent's authored root (Q11)", () => {
       (inputs.inherited as Record<string, unknown>).model,
       "authored-model"
     );
-    assert.deepStrictEqual(inputs.settingsDefaults, {
-      harness: "codex-cli",
-      executionMode: "interactive",
-    });
+    assert.strictEqual(inputs.settingsDefaults.harness, "codex-cli");
+    assert.strictEqual(inputs.settingsDefaults.executionMode, "interactive");
+    assert.strictEqual("model" in inputs.settingsDefaults, false);
     // The parent keeps its own frozen values.
     assert.deepStrictEqual(parent, frozen);
     assert.strictEqual(parent.harness, "claude-cli");
@@ -87,7 +93,7 @@ suite("child launch inherits the parent's authored root (Q11)", () => {
 
   test("an authored parent key still wins over settings", () => {
     const parent = workingRoot({ harness: "qwen-cli" }, {});
-    const { definition } = launch(parent, { harness: "codex-cli" });
+    const { definition } = launch(parent, { defaultHarness: "codex-cli" });
     assert.strictEqual(definition.harness, "qwen-cli");
   });
 
@@ -100,7 +106,12 @@ suite("child launch inherits the parent's authored root (Q11)", () => {
       },
       { harness: "claude-cli" }
     );
-    const launched = launch(parent, {}).definition as Record<string, unknown>;
+    // What the launch layers, before settings fill in what nothing set.
+    const launched = buildChildDefinitionBase(wrapper, {
+      inherited: inheritedParentRootOf(parent),
+      hostVars: {},
+      displayName: "child",
+    }) as Record<string, unknown>;
     // Test run / preview: the same fold a Test run materializes through.
     const tested = materializeInlineChain(parent, ["p1"]).definition as Record<
       string,
@@ -124,14 +135,14 @@ suite("child launch inherits the parent's authored root (Q11)", () => {
       { toolPermissions: { allowedTools: ["Read"] } },
       {}
     );
-    const { inputs, definition } = buildChildLaunch(
+    const { inputs, definition } = resolveChildLaunch(
       {
         wrapper,
         inherited: inheritedParentRootOf(parent),
         displayName: "child",
       },
       {},
-      PromptFileLoader.settingsDefaultsFor
+      LIVE_SETTINGS_SOURCE
     );
     const merged = PromptFileLoader.populateSettingsDefaults({
       toolPermissions: { allowedTools: ["Read"] },
@@ -144,25 +155,6 @@ suite("child launch inherits the parent's authored root (Q11)", () => {
       inputs.settingsDefaults.toolPermissions,
       permissions
     );
-  });
-
-  test("a child launched under the old rule rebuilds from what it recorded", () => {
-    // Old form: `inherited` held the backfilled harness, and no settings
-    // default overwrote it. The record is replayed as written.
-    const recorded: ChildDefinitionInputs = {
-      version: 1,
-      builderVersion: 1,
-      inherited: { harness: "claude-cli", model: "old-backfill" } as PromptFile,
-      hostVars: {},
-      settingsDefaults: {},
-      displayName: "child",
-      wrapperBodyHash: "body",
-      builtDefinitionHash: "definition",
-    };
-    const rebuilt = buildChildDefinition(wrapper, recorded);
-    assert.strictEqual(rebuilt.harness, "claude-cli");
-    assert.strictEqual(rebuilt.model, "old-backfill");
-    assert.deepStrictEqual(buildChildDefinition(wrapper, recorded), rebuilt);
   });
 
   test("a file level inherits nothing, and the levels below it inherit from it", () => {

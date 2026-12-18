@@ -75,7 +75,7 @@ import {
 } from "../../types/DashboardConstants";
 import { withFileLock } from "../../utils/FileLockUtils";
 import { writeRunFileAtomic } from "./RunFileWriter";
-import { withoutChildRunName } from "../WorkingFileManager";
+import { WorkingFileManager, withoutChildRunName } from "../WorkingFileManager";
 import {
   getEffectiveMaxStepsSource,
   resolveWorkflowMaxSteps,
@@ -155,6 +155,23 @@ import { getErrorMessage } from "../../utils/ErrorUtils";
 export { RUN_CONTINUATION_ACTIONS };
 
 /**
+ * An import that could not continue (history-only bundle, missing base commit,
+ * a patch that does not apply) is a record to read, so every persisted
+ * definition or settings edit and every continue refuses it. The message is
+ * single-sourced here. Pass the root run file's `_runtime.importedFrom`: a
+ * child's root file decides for its whole tree.
+ */
+export function assertRunNotImportedViewOnly(
+  importedFrom?: NonNullable<WorkingFile["_runtime"]>["importedFrom"]
+): void {
+  if (importedFrom?.viewOnly) {
+    throw new Error(
+      `This run was imported view-only: ${importedFrom.viewOnly.reason}`
+    );
+  }
+}
+
+/**
  * A completed run has no pending work, so continuing it would only start
  * another final-step pass. Refuse it unless a pending rewind has reopened the
  * run's suffix. Shared by the CLI/MCP and dashboard continuation paths; the
@@ -169,11 +186,7 @@ export function assertRunHasWorkToContinue(
   importedFrom?: NonNullable<WorkingFile["_runtime"]>["importedFrom"],
   hasQueuedWork: boolean = false
 ): void {
-  if (importedFrom?.viewOnly) {
-    throw new Error(
-      `This run was imported view-only: ${importedFrom.viewOnly.reason}`
-    );
-  }
+  assertRunNotImportedViewOnly(importedFrom);
   if (
     executionState === EXECUTION_STATES.COMPLETED &&
     !pendingRewindOnThisRun &&
@@ -569,6 +582,7 @@ export class RunContinuationService {
       }
       return withFileLock(runFilePath, async () => {
         const source = await this.readRun(workspaceRoot, address);
+        assertRunNotImportedViewOnly(source._runtime?.importedFrom);
         const sourceRevision = source.definitionRevision ?? 1;
         assertDefinitionRevision(expectedDefinitionRevision, sourceRevision);
         const { workingFile: transformed, result } = transformAppend(
@@ -679,6 +693,7 @@ export class RunContinuationService {
 
       return withFileLock(runFilePath, async () => {
         const source = await this.readRun(workspaceRoot, address);
+        assertRunNotImportedViewOnly(source._runtime?.importedFrom);
         const sourceRevision = source.definitionRevision ?? 1;
         assertDefinitionRevision(expectedDefinitionRevision, sourceRevision);
         const { workingFile: transformed, result } = transformJoinActiveGroup(
@@ -814,6 +829,32 @@ export class RunContinuationService {
     );
   }
 
+  /** Edit the workflow settings of an explicitly addressed, joined child. */
+  static async updateChildPropertiesAtRun(
+    workspaceRoot: string,
+    address: ChildRunAddress,
+    properties: Record<string, unknown>,
+    expectedDefinitionRevision: number,
+    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
+    allowInterruptedRun = false
+  ): Promise<RunContinuationMutationResult> {
+    const commit = await WorkingFileManager.updateChildPropertiesAtRun(
+      workspaceRoot,
+      address,
+      properties,
+      expectedDefinitionRevision,
+      {
+        allowDeletes: true,
+        resolveProperties: (joined) => {
+          assertEditableState(joined, allowInterruptedRun);
+          return properties;
+        },
+      },
+      lineageRepository
+    );
+    return commitResultOf(commit);
+  }
+
   /**
    * Remove explicitly addressed steps. Never refused because another step
    * references them; `warning` names the steps whose references it affected.
@@ -936,6 +977,7 @@ export class RunContinuationService {
       }
       return withFileLock(runFilePath, async () => {
         const source = await this.readRun(workspaceRoot, address);
+        assertRunNotImportedViewOnly(source._runtime?.importedFrom);
         const sourceRevision = source.definitionRevision ?? 1;
         assertDefinitionRevision(expectedDefinitionRevision, sourceRevision);
         assertEditableState(source, options.allowInterruptedRun);
