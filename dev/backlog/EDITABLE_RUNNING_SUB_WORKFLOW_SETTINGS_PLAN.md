@@ -191,9 +191,13 @@ Other findings to fix on the way:
   mode, allowed and denied tools. Build it from the same reads in one function, so adding a setting
   to `populateSettingsDefaults` without adding it to the snapshot fails the type check.
 - Stored at `_runtime.settingsSnapshot` in the root run file. It is written when the root working
-  file is created, from the same settings read that fills the root's defaults (the
-  `settingsDefaultedKeys` sites, `WorkflowInstance.ts:5173`, `:8680`), so the root's backfill and
-  its children's defaults always agree. A continue keeps it; a Re-run or new run captures a new one.
+  file is created, from the same settings read that fills the root's defaults (the three
+  `settingsDefaultedKeys` sites: `WorkflowInstance.ensureEphemeralWorkingFile` `:5173`,
+  `initializeNewWorkflow` `:8680`, and the file-load path in `PromptFileLoader` `:387`), so the
+  root's backfill and its children's defaults always agree. The simplest guarantee is to build the
+  snapshot first and fill the root's defaults through `SnapshotSettingsSource` over it. A joined
+  child's launch (`stageChildRunLaunch`) never captures one. A draft's snapshot travels with it
+  when the draft becomes the run; a continue keeps it; a Re-run or new run captures a new one.
 - It is covered by the root run file's existing anchor, so the settings-sourced security values
   (`toolPermissions`, `trustedExternalRoots`, hooks, MCP servers) stay tamper-evident.
 - The root itself keeps today's backfill. Only children read the snapshot.
@@ -429,3 +433,33 @@ Each step keeps `npm test` green.
   for an inline and a file child.
 - Dashboard: `WorkflowPropertiesPanel` is editable in an editable run-mode frame and read-only in a
   read-only one.
+
+## Progress
+
+### Done
+
+- 2026-12-18, pass 1: code audit re-checked against §3/§4.1. Found a third root defaults site
+  (`PromptFileLoader` file load, `:387`) and recorded it in §4.1. No code yet.
+
+### Next
+
+- **Round 1 (queued, three lanes):** (a) §8 step 1: settings source, snapshot capture at every
+  root creation site, schema field, run file 4 → 5; (b) §4.5 top-level half: a running queue's
+  disk merge adopts root settings keys except locked ones (fixes the cross-process gap); (c) §3.3
+  "other findings": a level that fails to build orphans the child instead of throwing the chain,
+  and bundle import restores native paths inside `definitionInputs.inherited`/`settingsDefaults`.
+- **Round 2:** §8 step 2, resolver and migration (`resolveChildChain`, `migrateRunSettingsSnapshot`,
+  `loadJoinedChildLaunch` through the resolver, host vars from the root, drop drift warning). Likely
+  two steps: resolver + launch, then migration + fixtures.
+- **Round 3:** §8 step 3, one preview path (panel, projection preview, Test run, Dry Run,
+  `materializeInlineChain`); delete `withInlineChildSettingsDefaults`.
+- **Round 4:** §8 steps 4–5, editing (child arm of `updateWorkingFileProperties`, `changedRootKeys`
+  locked keys, router gate, undo, CLI/MCP) and descendant notification for live adoption.
+- **Round 5:** §8 steps 6–7, dashboard enablement, quick picker stopgap removal, bundles
+  (snapshot path/secret transform), docs, CHANGELOG.
+
+### Decisions
+
+- Lane (b) lands the generic root-key merge before the resolver exists. That is safe for joined
+  children: until round 2 their disk definition is the frozen rebuild, whose root equals what the
+  child launched with, so adopting it changes nothing.
