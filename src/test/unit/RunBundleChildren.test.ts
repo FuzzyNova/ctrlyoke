@@ -102,6 +102,20 @@ suite("run bundles with child runs", () => {
     const launchContext = {
       executionRoot: source,
       testIsolation: true as const,
+      definitionInputs: {
+        version: 1 as const,
+        builderVersion: 1,
+        hostVars: {},
+        displayName: "child",
+        wrapperBodyHash: "hash",
+        builtDefinitionHash: "hash",
+        inherited: {
+          mcpServers: {
+            example: { command: path.join(source, "bin", "server") },
+          },
+        },
+        settingsDefaults: { hook: path.join(source, "bin", "hook") },
+      },
     };
     await child(FIRST, { commands: ["child one"] });
     await child(SECOND, { commands: ["retry a", "retry b"], launchContext });
@@ -192,6 +206,13 @@ suite("run bundles with child runs", () => {
     assert.strictEqual(verified.rejected, false);
     assert.strictEqual(verified.context?.testIsolation, true);
     assert.strictEqual(verified.context?.executionRoot, target);
+    assert.deepStrictEqual(verified.context?.definitionInputs?.inherited, {
+      mcpServers: { example: { command: path.join(target, "bin", "server") } },
+    });
+    assert.strictEqual(
+      verified.context?.definitionInputs?.settingsDefaults.hook,
+      path.join(target, "bin", "hook")
+    );
     assert.strictEqual(
       await findActiveDescendant(
         WorkflowPaths.runDir(target, imported.workflowKey, imported.runRef)

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Restore native paths in imported sub-workflow launch records.
+
 - Images in coordination notes are no longer loaded. A note an agent posted could contain a Markdown or HTML image, and the dashboard fetched its address as soon as the note appeared, which let that agent send a request carrying data of its choosing to any server. **post_note** and **read_notes** results now show "Image not shown" in place of the image.
 
 ## [0.13.0] - 2026-12-17

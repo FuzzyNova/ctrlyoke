@@ -466,9 +466,26 @@ function withNativeLaunchContextPaths(
       typeof entry === "string" ? resolveNative(entry) : String(entry)
     );
   }
+  const inputs = rawContext.definitionInputs;
+  const restoredInputs = manifest.launchContext.definitionInputs;
   return {
     ...manifest,
-    launchContext: { ...manifest.launchContext, ...native },
+    launchContext: {
+      ...manifest.launchContext,
+      ...native,
+      ...(inputs && restoredInputs
+        ? {
+            definitionInputs: {
+              ...restoredInputs,
+              inherited: mapJsonStrings(inputs.inherited, resolveNative),
+              settingsDefaults: mapJsonStrings(
+                inputs.settingsDefaults,
+                resolveNative
+              ),
+            },
+          }
+        : {}),
+    },
   };
 }
 
