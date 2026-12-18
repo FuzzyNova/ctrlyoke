@@ -859,4 +859,37 @@ describe("MarkdownText context references in replies", () => {
     expect(mark).toHaveAttribute("data-find-active", "true");
     expect(mark.closest(".atomic-reference-chip")).not.toBeNull();
   });
+
+  // The webview CSP allows https: images, and streamdown's default hardening
+  // allows every image prefix, so without blockImages a note's image URL is a
+  // request the author controls. rehype-harden 1.1.9 and 1.1.12 disagree about
+  // which URLs pass, so the guarantee has to live in MarkdownText itself.
+  describe("blockImages", () => {
+    const IMAGE_MARKDOWN = [
+      "![relative](x)",
+      "![remote](https://attacker.example/pixel.png?leak=1)",
+      "![inline](data:image/png;base64,AAAA)",
+      '<img src="https://attacker.example/raw.png" alt="raw">',
+    ].join("\n\n");
+
+    it("renders no <img> for any image form, and says an image was hidden", () => {
+      const { container } = render(
+        <MarkdownText blockImages>{IMAGE_MARKDOWN}</MarkdownText>
+      );
+
+      expect(container.querySelector("img")).toBeNull();
+      expect(container.innerHTML).not.toContain("attacker.example");
+      expect(
+        container.querySelectorAll("[data-blocked-image='true']").length
+      ).toBeGreaterThan(0);
+    });
+
+    it("keeps images for ordinary output unless asked to block them", () => {
+      const { container } = render(
+        <MarkdownText>{"![remote](https://example.com/a.png)"}</MarkdownText>
+      );
+
+      expect(container.querySelector("img")).not.toBeNull();
+    });
+  });
 });

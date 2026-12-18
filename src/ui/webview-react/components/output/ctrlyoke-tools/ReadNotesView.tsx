@@ -68,6 +68,7 @@ export const ReadNotesBody: React.FC<{
                   aria-label={COORDINATION_UNTRUSTED_LABEL}
                 >
                   <MarkdownText
+                    blockImages
                     findDecorations={{
                       matches: sliceFindMatches(
                         entryDecorations?.matches,

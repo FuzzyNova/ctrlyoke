@@ -56,6 +56,7 @@ export const PostNoteBody: React.FC<PostNoteBodyProps> = ({
       aria-label={COORDINATION_UNTRUSTED_LABEL}
     >
       <MarkdownText
+        blockImages
         findDecorations={noteFindDecorations}
         highlightQuery={findQuery}
         highlightCaseSensitive={findCaseSensitive}

@@ -1305,7 +1305,26 @@ interface MarkdownTextProps {
    * `false` to hide the button (copy / download controls stay). Default true.
    */
   tableFullscreen?: boolean;
+  /**
+   * Never load an image. Set it for text another agent wrote (coordination
+   * notes). The webview CSP allows `https:` images, and streamdown's default
+   * hardening allows every image prefix, so `![](https://host/p.png?data=…)`
+   * would otherwise send a request the moment the note renders. An image shows
+   * as an inert "Image not shown" label instead. Do not rely on rehype-harden
+   * for this: its image rules changed between 1.1.9 and 1.1.12.
+   */
+  blockImages?: boolean;
 }
+
+/** Stands in for an `<img>` when {@link MarkdownTextProps.blockImages} is on. */
+const BlockedImage: React.FC<{ alt?: string }> = ({ alt }) => (
+  <span
+    data-blocked-image="true"
+    className="inline-block rounded bg-muted px-2 py-0.5 text-sm text-muted-foreground"
+  >
+    {alt ? `Image not shown: ${alt}` : "Image not shown"}
+  </span>
+);
 
 /**
  * Renders AI-generated markdown text with Streamdown.
@@ -1334,6 +1353,7 @@ const MarkdownTextComponent: React.FC<MarkdownTextProps> = ({
   priorContextStepCount,
   contextReferences = false,
   tableFullscreen = true,
+  blockImages = false,
 }) => {
   // Find-highlight options for code blocks/inline code. These are skipped by
   // remarkHighlightMatches (which only visits markdown text nodes), so they're
@@ -1350,6 +1370,7 @@ const MarkdownTextComponent: React.FC<MarkdownTextProps> = ({
   // Memoize components to avoid re-creating on every streaming chunk
   const components = useMemo(
     () => ({
+      ...(blockImages ? { img: BlockedImage } : {}),
       // ── File-ref custom element ────────────────────────────────────────
       // Rendered by remarkFileLinks for auto-detected file paths in AI text.
       // rehype-sanitize keeps this element because of FILE_REF_ALLOWED_TAGS.
@@ -1633,6 +1654,7 @@ const MarkdownTextComponent: React.FC<MarkdownTextProps> = ({
     }),
     [
       atomicContextReferences,
+      blockImages,
       codeFindHighlight,
       findDecorations,
       priorContextStepCount,

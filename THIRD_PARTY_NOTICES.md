@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-This product includes third-party software and assets. This inventory was audited on **2026-12-17** from the production dependency tree and the extension and webview bundles shipped in the VSIX.
+This product includes third-party software and assets. This inventory was audited on **2026-12-18** from the production dependency tree and the extension and webview bundles shipped in the VSIX.
 
 ## Commercial Distribution
 
@@ -402,7 +402,7 @@ The production dependency tree contains **412 packages**. Each package is listed
 | `readdirp`                                  | `5.1.1`         | `MIT`                         | Copyright (c) 2012-2019 Thorsten Lorenz, Paul Miller (https://paulmillr.com)                                                                                                |
 | `reflect-metadata`                          | `0.2.2`         | `Apache-2.0`                  | Ron Buckton                                                                                                                                                                 |
 | `refractor`                                 | `5.0.0`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
-| `rehype-harden`                             | `1.1.9`         | `MIT`                         | Copyright (c) 2025 Vercel Inc.                                                                                                                                              |
+| `rehype-harden`                             | `1.1.12`        | `MIT`                         | Copyright (c) 2025 Vercel Inc.                                                                                                                                              |
 | `rehype-raw`                                | `7.0.0`         | `MIT`                         | Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `rehype-sanitize`                           | `6.0.0`         | `MIT`                         | Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `remark-gfm`                                | `4.0.1`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
@@ -5813,7 +5813,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### License text 146: MIT
 
-Packages: rehype-harden@1.1.9
+Packages: rehype-harden@1.1.12
 
 ```text
 MIT License
