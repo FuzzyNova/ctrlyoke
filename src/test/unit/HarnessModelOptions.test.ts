@@ -23,4 +23,22 @@ suite("HarnessModelOptions", () => {
   test("Copilot accepts auto as a --model value", () => {
     assert.strictEqual(isCliModelSupported(COPILOT_AUTO_MODEL), true);
   });
+
+  test("Antigravity lists one entry per family, with its levels", () => {
+    const options = buildHarnessModelOptions()[HARNESS_IDS.ANTIGRAVITY_CLI];
+    const neon = options.find((option) => option.value === "gemini-4-neon");
+    assert.ok(neon, "base ID is offered");
+    assert.deepStrictEqual(neon.reasoningEfforts, [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+    ]);
+    assert.ok(!/\((low|medium|high|xhigh)\)/i.test(neon.label), neon.label);
+    assert.ok(!options.some((option) => option.value === "gemini-4-neon-high"));
+    const orchestrator = options.find(
+      (option) => option.value === "gemini-pro-orchestrator"
+    );
+    assert.deepStrictEqual(orchestrator?.reasoningEfforts, []);
+  });
 });

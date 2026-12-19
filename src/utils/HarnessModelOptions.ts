@@ -7,7 +7,7 @@ import {
   getOpenCodeModelIdsSync,
   getOpenCodeReasoningEfforts,
   getQwenModelIdsSync,
-  getAntigravityModelIdsSync,
+  getHarnessModelIdsSync,
   getAntigravityModelLabelSync,
 } from "./ModelRegistry";
 import {
@@ -15,6 +15,7 @@ import {
   getModelDisplayName,
   ANTIGRAVITY_CLI_MODEL_LABELS,
 } from "./ModelConstants";
+import { antigravityFamilyModelOptions } from "./AntigravityModelFamilies";
 
 /**
  * Model options for every harness, `MODEL_NONE_OPTION` first. The dashboard's model
@@ -69,13 +70,14 @@ export function buildHarnessModelOptions(): Record<
 
   const antigravityCliOptions = [
     noneOption,
-    ...getAntigravityModelIdsSync().map((id) => ({
-      value: id,
-      label:
+    // One entry per family: the effort picker carries the tier the IDs spell.
+    ...antigravityFamilyModelOptions(
+      getHarnessModelIdsSync(HARNESS_IDS.ANTIGRAVITY_CLI),
+      (id) =>
         getAntigravityModelLabelSync(id) ??
         ANTIGRAVITY_CLI_MODEL_LABELS[id] ??
-        id,
-    })),
+        id
+    ),
   ];
 
   return {

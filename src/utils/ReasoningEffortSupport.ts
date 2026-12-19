@@ -16,6 +16,7 @@ import {
   type HarnessId,
 } from "../types/DashboardConstants";
 import { getCliFlagValues, hasCliFlag } from "./CliArgParser";
+import { splitAntigravityModelEffort } from "./AntigravityModelFamilies";
 import type {
   ModelReasoningEffort,
   ModelReasoningEffortLookup,
@@ -130,14 +131,19 @@ function findModelReasoningEffort(
   harnessId: HarnessId,
   model?: string
 ): ModelReasoningEffort | undefined {
-  return model
-    ? lookup?.[harnessId]?.find((entry) => entry.value === model)
-    : undefined;
+  if (!model) return undefined;
+  const entries = lookup?.[harnessId];
+  const exact = entries?.find((entry) => entry.value === model);
+  if (exact || harnessId !== HARNESS_IDS.ANTIGRAVITY_CLI) return exact;
+  // A stored suffixed ID (`gemini-4-neon-high`) has its family's levels.
+  const base = splitAntigravityModelEffort(model)?.base;
+  return base ? entries?.find((entry) => entry.value === base) : undefined;
 }
 
 /**
  * The levels the harness accepts for a model: the model's own list when the
- * harness reported one, else the harness's list, else every known level.
+ * harness reported one, else the harness's list, else every known level. A
+ * reported empty list means the model offers no levels and accepts none.
  */
 export function acceptedReasoningEfforts(
   harnessId: HarnessId,
@@ -149,9 +155,9 @@ export function acceptedReasoningEfforts(
     harnessId,
     model
   )?.reasoningEfforts;
-  return reported?.length
-    ? reported
-    : (harnessReasoningEfforts(harnessId) ?? REASONING_EFFORT_LEVELS);
+  return (
+    reported ?? harnessReasoningEfforts(harnessId) ?? REASONING_EFFORT_LEVELS
+  );
 }
 
 /** The level a model runs at when none is asked for, if the harness reported it. */
@@ -190,13 +196,4 @@ export function additionalArgsSetReasoningEffort(
   }
 }
 
-/** Effort tiers Antigravity bakes into its model IDs (`gemini-4-neon-high`). */
-const ANTIGRAVITY_MODEL_SUFFIX = /^(.+)-(low|medium|high|xhigh)$/;
-
-/** The base ID and effort of an Antigravity model ID with an effort suffix. */
-export function splitAntigravityModelEffort(
-  model: string | undefined
-): { base: string; effort: string } | undefined {
-  const match = model ? ANTIGRAVITY_MODEL_SUFFIX.exec(model) : null;
-  return match ? { base: match[1], effort: match[2] } : undefined;
-}
+export { splitAntigravityModelEffort };

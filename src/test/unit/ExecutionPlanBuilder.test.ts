@@ -975,15 +975,63 @@ suite("ExecutionPlanBuilder", () => {
       });
     }
 
-    test("a model with no suffix gets --effort as is", async () => {
-      const result = await plan({
+    // What buildHarnessModelOptions carries: families, and no levels for an unsuffixed model.
+    const familyLookup: ModelReasoningEffortLookup = {
+      [HARNESS_IDS.ANTIGRAVITY_CLI]: [
+        {
+          value: "gemini-4-neon",
+          reasoningEfforts: ["low", "medium", "high", "xhigh"],
+        },
+        { value: "gemini-pro-orchestrator", reasoningEfforts: [] },
+      ],
+    };
+    const planWithFamilies = (extra: Partial<ResolvedProperties>) =>
+      createBuilder(new AntigravityHarnessAdapter()).plan(
+        createSession("headless", props(extra)),
+        { modelReasoningEfforts: familyLookup }
+      );
+
+    test("a model with no suffix refuses every level before launch", async () => {
+      await assert.rejects(
+        planWithFamilies({
+          model: "gemini-pro-orchestrator",
+          reasoningEffort: "low",
+        }),
+        /doesn't accept the reasoning effort/
+      );
+      const none = await planWithFamilies({
         model: "gemini-pro-orchestrator",
-        reasoningEffort: "medium",
+        reasoningEffort: null,
+      });
+      assert.ok(!none.cliArgs.includes("--effort"));
+    });
+
+    test("a family's base ID launches with --effort", async () => {
+      const result = await planWithFamilies({
+        model: "gemini-4-neon",
+        reasoningEffort: "low",
       });
       assert.deepStrictEqual(valuesOf(result.cliArgs, "--model"), [
-        "gemini-pro-orchestrator",
+        "gemini-4-neon",
       ]);
-      assert.deepStrictEqual(valuesOf(result.cliArgs, "--effort"), ["medium"]);
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--effort"), ["low"]);
+    });
+
+    test("a stored suffixed ID is validated against its family", async () => {
+      const result = await planWithFamilies({
+        model: "gemini-4-neon-high",
+        reasoningEffort: "xhigh",
+      });
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--model"), [
+        "gemini-4-neon",
+      ]);
+      await assert.rejects(
+        planWithFamilies({
+          model: "gemini-4-neon-high",
+          reasoningEffort: "max",
+        }),
+        /doesn't accept the reasoning effort/
+      );
     });
 
     test("an unlisted level written on the step fails before launch", async () => {

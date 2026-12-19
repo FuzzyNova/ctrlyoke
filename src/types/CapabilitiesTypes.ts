@@ -16,7 +16,9 @@ export interface CapabilitiesModel {
   /**
    * Reasoning-effort levels this model accepts, as the harness reports them
    * (Codex `model/list` `supportedReasoningEfforts`, OpenCode model variants).
-   * Absent means unknown: the harness's own list applies. Never empty.
+   * Absent means unknown: the harness's own list applies. An empty list means
+   * the model offers no levels and every level is rejected (Antigravity models
+   * whose IDs carry no effort suffix). Discovery that finds nothing leaves it absent.
    */
   reasoningEfforts?: string[];
   /** The level the harness runs this model at when none is asked for, where reported. */

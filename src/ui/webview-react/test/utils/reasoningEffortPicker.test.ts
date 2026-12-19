@@ -110,3 +110,51 @@ describe("reasoningEffortPickerOptions", () => {
     ).toBe(false);
   });
 });
+
+describe("reasoningEffortPickerOptions on Antigravity", () => {
+  const MODELS = [
+    {
+      value: "gemini-4-neon",
+      label: "Gemini 4 Neon",
+      reasoningEfforts: ["low", "medium", "high", "xhigh"],
+    },
+    {
+      value: "gemini-pro-orchestrator",
+      label: "Orchestrator",
+      reasoningEfforts: [],
+    },
+  ];
+  const pick = (model: string, current?: string | null): string[] =>
+    reasoningEffortPickerOptions({
+      harness: HARNESS_IDS.ANTIGRAVITY_CLI,
+      model,
+      models: MODELS,
+      inherited: undefined,
+      current,
+    }).map((option) => option.label);
+
+  it("offers a family's levels", () => {
+    expect(pick("gemini-4-neon")).toEqual([
+      "Harness default",
+      "Low",
+      "Medium",
+      "High",
+      "Extra high",
+    ]);
+  });
+
+  it("offers a stored suffixed ID its family's levels", () => {
+    expect(pick("gemini-4-neon-high")).toEqual(pick("gemini-4-neon"));
+  });
+
+  it("offers a model with no effort suffix only Harness default", () => {
+    expect(pick("gemini-pro-orchestrator")).toEqual(["Harness default"]);
+  });
+
+  it("still shows a stored level the unsuffixed model doesn't offer, marked", () => {
+    expect(pick("gemini-pro-orchestrator", "low")).toEqual([
+      "Harness default",
+      "Low (not offered by this model)",
+    ]);
+  });
+});

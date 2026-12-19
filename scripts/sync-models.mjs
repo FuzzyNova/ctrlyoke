@@ -632,12 +632,49 @@ async function discoverAntigravityFromCli() {
   console.log(`Found ${modelPairs.length} Antigravity-supported models:`);
   modelPairs.forEach(([id, label]) => console.log(`  - "${id}" -> "${label}"`));
 
+  reportAntigravityFamilies(modelPairs.map(([id]) => id));
+
   writeModelsAndLabels(
     "Antigravity",
     "ANTIGRAVITY_CLI_MODELS",
     "ANTIGRAVITY_CLI_MODEL_LABELS",
     modelPairs
   );
+}
+
+/**
+ * Check that every Antigravity family's base ID is derivable from `agy models`.
+ *
+ * The dashboard offers one entry per family and launches `--model <base>
+ * --effort <level>`. Base-ID acceptance was probed once with agy 1.6.1
+ * (2026-12-18): `--model gemini-4-neon --effort high` runs, a base ID with no
+ * `--effort` runs at agy's default, and a model whose ID has no effort suffix
+ * fails with any `--effort`. A per-family live call is too costly, so this
+ * only checks the derivation: IDs that end in an effort word agy might add
+ * beyond the suffix list in `AntigravityModelFamilies.ts` would be treated as
+ * unsuffixed families with no levels, so they are flagged for a re-probe.
+ */
+function reportAntigravityFamilies(ids) {
+  const { groupAntigravityModelFamilies, ANTIGRAVITY_MODEL_SUFFIX_LEVELS } =
+    requireCompiled("utils/AntigravityModelFamilies.js");
+  const families = groupAntigravityModelFamilies(ids);
+  console.log(`\nAntigravity families (${families.length}):`);
+  for (const family of families) {
+    console.log(
+      `  - ${family.base}: ${family.levels.length > 0 ? family.levels.join(", ") : "no levels (unsuffixed)"}`
+    );
+  }
+  const unknownTiers = families.filter(
+    (family) =>
+      family.levels.length === 0 &&
+      /-(none|minimal|max|ultra)$/.test(family.base)
+  );
+  if (unknownTiers.length > 0) {
+    console.warn(
+      `\n! These IDs end in an effort word outside the known suffixes (${ANTIGRAVITY_MODEL_SUFFIX_LEVELS.join(", ")}), so they count as unsuffixed. Probe them with agy and extend ANTIGRAVITY_MODEL_SUFFIX_LEVELS:`
+    );
+    unknownTiers.forEach((family) => console.warn(`    ${family.base}`));
+  }
 }
 
 /**

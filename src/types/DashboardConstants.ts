@@ -12,6 +12,7 @@ import {
   ANTIGRAVITY_CLI_MODELS as MC_ANTIGRAVITY_CLI_MODELS,
   ANTIGRAVITY_CLI_MODEL_LABELS,
 } from "../utils/ModelConstants";
+import { antigravityFamilyModelOptions } from "../utils/AntigravityModelFamilies";
 import type { DashboardHostActions } from "../core/HostPorts";
 
 /** Node.js filesystem and process error codes used for flow control. */
@@ -4950,10 +4951,10 @@ export const CODEX_CLI_MODELS = [
 
 export const ANTIGRAVITY_CLI_MODELS = [
   MODEL_NONE_OPTION,
-  ...MC_ANTIGRAVITY_CLI_MODELS.map((id) => ({
-    value: id,
-    label: ANTIGRAVITY_CLI_MODEL_LABELS[id] ?? id,
-  })),
+  ...antigravityFamilyModelOptions(
+    MC_ANTIGRAVITY_CLI_MODELS,
+    (id) => ANTIGRAVITY_CLI_MODEL_LABELS[id] ?? id
+  ),
 ];
 
 // ============================================================================

@@ -6,9 +6,11 @@ import type {
 import type { HarnessId } from "../types/messages";
 import {
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
+  HARNESS_IDS,
   UI_PLATFORM_LABELS,
   type UiPlatform,
 } from "@root/types/DashboardConstants";
+import { splitAntigravityModelEffort } from "@root/utils/AntigravityModelFamilies";
 import { isShellAvailableOnPlatform } from "@root/utils/ShellCatalog";
 import { isWorkflowVariablePlaceholder } from "./wholeValueVariables";
 
@@ -20,6 +22,20 @@ function isKnownName(
 }
 
 export { isWorkflowVariablePlaceholder } from "./wholeValueVariables";
+
+/**
+ * Antigravity lists one entry per family (`gemini-4-neon`), but a workflow may
+ * still store an ID that carries the tier (`gemini-4-neon-high`), which agy accepts.
+ */
+function isStoredAntigravitySuffixedModel(
+  model: string,
+  harness: HarnessId,
+  modelOptions: ReadonlyArray<ModelOption>
+): boolean {
+  if (harness !== HARNESS_IDS.ANTIGRAVITY_CLI) return false;
+  const base = splitAntigravityModelEffort(model)?.base;
+  return !!base && modelOptions.some((option) => option.value === base);
+}
 
 /** Returns a warning when an explicit model is unavailable for its harness. */
 export function modelWarning(
@@ -33,7 +49,8 @@ export function modelWarning(
     !model ||
     isWorkflowVariablePlaceholder(model) ||
     modelOptions.length === 0 ||
-    modelOptions.some((option) => option.value === model)
+    modelOptions.some((option) => option.value === model) ||
+    isStoredAntigravitySuffixedModel(model, harness, modelOptions)
   ) {
     return null;
   }

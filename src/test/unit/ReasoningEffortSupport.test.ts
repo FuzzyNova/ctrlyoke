@@ -49,13 +49,53 @@ suite("ReasoningEffortSupport per-model levels", () => {
     );
   });
 
-  test("falls back to the harness list when the model has none", () => {
+  test("a model reported with an empty list accepts no level", () => {
     const lookup: ModelReasoningEffortLookup = {
-      [HARNESS_IDS.CLAUDE_CLI]: [{ value: "opus", reasoningEfforts: [] }],
+      [HARNESS_IDS.ANTIGRAVITY_CLI]: [
+        { value: "gemini-pro-orchestrator", reasoningEfforts: [] },
+      ],
+    };
+    assert.deepStrictEqual(
+      acceptedReasoningEfforts(
+        HARNESS_IDS.ANTIGRAVITY_CLI,
+        "gemini-pro-orchestrator",
+        lookup
+      ),
+      []
+    );
+  });
+
+  test("falls back to the harness list when the model has no reported list", () => {
+    const lookup: ModelReasoningEffortLookup = {
+      [HARNESS_IDS.CLAUDE_CLI]: [{ value: "opus" }],
     };
     assert.deepStrictEqual(
       acceptedReasoningEfforts(HARNESS_IDS.CLAUDE_CLI, "opus", lookup),
       ["low", "medium", "high", "xhigh", "max"]
+    );
+  });
+
+  test("an Antigravity family offers its levels, also for a stored suffixed ID", () => {
+    const lookup: ModelReasoningEffortLookup = {
+      [HARNESS_IDS.ANTIGRAVITY_CLI]: [
+        { value: "gemini-4-carbon", reasoningEfforts: ["low", "high"] },
+      ],
+    };
+    for (const model of ["gemini-4-carbon", "gemini-4-carbon-medium"]) {
+      assert.deepStrictEqual(
+        acceptedReasoningEfforts(HARNESS_IDS.ANTIGRAVITY_CLI, model, lookup),
+        ["low", "high"],
+        model
+      );
+    }
+  });
+
+  test("an Antigravity model missing from the lookup falls back to the harness list", () => {
+    assert.deepStrictEqual(
+      acceptedReasoningEfforts(HARNESS_IDS.ANTIGRAVITY_CLI, "unknown-x", {
+        [HARNESS_IDS.ANTIGRAVITY_CLI]: [],
+      }),
+      ["none", "low", "medium", "high", "xhigh", "max"]
     );
   });
 });
