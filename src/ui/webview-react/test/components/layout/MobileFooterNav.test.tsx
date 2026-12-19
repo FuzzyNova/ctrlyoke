@@ -176,7 +176,7 @@ describe("MobileFooterNav", () => {
       expect(tab.firstElementChild).toHaveClass("codicon-list-ordered");
     });
 
-    it("shows completed over total and bumps when a prompt is queued mid-run", () => {
+    it("stacks completed over total and bumps when a prompt is queued mid-run", () => {
       useWorkflowStore.getState().loadWorkflow({
         fileName: "workflow.ctrlyoke.json",
         workflowName: "Footer",
@@ -199,7 +199,11 @@ describe("MobileFooterNav", () => {
       );
 
       const count = within(stepsTab()).getByTestId("step-progress-count");
-      expect(count).toHaveTextContent(/^1\/3$/);
+      expect(Array.from(count.children).map((el) => el.textContent)).toEqual([
+        "1",
+        "",
+        "3",
+      ]);
       expect(count).toHaveClass("animate-count-bump");
     });
   });

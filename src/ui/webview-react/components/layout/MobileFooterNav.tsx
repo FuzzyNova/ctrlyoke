@@ -106,7 +106,7 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
           aria-pressed={mobileStepsOpen}
         >
           <Icon name="list-ordered" className={btnSize.icon} />
-          <StepProgressCount progress={stepProgress} layout="inline" />
+          <StepProgressCount progress={stepProgress} size="xs" />
         </button>
       </div>
 

@@ -23,11 +23,12 @@ dividers to resize them, or collapse the steps panel to a narrow rail of step
 chips with **Collapse to sidebar**.
 
 The button that opens the steps drawer on a narrow screen, and the top of the
-collapsed rail, both show the step count: how many steps the workflow has, or
-how many are done out of how many while a run is in progress (`3/5`). The count
-turns red once a step fails, and it briefly grows and flashes each time a step
-is added, so a prompt you queue during a run visibly lands even when the step
-list is out of sight.
+collapsed rail, both show the step count: how many steps the workflow has, or,
+while a run is in progress, how many are done stacked over how many there are.
+A count over 999 reads `999+`, and the tooltip gives the exact numbers. The
+count turns red once a step fails, and it briefly grows and flashes each time a
+step is added, so a prompt you queue during a run visibly lands even when the
+step list is out of sight.
 
 When the dashboard is narrower than 640 px (a typical side bar, or a phone), the
 steps panel and Workflow Properties become drawers, and the header becomes one

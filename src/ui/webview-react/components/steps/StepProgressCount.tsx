@@ -31,15 +31,28 @@ export function withStepProgressLabel(
     : label;
 }
 
+/**
+ * The largest number a counter spells out. Each number sits on its own line,
+ * so the width to fit is one number's; past this it reads `999+`, which still
+ * fits the 32px rail and the narrowest pull tab. The exact counts stay in the
+ * host's label, and an added step still bumps the capped count.
+ */
+export const STEP_PROGRESS_COUNT_MAX = 999;
+
+export function formatStepProgressCount(count: number): string {
+  return count > STEP_PROGRESS_COUNT_MAX
+    ? `${STEP_PROGRESS_COUNT_MAX}+`
+    : String(count);
+}
+
 interface StepProgressCountProps {
   /** From `useStepProgress`, which the host also reads for its label. */
   progress: StepProgress;
   /**
-   * `inline` reads `3/5` on one line (the narrow layout's Steps pull tab);
-   * `stacked` puts the completed count over the total, which stays narrow at
-   * any count (the collapsed steps rail's header).
+   * `xs` beside a large icon (the narrow layout's Steps pull tab), `xxs` in
+   * the 32px collapsed steps rail.
    */
-  layout: "inline" | "stacked";
+  size: "xs" | "xxs";
   /**
    * `inherit` takes the host control's color (a button's foreground);
    * `muted` uses the description color beside muted icons. Either gives way to
@@ -50,9 +63,10 @@ interface StepProgressCountProps {
 }
 
 /**
- * A compact step counter for surfaces that hide the step list: `completed/total`
- * while a run is active and just the total otherwise (the same rule as the
- * Steps panel header), in the error color once any step has failed. The number
+ * A compact step counter for surfaces that hide the step list: the completed
+ * count stacked over the total while a run is active, and just the total
+ * otherwise (the same rule as the Steps panel header), in the error color once
+ * any step has failed. Stacking keeps it one number wide. The number
  * bumps whenever a step is added, so a prompt queued from the composer visibly
  * lands somewhere even though its chip or row is out of sight.
  *
@@ -61,7 +75,7 @@ interface StepProgressCountProps {
  */
 export const StepProgressCount: React.FC<StepProgressCountProps> = ({
   progress,
-  layout,
+  size,
   tone = "inherit",
   className = "",
 }) => {
@@ -84,10 +98,8 @@ export const StepProgressCount: React.FC<StepProgressCountProps> = ({
       data-bump={increaseCount > 0 ? increaseCount : undefined}
       data-failed={progress.failed > 0 ? "true" : undefined}
       className={[
-        "inline-flex select-none font-semibold leading-none tabular-nums",
-        layout === "stacked"
-          ? "flex-col items-center text-xxs"
-          : "items-center text-xs",
+        "inline-flex flex-col items-center select-none font-semibold leading-none tabular-nums",
+        size === "xs" ? "text-xs" : "text-xxs",
         color,
         bump,
         className,
@@ -95,19 +107,13 @@ export const StepProgressCount: React.FC<StepProgressCountProps> = ({
         .filter(Boolean)
         .join(" ")}
     >
-      {progress.isActive ? (
-        layout === "stacked" ? (
-          <>
-            <span>{progress.completed}</span>
-            <span className="my-px h-px w-full min-w-2.5 bg-current opacity-60" />
-            <span>{progress.total}</span>
-          </>
-        ) : (
-          `${progress.completed}/${progress.total}`
-        )
-      ) : (
-        progress.total
+      {progress.isActive && (
+        <>
+          <span>{formatStepProgressCount(progress.completed)}</span>
+          <span className="my-px h-px w-full min-w-2.5 bg-current opacity-60" />
+        </>
       )}
+      <span>{formatStepProgressCount(progress.total)}</span>
     </span>
   );
 };

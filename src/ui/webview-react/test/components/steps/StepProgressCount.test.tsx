@@ -2,6 +2,8 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   describeStepProgress,
+  formatStepProgressCount,
+  STEP_PROGRESS_COUNT_MAX,
   StepProgressCount,
   withStepProgressLabel,
 } from "@components/steps/StepProgressCount";
@@ -11,11 +13,11 @@ import { useWorkflowStore, type WorkflowStep } from "@store/workflowStore";
 import { EXECUTION_STATES, STEP_STATUS } from "@/types/messages";
 import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
 
-function Harness({ layout }: { layout: "inline" | "stacked" }) {
+function Harness() {
   const progress = useStepProgress();
   return (
     <button type="button" aria-label={withStepProgressLabel("Steps", progress)}>
-      <StepProgressCount progress={progress} layout={layout} />
+      <StepProgressCount progress={progress} size="xs" />
     </button>
   );
 }
@@ -37,6 +39,11 @@ function count(): HTMLElement {
   return screen.getByTestId("step-progress-count");
 }
 
+/** The counter's lines top to bottom; the rule between them reads "". */
+function lines(): Array<string | null> {
+  return Array.from(count().children).map((el) => el.textContent);
+}
+
 describe("StepProgressCount", () => {
   beforeEach(() => {
     useWorkflowStore.getState().resetWorkflow();
@@ -52,48 +59,54 @@ describe("StepProgressCount", () => {
       steps: steps(4),
       executionState: EXECUTION_STATES.IDLE,
     });
-    render(<Harness layout="inline" />);
+    render(<Harness />);
 
-    expect(count()).toHaveTextContent(/^4$/);
+    expect(lines()).toEqual(["4"]);
     expect(screen.getByRole("button")).toHaveAccessibleName("Steps, 4 steps");
   });
 
   it("renders nothing for a workflow with no steps", () => {
-    render(<Harness layout="inline" />);
+    render(<Harness />);
 
     expect(screen.queryByTestId("step-progress-count")).toBeNull();
     expect(screen.getByRole("button")).toHaveAccessibleName("Steps");
   });
 
-  it("shows completed over total while a run is active", () => {
+  it("stacks the completed count over the total while a run is active", () => {
     useWorkflowStore.getState().loadWorkflow({
       fileName: "a.ctrlyoke.json",
       steps: steps(4),
       executionState: EXECUTION_STATES.RUNNING,
       currentStep: 3,
     });
-    render(<Harness layout="inline" />);
+    render(<Harness />);
 
-    expect(count()).toHaveTextContent(/^3\/4$/);
+    expect(lines()).toEqual(["3", "", "4"]);
     expect(screen.getByRole("button")).toHaveAccessibleName(
       "Steps, 3 of 4 done"
     );
   });
 
-  it("stacks the completed count over the total in the stacked layout", () => {
+  it("caps each line at 999+ and keeps the exact counts in the label", () => {
     useWorkflowStore.getState().loadWorkflow({
       fileName: "a.ctrlyoke.json",
-      steps: steps(29),
+      steps: steps(1000),
       executionState: EXECUTION_STATES.PAUSED,
-      currentStep: 12,
-      results: Array.from({ length: 12 }, () => ({
+      currentStep: 999,
+      results: Array.from({ length: 999 }, () => ({
         status: STEP_STATUS.COMPLETED,
       })),
     });
-    render(<Harness layout="stacked" />);
+    render(<Harness />);
+    expect(lines()).toEqual(["999", "", "999+"]);
+    expect(screen.getByRole("button")).toHaveAccessibleName(
+      "Steps, 999 of 1000 done"
+    );
 
-    const lines = Array.from(count().children).map((el) => el.textContent);
-    expect(lines).toEqual(["12", "", "29"]);
+    // Past the cap the number stops changing, but an added step still bumps.
+    act(() => useWorkflowStore.getState().setPrompts(steps(1001)));
+    expect(lines()).toEqual(["999", "", "999+"]);
+    expect(count()).toHaveClass("animate-count-bump");
   });
 
   it("turns the error color and names the failures once a step fails", () => {
@@ -104,7 +117,7 @@ describe("StepProgressCount", () => {
       currentStep: 1,
       results: [{ status: STEP_STATUS.FAILED }],
     });
-    render(<Harness layout="inline" />);
+    render(<Harness />);
 
     expect(count()).toHaveClass("text-error-fg");
     expect(count()).toHaveAttribute("data-failed", "true");
@@ -120,11 +133,11 @@ describe("StepProgressCount", () => {
       executionState: EXECUTION_STATES.RUNNING,
       currentStep: 3,
     });
-    render(<Harness layout="inline" />);
+    render(<Harness />);
     expect(count()).not.toHaveClass("animate-count-bump");
 
     act(() => useWorkflowStore.getState().setPrompts(steps(5)));
-    expect(count()).toHaveTextContent(/^3\/5$/);
+    expect(lines()).toEqual(["3", "", "5"]);
     expect(count()).toHaveClass("animate-count-bump");
     const firstBump = count();
 
@@ -140,11 +153,11 @@ describe("StepProgressCount", () => {
       steps: steps(4),
       executionState: EXECUTION_STATES.IDLE,
     });
-    render(<Harness layout="inline" />);
+    render(<Harness />);
 
     act(() => useWorkflowStore.getState().setPrompts(steps(3)));
 
-    expect(count()).toHaveTextContent(/^3$/);
+    expect(lines()).toEqual(["3"]);
     expect(count()).not.toHaveClass("animate-count-bump");
   });
 
@@ -154,7 +167,7 @@ describe("StepProgressCount", () => {
       steps: steps(2),
       executionState: EXECUTION_STATES.IDLE,
     });
-    render(<Harness layout="inline" />);
+    render(<Harness />);
 
     act(() => {
       showDraft("workflow-b");
@@ -164,12 +177,21 @@ describe("StepProgressCount", () => {
         executionState: EXECUTION_STATES.IDLE,
       });
     });
-    expect(count()).toHaveTextContent(/^9$/);
+    expect(lines()).toEqual(["9"]);
     expect(count()).not.toHaveClass("animate-count-bump");
 
     // The new view is the baseline: a step added to it bumps as usual.
     act(() => useWorkflowStore.getState().setPrompts(steps(10)));
     expect(count()).toHaveClass("animate-count-bump");
+  });
+});
+
+describe("formatStepProgressCount", () => {
+  it("spells out counts up to the cap and caps the rest", () => {
+    expect(formatStepProgressCount(0)).toBe("0");
+    expect(formatStepProgressCount(STEP_PROGRESS_COUNT_MAX)).toBe("999");
+    expect(formatStepProgressCount(STEP_PROGRESS_COUNT_MAX + 1)).toBe("999+");
+    expect(formatStepProgressCount(10_000_000)).toBe("999+");
   });
 });
 
