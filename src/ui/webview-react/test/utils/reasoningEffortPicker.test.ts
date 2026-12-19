@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { HARNESS_IDS } from "@root/types/DashboardConstants";
+import {
+  HARNESS_IDS,
+  REASONING_EFFORT_UI_LABELS,
+} from "@root/types/DashboardConstants";
 import { reasoningEffortPickerOptions } from "@utils/reasoningEffortPicker";
 
 const CODEX_MODELS = [
@@ -75,7 +78,10 @@ describe("reasoningEffortPickerOptions", () => {
       inherited: undefined,
       current: undefined,
     });
-    expect(options.find((o) => o.value === "none")?.label).toBe("No reasoning");
+    expect(
+      options.find((o) => o.label === REASONING_EFFORT_UI_LABELS.NO_REASONING)
+        ?.value
+    ).toBe("none");
     expect(options[0].label).toBe("Harness default");
   });
 
