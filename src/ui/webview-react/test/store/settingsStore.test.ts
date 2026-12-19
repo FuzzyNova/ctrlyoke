@@ -279,7 +279,7 @@ describe("setGlobalSettings", () => {
       defaultUsageGuard: null,
       sandbox: false,
       sandboxMode: "workspace-write",
-      reasoningEffort: null,
+      harnessDefaultReasoningEfforts: {},
       settingSources: {},
     };
     useSettingsStore.getState().setGlobalSettings(settings);
@@ -494,6 +494,49 @@ describe("getEffectiveExecutionMode", () => {
     expect(useSettingsStore.getState().getEffectiveExecutionMode()).toBe(
       EXECUTION_MODES.INTERACTIVE
     );
+  });
+});
+
+describe("getEffectiveReasoningEffort", () => {
+  beforeEach(() => {
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("harness", HARNESS_IDS.CLAUDE_CLI);
+    useSettingsStore
+      .getState()
+      .updateGlobalSetting("harnessDefaultReasoningEfforts", {
+        [HARNESS_IDS.CLAUDE_CLI]: "high",
+        [HARNESS_IDS.CODEX_CLI]: "low",
+      });
+  });
+
+  it("returns the workflow harness's default when the workflow sets none", () => {
+    expect(useSettingsStore.getState().getEffectiveReasoningEffort()).toBe(
+      "high"
+    );
+  });
+
+  it("returns another harness's default for a step on that harness", () => {
+    const effective = useSettingsStore.getState().getEffectiveReasoningEffort;
+    expect(effective(HARNESS_IDS.CODEX_CLI)).toBe("low");
+    expect(effective(HARNESS_IDS.QWEN_CLI)).toBeNull();
+  });
+
+  it("applies a workflow value only on the workflow's harness", () => {
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("reasoningEffort", "max");
+    const effective = useSettingsStore.getState().getEffectiveReasoningEffort;
+    expect(effective()).toBe("max");
+    expect(effective(HARNESS_IDS.CLAUDE_CLI)).toBe("max");
+    expect(effective(HARNESS_IDS.CODEX_CLI)).toBe("low");
+  });
+
+  it("keeps a workflow None (null) over a settings level", () => {
+    useSettingsStore.getState().updateWorkflowProperty("reasoningEffort", null);
+    expect(
+      useSettingsStore.getState().getEffectiveReasoningEffort()
+    ).toBeNull();
   });
 });
 

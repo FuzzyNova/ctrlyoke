@@ -9,7 +9,10 @@ import {
   HARNESS_INFO,
   INHERIT_DEFAULT_OPTION,
   pickFirstAvailableHarness,
+  reasoningEffortSelectionFromValue,
+  reasoningEffortValueFromSelection,
 } from "@root/types/DashboardConstants";
+import { reasoningEffortPickerOptions } from "@utils/reasoningEffortPicker";
 import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import {
@@ -42,6 +45,7 @@ export function HarnessesSection({
 }: Props) {
   const models = settings.settings.defaults.models;
   const additionalArgs = settings.settings.defaults.additionalArgs;
+  const reasoningEfforts = settings.settings.defaults.reasoningEfforts ?? {};
   const harnessColors = settings.settings.ui.harnessColors;
   const sources = settings.sources as Record<string, SettingSource>;
   const getModelsForHarness = useSettingsStore((s) => s.getModelsForHarness);
@@ -98,12 +102,13 @@ export function HarnessesSection({
       >
         <div className="border-t border-panel-border pt-4">
           <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
-            Model & Extra Args Defaults
+            Model, Effort & Extra Args Defaults
           </h3>
         </div>
         <p className="text-xs text-description-fg -mt-2">
-          Configure the default model and additional CLI args for each harness.
-          These are used when no workflow-level override is set.
+          Configure the default model, reasoning effort and additional CLI args
+          for each harness. These are used when no workflow-level override is
+          set.
         </p>
         <div className="space-y-4">
           {HARNESS_DISPLAY_ORDER.map((harnessId) => {
@@ -111,6 +116,7 @@ export function HarnessesSection({
             const currentModel =
               (models as Record<string, string | undefined>)[harnessId] ?? "";
             const discoveredModels = getModelsForHarness(harnessId);
+            const currentEffort = reasoningEfforts[harnessId] ?? null;
 
             return (
               <div
@@ -146,6 +152,32 @@ export function HarnessesSection({
                       className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground focus:outline-hidden focus:border-focus-border"
                     />
                   )}
+                </SettingInputRow>
+                <SettingInputRow
+                  settingKey={`defaults.reasoningEfforts.${harnessId}`}
+                  id={`reasoning-effort-${harnessId}`}
+                  {...rowProps}
+                >
+                  {/* A default always has a value: None is null, never Inherit.
+                      Levels follow this harness's default model. */}
+                  <CustomSelect
+                    id={`reasoning-effort-${harnessId}`}
+                    value={reasoningEffortSelectionFromValue(currentEffort)}
+                    onChange={(v) =>
+                      onUpdate(
+                        `defaults.reasoningEfforts.${harnessId}`,
+                        reasoningEffortValueFromSelection(v) ?? null
+                      )
+                    }
+                    schemaPath={`defaults.reasoningEfforts.${harnessId}`}
+                    options={reasoningEffortPickerOptions({
+                      harness: harnessId,
+                      model: currentModel || undefined,
+                      models: discoveredModels,
+                      inherited: undefined,
+                      current: currentEffort,
+                    })}
+                  />
                 </SettingInputRow>
                 <SettingInputRow
                   settingKey={`defaults.additionalArgs.${harnessId}`}

@@ -16,6 +16,7 @@ import { useSecretRegistryStore } from "@store/secretRegistryStore";
 import { useExecutionPreviewStore } from "@store/executionPreviewStore";
 import { DRAWER_PAGES } from "@/types/drawerPages";
 import { HARNESS_IDS, STEP_COLOR_MODES } from "@root/types/DashboardConstants";
+import { buildHarnessChangeCascade } from "@utils/harnessChangeCascade";
 
 const layout = vi.hoisted(() => ({ narrow: false }));
 
@@ -46,9 +47,23 @@ function seedCodexModels(): void {
     .setModelOptions({ [HARNESS_IDS.CODEX_CLI]: CODEX_MODELS });
 }
 
+/** `defaults.reasoningEfforts`: the same level for every harness. */
+function setEffortDefault(level: string | null): void {
+  useSettingsStore
+    .getState()
+    .updateGlobalSetting(
+      "harnessDefaultReasoningEfforts",
+      Object.fromEntries(Object.values(HARNESS_IDS).map((id) => [id, level]))
+    );
+}
+
 function resetStores(): void {
   useEditorStore.getState().resetEditor();
   useSettingsStore.getState().resetSettings();
+  // resetSettings keeps global settings, so clear what these tests set.
+  useSettingsStore
+    .getState()
+    .updateGlobalSetting("harnessDefaultReasoningEfforts", {});
   useUiStore.getState().resetUi();
   useWorkflowStore.getState().resetWorkflow();
   useExecutionPreviewStore.getState().reset();
@@ -126,12 +141,52 @@ describe("PromptPropertiesDrawer Effort picker", () => {
     expect(effortTrigger()).toHaveTextContent("Inherit (High)");
   });
 
-  it("offers Inherit, Harness default, No reasoning, then the harness's levels", () => {
+  it("names a workflow Harness default over a settings default level", () => {
+    setEffortDefault("high");
+    useSettingsStore.getState().updateWorkflowProperty("reasoningEffort", null);
+    renderDrawer();
+    expect(effortTrigger()).toHaveTextContent("Inherit (Harness default)");
+  });
+
+  it("names the default of the step's own harness when it differs from the workflow's", () => {
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("harness", HARNESS_IDS.CLAUDE_CLI);
+    useSettingsStore
+      .getState()
+      .updateGlobalSetting("harnessDefaultReasoningEfforts", {
+        [HARNESS_IDS.CLAUDE_CLI]: "high",
+        [HARNESS_IDS.COPILOT_CLI]: "low",
+      });
+    useEditorStore.getState().setProperty("harness", HARNESS_IDS.COPILOT_CLI);
+    renderDrawer();
+    // Like Model: the workflow's value doesn't reach another harness.
+    expect(effortTrigger()).toHaveTextContent("Default (Low)");
+  });
+
+  it("clears the step's effort when its harness changes, like its model", () => {
+    useEditorStore.getState().setProperty("reasoningEffort", "high");
+    useEditorStore
+      .getState()
+      .setHarnessCascade(buildHarnessChangeCascade(HARNESS_IDS.CODEX_CLI));
+    expect(useEditorStore.getState().properties.harness).toBe(
+      HARNESS_IDS.CODEX_CLI
+    );
+    expect(
+      useEditorStore.getState().properties.reasoningEffort
+    ).toBeUndefined();
+  });
+
+  it("offers Inherit, None, No reasoning, then the harness's levels", () => {
+    // On the workflow's harness, so the fallback entry is Inherit.
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("harness", HARNESS_IDS.COPILOT_CLI);
     useEditorStore.getState().setProperty("harness", HARNESS_IDS.COPILOT_CLI);
     renderDrawer();
     expect(openOptionLabels()).toEqual([
       "Inherit (Harness default)",
-      "Harness default",
+      "None (harness default)",
       "No reasoning",
       "Minimal",
       "Low",
@@ -145,11 +200,14 @@ describe("PromptPropertiesDrawer Effort picker", () => {
   it("offers the step's model levels and names the model's default", () => {
     seedCodexModels();
     useEditorStore.getState().setProperty("harness", HARNESS_IDS.CODEX_CLI);
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("harness", HARNESS_IDS.CODEX_CLI);
     useEditorStore.getState().setProperty("model", "gpt-6.1-terra");
     renderDrawer();
     expect(openOptionLabels()).toEqual([
       "Inherit (Harness default)",
-      "Harness default (Low)",
+      "None (harness default: Low)",
       "Low",
       "Medium",
       "High",
@@ -166,7 +224,7 @@ describe("PromptPropertiesDrawer Effort picker", () => {
     useSettingsStore.getState().updateWorkflowProperty("model", "gpt-6-luna");
     renderDrawer();
     const labels = openOptionLabels();
-    expect(labels).toContain("Harness default (Medium)");
+    expect(labels).toContain("None (harness default: Medium)");
     expect(labels).toContain("No reasoning");
     expect(labels).not.toContain("High");
   });
@@ -185,7 +243,7 @@ describe("PromptPropertiesDrawer Effort picker", () => {
     const labels = openOptionLabels();
     expect(labels).not.toContain("Ultra");
     expect(labels).toContain("No reasoning");
-    expect(labels).toContain("Harness default (Medium)");
+    expect(labels).toContain("None (harness default: Medium)");
   });
 
   it("updates the options when the step's harness changes", () => {
@@ -220,14 +278,14 @@ describe("PromptPropertiesDrawer Effort picker", () => {
   it("writes null for Harness default and none for No reasoning, distinctly", () => {
     renderDrawer();
 
-    choose("Harness default");
+    choose("None \\(harness default\\)");
     expect(useEditorStore.getState().properties.reasoningEffort).toBeNull();
-    expect(effortTrigger()).toHaveTextContent("Harness default");
+    expect(effortTrigger()).toHaveTextContent("None (harness default)");
 
     choose("No reasoning");
     expect(useEditorStore.getState().properties.reasoningEffort).toBe("none");
     expect(effortTrigger()).toHaveTextContent("No reasoning");
-    expect(effortTrigger()).not.toHaveTextContent("Harness default");
+    expect(effortTrigger()).not.toHaveTextContent("harness default");
   });
 
   it("writes a level and returns to inherit", () => {
@@ -311,17 +369,40 @@ describe("WorkflowPropertiesPanel Effort picker", () => {
   });
   afterEach(cleanup);
 
-  it("starts at Inherit and writes Harness default as null", () => {
+  it("shows the settings default and offers no Inherit", () => {
     render(<WorkflowPropertiesPanel />);
-    expect(effortTrigger()).toHaveTextContent("Inherit (Harness default)");
+    expect(effortTrigger()).toHaveTextContent("None (harness default)");
+    expect(openOptionLabels().some((label) => /Inherit/.test(label))).toBe(
+      false
+    );
+  });
 
-    choose("Harness default");
+  it("shows a settings default level as the workflow's effective value", () => {
+    setEffortDefault("high");
+    render(<WorkflowPropertiesPanel />);
+    expect(effortTrigger()).toHaveTextContent("High");
+    expect(
+      useSettingsStore.getState().workflowProperties.reasoningEffort
+    ).toBeUndefined();
+  });
+
+  it("writes Harness default as null over a settings default level", () => {
+    setEffortDefault("high");
+    render(<WorkflowPropertiesPanel />);
+    const setAsDefaultLinks = () =>
+      screen.queryAllByText("Set as Default").length;
+    const linksBefore = setAsDefaultLinks();
+
+    choose("None \\(harness default\\)");
     expect(
       useSettingsStore.getState().workflowProperties.reasoningEffort
     ).toBeNull();
+    expect(effortTrigger()).toHaveTextContent("None (harness default)");
+    // The workflow now differs from the settings default, so it can become it.
+    expect(setAsDefaultLinks()).toBe(linksBefore + 1);
   });
 
-  it("keeps No reasoning distinct and clears back to inherit", () => {
+  it("keeps No reasoning distinct from Harness default", () => {
     useSettingsStore
       .getState()
       .updateWorkflowProperty("harness", HARNESS_IDS.COPILOT_CLI);
@@ -333,10 +414,10 @@ describe("WorkflowPropertiesPanel Effort picker", () => {
     );
     expect(effortTrigger()).toHaveTextContent("No reasoning");
 
-    choose("Inherit \\(Harness default\\)");
+    choose("None \\(harness default\\)");
     expect(
       useSettingsStore.getState().workflowProperties.reasoningEffort
-    ).toBeUndefined();
+    ).toBeNull();
   });
 
   it("displays a stored level outside the known list", () => {
@@ -357,8 +438,7 @@ describe("WorkflowPropertiesPanel Effort picker", () => {
       .updateWorkflowProperty("model", "gpt-6.1-terra");
     render(<WorkflowPropertiesPanel />);
     expect(openOptionLabels()).toEqual([
-      "Inherit (Harness default)",
-      "Harness default (Low)",
+      "None (harness default: Low)",
       "Low",
       "Medium",
       "High",
@@ -385,7 +465,7 @@ describe("WorkflowPropertiesPanel Effort picker", () => {
     const luna = openOptionLabels();
     expect(luna).not.toContain("Ultra");
     expect(luna).toContain("No reasoning");
-    expect(luna).toContain("Harness default (Medium)");
+    expect(luna).toContain("None (harness default: Medium)");
     fireEvent.click(effortTrigger());
 
     act(() => {

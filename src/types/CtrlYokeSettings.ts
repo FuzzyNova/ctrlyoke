@@ -213,8 +213,8 @@ export interface CtrlYokeGlobalSettings {
     sandbox: SandboxRequest;
     /** How strict `sandbox: true` is when a workflow or step omits `sandboxMode`. */
     sandboxMode: SandboxMode;
-    /** Default reasoning level; null leaves the choice to each harness. */
-    reasoningEffort: string | null;
+    /** Default reasoning level per harness; unset or null leaves the choice to the harness. */
+    reasoningEfforts: Partial<Record<HarnessId, string | null>>;
     toolPermissions: {
       mode: PermissionMode;
       allowedTools: string[];
@@ -555,7 +555,7 @@ export const CTRLYOKE_SETTINGS_DEFAULTS: CtrlYokeGlobalSettings = {
     errorBehavior: null,
     sandbox: false,
     sandboxMode: DEFAULT_SANDBOX_MODE,
-    reasoningEffort: null,
+    reasoningEfforts: {},
     toolPermissions: {
       mode: "allowAll",
       headlessApprovals: HEADLESS_APPROVAL_POLICIES.DENY,

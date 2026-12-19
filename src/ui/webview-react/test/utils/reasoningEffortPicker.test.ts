@@ -31,7 +31,7 @@ function labels(
 describe("reasoningEffortPickerOptions", () => {
   it("offers the resolved model's levels, with its default on Harness default", () => {
     expect(labels({})).toEqual([
-      "Harness default (Low)",
+      "None (harness default: Low)",
       "Low",
       "Medium",
       "High",
@@ -43,7 +43,7 @@ describe("reasoningEffortPickerOptions", () => {
     expect(
       labels({ harness: HARNESS_IDS.CLAUDE_CLI, model: "plain", models: [] })
     ).toEqual([
-      "Harness default",
+      "None (harness default)",
       "Low",
       "Medium",
       "High",
@@ -67,7 +67,7 @@ describe("reasoningEffortPickerOptions", () => {
       current: undefined,
     });
     expect(options.map((o) => o.value)).toContain("ultra");
-    expect(options[0].label).toBe("Harness default");
+    expect(options[0].label).toBe("None (harness default)");
   });
 
   it("shows none as No reasoning, distinct from Harness default", () => {
@@ -82,7 +82,7 @@ describe("reasoningEffortPickerOptions", () => {
       options.find((o) => o.label === REASONING_EFFORT_UI_LABELS.NO_REASONING)
         ?.value
     ).toBe("none");
-    expect(options[0].label).toBe("Harness default");
+    expect(options[0].label).toBe("None (harness default)");
   });
 
   it("names the inherited value in the Inherit option", () => {
@@ -135,7 +135,7 @@ describe("reasoningEffortPickerOptions on Antigravity", () => {
 
   it("offers a family's levels", () => {
     expect(pick("gemini-4-neon")).toEqual([
-      "Harness default",
+      "None (harness default)",
       "Low",
       "Medium",
       "High",
@@ -148,12 +148,12 @@ describe("reasoningEffortPickerOptions on Antigravity", () => {
   });
 
   it("offers a model with no effort suffix only Harness default", () => {
-    expect(pick("gemini-pro-orchestrator")).toEqual(["Harness default"]);
+    expect(pick("gemini-pro-orchestrator")).toEqual(["None (harness default)"]);
   });
 
   it("still shows a stored level the unsuffixed model doesn't offer, marked", () => {
     expect(pick("gemini-pro-orchestrator", "low")).toEqual([
-      "Harness default",
+      "None (harness default)",
       "Low (not offered by this model)",
     ]);
   });

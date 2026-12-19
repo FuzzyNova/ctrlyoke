@@ -80,7 +80,8 @@ export interface ExecutionPropertyDefaults {
   toolPermissions?: ToolPermissionsOverride | null;
   sandbox?: SandboxRequest;
   sandboxMode?: SandboxMode;
-  reasoningEffort?: string | null;
+  /** `defaults.reasoningEfforts`: the default effort per harness; absent or null is None. */
+  reasoningEffortByHarness?: Partial<Record<HarnessId, string | null>>;
   errorBehavior?: ErrorBehavior | null;
 }
 
@@ -493,8 +494,8 @@ export function resolveWorkflowUsageGuard(
 }
 
 /**
- * Whether a step inherits the workflow's harness-scoped values (`model` and
- * `additionalArgs`). Those values are written for the workflow's own harness,
+ * Whether a step inherits the workflow's harness-scoped values (`model`,
+ * `reasoningEffort` and `additionalArgs`). Those values are written for the workflow's own harness,
  * so a step that runs on a different harness skips them and falls through to
  * the settings default for its own harness instead.
  */
@@ -758,8 +759,10 @@ export function resolveExecutionProperties(
   );
   const reasoningEffort = selectExecutionProperty(
     prompt.reasoningEffort,
-    workflow.reasoningEffort,
-    defaults.reasoningEffort ?? null
+    // Harness-scoped like the model: levels belong to the harness they were
+    // picked for, so a step on another harness uses that harness's default.
+    inheritsHarnessScoped ? workflow.reasoningEffort : undefined,
+    defaults.reasoningEffortByHarness?.[harness.value] ?? null
   );
 
   const resolvedExecutionMode = context.hostCanProvidePty

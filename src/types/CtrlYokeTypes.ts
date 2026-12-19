@@ -485,7 +485,7 @@ export interface ExecutionProperties {
 
   /**
    * Reasoning effort requested from the harness.
-   * - undefined: inherit from step → workflow → `defaults.reasoningEffort`
+   * - undefined: inherit from step → workflow → `defaults.reasoningEfforts[harness]`
    * - null (None): pass nothing so the harness decides
    * - string: request that reasoning level; `none` means no reasoning and is
    *   distinct from null

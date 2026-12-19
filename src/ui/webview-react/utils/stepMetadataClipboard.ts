@@ -203,6 +203,7 @@ export function buildStepMetadataClipboardText({
     getEffectiveToolPermissions,
     getEffectiveSkills,
     getEffectiveSecrets,
+    getEffectiveReasoningEffort,
   } = useSettingsStore.getState();
 
   const stepKind = getStepKindLabel(step.type);
@@ -325,9 +326,7 @@ export function buildStepMetadataClipboardText({
       resolvedLine(
         "reasoningEffort",
         step.reasoningEffort,
-        workflowProperties.reasoningEffort !== undefined
-          ? workflowProperties.reasoningEffort
-          : globalSettings.reasoningEffort,
+        getEffectiveReasoningEffort(stepHarness),
         (value) =>
           value === null || value === undefined
             ? REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT

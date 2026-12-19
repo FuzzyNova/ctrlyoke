@@ -42,7 +42,7 @@ export interface ReasoningEffortDiagnosticInput {
    * (author-time analysis), which skips the check.
    */
   hasWorkspace?: boolean;
-  /** The level came from `defaults.reasoningEffort`, not the workflow or step. */
+  /** The level came from `defaults.reasoningEfforts`, not the workflow or step. */
   fromDefaults: boolean;
   /** The harness's declaration; undefined means it declares no effort support. */
   declaration?: CapabilityDeclaration;

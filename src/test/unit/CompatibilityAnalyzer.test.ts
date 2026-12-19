@@ -1644,7 +1644,7 @@ suite("CompatibilityAnalyzer reasoning effort", () => {
     [HARNESS_IDS.OPENCODE_CLI]: "opencode/gpt-6-luna",
   };
 
-  /** Effort diagnostics for a one-step workflow; `defaultEffort` is `defaults.reasoningEffort`. */
+  /** Effort diagnostics for a one-step workflow; `defaultEffort` is every harness's `defaults.reasoningEfforts` entry. */
   function effortDiagnostics(
     workflow: PromptFile,
     defaultEffort?: string | null,
@@ -1652,7 +1652,15 @@ suite("CompatibilityAnalyzer reasoning effort", () => {
   ) {
     const targets = enumerateCompatibilityTargets(workflow, (prompt, file) =>
       resolveExecutionProperties(prompt, file, {
-        defaults: { ...defaults, reasoningEffort: defaultEffort },
+        defaults: {
+          ...defaults,
+          reasoningEffortByHarness:
+            defaultEffort === undefined
+              ? undefined
+              : Object.fromEntries(
+                  Object.values(HARNESS_IDS).map((id) => [id, defaultEffort])
+                ),
+        },
         hostCanProvidePty: false,
       })
     );

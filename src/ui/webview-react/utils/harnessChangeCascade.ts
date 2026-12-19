@@ -21,9 +21,10 @@ export function defaultModelForHarness(
 
 /**
  * Build the prompt property changes that accompany a harness selection. A
- * model or args override belongs to the harness it was picked for, so both are
- * cleared: the step then inherits the workflow's values when it runs on the
- * workflow's harness, or uses the new harness's settings defaults otherwise.
+ * model, effort or args override belongs to the harness it was picked for, so
+ * all three are cleared: the step then inherits the workflow's values when it
+ * runs on the workflow's harness, or uses the new harness's settings defaults
+ * otherwise.
  */
 export function buildHarnessChangeCascade(
   harness: string
@@ -31,6 +32,7 @@ export function buildHarnessChangeCascade(
   return {
     harness: harness === INHERIT_DEFAULT_OPTION ? undefined : harness,
     model: undefined,
+    reasoningEffort: undefined,
     additionalArgs: undefined,
   };
 }

@@ -217,10 +217,13 @@ two exceptions: pre-conditions and end conditions always run headless, and
 ### `reasoningEffort`
 
 `reasoningEffort` asks the harness for a reasoning level such as `low`, `medium`,
-or `high`. It resolves step, then workflow, then the
-[`defaults.reasoningEffort`](/reference/settings#defaults-reasoningeffort)
-setting. Leave it out to inherit. Set it to `null` (**Harness default** in the
-dashboard) to pass nothing, so the harness keeps its own setting. The level
+or `high`. It resolves step, then workflow, then the step's harness entry in
+the [`defaults.reasoningEfforts`](/reference/settings#defaults-reasoningefforts)
+setting. Like `model`, a workflow-level value applies only to steps that run on
+the workflow's harness, because levels differ between harnesses: a step on
+another harness uses that harness's default. Leave it out to inherit. Set it to `null` (**None
+(harness default)** in the dashboard) to pass nothing, so the harness keeps its
+own setting. The level
 `none` is different: it asks the model not to reason. Each
 [harness page](/harnesses/) has a **Reasoning effort** section that lists the
 levels it takes and what happens to a level it can't take.

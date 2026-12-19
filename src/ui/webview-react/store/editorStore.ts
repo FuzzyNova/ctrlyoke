@@ -337,7 +337,7 @@ interface EditorState {
   /** Sparse, shared edits staged while a multi-selection is active. */
   bulkPatch: Partial<PropertyValues & { enabled: boolean }>;
   /** Companion fields last written by the harness cascade, for reverting it. */
-  bulkCascadeCompanions: Array<"model" | "additionalArgs">;
+  bulkCascadeCompanions: Array<"model" | "reasoningEffort" | "additionalArgs">;
   selectedPromptIndex: number | null; // null = new prompt mode, number = editing existing
   originalPromptData: WorkflowStep | null; // For Cancel/revert functionality
   /** The preset as it was when opened, while a `PRESET` target is open. */
@@ -1895,7 +1895,11 @@ export const useEditorStore = create<
         };
       }
       Object.assign(bulkPatch, propertyUpdates);
-      const companions = ["model", "additionalArgs"] as const;
+      const companions = [
+        "model",
+        "reasoningEffort",
+        "additionalArgs",
+      ] as const;
       const bulkCascadeCompanions = companions.filter((key) =>
         Object.prototype.hasOwnProperty.call(propertyUpdates, key)
       );

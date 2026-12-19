@@ -292,7 +292,7 @@ suite("ExecutionPlanBuilder", () => {
     assert.strictEqual(plan.reasoningEffort, undefined);
   });
 
-  test("refuses an authored effort Antigravity and OpenCode don't list, but only warns for defaults.reasoningEffort", async () => {
+  test("refuses an authored effort Antigravity and OpenCode don't list, but only warns for a defaults.reasoningEfforts level", async () => {
     for (const [harnessId, create] of providers) {
       const refuses =
         harnessId === HARNESS_IDS.ANTIGRAVITY_CLI ||

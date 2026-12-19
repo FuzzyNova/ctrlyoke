@@ -140,6 +140,8 @@ export interface GlobalSettings {
   model: string;
   harnessDefaultModels: Record<string, string>;
   harnessDefaultAdditionalArgs: Record<string, string>;
+  /** Each harness's default reasoning effort; absent or null is None. */
+  harnessDefaultReasoningEfforts: Record<string, string | null>;
   agent: string;
   skills: string[];
   secrets?: string[];
@@ -161,7 +163,6 @@ export interface GlobalSettings {
   };
   sandbox: SandboxRequest;
   sandboxMode: SandboxMode;
-  reasoningEffort: string | null;
   respectGitignore: boolean;
   autoExpandEditorWhenTyping: boolean;
   atomicContextReferences: boolean;
@@ -530,6 +531,14 @@ interface SettingsActions {
   getEffectiveModel: (stepHarness?: HarnessId) => string;
   getEffectiveExecutionMode: () => ExecutionMode;
   /**
+   * The reasoning effort a workflow, or a step on `harness` that sets none,
+   * runs at. Harness-scoped like the model: the workflow's own value (or what
+   * an inline projection inherits) applies only on the workflow's harness;
+   * otherwise that harness's `defaults.reasoningEfforts` entry. `harness`
+   * defaults to the workflow's. Never undefined: `null` is None.
+   */
+  getEffectiveReasoningEffort: (harness?: string) => string | null;
+  /**
    * Inside an inline projection an omitted `worktree` is not the settings
    * default: the child runs in its parent's checkout, reported as
    * `WORKTREE_MODE_SELECTIONS.INHERIT`.
@@ -575,6 +584,7 @@ const initialGlobalSettings: GlobalSettings = {
   model: DEFAULT_MODELS[HARNESS_DISPLAY_ORDER[0]],
   harnessDefaultModels: {},
   harnessDefaultAdditionalArgs: {},
+  harnessDefaultReasoningEfforts: {},
   agent: "",
   skills: [],
   secrets: [],
@@ -599,7 +609,6 @@ const initialGlobalSettings: GlobalSettings = {
   },
   sandbox: CTRLYOKE_SETTINGS_DEFAULTS.defaults.sandbox,
   sandboxMode: CTRLYOKE_SETTINGS_DEFAULTS.defaults.sandboxMode,
-  reasoningEffort: CTRLYOKE_SETTINGS_DEFAULTS.defaults.reasoningEffort,
   respectGitignore: true,
   autoExpandEditorWhenTyping: true,
   atomicContextReferences: false,
@@ -1149,6 +1158,21 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
         ) ??
         globalSettings.executionMode
       );
+    },
+
+    getEffectiveReasoningEffort: (stepHarness) => {
+      const { globalSettings, getEffectiveHarness } = get();
+      const workflowProperties = layeredWorkflowProperties(get());
+      const workflowHarness = getEffectiveHarness();
+      const harness = (stepHarness ?? workflowHarness) as HarnessId;
+      if (
+        inheritsWorkflowHarnessScopedValues(harness, workflowHarness) &&
+        workflowProperties.reasoningEffort !== undefined
+      ) {
+        return workflowProperties.reasoningEffort;
+      }
+      // Resolved at launch from live settings, so no run snapshot applies.
+      return globalSettings.harnessDefaultReasoningEfforts[harness] ?? null;
     },
 
     getEffectiveWorktreeSelection: () => effectiveWorktreeSelection(get()),

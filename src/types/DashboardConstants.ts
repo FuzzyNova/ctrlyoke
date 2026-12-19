@@ -2657,14 +2657,26 @@ export const REASONING_EFFORT_LEVELS = [
 export type ReasoningEffortLevel = (typeof REASONING_EFFORT_LEVELS)[number];
 
 /**
+ * Labels for a None option that passes no flag so the harness's own default
+ * applies, shared by the Model and Effort pickers. `SHORT` is for places
+ * that wrap the label, such as `Inherit (…)`, chips and the footer picker.
+ */
+export const HARNESS_DEFAULT_NONE_LABELS = {
+  OPTION: "None (harness default)",
+  SHORT: "Harness default",
+} as const;
+
+/**
  * Labels for the Effort controls. `none` (a level: the model does not reason)
  * and None/null (ctrlyoke passes nothing, the harness decides) must never
- * read alike, hence "No reasoning" versus "Harness default".
+ * read alike, hence "No reasoning" versus "None (harness default)".
  */
 export const REASONING_EFFORT_UI_LABELS = {
   FIELD: "Effort",
   INHERIT: "Inherit",
-  HARNESS_DEFAULT: "Harness default",
+  /** The None option itself; `HARNESS_DEFAULT` is its short form. */
+  NONE_OPTION: HARNESS_DEFAULT_NONE_LABELS.OPTION,
+  HARNESS_DEFAULT: HARNESS_DEFAULT_NONE_LABELS.SHORT,
   NO_REASONING: "No reasoning",
   /** Marks a stored level the resolved model doesn't offer; it still displays and saves. */
   NOT_OFFERED: "not offered by this model",
@@ -2740,9 +2752,10 @@ export function reasoningEffortSelectOptions(
         ]),
     {
       value: REASONING_EFFORT_SELECTIONS.HARNESS_DEFAULT,
+      // "None (harness default: Low)" when the model reports its default.
       label: defaultLevel
-        ? `${REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT} (${reasoningEffortLabel(defaultLevel)})`
-        : REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT,
+        ? `None (${REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT.toLowerCase()}: ${reasoningEffortLabel(defaultLevel)})`
+        : REASONING_EFFORT_UI_LABELS.NONE_OPTION,
     },
     ...levels.map((level) => ({
       value: level,
@@ -3110,7 +3123,7 @@ export const SETTING_PATHS = {
     "defaults.toolPermissions.headlessApprovalTimeoutSec",
   DEFAULTS_SANDBOX: "defaults.sandbox",
   DEFAULTS_SANDBOX_MODE: "defaults.sandboxMode",
-  DEFAULTS_REASONING_EFFORT: "defaults.reasoningEffort",
+  DEFAULTS_REASONING_EFFORTS: "defaults.reasoningEfforts",
   DEFAULTS_WORKTREE: "defaults.worktree",
 } as const;
 
@@ -4895,8 +4908,7 @@ export const MODEL_OPTION_VALUES = {
  * footer quick picker.
  */
 export const MODEL_NONE_LABELS = {
-  OPTION: "None (harness default)",
-  SHORT: "Harness default",
+  ...HARNESS_DEFAULT_NONE_LABELS,
   DESCRIPTION: "No model flag is passed",
 } as const;
 

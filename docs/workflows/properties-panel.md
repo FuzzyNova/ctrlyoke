@@ -42,17 +42,21 @@ The Harness tab chooses what runs each prompt and where it runs:
 - **Harness** and **Model** — the AI CLI and model. See
   [Harnesses](/harnesses/) for what each one supports.
 - **Effort** — how hard the model reasons. It sits right after **Model**,
-  because the levels it offers depend on the model. **Inherit** uses the
-  workflow's value or your default, and names what that resolves to, such as
-  **Inherit (Low)**. **Harness default** passes nothing, so the harness keeps
-  its own setting. **No reasoning** asks the model not to reason, which is not
-  the same as Harness default. Below those come the levels the selected model
-  offers. A model that reports its own default says so, as in **Harness default
-  (Low)**. A saved level that the selected model doesn't offer stays selected
-  and is marked _not offered by this model_. Each harness maps the level to its
-  own setting. See the **Reasoning effort** section of its
-  [harness page](/harnesses/). Set the default for new workflows under
-  **Execution Defaults** in Global Settings.
+  because the levels it offers depend on the model. The workflow's picker shows
+  the value the workflow runs at: its own, or your default for its harness.
+  A step's picker also offers **Inherit**, which uses the workflow's value and
+  names what that resolves to, such as **Inherit (Low)**. As with **Model**, a
+  step on a different harness than the workflow's reads **Default (…)** instead
+  and uses your default for its own harness, and changing a step's harness
+  clears its effort. **None (harness default)** passes nothing, so the
+  harness keeps its own setting. **No reasoning** asks the model not to reason,
+  which is not the same as None. Below those come the levels the selected model
+  offers. A model that reports its own default says so, as in **None (harness
+  default: Low)**. A saved level that the selected model doesn't offer stays
+  selected and is marked _not offered by this model_. Each harness maps the
+  level to its own setting. See the **Reasoning effort** section of its
+  [harness page](/harnesses/). Set each harness's default under **Model,
+  Effort & Extra Args Defaults** in Global Settings.
 - **Execution Mode** — **Interactive** runs in a live terminal; **Headless** runs
   in the background with output in the dashboard.
 - **Agent** and **Skills** — portable prompt attachments that work the same on

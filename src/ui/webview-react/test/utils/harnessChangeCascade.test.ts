@@ -33,16 +33,18 @@ describe("buildHarnessChangeCascade", () => {
     expect(buildHarnessChangeCascade(INHERIT_DEFAULT_OPTION)).toEqual({
       harness: undefined,
       model: undefined,
+      reasoningEffort: undefined,
       additionalArgs: undefined,
     });
   });
 
-  it("clears model and args overrides when picking a harness", () => {
+  it("clears model, effort and args overrides when picking a harness", () => {
     // Cleared, not seeded: the resolver gives a step on another harness that
     // harness's settings defaults, and the drawer labels them "Default (…)".
     expect(buildHarnessChangeCascade("codex-cli")).toEqual({
       harness: "codex-cli",
       model: undefined,
+      reasoningEffort: undefined,
       additionalArgs: undefined,
     });
   });

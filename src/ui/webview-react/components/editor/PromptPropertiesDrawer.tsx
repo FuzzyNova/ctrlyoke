@@ -220,6 +220,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
     getModelsForHarness,
     getEffectiveModel,
     getEffectiveAdditionalArgs,
+    getEffectiveReasoningEffort,
   } = useSettingsStore();
   const steps = useWorkflowStore((s) => s.steps);
   const bulkGates = useBulkSelectionGates();
@@ -305,7 +306,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
     globalSettings.harness) as HarnessId;
   const defaultHarnessLabel = `Inherit (${HARNESS_DISPLAY_NAMES[resolvedHarness] ?? resolvedHarness})`;
 
-  // The harness this step runs on. Model and Additional Args fall back to the
+  // The harness this step runs on. Model, Effort and Additional Args fall back to the
   // workflow's values only on the workflow's own harness (see
   // inheritsWorkflowHarnessScopedValues); `null` marks a bulk selection whose
   // steps run on different harnesses.
@@ -632,7 +633,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
     currentHarness
   );
 
-  // Handle harness change - also clear the step's model and additionalArgs overrides
+  // Handle harness change - also clear the step's model, effort and additionalArgs overrides
   const handleHarnessChange = (newHarness: string) => {
     if (newHarness === BULK_MIXED_OPTION) {
       clearBulkPatchField(PROMPT_PROPERTIES.HARNESS);
@@ -973,13 +974,18 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                         ? displayedProperties.model
                         : resolvedModelValue,
                     models,
-                    inherited:
-                      workflowProperties.reasoningEffort ??
-                      globalSettings.reasoningEffort,
+                    inherited: getEffectiveReasoningEffort(currentHarness),
                     current: displayedProperties.reasoningEffort,
+                    fallbackHarnesses: {
+                      step: fallbackHarness,
+                      workflow: resolvedHarness,
+                    },
                   })}
-                  disabled={fieldDisabled(PROMPT_PROPERTIES.REASONING_EFFORT)}
-                  triggerTitle={bulkEditDisabledReason}
+                  disabled={
+                    fieldDisabled(PROMPT_PROPERTIES.REASONING_EFFORT) ||
+                    harnessScopedOptionsDisabled
+                  }
+                  triggerTitle={harnessScopedTooltip ?? bulkEditDisabledReason}
                 />
                 {reasoningEffortNotes.length > 0 && (
                   <FieldDiagnostic

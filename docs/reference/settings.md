@@ -344,13 +344,72 @@ Default terminal-command containment for workflows and steps that omit sandbox. 
 
 How strict `sandbox: true` is for workflows and steps that omit sandboxMode. Replaces `permissions.codexSandboxMode`. A workspace-scope `workspace-write` while your user value is `read-only` takes effect only after you approve it on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.
 
-### `defaults.reasoningEffort` {#defaults-reasoningeffort}
+### `defaults.reasoningEfforts` {#defaults-reasoningefforts}
+
+- **Type:** `{ copilot-cli?, claude-cli?, codex-cli?, … }`
+
+The reasoning effort each harness uses when neither the step nor the workflow sets reasoningEffort. Unset or `null` (None): nothing is passed, so the harness uses its own configured effort. The level `none` means no reasoning. A level the harness or its model doesn't offer is skipped with a warning; it never fails a step.
+
+### `defaults.reasoningEfforts.copilot-cli` {#defaults-reasoningefforts-copilot-cli}
 
 - **Type:** `null` or `string`
-- **Default:** `null`
-- **Workflow field:** [`reasoningEffort`](/reference/workflow-schema#execution-properties-reasoningeffort) — a workflow or step value overrides this default
 
-Default reasoning effort for workflows and steps that omit reasoningEffort. `null` (None) passes nothing so the harness decides; the level `none` means no reasoning.
+Reasoning effort requested from the harness. When absent, inherits step → workflow → the step's harness entry in `defaults.reasoningEfforts`. Like model, a workflow-level value applies only to steps on the workflow's harness; a step on another harness that omits reasoningEffort uses that harness's default. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted.
+
+Accepted forms:
+
+- `null`
+- `string` matching `^[a-z][a-z0-9-]*$`
+
+### `defaults.reasoningEfforts.claude-cli` {#defaults-reasoningefforts-claude-cli}
+
+- **Type:** `null` or `string`
+
+Reasoning effort requested from the harness. When absent, inherits step → workflow → the step's harness entry in `defaults.reasoningEfforts`. Like model, a workflow-level value applies only to steps on the workflow's harness; a step on another harness that omits reasoningEffort uses that harness's default. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted.
+
+Accepted forms:
+
+- `null`
+- `string` matching `^[a-z][a-z0-9-]*$`
+
+### `defaults.reasoningEfforts.codex-cli` {#defaults-reasoningefforts-codex-cli}
+
+- **Type:** `null` or `string`
+
+Reasoning effort requested from the harness. When absent, inherits step → workflow → the step's harness entry in `defaults.reasoningEfforts`. Like model, a workflow-level value applies only to steps on the workflow's harness; a step on another harness that omits reasoningEffort uses that harness's default. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted.
+
+Accepted forms:
+
+- `null`
+- `string` matching `^[a-z][a-z0-9-]*$`
+
+### `defaults.reasoningEfforts.opencode-cli` {#defaults-reasoningefforts-opencode-cli}
+
+- **Type:** `null` or `string`
+
+Reasoning effort requested from the harness. When absent, inherits step → workflow → the step's harness entry in `defaults.reasoningEfforts`. Like model, a workflow-level value applies only to steps on the workflow's harness; a step on another harness that omits reasoningEffort uses that harness's default. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted.
+
+Accepted forms:
+
+- `null`
+- `string` matching `^[a-z][a-z0-9-]*$`
+
+### `defaults.reasoningEfforts.qwen-cli` {#defaults-reasoningefforts-qwen-cli}
+
+- **Type:** `null` or `string`
+
+Reasoning effort requested from the harness. When absent, inherits step → workflow → the step's harness entry in `defaults.reasoningEfforts`. Like model, a workflow-level value applies only to steps on the workflow's harness; a step on another harness that omits reasoningEffort uses that harness's default. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted.
+
+Accepted forms:
+
+- `null`
+- `string` matching `^[a-z][a-z0-9-]*$`
+
+### `defaults.reasoningEfforts.antigravity-cli` {#defaults-reasoningefforts-antigravity-cli}
+
+- **Type:** `null` or `string`
+
+Reasoning effort requested from the harness. When absent, inherits step → workflow → the step's harness entry in `defaults.reasoningEfforts`. Like model, a workflow-level value applies only to steps on the workflow's harness; a step on another harness that omits reasoningEffort uses that harness's default. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted.
 
 Accepted forms:
 

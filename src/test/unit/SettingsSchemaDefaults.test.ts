@@ -23,6 +23,11 @@ const OPTIONAL_NO_DEFAULT_LEAVES = [
       "Per-harness additional arguments are sparse overrides; an absent harness entry means no extra arguments.",
   },
   {
+    path: /^defaults\.reasoningEfforts\.[^.]+$/,
+    reason:
+      "Per-harness reasoning efforts are sparse overrides; an absent harness entry means None, so the harness keeps its own effort.",
+  },
+  {
     path: /^ui\.harnessColors\.byHarness\.[^.]+$/,
     reason:
       "Per-harness colors are sparse overrides; an absent harness entry uses its built-in theme-aware color.",

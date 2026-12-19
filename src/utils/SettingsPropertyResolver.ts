@@ -68,7 +68,8 @@ export class SettingsPropertyResolver {
       errorBehavior: undefined,
       sandbox: ConfigurationUtils.getDefaultSandbox(),
       sandboxMode: ConfigurationUtils.getDefaultSandboxMode(),
-      reasoningEffort: ConfigurationUtils.getDefaultReasoningEffort(),
+      reasoningEffortByHarness:
+        ConfigurationUtils.getReasoningEffortsByHarness(),
     };
   }
 

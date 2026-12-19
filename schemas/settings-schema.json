@@ -222,10 +222,31 @@
           "description": "How strict `sandbox: true` is for workflows and steps that omit sandboxMode. Replaces `permissions.codexSandboxMode`. A workspace-scope `workspace-write` while your user value is `read-only` takes effect only after you approve it on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.",
           "default": "workspace-write"
         },
-        "reasoningEffort": {
-          "$ref": "../v2/workflow.json#/$defs/executionProperties/properties/reasoningEffort",
-          "description": "Default reasoning effort for workflows and steps that omit reasoningEffort. `null` (None) passes nothing so the harness decides; the level `none` means no reasoning.",
-          "default": null
+        "reasoningEfforts": {
+          "type": "object",
+          "description": "The reasoning effort each harness uses when neither the step nor the workflow sets reasoningEffort. Unset or `null` (None): nothing is passed, so the harness uses its own configured effort. The level `none` means no reasoning. A level the harness or its model doesn't offer is skipped with a warning; it never fails a step.",
+          "properties": {
+            "copilot-cli": {
+              "$ref": "../v2/workflow.json#/$defs/executionProperties/properties/reasoningEffort"
+            },
+            "claude-cli": {
+              "$ref": "../v2/workflow.json#/$defs/executionProperties/properties/reasoningEffort"
+            },
+            "codex-cli": {
+              "$ref": "../v2/workflow.json#/$defs/executionProperties/properties/reasoningEffort"
+            },
+            "opencode-cli": {
+              "$ref": "../v2/workflow.json#/$defs/executionProperties/properties/reasoningEffort"
+            },
+            "qwen-cli": {
+              "$ref": "../v2/workflow.json#/$defs/executionProperties/properties/reasoningEffort"
+            },
+            "antigravity-cli": {
+              "$ref": "../v2/workflow.json#/$defs/executionProperties/properties/reasoningEffort"
+            }
+          },
+          "additionalProperties": false,
+          "default": {}
         },
         "toolPermissions": {
           "$ref": "../v2/workflow.json#/$defs/toolPermissions",

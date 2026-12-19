@@ -112,7 +112,7 @@ folder. Without one, the step shows a warning and passes nothing.
 Qwen Code takes `none`, `low`, `medium`, `high`, `xhigh`, and `max`. A level
 outside that list shows a warning, and ctrlyoke passes nothing. A level you set
 overrides the reasoning setting in your own Qwen settings for that launch. With
-**Harness default**, ctrlyoke writes nothing, so your settings apply. Some models
+**None (harness default)**, ctrlyoke writes nothing, so your settings apply. Some models
 only switch reasoning on or off, so for them a level can act as on or off only.
 
 ## Permissions {#permissions}

@@ -99,7 +99,7 @@ run `claude update` and restart ctrlyoke.
 
 ctrlyoke passes the step's [`reasoningEffort`](/workflows/yaml-format#reasoningeffort)
 as Claude Code's `--effort` flag. Claude Code takes `low`, `medium`, `high`,
-`xhigh`, and `max`. With **Harness default**, ctrlyoke passes no flag, so Claude
+`xhigh`, and `max`. With **None (harness default)**, ctrlyoke passes no flag, so Claude
 Code's own setting applies.
 
 Claude Code has no `none` or `minimal` level. A step that asks for one shows a

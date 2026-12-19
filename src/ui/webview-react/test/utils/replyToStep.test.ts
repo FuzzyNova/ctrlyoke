@@ -68,7 +68,7 @@ const globalSettings: GlobalSettings = {
   defaultUsageGuard: null,
   sandbox: false,
   sandboxMode: "workspace-write",
-  reasoningEffort: null,
+  harnessDefaultReasoningEfforts: {},
   settingSources: {},
 };
 

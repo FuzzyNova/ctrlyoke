@@ -429,6 +429,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     getModelsForHarness: getModelsForHarness,
     getEffectiveModel,
     getEffectiveExecutionMode,
+    getEffectiveReasoningEffort,
     getEffectiveWorktreeSelection,
     getEffectiveAgent,
     getEffectiveSkills,
@@ -498,6 +499,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     useWorkflowPropertiesHarnessLabel();
   const effectiveModel = getEffectiveModel();
   const effectiveExecutionMode = getEffectiveExecutionMode();
+  const effectiveReasoningEffort = getEffectiveReasoningEffort();
   const {
     value: worktreeEditorValue,
     effective: effectiveWorktree,
@@ -880,6 +882,14 @@ const WorkflowPropertiesPanelInner: React.FC<{
           globalSettings.harnessDefaultModels[effectiveHarness]
         );
       }
+      if (property === PROMPT_PROPERTIES.REASONING_EFFORT) {
+        // Per harness, like the model; an unset harness entry is None (null).
+        return (
+          workflowValue !==
+          (globalSettings.harnessDefaultReasoningEfforts[effectiveHarness] ??
+            null)
+        );
+      }
       if (property === PROMPT_PROPERTIES.ADDITIONAL_ARGS) {
         // Compare against the harness-specific default, treating empty string,
         // null, and undefined as equivalent — all mean "no args"
@@ -1096,6 +1106,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
       if (defaultModel !== undefined) {
         updates.model = defaultModel;
       }
+
+      // Effort is harness-scoped like the model: take the new harness's
+      // default (null is None), written so an inline child doesn't keep the
+      // parent's level for another harness.
+      updates.reasoningEffort =
+        settingsStore.globalSettings.harnessDefaultReasoningEfforts[harness] ??
+        null;
 
       // Always update additionalArgs to the global default for the new harness.
       // Use the empty string directly (not undefined) so JSON serialization
@@ -1611,7 +1628,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
         value,
         harness:
           harness ??
-          (property === PROMPT_PROPERTIES.MODEL ? effectiveHarness : undefined),
+          (property === PROMPT_PROPERTIES.MODEL ||
+          property === PROMPT_PROPERTIES.REASONING_EFFORT
+            ? effectiveHarness
+            : undefined),
       });
     },
     [vscode, effectiveHarness]
@@ -2121,13 +2141,30 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   label={REASONING_EFFORT_UI_LABELS.FIELD}
                   schemaPath="reasoningEffort"
                   htmlFor="settings-reasoning-effort"
+                  setAsDefaultButton={
+                    <SetAsDefaultButton
+                      property={PROMPT_PROPERTIES.REASONING_EFFORT}
+                      show={isDifferentFromGlobal(
+                        PROMPT_PROPERTIES.REASONING_EFFORT
+                      )}
+                      onSetDefault={() =>
+                        handleSetAsDefault(
+                          PROMPT_PROPERTIES.REASONING_EFFORT,
+                          workflowProperties.reasoningEffort
+                        )
+                      }
+                    />
+                  }
                 >
+                  {/* Like Model and Execution Mode, the workflow shows its
+                      effective value (own, else inherited, else the settings
+                      default) and offers no Inherit entry; only steps do. */}
                   <CustomSelect
                     id="settings-reasoning-effort"
                     schemaPath="reasoningEffort"
                     triggerAriaLabel={REASONING_EFFORT_UI_LABELS.FIELD}
                     value={reasoningEffortSelectionFromValue(
-                      workflowProperties.reasoningEffort
+                      effectiveReasoningEffort
                     )}
                     onChange={(value) =>
                       postWorkflowPropertiesUpdate({
@@ -2139,8 +2176,8 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       harness: effectiveHarness,
                       model: effectiveModel,
                       models: currentHarnessModels,
-                      inherited: globalSettings.reasoningEffort,
-                      current: workflowProperties.reasoningEffort,
+                      inherited: undefined,
+                      current: effectiveReasoningEffort,
                     })}
                   />
                   {reasoningEffortNotes.length > 0 && (

@@ -113,7 +113,7 @@ export function createDefaults(globalSettings: GlobalSettings) {
       globalSettings.toolPermissions as PromptFile["toolPermissions"],
     sandbox: globalSettings.sandbox,
     sandboxMode: globalSettings.sandboxMode,
-    reasoningEffort: globalSettings.reasoningEffort,
+    reasoningEffortByHarness: globalSettings.harnessDefaultReasoningEfforts,
     endCondition: globalSettings.defaultEndCondition,
     preCondition: globalSettings.defaultPreCondition,
     errorBehavior: globalSettings.defaultErrorBehavior,

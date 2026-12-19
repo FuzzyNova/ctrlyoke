@@ -2167,6 +2167,8 @@ export interface GlobalSettingsUpdatedMessage {
     model: string;
     harnessDefaultModels?: Record<HarnessId, string>;
     harnessDefaultAdditionalArgs?: Record<HarnessId, string>;
+    /** `defaults.reasoningEfforts`: each harness's default effort, null for None. */
+    harnessDefaultReasoningEfforts?: Record<HarnessId, string | null>;
     agent: string;
     skills?: string[];
     executionMode: ExecutionMode;

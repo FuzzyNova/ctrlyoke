@@ -941,16 +941,6 @@ const STATIC_SETTINGS_CATALOG = {
     description:
       "Where steps run by default. Interactive spawns a live terminal you can steer; headless runs in the background. Workflows and steps can override this. Pre/end-condition scripts always run headless.",
   },
-  "defaults.reasoningEffort": {
-    id: "defaults.reasoningEffort",
-    path: "defaults.reasoningEffort",
-    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
-    page: "harness",
-    label: "Reasoning effort",
-    keywords: ["thinking", "effort level"],
-    description:
-      "How much reasoning to request when a workflow or step doesn't choose. Harness default passes nothing, so each harness keeps its own setting. No reasoning turns reasoning off.",
-  },
   "defaults.resumeSession": {
     id: "defaults.resumeSession",
     path: "defaults.resumeSession",
@@ -1203,6 +1193,7 @@ const STATIC_SETTINGS_CATALOG = {
 
 type DefaultsModelKey = `defaults.models.${HarnessId}`;
 type DefaultsArgsKey = `defaults.additionalArgs.${HarnessId}`;
+type DefaultsEffortKey = `defaults.reasoningEfforts.${HarnessId}`;
 type HarnessColorKey = `ui.harnessColors.byHarness.${HarnessId}`;
 const STATUS_LINE_PROPERTY = {
   ENABLED: "enabled",
@@ -1238,6 +1229,21 @@ const defaultsModelEntries = buildHarnessEntries(
     page: "harness",
     label: "Model",
     context: getHarnessDisplayName(harnessId),
+  })
+);
+const defaultsEffortEntries = buildHarnessEntries(
+  Object.values(HARNESS_IDS),
+  (harnessId) => `defaults.reasoningEfforts.${harnessId}` as DefaultsEffortKey,
+  (harnessId, id) => ({
+    id,
+    path: id,
+    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
+    page: "harness",
+    label: "Reasoning effort",
+    context: getHarnessDisplayName(harnessId),
+    keywords: ["thinking", "effort level"],
+    description:
+      "How much reasoning to request when a workflow or step doesn't choose. None passes nothing, so the harness keeps its own setting. No reasoning turns reasoning off.",
   })
 );
 const defaultsArgsEntries = buildHarnessEntries(
@@ -1358,6 +1364,7 @@ function buildHookEventEntries(): Record<
 export const SETTINGS_CATALOG = {
   ...STATIC_SETTINGS_CATALOG,
   ...defaultsModelEntries,
+  ...defaultsEffortEntries,
   ...defaultsArgsEntries,
   ...harnessColorEntries,
   ...statusLineEntries,
@@ -1368,11 +1375,11 @@ const workflowHarnessOrder = [
   "defaults.harness",
   ...Object.values(HARNESS_IDS).flatMap((harnessId) => [
     `defaults.models.${harnessId}`,
+    `defaults.reasoningEfforts.${harnessId}`,
     `defaults.additionalArgs.${harnessId}`,
     `ui.harnessColors.byHarness.${harnessId}`,
   ]),
   "defaults.executionMode",
-  "defaults.reasoningEffort",
   "defaults.resumeSession",
   "defaults.priorContext",
   "defaults.worktree",

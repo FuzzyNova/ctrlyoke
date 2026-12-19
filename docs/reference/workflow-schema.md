@@ -474,9 +474,8 @@ How strict `sandbox: true` is. `workspace-write` (the default) lets terminal com
 ### `reasoningEffort` {#execution-properties-reasoningeffort}
 
 - **Type:** `null` or `string`
-- **Settings default:** [`defaults.reasoningEffort`](/reference/settings#defaults-reasoningeffort)
 
-Reasoning effort requested from the harness. When absent, inherits step → workflow → `defaults.reasoningEffort`. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted.
+Reasoning effort requested from the harness. When absent, inherits step → workflow → the step's harness entry in `defaults.reasoningEfforts`. Like model, a workflow-level value applies only to steps on the workflow's harness; a step on another harness that omits reasoningEffort uses that harness's default. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted.
 
 Accepted forms:
 

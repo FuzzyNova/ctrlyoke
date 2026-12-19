@@ -7,6 +7,7 @@ import { SETTING_SCOPES } from "@/types/messages";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
 import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
 import {
+  HARNESS_IDS,
   WORKTREE_KEEP_HELP_TEXT,
   WORKTREE_MODES,
 } from "@root/types/DashboardConstants";
@@ -51,10 +52,25 @@ describe("DefaultsHarnessPage execution defaults", () => {
     expect(onUpdate).toHaveBeenCalledWith("defaults.executionMode", "headless");
   });
 
-  it("renders the reasoning effort default after execution mode and writes it", async () => {
+  it("has no single reasoning effort default under Execution Defaults", () => {
+    render(
+      <DefaultsHarnessPage
+        settings={createSettings()}
+        activeScope={SETTING_SCOPES.USER}
+        onUpdate={() => {}}
+        onReset={() => {}}
+      />
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: /property defaults\.reasoningEffort,/,
+      })
+    ).toBeNull();
+  });
+
+  it("offers an effort default per harness, after its model, and writes it", async () => {
     const onUpdate = vi.fn();
     const user = userEvent.setup();
-
     render(
       <DefaultsHarnessPage
         settings={createSettings()}
@@ -64,71 +80,86 @@ describe("DefaultsHarnessPage execution defaults", () => {
       />
     );
 
-    const mode = screen.getByRole("button", {
-      name: /^Interactive, property defaults\.executionMode/,
-    });
-    const effort = screen.getByRole("button", {
-      name: /^Harness default, property defaults\.reasoningEffort/,
-    });
+    const effortFor = (harness: string) =>
+      screen.getByRole("button", {
+        name: new RegExp(
+          `^None \\(harness default\\), property defaults\\.reasoningEfforts\\.${harness}`
+        ),
+      });
+    const codex = effortFor(HARNESS_IDS.CODEX_CLI);
+    const codexModel = document.getElementById(
+      `model-${HARNESS_IDS.CODEX_CLI}`
+    );
+    const codexArgs = document.getElementById(
+      `extra-args-${HARNESS_IDS.CODEX_CLI}`
+    );
+    expect(codexModel).not.toBeNull();
+    expect(codexArgs).not.toBeNull();
     expect(
-      mode.compareDocumentPosition(effort) & Node.DOCUMENT_POSITION_FOLLOWING
+      codexModel!.compareDocumentPosition(codex) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      codex.compareDocumentPosition(codexArgs!) &
+        Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
 
-    await user.click(effort);
+    await user.click(codex);
     await user.click(screen.getByRole("button", { name: /^No reasoning/ }));
     expect(onUpdate).toHaveBeenLastCalledWith(
-      "defaults.reasoningEffort",
+      `defaults.reasoningEfforts.${HARNESS_IDS.CODEX_CLI}`,
       "none"
     );
 
-    await user.click(
-      screen.getByRole("button", {
-        name: /^Harness default, property defaults\.reasoningEffort/,
-      })
-    );
-    await user.click(screen.getByRole("button", { name: /^High/ }));
+    await user.click(effortFor(HARNESS_IDS.CLAUDE_CLI));
+    await user.click(screen.getByRole("button", { name: /^High(,|$)/ }));
     expect(onUpdate).toHaveBeenLastCalledWith(
-      "defaults.reasoningEffort",
+      `defaults.reasoningEfforts.${HARNESS_IDS.CLAUDE_CLI}`,
       "high"
     );
   });
 
-  it("keeps the full known level list, whatever a harness offers", async () => {
+  it("writes None as null and offers no Inherit", async () => {
+    const onUpdate = vi.fn();
     const user = userEvent.setup();
+    const settings = structuredClone(createSettings());
+    settings.settings.defaults.reasoningEfforts = {
+      [HARNESS_IDS.CLAUDE_CLI]: "high",
+    };
     render(
       <DefaultsHarnessPage
-        settings={createSettings()}
+        settings={settings}
         activeScope={SETTING_SCOPES.USER}
-        onUpdate={() => {}}
+        onUpdate={onUpdate}
         onReset={() => {}}
       />
     );
 
     await user.click(
       screen.getByRole("button", {
-        name: /^Harness default, property defaults\.reasoningEffort/,
+        name: new RegExp(
+          `^High, property defaults\\.reasoningEfforts\\.${HARNESS_IDS.CLAUDE_CLI}`
+        ),
       })
     );
-    for (const label of [
-      "No reasoning",
-      "Minimal",
-      "Low",
-      "Medium",
-      "High",
-      "Extra high",
-      "Max",
-      "Ultra",
-    ]) {
-      expect(
-        screen.getByRole("button", { name: new RegExp(`^${label}(,|$)`) })
-      ).toBeInTheDocument();
-    }
+    expect(screen.queryByRole("button", { name: /^Inherit/ })).toBeNull();
+    // The open list's entry, not another harness's closed trigger.
+    const noneOption = screen
+      .getAllByRole("button", { name: /^None \(harness default\)/ })
+      .find((button) => !button.hasAttribute("aria-haspopup"));
+    expect(noneOption).toBeDefined();
+    await user.click(noneOption!);
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      `defaults.reasoningEfforts.${HARNESS_IDS.CLAUDE_CLI}`,
+      null
+    );
   });
 
   it("shows a stored default outside the known levels", () => {
-    const settings = createSettings();
-    settings.settings.defaults.reasoningEffort = "turbo";
-
+    const settings = structuredClone(createSettings());
+    settings.settings.defaults.reasoningEfforts = {
+      [HARNESS_IDS.QWEN_CLI]: "turbo",
+    };
     render(
       <DefaultsHarnessPage
         settings={settings}
@@ -137,10 +168,11 @@ describe("DefaultsHarnessPage execution defaults", () => {
         onReset={() => {}}
       />
     );
-
     expect(
       screen.getByRole("button", {
-        name: /^turbo, property defaults\.reasoningEffort/,
+        name: new RegExp(
+          `^turbo.*, property defaults\\.reasoningEfforts\\.${HARNESS_IDS.QWEN_CLI}`
+        ),
       })
     ).toBeInTheDocument();
   });

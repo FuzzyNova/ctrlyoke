@@ -292,9 +292,44 @@ suite("SettingsPropertyResolver Tests", () => {
   });
 
   suite("execution property precedence contracts", () => {
+    test("resolves the reasoning effort default for the step's own harness", () => {
+      const context = SettingsPropertyResolver.createContext();
+      context.defaults.harness = HARNESS_IDS.CLAUDE_CLI;
+      context.defaults.reasoningEffortByHarness = {
+        [HARNESS_IDS.CLAUDE_CLI]: "high",
+        [HARNESS_IDS.CODEX_CLI]: "low",
+      };
+      const resolve = (prompt: PromptStep, workflow: PromptFile) =>
+        resolveExecutionProperties(prompt, workflow, context).properties
+          .reasoningEffort;
+      assert.strictEqual(resolve({ prompt: "p" }, { steps: [] }), "high");
+      assert.strictEqual(
+        resolve({ prompt: "p", harness: HARNESS_IDS.CODEX_CLI }, { steps: [] }),
+        "low"
+      );
+      // An unset harness entry is None.
+      assert.strictEqual(
+        resolve({ prompt: "p", harness: HARNESS_IDS.QWEN_CLI }, { steps: [] }),
+        null
+      );
+      // Harness-scoped like the model: a workflow value reaches only steps
+      // on the workflow's harness; a step on another uses its own default.
+      const workflow: PromptFile = { steps: [], reasoningEffort: "max" };
+      assert.strictEqual(resolve({ prompt: "p" }, workflow), "max");
+      assert.strictEqual(
+        resolve({ prompt: "p", harness: HARNESS_IDS.CODEX_CLI }, workflow),
+        "low"
+      );
+      assert.strictEqual(
+        resolve({ prompt: "p", harness: HARNESS_IDS.QWEN_CLI }, workflow),
+        null
+      );
+    });
     test("resolves reasoning effort through prompt, workflow and defaults including null", () => {
       const context = SettingsPropertyResolver.createContext();
-      context.defaults.reasoningEffort = "low";
+      context.defaults.reasoningEffortByHarness = {
+        [context.defaults.harness]: "low",
+      };
       const workflow: PromptFile = { steps: [], reasoningEffort: "medium" };
       const cases = [
         ["high", workflow, "high", "prompt"],
@@ -316,7 +351,9 @@ suite("SettingsPropertyResolver Tests", () => {
         assert.strictEqual(result.properties.reasoningEffort, expected);
         assert.strictEqual(result.sources.reasoningEffort, source);
       }
-      context.defaults.reasoningEffort = null;
+      context.defaults.reasoningEffortByHarness = {
+        [context.defaults.harness]: null,
+      };
       const absent = resolveExecutionProperties(
         { prompt: "prompt" },
         { steps: [] },
@@ -327,7 +364,9 @@ suite("SettingsPropertyResolver Tests", () => {
     });
     test("resolves reasoning effort on a finalStep: set, null, and absent inheriting the workflow", () => {
       const context = SettingsPropertyResolver.createContext();
-      context.defaults.reasoningEffort = "low";
+      context.defaults.reasoningEffortByHarness = {
+        [context.defaults.harness]: "low",
+      };
       const workflow: PromptFile = { steps: [], reasoningEffort: "medium" };
       const cases: Array<
         [string | null | undefined, string | null, ResolutionSource]
@@ -350,7 +389,9 @@ suite("SettingsPropertyResolver Tests", () => {
       // A file child runs as its own instance, so its steps resolve against
       // its own file. The parent's workflow tier never reaches it.
       const context = SettingsPropertyResolver.createContext();
-      context.defaults.reasoningEffort = "low";
+      context.defaults.reasoningEffortByHarness = {
+        [context.defaults.harness]: "low",
+      };
       const cases: Array<
         [string | null | undefined, string | null, ResolutionSource]
       > = [

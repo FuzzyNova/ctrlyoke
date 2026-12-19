@@ -198,7 +198,7 @@ export const CONFIG_KEYS = {
   DEFAULTS_TOOL_PERMISSIONS: "defaults.toolPermissions",
   DEFAULTS_SANDBOX: SETTING_PATHS.DEFAULTS_SANDBOX,
   DEFAULTS_SANDBOX_MODE: SETTING_PATHS.DEFAULTS_SANDBOX_MODE,
-  DEFAULTS_REASONING_EFFORT: SETTING_PATHS.DEFAULTS_REASONING_EFFORT,
+  DEFAULTS_REASONING_EFFORTS: SETTING_PATHS.DEFAULTS_REASONING_EFFORTS,
   DEFAULTS_TOOL_PERMISSIONS_MODE: "defaults.toolPermissions.mode",
   DEFAULTS_TOOL_PERMISSIONS_ALLOWED: "defaults.toolPermissions.allowedTools",
   DEFAULTS_TOOL_PERMISSIONS_DENIED: "defaults.toolPermissions.deniedTools",
@@ -705,12 +705,25 @@ export const ConfigurationUtils = {
       : CTRLYOKE_SETTINGS_DEFAULTS.defaults.sandbox;
   },
 
-  /** Get how strict `sandbox: true` is for workflows and steps that omit `sandboxMode`. */
-  getDefaultReasoningEffort(): string | null {
-    const value = configService.get(CONFIG_KEYS.DEFAULTS).reasoningEffort;
-    return typeof value === "string" || value === null ? value : null;
+  /** The default reasoning effort for one harness; null (None) when unset. */
+  getReasoningEffortForHarness(harness: HarnessId): string | null {
+    const value = configService.get(CONFIG_KEYS.DEFAULTS).reasoningEfforts?.[
+      harness
+    ];
+    return typeof value === "string" ? value : null;
   },
 
+  /** The default reasoning effort of every harness (null where unset). */
+  getReasoningEffortsByHarness(): Record<HarnessId, string | null> {
+    return Object.fromEntries(
+      Object.values(HARNESS_IDS).map((harness) => [
+        harness,
+        ConfigurationUtils.getReasoningEffortForHarness(harness),
+      ])
+    ) as Record<HarnessId, string | null>;
+  },
+
+  /** Get how strict `sandbox: true` is for workflows and steps that omit `sandboxMode`. */
   getDefaultSandboxMode(): SandboxMode {
     const value = configService.get(CONFIG_KEYS.DEFAULTS).sandboxMode;
     return isSandboxMode(value) ? value : DEFAULT_SANDBOX_MODE;
@@ -1556,6 +1569,18 @@ export const ConfigurationUtils = {
   /**
    * Set the model for a specific harness
    */
+  /** Set one harness's default reasoning effort; null (None) passes nothing. */
+  async setReasoningEffortForHarness(
+    harness: HarnessId,
+    effort: string | null
+  ): Promise<void> {
+    await configService.set(
+      `${CONFIG_KEYS.DEFAULTS_REASONING_EFFORTS}.${harness}`,
+      effort,
+      CONFIG_SCOPE.USER
+    );
+  },
+
   async setModelForHarness(harness: HarnessId, model: string): Promise<void> {
     await configService.set(
       `${CONFIG_KEYS.DEFAULTS_MODELS}.${harness}`,

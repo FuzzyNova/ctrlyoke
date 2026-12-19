@@ -76,7 +76,7 @@ export const COMPATIBILITY_DIAGNOSTIC_CODES = {
   /** The effort travels in a settings file ctrlyoke writes, and there is no workspace folder. */
   REASONING_EFFORT_NEEDS_WORKSPACE:
     "compatibility.reasoning.effort.needsWorkspace",
-  /** `defaults.reasoningEffort` the harness can't take: skipped, not refused. */
+  /** A `defaults.reasoningEfforts` level the harness can't take: skipped, not refused. */
   REASONING_EFFORT_DEFAULT_SKIPPED:
     "compatibility.reasoning.effort.defaultSkipped",
   PERMISSION_TRANSLATION_LOSSY: "compatibility.permissions.translation.lossy",
@@ -626,17 +626,17 @@ export function getCompatibilityDiagnosticRemediation(
     case COMPATIBILITY_DIAGNOSTIC_CODES.SANDBOX_MODE_UNUSED:
       return "Turn Sandbox on, or remove the Sandbox mode override.";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_UNSUPPORTED:
-      return "Set Effort to Harness default, or select a harness with a reasoning effort setting.";
+      return "Set Effort to None (harness default), or select a harness with a reasoning effort setting.";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED:
-      return "Choose a level this harness and model list, or set Effort to Harness default.";
+      return "Choose a level this harness and model list, or set Effort to None (harness default).";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_MODEL:
-      return "Set a model on the step or workflow, or set Effort to Harness default.";
+      return "Set a model on the step or workflow, or set Effort to None (harness default).";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_WORKSPACE:
-      return "Open a workspace folder, or set Effort to Harness default.";
+      return "Open a workspace folder, or set Effort to None (harness default).";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT:
-      return "Remove the effort flag from Additional Args, or set Effort to Harness default.";
+      return "Remove the effort flag from Additional Args, or set Effort to None (harness default).";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_DEFAULT_SKIPPED:
-      return "Set Effort to Harness default on the workflow or step, or run it on a harness that accepts the level.";
+      return "Change this harness's default Effort in Global Settings, set Effort to None (harness default) on the workflow or step, or run it on a harness that accepts the level.";
     case COMPATIBILITY_DIAGNOSTIC_CODES.IMAGE_INPUT_UNSUPPORTED:
       return "Remove the image reference or select a harness with verified native image-input support.";
     case COMPATIBILITY_DIAGNOSTIC_CODES.IMAGE_INPUT_PARTIAL:

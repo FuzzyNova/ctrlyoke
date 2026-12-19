@@ -97,12 +97,12 @@ model: the **Effort** picker offers the tiers in the model's ID, which are
 `gemini-pro-orchestrator`, takes no level at all.
 
 A level the model doesn't offer fails the step before agy starts. With
-**Harness default**, the model runs at agy's own default.
+**None (harness default)**, the model runs at agy's own default.
 
 A stored suffixed ID, such as `gemini-4-neon-high`, still works. When you set a
 level, it replaces the suffix: ctrlyoke launches the base ID, `gemini-4-neon`,
 with `--effort`, and shows an info note when the two levels differ. With
-**Harness default**, the suffixed ID goes to agy unchanged.
+**None (harness default)**, the suffixed ID goes to agy unchanged.
 
 ## Notes
 

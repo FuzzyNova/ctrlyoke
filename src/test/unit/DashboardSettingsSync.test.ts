@@ -2742,7 +2742,7 @@ suite("DashboardSettingsSync", () => {
       "toolPermissions",
       "sandbox",
       "sandboxMode",
-      "reasoningEffort",
+      "reasoningEfforts.*",
       "endCondition",
       "preCondition",
       "worktree",
@@ -2804,6 +2804,7 @@ suite("DashboardSettingsSync", () => {
           .map((property) => {
             if (property === "models") return "models.*";
             if (property === "additionalArgs") return "additionalArgs.*";
+            if (property === "reasoningEfforts") return "reasoningEfforts.*";
             return property;
           })
       );
@@ -2973,16 +2974,19 @@ suite("DashboardSettingsSync", () => {
           expectedValue: SANDBOX_MODES.READ_ONLY,
         },
         {
+          // Per harness, like the model.
           property: PROMPT_PROPERTIES.REASONING_EFFORT,
           value: "high",
-          expectedKey: CONFIG_KEYS.DEFAULTS_REASONING_EFFORT,
+          harness: HARNESS_IDS.CODEX_CLI,
+          expectedKey: `${CONFIG_KEYS.DEFAULTS_REASONING_EFFORTS}.${HARNESS_IDS.CODEX_CLI}`,
           expectedValue: "high",
         },
         {
-          // Harness default is a real value, not a reset to inherit.
+          // None is a real value, not a reset to inherit.
           property: PROMPT_PROPERTIES.REASONING_EFFORT,
           value: null,
-          expectedKey: CONFIG_KEYS.DEFAULTS_REASONING_EFFORT,
+          harness: HARNESS_IDS.CLAUDE_CLI,
+          expectedKey: `${CONFIG_KEYS.DEFAULTS_REASONING_EFFORTS}.${HARNESS_IDS.CLAUDE_CLI}`,
           expectedValue: null,
         },
         {

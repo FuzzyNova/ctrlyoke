@@ -158,11 +158,16 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
     "id": "section:workflow.harness.modelDefaults",
     "tab": "workflow",
     "page": "harness",
-    "label": "Model & Extra Args Defaults",
-    "text": "Configure the default model and additional CLI args for each harness. These are used when no workflow-level override is set. Antigravity CLI Claude Code Codex Copilot CLI OpenCode Qwen Code"
+    "label": "Model, Effort & Extra Args Defaults",
+    "text": "Configure the default model, reasoning effort and additional CLI args for each harness. These are used when no workflow-level override is set. Antigravity CLI Claude Code Codex Copilot CLI OpenCode Qwen Code"
   },
   {
     "id": "defaults.models.antigravity-cli",
+    "tab": "workflow",
+    "page": "harness"
+  },
+  {
+    "id": "defaults.reasoningEfforts.antigravity-cli",
     "tab": "workflow",
     "page": "harness"
   },
@@ -182,6 +187,11 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
     "page": "harness"
   },
   {
+    "id": "defaults.reasoningEfforts.claude-cli",
+    "tab": "workflow",
+    "page": "harness"
+  },
+  {
     "id": "defaults.additionalArgs.claude-cli",
     "tab": "workflow",
     "page": "harness"
@@ -193,6 +203,11 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
   },
   {
     "id": "defaults.models.codex-cli",
+    "tab": "workflow",
+    "page": "harness"
+  },
+  {
+    "id": "defaults.reasoningEfforts.codex-cli",
     "tab": "workflow",
     "page": "harness"
   },
@@ -212,6 +227,11 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
     "page": "harness"
   },
   {
+    "id": "defaults.reasoningEfforts.copilot-cli",
+    "tab": "workflow",
+    "page": "harness"
+  },
+  {
     "id": "defaults.additionalArgs.copilot-cli",
     "tab": "workflow",
     "page": "harness"
@@ -227,6 +247,11 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
     "page": "harness"
   },
   {
+    "id": "defaults.reasoningEfforts.opencode-cli",
+    "tab": "workflow",
+    "page": "harness"
+  },
+  {
     "id": "defaults.additionalArgs.opencode-cli",
     "tab": "workflow",
     "page": "harness"
@@ -238,6 +263,11 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
   },
   {
     "id": "defaults.models.qwen-cli",
+    "tab": "workflow",
+    "page": "harness"
+  },
+  {
+    "id": "defaults.reasoningEfforts.qwen-cli",
     "tab": "workflow",
     "page": "harness"
   },
@@ -259,11 +289,6 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
   },
   {
     "id": "defaults.executionMode",
-    "tab": "workflow",
-    "page": "harness"
-  },
-  {
-    "id": "defaults.reasoningEffort",
     "tab": "workflow",
     "page": "harness"
   },

@@ -844,10 +844,10 @@ export class DashboardSettingsSync {
         CONFIG_KEYS.DEFAULTS_SANDBOX_MODE,
         value
       );
-    } else if (property === PROMPT_PROPERTIES.REASONING_EFFORT) {
-      // The default is never "inherit": clearing it means Harness default.
-      await ConfigurationUtils.updateSetting(
-        CONFIG_KEYS.DEFAULTS_REASONING_EFFORT,
+    } else if (property === PROMPT_PROPERTIES.REASONING_EFFORT && harness) {
+      // The default is never "inherit": clearing it means None (harness default).
+      await ConfigurationUtils.setReasoningEffortForHarness(
+        harness as HarnessId,
         value ?? null
       );
     } else if (property === PROMPT_PROPERTIES.WORKTREE) {
@@ -1034,7 +1034,8 @@ export class DashboardSettingsSync {
       },
       sandbox: ConfigurationUtils.getDefaultSandbox(),
       sandboxMode: ConfigurationUtils.getDefaultSandboxMode(),
-      reasoningEffort: ConfigurationUtils.getDefaultReasoningEffort(),
+      harnessDefaultReasoningEfforts:
+        ConfigurationUtils.getReasoningEffortsByHarness(),
       respectGitignore,
       autoExpandEditorWhenTyping:
         ConfigurationUtils.shouldAutoExpandEditorWhenTyping(),

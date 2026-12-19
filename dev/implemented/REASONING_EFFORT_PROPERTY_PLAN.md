@@ -308,8 +308,8 @@ relies on the old field order.
 
 ## Open questions
 
-- Should `defaults` also allow a value per harness (`defaults.reasoningEfforts`, like
-  `defaults.models`)? The level names mostly agree across harnesses, so one value may be enough.
+- ~~Should `defaults` also allow a value per harness?~~ Answered 2026-12-19: yes, see
+  Follow-up 1 under Progress.
 - Should ctrlyoke offer to pin an effort when a model's reported default is `low`, or only
   show it? Showing only is the conservative choice and fits "never change it unless asked".
 - On Antigravity, should the model picker keep its suffixed IDs at all once the effort picker
@@ -521,6 +521,23 @@ Round 8 (reviewed 2026-12-18; full `npm test` green, 12112 extension + 7053 UI):
 
 Whole-spec audit (round 5, re-checked in rounds 8 and 9): every Design, Implementation step and
 Tests requirement is satisfied. **Spec complete.**
+
+Follow-up 1 (2026-12-19, from Nathan's review of the pickers; `defaults.reasoningEffort` had
+not shipped in a tag, so it was replaced without a schema bump or migration):
+
+- The workflow panel's Effort picker has no **Inherit** entry. Like Model and Execution Mode it
+  shows the effective value (the workflow's own, else the default for its harness) and offers
+  **Set as Default**. Only the step drawer offers Inherit.
+- `defaults.reasoningEffort` became `defaults.reasoningEfforts`, one entry per harness like
+  `defaults.models` (unset is None). Global Settings edits it in each harness card, between
+  Model and Additional Args; Set as Default writes the workflow harness's entry.
+- `reasoningEffort` is harness-scoped like `model` and `additionalArgs`
+  (`inheritsWorkflowHarnessScopedValues`): a step on another harness skips the workflow's
+  value and uses its own harness's default, the step drawer labels that entry **Default (…)**,
+  the step harness cascade (`buildHarnessChangeCascade`, bulk companions) clears it, and a
+  workflow harness change writes the new harness's default, as it does for the model.
+- The None option reads **None (harness default)**, as Model's does (`HARNESS_DEFAULT_NONE_LABELS`),
+  and **None (harness default: Low)** when the model reports its default.
 
 ### Next
 
