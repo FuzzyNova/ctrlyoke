@@ -55,7 +55,7 @@ finalStep:
   name: drain-backlog
   harness: "{orchestratorHarness}"
   model: "{orchestratorModel}"
-  agent: workflow-orchestrator
+  agent: ctrlyoke-workflow-orchestrator
   mcpServers:
     - ctrlyoke
   # Each pass is a fresh session. A summary of the previous pass (its files

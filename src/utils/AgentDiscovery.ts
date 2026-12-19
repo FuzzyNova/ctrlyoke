@@ -111,6 +111,15 @@ export function getBuiltInAgentsDirectoryCandidates(
 }
 
 /**
+ * Bundled agents that were renamed, mapped old name -> current name. Workflows
+ * written before a rename keep resolving; an agent still saved under the old
+ * name wins because `findAgentByName` tries the exact name first.
+ */
+const DEPRECATED_AGENT_NAMES: Readonly<Record<string, string>> = {
+  "workflow-orchestrator": "ctrlyoke-workflow-orchestrator",
+};
+
+/**
  * AgentDiscovery
  *
  * RESPONSIBILITY: Discover bundled and custom agent files from multiple locations
@@ -354,6 +363,11 @@ export class AgentDiscovery {
     agents: AgentInfo[],
     name: string
   ): AgentInfo | undefined {
-    return agents.find((agent) => agent.name === name);
+    const exact = agents.find((agent) => agent.name === name);
+    if (exact) {
+      return exact;
+    }
+    const renamed = DEPRECATED_AGENT_NAMES[name];
+    return renamed ? agents.find((agent) => agent.name === renamed) : undefined;
   }
 }

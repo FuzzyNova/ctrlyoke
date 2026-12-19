@@ -96,7 +96,7 @@ steps:
         Do not implement the feature yet.
 
   - name: plan
-    agent: workflow-orchestrator
+    agent: ctrlyoke-workflow-orchestrator
     mcpServers:
       - ctrlyoke
     prompt: |
@@ -139,7 +139,7 @@ model: "{implementerModel}"
 
 finalStep:
   name: review
-  agent: workflow-orchestrator
+  agent: ctrlyoke-workflow-orchestrator
   # Same harness as the plan step: a session can only be resumed on the harness
   # that started it.
   harness: "{orchestratorHarness}"

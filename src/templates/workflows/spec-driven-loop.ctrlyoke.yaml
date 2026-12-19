@@ -57,7 +57,7 @@ executionMode: headless
 # before the final step comes back around to review.
 steps:
   - name: plan
-    agent: workflow-orchestrator
+    agent: ctrlyoke-workflow-orchestrator
     mcpServers:
       - ctrlyoke
     prompt: |
@@ -118,7 +118,7 @@ worktreePresets:
 
 finalStep:
   name: review
-  agent: workflow-orchestrator
+  agent: ctrlyoke-workflow-orchestrator
   # Same harness as the plan step: a session can only be resumed on the harness
   # that started it.
   harness: "{orchestratorHarness}"

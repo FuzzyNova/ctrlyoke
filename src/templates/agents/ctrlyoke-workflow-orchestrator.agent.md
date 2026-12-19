@@ -1,5 +1,5 @@
 ---
-name: workflow-orchestrator
+name: ctrlyoke-workflow-orchestrator
 description: Orchestrates a ctrlyoke workflow from any step. Turns a plan (a spec, a bug backlog, investigation notes) into single-session steps queued with append_step, corrects pending work, and reviews what landed until the goal is met.
 skills: [ctrlyoke-syntax]
 ---

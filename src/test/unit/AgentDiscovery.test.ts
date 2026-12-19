@@ -5,6 +5,7 @@ import { suite, test } from "mocha";
 import { AgentExpander } from "../../utils/AgentExpander";
 import {
   AgentDiscovery,
+  type AgentInfo,
   getBuiltInAgentsDirectoryCandidates,
   parseAgentFrontmatter,
 } from "../../utils/AgentDiscovery";
@@ -12,6 +13,28 @@ import { DISCOVERY_SOURCES } from "../../types/DashboardConstants";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 
 suite("AgentDiscovery", () => {
+  test("findAgentByName resolves the renamed orchestrator by its old name", () => {
+    const agent = (name: string): AgentInfo =>
+      ({ name, displayName: name, description: "" }) as AgentInfo;
+    const renamed = agent("ctrlyoke-workflow-orchestrator");
+    const legacy = agent("workflow-orchestrator");
+    assert.strictEqual(
+      AgentDiscovery.findAgentByName([renamed], "workflow-orchestrator"),
+      renamed
+    );
+    assert.strictEqual(
+      AgentDiscovery.findAgentByName(
+        [renamed, legacy],
+        "workflow-orchestrator"
+      ),
+      legacy
+    );
+    assert.strictEqual(
+      AgentDiscovery.findAgentByName([renamed], "nope"),
+      undefined
+    );
+  });
+
   test("reads agent name and folded description from YAML frontmatter", () => {
     const frontmatter = parseAgentFrontmatter(`---
 name: Focused Reviewer

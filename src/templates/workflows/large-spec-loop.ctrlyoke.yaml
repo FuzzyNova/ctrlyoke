@@ -68,7 +68,7 @@ finalStep:
   name: next-round
   harness: "{orchestratorHarness}"
   model: "{orchestratorModel}"
-  agent: workflow-orchestrator
+  agent: ctrlyoke-workflow-orchestrator
   mcpServers:
     - ctrlyoke
   # A summary of the previous pass (its files changed and closing text) is
