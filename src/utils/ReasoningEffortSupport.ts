@@ -12,6 +12,7 @@
 
 import {
   HARNESS_IDS,
+  ANTIGRAVITY_CLI_MODELS,
   REASONING_EFFORT_LEVELS,
   type HarnessId,
 } from "../types/DashboardConstants";
@@ -133,6 +134,20 @@ function findModelReasoningEffort(
 ): ModelReasoningEffort | undefined {
   if (!model) return undefined;
   const entries = lookup?.[harnessId];
+  if (
+    harnessId === HARNESS_IDS.ANTIGRAVITY_CLI &&
+    (!entries || entries.length === 0)
+  ) {
+    const staticEntries = ANTIGRAVITY_CLI_MODELS.slice(1);
+    const exactStatic = staticEntries.find((entry) => entry.value === model);
+    if (exactStatic) return exactStatic;
+    // Existing workflows may still store a suffixed model ID. Resolve it to
+    // the static family entry before applying the harness-wide fallback.
+    const staticBase = splitAntigravityModelEffort(model)?.base;
+    return staticBase
+      ? staticEntries.find((entry) => entry.value === staticBase)
+      : undefined;
+  }
   const exact = entries?.find((entry) => entry.value === model);
   if (exact || harnessId !== HARNESS_IDS.ANTIGRAVITY_CLI) return exact;
   // A stored suffixed ID (`gemini-4-neon-high`) has its family's levels.

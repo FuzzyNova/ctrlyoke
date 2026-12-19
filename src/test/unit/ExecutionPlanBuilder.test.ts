@@ -1006,6 +1006,21 @@ suite("ExecutionPlanBuilder", () => {
       assert.ok(!none.cliArgs.includes("--effort"));
     });
 
+    test("without discovery, a model with no levels refuses before launch", async () => {
+      await assert.rejects(
+        createBuilder(new AntigravityHarnessAdapter()).plan(
+          createSession(
+            "headless",
+            props({
+              model: "gemini-pro-orchestrator",
+              reasoningEffort: "low",
+            })
+          )
+        ),
+        /doesn't accept the reasoning effort/
+      );
+    });
+
     test("a family's base ID launches with --effort", async () => {
       const result = await planWithFamilies({
         model: "gemini-4-neon",

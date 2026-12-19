@@ -118,7 +118,10 @@ low`), so the effort property wins over the suffix rather than failing the launc
   1.6.1 (2026-12-18): a base ID with no `--effort` runs at agy's default, and a model with no
   suffix (`gemini-pro-orchestrator`) **fails the launch** with any `--effort` ("--effort is not
   supported for model …"), so such a model offers no levels and a set effort is
-  `REASONING_EFFORT_LEVEL_UNSUPPORTED`. The suffix list (`-low`, `-medium`, `-high`, `-xhigh`) and the base IDs must
+  `REASONING_EFFORT_LEVEL_UNSUPPORTED`. If discovery has no Antigravity entries, use the static
+  family options built from `ANTIGRAVITY_CLI_MODELS` to validate efforts (including resolving
+  stored suffixed IDs to their family); a lookup with Antigravity entries takes precedence.
+  Unknown models still use the harness-wide list. The suffix list (`-low`, `-medium`, `-high`, `-xhigh`) and the base IDs must
   come from `agy models`, so add a check to `npm run sync-models:discover` that each family's
   base ID is accepted. The picker should then offer one entry per family with the effort
   picker beside it, while existing workflows that store suffixed IDs keep working; report
@@ -464,9 +467,9 @@ green after the fixes):
   validated against their family; `sync-models:discover` prints the families and flags unknown
   suffix words. **Regression fixed in review (3b474376c):** `capabilities.json` now lists only
   family IDs, so MCP `append_step` rejected `gemini-4-neon-high`; `isListedHarnessModel`
-  (`ReasoningEffortSupport.ts`) is now shared by MCP and the dashboard's `modelWarning`. **Gap,
-  queued as round 6 step 2:** with no lookup (a headless host without `capabilities.json`),
-  `gemini-pro-orchestrator` + a level still gets `--effort` and agy refuses the launch.
+  (`ReasoningEffortSupport.ts`) is now shared by MCP and the dashboard's `modelWarning`.
+  With no Antigravity entries in the lookup, static family options validate the effort; a family
+  with no levels is refused before launch.
 - 8f0def19c: "Reasoning effort" sections on all six harness pages, the properties-panel guide,
   the output guide and `yaml-format.md`. The review also clarified the CHANGELOG entry: on
   Antigravity and OpenCode an unoffered level fails before launch.
@@ -523,9 +526,10 @@ below.
   lists in `ReasoningEffortSupport.ts` are what their help output gives, and none of them
   reports levels per model. Add a per-model list only once a probe shows a model rejecting a
   listed level.
-- Per-model levels travel as data (a lookup passed into the diagnostics and plan builder),
-  never through module state, because the analyzer also runs in the webview bundle, the CLI
-  and the MCP server.
+- Discovered per-model levels travel as data (a lookup passed into the diagnostics and plan
+  builder), never through module state, because the analyzer also runs in the webview bundle,
+  the CLI and the MCP server. Antigravity's static family options are the fallback only when
+  discovery has no Antigravity entries; discovered entries take precedence.
 - Orchestration note: Codex `gpt-6-luna` stopped partway through on both multi-file steps it
   got (84b9c2e69, 830eee68e) while reporting the gap honestly; give it only narrow steps.
 - Recording (decided for round 5): `_runtime.reasoningEffort` stays the resolved property, like

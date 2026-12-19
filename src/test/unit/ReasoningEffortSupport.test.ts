@@ -91,6 +91,59 @@ suite("ReasoningEffortSupport per-model levels", () => {
     }
   });
 
+  test("uses static Antigravity families only when discovery has no entries", () => {
+    for (const lookup of [undefined, {}]) {
+      assert.deepStrictEqual(
+        acceptedReasoningEfforts(
+          HARNESS_IDS.ANTIGRAVITY_CLI,
+          "gemini-pro-orchestrator",
+          lookup
+        ),
+        []
+      );
+      assert.deepStrictEqual(
+        acceptedReasoningEfforts(
+          HARNESS_IDS.ANTIGRAVITY_CLI,
+          "gemini-4-neon",
+          lookup
+        ),
+        ["low", "medium", "high", "xhigh"]
+      );
+      assert.deepStrictEqual(
+        acceptedReasoningEfforts(
+          HARNESS_IDS.ANTIGRAVITY_CLI,
+          "gemini-4-neon-high",
+          lookup
+        ),
+        ["low", "medium", "high", "xhigh"]
+      );
+      assert.deepStrictEqual(
+        acceptedReasoningEfforts(
+          HARNESS_IDS.ANTIGRAVITY_CLI,
+          "unknown-x",
+          lookup
+        ),
+        ["none", "low", "medium", "high", "xhigh", "max"]
+      );
+    }
+  });
+
+  test("a discovered Antigravity entry overrides the static family list", () => {
+    const lookup: ModelReasoningEffortLookup = {
+      [HARNESS_IDS.ANTIGRAVITY_CLI]: [
+        { value: "gemini-4-neon", reasoningEfforts: ["high"] },
+      ],
+    };
+    assert.deepStrictEqual(
+      acceptedReasoningEfforts(
+        HARNESS_IDS.ANTIGRAVITY_CLI,
+        "gemini-4-neon",
+        lookup
+      ),
+      ["high"]
+    );
+  });
+
   test("an Antigravity model missing from the lookup falls back to the harness list", () => {
     assert.deepStrictEqual(
       acceptedReasoningEfforts(HARNESS_IDS.ANTIGRAVITY_CLI, "unknown-x", {
