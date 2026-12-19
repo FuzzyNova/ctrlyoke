@@ -22,6 +22,9 @@ import { SETTINGS_CATALOG } from "../settings/settingsCatalog";
 import { canSaveReferenceAsDefault } from "@root/types/SettingsDefaultConditions";
 import { includesCtrlYokeServer } from "@root/types/ExecutionPropertyResolver";
 import { useConditionPresetPicker } from "@hooks/useConditionPresetPicker";
+import { useWorkflowEffectiveHarness } from "@hooks/useWorkflowEffectiveHarness";
+import { HarnessIcon } from "../shared/HarnessIcon";
+import { HARNESS_DISPLAY_NAMES } from "@utils/harnessDisplayNames";
 import {
   canSaveWorktreeReferenceAsDefault,
   settingsWorktreeLibrary,
@@ -444,7 +447,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
     globalSettings,
     workflowProperties,
     getModelsForHarness: getModelsForHarness,
-    getEffectiveHarness: getEffectiveHarness,
     getEffectiveModel,
     getEffectiveExecutionMode,
     getEffectiveWorktreeSelection,
@@ -512,7 +514,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
   useScrollFocusedFieldIntoView(scrollBodyRef, isMobileMode);
 
   // Get current effective values
-  const effectiveHarness = getEffectiveHarness();
+  const effectiveHarness = useWorkflowEffectiveHarness();
   const effectiveModel = getEffectiveModel();
   const effectiveExecutionMode = getEffectiveExecutionMode();
   const {
@@ -1886,6 +1888,14 @@ const WorkflowPropertiesPanelInner: React.FC<{
         title="Workflow Properties"
         onClick={handleToggle}
         shortcutTarget={PANEL_SHORTCUT_TARGETS.WORKFLOW_PROPERTIES}
+        extraIcon={
+          <HarnessIcon
+            harnessId={effectiveHarness}
+            size={16}
+            className=""
+          />
+        }
+        extraIconLabel={`Workflow Properties: ${HARNESS_DISPLAY_NAMES[effectiveHarness] ?? effectiveHarness}`}
       />
     );
   }

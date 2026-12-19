@@ -16,6 +16,10 @@ interface PanelBarProps {
   onClick: () => void;
   /** The shortcut that also expands the panel, shown in the tooltip. */
   shortcutTarget?: PanelShortcutTarget;
+  /** Optional value icon shown below the primary icon in vertical bars. */
+  extraIcon?: React.ReactNode;
+  /** Accessible value description for an optional extra icon. */
+  extraIconLabel?: string;
 }
 
 /**
@@ -28,11 +32,13 @@ export const PanelBar: React.FC<PanelBarProps> = ({
   orientation,
   onClick,
   shortcutTarget,
+  extraIcon,
+  extraIconLabel,
 }) => {
   const tap = useTouchTap(onClick);
-  const tooltip = shortcutTarget
+  const tooltip = extraIconLabel ?? (shortcutTarget
     ? withPanelShortcutHint(`Expand ${title}`, shortcutTarget)
-    : undefined;
+    : undefined);
   if (orientation === "vertical") {
     // Thin vertical column: just chevron + icon, no title text
     return (
@@ -40,11 +46,12 @@ export const PanelBar: React.FC<PanelBarProps> = ({
         type="button"
         className="flex h-full w-full appearance-none flex-col items-center justify-start gap-1 border-0 bg-transparent p-0 pt-1.5 text-description-fg transition-colors hover:text-foreground"
         {...tap}
-        aria-label={`Expand ${title}`}
+        aria-label={extraIconLabel ?? `Expand ${title}`}
         title={tooltip}
       >
         <Icon name="chevron-right" className="text-xs" />
         <Icon name={icon} className="text-sm" />
+        {extraIcon}
       </button>
     );
   }
