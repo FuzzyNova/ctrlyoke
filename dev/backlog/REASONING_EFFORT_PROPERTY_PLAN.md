@@ -1,6 +1,6 @@
 # Reasoning Effort Property Plan
 
-**Status:** In progress since 2026-12-18 (round 6 queued); see Progress at the end.
+**Status:** In progress since 2026-12-18 (round 7 queued); see Progress at the end.
 
 ## Goal
 
@@ -474,20 +474,36 @@ green after the fixes):
   the output guide and `yaml-format.md`. The review also clarified the CHANGELOG entry: on
   Antigravity and OpenCode an unoffered level fails before launch.
 
-Whole-spec audit (this pass, requirement by requirement): satisfied except the round 6 items
-below.
+Round 6 (reviewed 2026-12-18; full `npm test` had one failure, fixed in review, 12097
+extension + 7053 UI):
+
+- 92739da0c: OpenCode `additionalArgs` conflict (`--variant`, or a `-m`/`--model` value with
+  `#`).
+- 605799ca8: Antigravity static family fallback when the lookup has no Antigravity entries
+  (stored suffixed IDs resolve to their family). The step also edited this spec (the
+  Antigravity bullet and two Progress lines); the edits are accurate and kept. **Test broken by
+  it, fixed in review (6e71d6cb4):** `CompatibilityAnalyzer.test.ts` still expected no
+  diagnostic for `gemini-pro-orchestrator` + `low`, which is now `LEVEL_UNSUPPORTED`.
+- 64672f88d: additive `reasoningEffortRecorded` timeline event per attempt (`sentReasoningEffort`,
+  absent when withheld; `effectiveReasoningEffort`), written by a per-attempt decoration of
+  `workingFilePersistence` in `WorkflowExecutor.withReasoningEffortTimeline`. Review moved
+  `executeWithStreaming`'s doc comment back above it.
+- b2c73a03b: Codex interactive and `codex exec` report the effective effort from the rollout's
+  `configuration_update` through `ILogParser.setEffectiveReasoningEffortListener`, bound by
+  `CliExecutionRunner.bindEffectiveReasoningEffort` for one execution.
+- 53d9f6c1b: tests for `finalStep`, parallel-member and file sub-workflow resolution, and
+  plan-builder "warn and send nothing" for Codex and Qwen.
+
+Whole-spec audit (round 5 pass, re-checked this pass): satisfied except the round 7 item below.
 
 ### Next
 
-- **Round 6 (queued):** (1) OpenCode `additionalArgs` conflict (`--variant`, or a `-m`/`--model`
-  value carrying `#variant`), which is undetected today, so OpenCode can get two efforts;
-  (2) Antigravity static family fallback when no lookup exists; (3) an additive timeline record of
-  the sent and the effective level per attempt; (4) effective effort for Codex interactive and
-  `codex exec` from the rollout's `configuration_update`; (5) the missing tests from the spec's
-  Tests section: `finalStep`, parallel-member and file sub-workflow resolution, and plan-builder
-  "warn and send nothing" for Codex and Qwen.
-- **Round 7:** review round 6, re-check the spec, and move it to `dev/implemented/` if nothing
-  remains.
+- **Round 7 (queued):** the effective effort for Claude (session JSONL `perTurnEffort`) and
+  Copilot (`events.jsonl` `session.start` `reasoningEffort`), through the same listener seam
+  Codex uses. "Recording what ran" asks for the effort that ran "where the harness reports
+  it", and the live cases prove both logs carry it.
+- **Round 8:** review round 7, and move the spec to `dev/implemented/` if nothing remains. The
+  open questions under Decisions don't block completion; they become follow-ups.
 
 ### Decisions
 
@@ -545,6 +561,9 @@ below.
   probed once with agy 1.6.1. Re-probe when agy's ID scheme changes.
 - `_runtime` effort writes update the object in place (see round 5); any new `_runtime` writer
   that runs while a turn is in flight must do the same.
+- The log-parser effort listener is a single slot on the integration's parser. One
+  integration runs one execution at a time, so this is safe; if an integration ever runs two
+  concurrently, the listener must become per execution.
 - Open (needs Nathan): should MCP `append_step` accept `reasoningEffort` like `model`? Since
   round 5, Antigravity's `list_harnesses` models are family IDs, so without it an orchestrator
   can only choose an Antigravity tier by passing a suffixed ID (still accepted). It would
