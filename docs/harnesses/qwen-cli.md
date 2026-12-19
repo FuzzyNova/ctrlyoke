@@ -102,6 +102,19 @@ naming both models.
 `model: none` passes no `--model` flag, so Qwen Code uses the model from its own settings. See
 [How step properties inherit](/workflows/yaml-format#property-inheritance).
 
+## Reasoning effort {#reasoning-effort}
+
+Qwen Code has no command-line flag for the level. ctrlyoke writes it to the
+`model.reasoningEffort` setting in the settings file it creates for each launch.
+That file lives in the workspace folder, so a step needs an open workspace
+folder. Without one, the step shows a warning and passes nothing.
+
+Qwen Code takes `none`, `low`, `medium`, `high`, `xhigh`, and `max`. A level
+outside that list shows a warning, and ctrlyoke passes nothing. A level you set
+overrides the reasoning setting in your own Qwen settings for that launch. With
+**Harness default**, ctrlyoke writes nothing, so your settings apply. Some models
+only switch reasoning on or off, so for them a level can act as on or off only.
+
 ## Permissions {#permissions}
 
 Qwen does not support ctrlyoke's `sandbox` property. An explicit

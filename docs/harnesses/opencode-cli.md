@@ -78,6 +78,19 @@ with a warning in the log. If your default is `none`, no model flag is passed.
 `model: none` leaves the model unset, so OpenCode uses the model from its own configuration. See
 [How step properties inherit](/workflows/yaml-format#property-inheritance).
 
+## Reasoning effort {#reasoning-effort}
+
+OpenCode sets the level through the model's variant. ctrlyoke adds it to the
+model ID as `#<level>`, so `provider/model` at **High** runs as
+`provider/model#high`. Each model has its own variants, named by level, and the
+**Effort** picker offers the ones the selected model lists.
+
+- Effort needs a model. With **Model** set to none, ctrlyoke shows a warning and
+  passes nothing.
+- A level the model doesn't list fails the step before OpenCode starts.
+- A model ID that already has a variant, such as `provider/model#high`, gives way
+  to the level you set.
+
 ## Notes
 
 - OpenCode does not support ctrlyoke's `sandbox` property. An explicit

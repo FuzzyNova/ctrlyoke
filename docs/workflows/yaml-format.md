@@ -221,7 +221,9 @@ or `high`. It resolves step, then workflow, then the
 [`defaults.reasoningEffort`](/reference/settings#defaults-reasoningeffort)
 setting. Leave it out to inherit. Set it to `null` (**Harness default** in the
 dashboard) to pass nothing, so the harness keeps its own setting. The level
-`none` is different: it asks the model not to reason.
+`none` is different: it asks the model not to reason. Each
+[harness page](/harnesses/) has a **Reasoning effort** section that lists the
+levels it takes and what happens to a level it can't take.
 
 When the harness reports levels for a model, ctrlyoke checks your request
 against those levels. The CLI and MCP server use the workspace's
