@@ -5,6 +5,7 @@ import {
   getClaudeModelsSync,
   getCodexModelsSync,
   getOpenCodeModelIdsSync,
+  getOpenCodeReasoningEfforts,
   getQwenModelIdsSync,
   getAntigravityModelIdsSync,
   getAntigravityModelLabelSync,
@@ -46,10 +47,16 @@ export function buildHarnessModelOptions(): Record<
 
   const openCodeCliOptions = [
     noneOption,
-    ...getOpenCodeModelIdsSync().map((id) => ({
-      value: id,
-      label: id,
-    })),
+    ...getOpenCodeModelIdsSync().map((id) => {
+      const reasoningEfforts = getOpenCodeReasoningEfforts(id);
+      return {
+        value: id,
+        label: id,
+        ...(reasoningEfforts
+          ? { reasoningEfforts: [...reasoningEfforts] }
+          : {}),
+      };
+    }),
   ];
 
   const qwenCliOptions = [

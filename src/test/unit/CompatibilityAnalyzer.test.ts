@@ -1,4 +1,5 @@
 import * as assert from "assert";
+import { setModelReasoningEfforts } from "../../utils/ReasoningEffortSupport";
 import { suite, test } from "mocha";
 import {
   enumerateCompatibilityTargets,
@@ -1737,6 +1738,42 @@ suite("CompatibilityAnalyzer reasoning effort", () => {
         harnessId
       );
       assert.strictEqual(diagnostic.severity, SEVERITIES.WARNING, harnessId);
+    }
+  });
+
+  test("uses the model's own reported levels", () => {
+    setModelReasoningEfforts(HARNESS_IDS.OPENCODE_CLI, [
+      { value: "opencode/deepseek-v4-pro", reasoningEfforts: ["high", "max"] },
+    ]);
+    setModelReasoningEfforts(HARNESS_IDS.CODEX_CLI, [
+      { value: "gpt-old", reasoningEfforts: ["low", "high"] },
+    ]);
+    try {
+      const [refused] = effortDiagnostics(
+        stepWith(HARNESS_IDS.OPENCODE_CLI, {
+          reasoningEffort: "low",
+          model: "opencode/deepseek-v4-pro",
+        })
+      );
+      assert.strictEqual(
+        refused?.code,
+        CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
+      );
+      assert.strictEqual(refused.severity, SEVERITIES.ERROR);
+      const [warned] = effortDiagnostics(
+        stepWith(HARNESS_IDS.CODEX_CLI, {
+          reasoningEffort: "ultra",
+          model: "gpt-old",
+        })
+      );
+      assert.strictEqual(
+        warned?.code,
+        CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
+      );
+      assert.strictEqual(warned.severity, SEVERITIES.WARNING);
+    } finally {
+      setModelReasoningEfforts(HARNESS_IDS.OPENCODE_CLI, []);
+      setModelReasoningEfforts(HARNESS_IDS.CODEX_CLI, []);
     }
   });
 

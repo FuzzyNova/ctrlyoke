@@ -919,7 +919,16 @@ export class DashboardSettingsSync {
       // Filter out the "none" sentinel value
       const models = options
         .filter((m) => m.value !== MODEL_OPTION_VALUES.NONE)
-        .map((m) => ({ value: m.value, label: m.label }));
+        .map((m) => ({
+          value: m.value,
+          label: m.label,
+          ...(m.reasoningEfforts
+            ? { reasoningEfforts: m.reasoningEfforts }
+            : {}),
+          ...(m.defaultReasoningEffort
+            ? { defaultReasoningEffort: m.defaultReasoningEffort }
+            : {}),
+        }));
       return {
         id,
         displayName:

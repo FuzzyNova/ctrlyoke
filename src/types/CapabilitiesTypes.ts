@@ -11,6 +11,14 @@ export interface CapabilitiesModel {
    * start it in their hidden section until the user unhides it.
    */
   hidden?: boolean;
+  /**
+   * Reasoning-effort levels this model accepts, as the harness reports them
+   * (Codex `model/list` `supportedReasoningEfforts`, OpenCode model variants).
+   * Absent means unknown: the harness's own list applies. Never empty.
+   */
+  reasoningEfforts?: string[];
+  /** The level the harness runs this model at when none is asked for, where reported. */
+  defaultReasoningEffort?: string;
 }
 
 /** The harness availability and model data persisted in capabilities.json. */

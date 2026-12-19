@@ -85,20 +85,74 @@ export function reasoningEffortNeedsModel(harnessId: HarnessId): boolean {
   return HARNESS_REASONING_EFFORT_SUPPORT[harnessId].needsModel;
 }
 
+interface ModelReasoningEfforts {
+  levels?: readonly string[];
+  defaultLevel?: string;
+}
+
 /**
- * The levels the harness accepts for a model. Seam for per-model levels:
- * Codex and OpenCode will read them from `capabilities.json`; until then
- * `model` is unused and they accept every known level.
+ * What each harness reported per model (Codex `model/list`, OpenCode variants).
+ * `ModelRegistry` fills it after discovery; this module stays free of that
+ * import so the CLI and MCP server can load it. Empty until discovery runs,
+ * which is when the per-harness lists apply.
+ */
+const modelReasoningEfforts = new Map<
+  HarnessId,
+  ReadonlyMap<string, ModelReasoningEfforts>
+>();
+
+/** Replace what a harness reported per model. Models without levels are skipped. */
+export function setModelReasoningEfforts(
+  harnessId: HarnessId,
+  models: readonly {
+    value: string;
+    reasoningEfforts?: readonly string[];
+    defaultReasoningEffort?: string;
+  }[]
+): void {
+  const reported = new Map<string, ModelReasoningEfforts>();
+  for (const model of models) {
+    const levels = model.reasoningEfforts?.length
+      ? model.reasoningEfforts
+      : undefined;
+    if (levels || model.defaultReasoningEffort) {
+      reported.set(model.value, {
+        ...(levels ? { levels } : {}),
+        ...(model.defaultReasoningEffort
+          ? { defaultLevel: model.defaultReasoningEffort }
+          : {}),
+      });
+    }
+  }
+  modelReasoningEfforts.set(harnessId, reported);
+}
+
+/**
+ * The levels the harness accepts for a model: the model's own list when the
+ * harness reported one, else the harness's list, else every known level.
  */
 export function acceptedReasoningEfforts(
   harnessId: HarnessId,
   model?: string
 ): readonly string[] {
-  void model;
+  const reported = model
+    ? modelReasoningEfforts.get(harnessId)?.get(model)?.levels
+    : undefined;
   return (
+    reported ??
     HARNESS_REASONING_EFFORT_SUPPORT[harnessId].levels ??
     REASONING_EFFORT_LEVELS
   );
+}
+
+/** The level a model runs at when none is asked for, if the harness reported it. */
+export function defaultReasoningEffort(
+  harnessId: HarnessId,
+  model?: string
+): string | undefined {
+  return model
+    ? modelReasoningEfforts.get(harnessId)?.get(model)?.defaultLevel
+    : undefined;
 }
 
 export function isReasoningEffortAccepted(

@@ -687,6 +687,51 @@ suite("DashboardSettingsSync", () => {
       );
     });
 
+    test("round-trips per-model reasoning efforts through capabilities.json", async () => {
+      const workspaceRoot = tempDir("capabilities-efforts");
+      await ensureMcpStorageInitialized(workspaceRoot);
+      const capabilitiesPath = path.join(
+        workspaceRoot,
+        CTRLYOKE_DIR,
+        CAPABILITIES_FILE
+      );
+      await fs.mkdir(path.dirname(capabilitiesPath), { recursive: true });
+      const sync = new DashboardSettingsSync(
+        () => {},
+        () => undefined,
+        undefined,
+        undefined,
+        undefined,
+        nodeSettingsHost(workspaceRoot)
+      );
+      await sync.refreshCapabilitiesFile({
+        [HARNESS_IDS.CODEX_CLI]: [
+          {
+            value: "gpt-6.3-astra",
+            label: "GPT",
+            reasoningEfforts: ["low", "high", "ultra"],
+            defaultReasoningEffort: "low",
+          },
+          { value: "plain", label: "Plain" },
+        ],
+      });
+      const written = JSON.parse(
+        await fs.readFile(capabilitiesPath, "utf8")
+      ) as CapabilitiesFile;
+      const codex = written.harnesses.find(
+        (harness) => harness.id === HARNESS_IDS.CODEX_CLI
+      );
+      assert.deepStrictEqual(codex?.models, [
+        {
+          value: "gpt-6.3-astra",
+          label: "GPT",
+          reasoningEfforts: ["low", "high", "ultra"],
+          defaultReasoningEffort: "low",
+        },
+        { value: "plain", label: "Plain" },
+      ]);
+    });
+
     test("writes a capabilities file readable by the MCP server", async () => {
       const originalWorkingFile = process.env.CTRLYOKE_WORKING_FILE;
       const workspaceRoot = tempDir("capabilities-contract");

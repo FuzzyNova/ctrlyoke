@@ -7,6 +7,7 @@ import { ClaudeHarnessAdapter } from "../../core/harness/claude/ClaudeHarnessAda
 import { PosixClaudeHarnessAdapter } from "../helpers/posixClaudeHarnessAdapter";
 import { CodexHarnessAdapter } from "../../core/harness/codex/CodexHarnessAdapter";
 import { CopilotHarnessAdapter } from "../../core/harness/copilot/CopilotHarnessAdapter";
+import { setModelReasoningEfforts } from "../../utils/ReasoningEffortSupport";
 import { ClaudeReasoningEffortMapper } from "../../core/harness/claude/ClaudeReasoningEffortMapper";
 import { CopilotReasoningEffortMapper } from "../../core/harness/copilot/CopilotReasoningEffortMapper";
 import { setOpenCodeVersionProbe } from "../../core/harness/opencode/OpenCodeVersion";
@@ -229,6 +230,47 @@ suite("ExecutionPlanBuilder", () => {
         EFFECTIVE_SANDBOX_KINDS.HARNESS,
         harnessId
       );
+    }
+  });
+
+  test("applies the model's own reported effort levels", async () => {
+    setModelReasoningEfforts(HARNESS_IDS.OPENCODE_CLI, [
+      { value: "opencode/deepseek-v4-pro", reasoningEfforts: ["high", "max"] },
+    ]);
+    setModelReasoningEfforts(HARNESS_IDS.CODEX_CLI, [
+      { value: "gpt-old", reasoningEfforts: ["low", "high"] },
+    ]);
+    try {
+      await assert.rejects(
+        createBuilder(new OpenCodeHarnessAdapter()).plan(
+          createSession("headless", {
+            ...resolvedProperties,
+            harness: HARNESS_IDS.OPENCODE_CLI,
+            model: "opencode/deepseek-v4-pro",
+            reasoningEffort: "low",
+          })
+        ),
+        /doesn't accept the reasoning effort/
+      );
+      const plan = await createBuilder(new CodexHarnessAdapter()).plan(
+        createSession("headless", {
+          ...resolvedProperties,
+          harness: HARNESS_IDS.CODEX_CLI,
+          model: "gpt-old",
+          reasoningEffort: "ultra",
+        })
+      );
+      assert.ok(
+        plan.diagnostics.some(
+          (item) =>
+            item.code ===
+            COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
+        )
+      );
+      assert.strictEqual(plan.reasoningEffort, undefined);
+    } finally {
+      setModelReasoningEfforts(HARNESS_IDS.OPENCODE_CLI, []);
+      setModelReasoningEfforts(HARNESS_IDS.CODEX_CLI, []);
     }
   });
 
