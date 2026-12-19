@@ -1,3 +1,5 @@
+import { useOpenWorkflowValue } from "@hooks/useOpenWorkflowValue";
+import { DRAWER_PAGES } from "../../types/drawerPages";
 import {
   INHERIT_DEFAULT_OPTION,
   NONE_OPTION,
@@ -58,6 +60,11 @@ export const AgentQuickPicker: React.FC<AgentQuickPickerProps> = ({
   const unhideDropdownOption = useUiStore((s) => s.unhideDropdownOption);
 
   const isOpen = footerOpenPicker === FOOTER_PICKERS.AGENT;
+  const workflowValueAction = useOpenWorkflowValue(
+    DRAWER_PAGES.HARNESS,
+    isNarrow,
+    () => setFooterOpenPicker(null)
+  );
 
   const resolvedAgent =
     workflowProperties.agent === undefined
@@ -102,13 +109,14 @@ export const AgentQuickPicker: React.FC<AgentQuickPickerProps> = ({
       isOpen={isOpen}
       onToggle={() => setFooterOpenPicker(isOpen ? null : "agent")}
       onClose={() => setFooterOpenPicker(null)}
-      title="Agent override"
-      heading="Agent"
+      title={`Prompt agent: ${valueLabel}`}
+      heading="Prompt Agent"
       popupMinWidth="220px"
       disabled={disabled}
       disabledReason={disabledReason}
     >
       <CustomSelect
+        {...workflowValueAction}
         schemaPath="agent"
         value={
           agentValue === MIXED_VALUE

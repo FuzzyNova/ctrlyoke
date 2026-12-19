@@ -1,3 +1,5 @@
+import { useOpenWorkflowValue } from "@hooks/useOpenWorkflowValue";
+import { DRAWER_PAGES } from "../../types/drawerPages";
 import React from "react";
 import { useEditorStore } from "../../store/editorStore";
 import { useSettingsStore } from "../../store/settingsStore";
@@ -39,6 +41,11 @@ export const ContextQuickPicker: React.FC<ContextQuickPickerProps> = ({
   const setFooterOpenPicker = useUiStore((s) => s.setFooterOpenPicker);
 
   const isOpen = footerOpenPicker === FOOTER_PICKERS.CONTEXT;
+  const workflowValueAction = useOpenWorkflowValue(
+    DRAWER_PAGES.HARNESS,
+    isNarrow,
+    () => setFooterOpenPicker(null)
+  );
   const isOverride = properties.resumeSession !== undefined;
 
   // ── valueLabel builder ────────────────────────────────────────────────────
@@ -133,8 +140,8 @@ export const ContextQuickPicker: React.FC<ContextQuickPickerProps> = ({
         setFooterOpenPicker(isOpen ? null : FOOTER_PICKERS.CONTEXT)
       }
       onClose={() => setFooterOpenPicker(null)}
-      title="Resume Session override"
-      heading="Resume Session"
+      title={`Prompt resume session: ${valueLabel}`}
+      heading="Prompt Resume Session"
       popupMinWidth="260px"
       disabled={disabled}
       disabledReason={disabledReason}
@@ -143,6 +150,7 @@ export const ContextQuickPicker: React.FC<ContextQuickPickerProps> = ({
       <div className="flex flex-col gap-3 p-3">
         <div className="flex flex-col gap-1.5">
           <CustomSelect
+            {...workflowValueAction}
             shortcutTarget={PICKER_SHORTCUT_TARGETS.STEP_RESUME}
             onRequestClose={() => setFooterOpenPicker(null)}
             value={resumeSessionValue}

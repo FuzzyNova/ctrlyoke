@@ -1,3 +1,5 @@
+import { useOpenWorkflowValue } from "@hooks/useOpenWorkflowValue";
+import { DRAWER_PAGES } from "../../types/drawerPages";
 import React, { useEffect } from "react";
 import { useEditorStore } from "../../store/editorStore";
 import {
@@ -63,6 +65,11 @@ export const HarnessQuickPicker: React.FC<HarnessQuickPickerProps> = ({
   const unhideDropdownOption = useUiStore((s) => s.unhideDropdownOption);
 
   const isOpen = footerOpenPicker === FOOTER_PICKERS.HARNESS;
+  const workflowValueAction = useOpenWorkflowValue(
+    DRAWER_PAGES.HARNESS,
+    isNarrow,
+    () => setFooterOpenPicker(null)
+  );
 
   const resolvedHarness = (workflowProperties.harness ??
     globalSettings.harness) as HarnessId;
@@ -102,8 +109,8 @@ export const HarnessQuickPicker: React.FC<HarnessQuickPickerProps> = ({
   );
 
   const overrideLabel = isOverride
-    ? `Harness override: ${valueLabel}`
-    : `Harness: ${defaultHarnessLabel}`;
+    ? `Prompt harness: ${valueLabel}`
+    : `Prompt harness: ${defaultHarnessLabel}`;
   const tooltip = formatHarnessUsageTooltip(
     usageDisplay,
     availabilityPhrase,
@@ -128,13 +135,14 @@ export const HarnessQuickPicker: React.FC<HarnessQuickPickerProps> = ({
       onToggle={() => setFooterOpenPicker(isOpen ? null : "harness")}
       onClose={() => setFooterOpenPicker(null)}
       title={tooltip}
-      heading="Harness"
+      heading="Prompt Harness"
       popupMinWidth="220px"
       disabled={disabled}
       disabledReason={disabledReason}
       shortcutTarget={PICKER_SHORTCUT_TARGETS.STEP_HARNESS}
     >
       <HarnessDropdown
+        {...workflowValueAction}
         shortcutTarget={PICKER_SHORTCUT_TARGETS.STEP_HARNESS}
         onRequestClose={() => setFooterOpenPicker(null)}
         schemaPath="harness"

@@ -1,3 +1,5 @@
+import { useOpenWorkflowValue } from "@hooks/useOpenWorkflowValue";
+import { DRAWER_PAGES } from "../../types/drawerPages";
 import React from "react";
 import {
   useEditorStore,
@@ -42,6 +44,11 @@ export const SkillsQuickPicker: React.FC<SkillsQuickPickerProps> = ({
   const unhideDropdownOption = useUiStore((s) => s.unhideDropdownOption);
 
   const isOpen = footerOpenPicker === FOOTER_PICKERS.SKILLS;
+  const workflowValueAction = useOpenWorkflowValue(
+    DRAWER_PAGES.HARNESS,
+    isNarrow,
+    () => setFooterOpenPicker(null)
+  );
 
   const resolvedSkills =
     workflowProperties.skills === undefined
@@ -99,14 +106,15 @@ export const SkillsQuickPicker: React.FC<SkillsQuickPickerProps> = ({
       isOpen={isOpen}
       onToggle={() => setFooterOpenPicker(isOpen ? null : "skills")}
       onClose={() => setFooterOpenPicker(null)}
-      title="Skills override"
-      heading="Skills"
+      title={`Prompt skills: ${valueLabel}`}
+      heading="Prompt Skills"
       popupMinWidth="240px"
       popupMaxWidth="320px"
       disabled={disabled}
       disabledReason={disabledReason}
     >
       <SkillsSelect
+        {...workflowValueAction}
         value={skillsValue}
         onChange={(v) => setProperty("skills", v)}
         availableSkills={availableSkills.map(toSkillSelectOption)}

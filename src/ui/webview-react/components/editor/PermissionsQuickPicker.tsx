@@ -1,3 +1,5 @@
+import { useOpenWorkflowValue } from "@hooks/useOpenWorkflowValue";
+import { DRAWER_PAGES } from "../../types/drawerPages";
 import React from "react";
 import {
   useEditorStore,
@@ -60,6 +62,11 @@ export const PermissionsQuickPicker: React.FC<PermissionsQuickPickerProps> = ({
   const setFooterOpenPicker = useUiStore((s) => s.setFooterOpenPicker);
 
   const isOpen = footerOpenPicker === FOOTER_PICKERS.PERMISSIONS;
+  const workflowValueAction = useOpenWorkflowValue(
+    DRAWER_PAGES.PERMISSIONS,
+    isNarrow,
+    () => setFooterOpenPicker(null)
+  );
   const isOverride = permissionsValue !== undefined;
 
   const wfPerms = workflowProperties.toolPermissions;
@@ -115,13 +122,14 @@ export const PermissionsQuickPicker: React.FC<PermissionsQuickPickerProps> = ({
       isOpen={isOpen}
       onToggle={() => setFooterOpenPicker(isOpen ? null : "permissions")}
       onClose={() => setFooterOpenPicker(null)}
-      title={`Permissions: ${valueLabel}`}
-      heading="Permission Mode"
+      title={`Prompt permission mode: ${valueLabel}`}
+      heading="Prompt Permission Mode"
       popupMinWidth="220px"
       disabled={disabled}
       disabledReason={disabledReason}
     >
       <CustomSelect
+        {...workflowValueAction}
         schemaPath="toolPermissions.mode"
         value={
           permissionsValue === MIXED_VALUE

@@ -1,3 +1,6 @@
+import { useOpenWorkflowValue } from "@hooks/useOpenWorkflowValue";
+import { DRAWER_PAGES } from "../../types/drawerPages";
+import { useIsMobile } from "@hooks/useMediaQuery";
 import React, { useMemo, useRef } from "react";
 import { useEditorStore } from "../../store/editorStore";
 import { useSettingsStore } from "../../store/settingsStore";
@@ -26,7 +29,7 @@ import {
 const POPUP_MIN_WIDTH = 200;
 
 /** The picker's accessible name, and the menu row standing in for it. */
-export const EXECUTION_MODE_PICKER_LABEL = "Execution mode";
+export const EXECUTION_MODE_PICKER_LABEL = "Prompt Execution Mode";
 
 function executionModeIcon(mode: ExecutionMode): string {
   return mode === EXECUTION_MODES.INTERACTIVE
@@ -75,8 +78,8 @@ export function useExecutionModeChoice(): ExecutionModeChoice {
     icon: executionModeIcon(activeMode),
     tooltip:
       override !== undefined
-        ? `Execution mode override: ${activeLabel}\n${EXECUTION_MODE_HELP_TEXT}`
-        : `Execution mode: ${activeLabel}\n${EXECUTION_MODE_HELP_TEXT}`,
+        ? `Prompt execution mode: ${activeLabel}\n${EXECUTION_MODE_HELP_TEXT}`
+        : `Prompt execution mode: ${activeLabel}\n${EXECUTION_MODE_HELP_TEXT}`,
     select: (mode) => setProperty("executionMode", mode),
   };
 }
@@ -146,6 +149,12 @@ export const ExecutionModeQuickPicker: React.FC<
   const popupRef = useRef<HTMLDivElement>(null);
 
   const isOpen = footerOpenPicker === FOOTER_PICKERS.EXECUTION_MODE;
+  const isMobile = useIsMobile();
+  const workflowValueAction = useOpenWorkflowValue(
+    DRAWER_PAGES.HARNESS,
+    isMobile,
+    () => setFooterOpenPicker(null)
+  );
   const isOverride = choice.override !== undefined;
 
   const rawPosition = useDropdownPortalPosition(buttonRef, isOpen, "300px");
@@ -202,6 +211,7 @@ export const ExecutionModeQuickPicker: React.FC<
           </h3>
         </div>
         <CustomSelect
+          {...workflowValueAction}
           schemaPath="executionMode"
           value={choice.override ?? INHERIT_DEFAULT_OPTION}
           onChange={(v) => {

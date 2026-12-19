@@ -20,7 +20,9 @@ describe("ExecutionModeQuickPicker", () => {
   it("shows a dimmed debug-console icon when inheriting an interactive workflow default", () => {
     render(<ExecutionModeQuickPicker />);
 
-    const trigger = screen.getByRole("button", { name: "Execution mode" });
+    const trigger = screen.getByRole("button", {
+      name: "Prompt Execution Mode",
+    });
     expect(trigger).toHaveAttribute("aria-pressed", "false");
     expect(trigger).toHaveClass("text-description-fg");
     expect(trigger.querySelector(".codicon-debug-console")).not.toBeNull();
@@ -34,7 +36,9 @@ describe("ExecutionModeQuickPicker", () => {
 
     render(<ExecutionModeQuickPicker />);
 
-    const trigger = screen.getByRole("button", { name: "Execution mode" });
+    const trigger = screen.getByRole("button", {
+      name: "Prompt Execution Mode",
+    });
     expect(trigger).toHaveClass("text-description-fg");
     expect(trigger.querySelector(".codicon-terminal")).not.toBeNull();
   });
@@ -43,7 +47,9 @@ describe("ExecutionModeQuickPicker", () => {
     render(<ExecutionModeQuickPicker />);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Execution mode" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Prompt Execution Mode" })
+      );
     });
 
     const options = screen.getAllByRole("button", {
@@ -60,7 +66,9 @@ describe("ExecutionModeQuickPicker", () => {
     render(<ExecutionModeQuickPicker />);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Execution mode" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Prompt Execution Mode" })
+      );
     });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /^Headless/ }));
@@ -69,7 +77,9 @@ describe("ExecutionModeQuickPicker", () => {
     expect(useEditorStore.getState().properties.executionMode).toBe(
       EXECUTION_MODES.HEADLESS
     );
-    const trigger = screen.getByRole("button", { name: "Execution mode" });
+    const trigger = screen.getByRole("button", {
+      name: "Prompt Execution Mode",
+    });
     expect(trigger).toHaveAttribute("aria-pressed", "true");
     expect(trigger).toHaveClass("text-widget-highlight-fg");
     expect(trigger.querySelector(".codicon-terminal")).not.toBeNull();
@@ -80,7 +90,9 @@ describe("ExecutionModeQuickPicker", () => {
     render(<ExecutionModeQuickPicker />);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Execution mode" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Prompt Execution Mode" })
+      );
     });
     await act(async () => {
       fireEvent.click(
@@ -90,14 +102,16 @@ describe("ExecutionModeQuickPicker", () => {
 
     expect(useEditorStore.getState().properties.executionMode).toBeUndefined();
     expect(
-      screen.getByRole("button", { name: "Execution mode" })
+      screen.getByRole("button", { name: "Prompt Execution Mode" })
     ).toHaveAttribute("aria-pressed", "false");
   });
 
   it("is disabled in CLI-managed workflows and does not open the dropdown", () => {
     render(<ExecutionModeQuickPicker disabled />);
 
-    const trigger = screen.getByRole("button", { name: "Execution mode" });
+    const trigger = screen.getByRole("button", {
+      name: "Prompt Execution Mode",
+    });
     expect(trigger).toBeDisabled();
 
     fireEvent.click(trigger);

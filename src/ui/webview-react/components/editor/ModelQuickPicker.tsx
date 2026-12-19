@@ -1,3 +1,5 @@
+import { useOpenWorkflowValue } from "@hooks/useOpenWorkflowValue";
+import { DRAWER_PAGES } from "../../types/drawerPages";
 import {
   INHERIT_DEFAULT_OPTION,
   PICKER_SHORTCUT_TARGETS,
@@ -50,6 +52,11 @@ export const ModelQuickPicker: React.FC<ModelQuickPickerProps> = ({
   const footerOpenPicker = useUiStore((s) => s.footerOpenPicker);
   const setFooterOpenPicker = useUiStore((s) => s.setFooterOpenPicker);
   const isOpen = footerOpenPicker === FOOTER_PICKERS.MODEL;
+  const workflowValueAction = useOpenWorkflowValue(
+    DRAWER_PAGES.HARNESS,
+    isNarrow,
+    () => setFooterOpenPicker(null)
+  );
 
   const workflowHarness = (workflowProperties.harness ??
     globalSettings.harness) as HarnessId;
@@ -87,14 +94,15 @@ export const ModelQuickPicker: React.FC<ModelQuickPickerProps> = ({
       isOpen={isOpen}
       onToggle={() => setFooterOpenPicker(isOpen ? null : "model")}
       onClose={() => setFooterOpenPicker(null)}
-      title="Model override"
-      heading="Model"
+      title={`Prompt model: ${valueLabel}`}
+      heading="Prompt Model"
       popupMinWidth="220px"
       disabled={disabled}
       disabledReason={disabledReason}
       shortcutTarget={PICKER_SHORTCUT_TARGETS.STEP_MODEL}
     >
       <CustomSelect
+        {...workflowValueAction}
         shortcutTarget={PICKER_SHORTCUT_TARGETS.STEP_MODEL}
         onRequestClose={() => setFooterOpenPicker(null)}
         value={
