@@ -2709,9 +2709,11 @@ export function reasoningEffortLabel(level: string): string {
  */
 export function reasoningEffortSelectOptions(
   inherited: string | null | undefined,
-  current?: string | null
+  current?: string | null,
+  offeredLevels: readonly string[] = REASONING_EFFORT_LEVELS,
+  defaultLevel?: string
 ): { value: string; label: string }[] {
-  const levels: string[] = [...REASONING_EFFORT_LEVELS];
+  const levels: string[] = [...offeredLevels];
   if (typeof current === "string" && !levels.includes(current)) {
     levels.push(current);
   }
@@ -2730,7 +2732,9 @@ export function reasoningEffortSelectOptions(
         ]),
     {
       value: REASONING_EFFORT_SELECTIONS.HARNESS_DEFAULT,
-      label: REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT,
+      label: defaultLevel
+        ? `${REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT} (${reasoningEffortLabel(defaultLevel)})`
+        : REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT,
     },
     ...levels.map((level) => ({
       value: level,

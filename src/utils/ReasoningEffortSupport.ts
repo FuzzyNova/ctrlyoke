@@ -75,6 +75,13 @@ const HARNESS_REASONING_EFFORT_SUPPORT: Record<
   },
 };
 
+/** Static levels for a harness, or undefined when levels are reported per model. */
+export function harnessReasoningEfforts(
+  harnessId: HarnessId
+): readonly string[] | undefined {
+  return HARNESS_REASONING_EFFORT_SUPPORT[harnessId].levels ?? undefined;
+}
+
 export function reasoningEffortRejection(
   harnessId: HarnessId
 ): ReasoningEffortRejection {
