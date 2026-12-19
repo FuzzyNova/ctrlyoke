@@ -21,7 +21,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import type { McpServerConfig } from "@root/types/CtrlYokeTypes";
 import type { ManagedMcpServer } from "@root/types/WebviewMessageTypes";
 import type { CompatibilityDiagnostic } from "@root/types/CompatibilityTypes";
-import { SETTING_WRITE_SCOPE_LABELS } from "@root/types/DashboardConstants";
 import { useMcpManagerStore } from "../../store/mcpManagerStore";
 import { useUiStore } from "@store/uiStore";
 import { findLiteralCredentialEnvKeys } from "./KeyValueMapHelpers";
@@ -29,7 +28,7 @@ import { FieldDiagnostic } from "./FieldDiagnostic";
 import { toFieldDiagnostic } from "@utils/compatibilityDiagnostics";
 import { Icon } from "./Icon";
 import { FullWidthButton } from "./Button";
-import { ScopeBadge } from "@components/shared/ManagerUi";
+import { SettingSourceBadge } from "./SettingSourceBadge";
 import {
   getMcpServerDetailRows,
   getMcpServerSummary,
@@ -254,14 +253,38 @@ function TruncatedServerText({
   );
 }
 
-function ServerDetails({ server }: { server: ListedServer }) {
-  const detailRows = getMcpServerDetailRows(server.config);
-
+/**
+ * The user/workspace scopes a managed server is installed in, drawn with the
+ * settings drawer's standard source badge. Renders nothing for a legacy row.
+ */
+function ServerScopeBadges({
+  server,
+  className = "",
+}: {
+  server: ListedServer;
+  className?: string;
+}) {
   const uniqueScopes = [
     ...new Set(
       server.managed?.locations.map((location) => location.scope) ?? []
     ),
   ];
+  if (uniqueScopes.length === 0) return null;
+  return (
+    <div className={`flex flex-wrap gap-1 ${className}`.trim()}>
+      {uniqueScopes.map((scope) => (
+        <SettingSourceBadge
+          key={scope}
+          source={scope}
+          title={`Installed in ${scope} MCP config`}
+        />
+      ))}
+    </div>
+  );
+}
+
+function ServerDetails({ server }: { server: ListedServer }) {
+  const detailRows = getMcpServerDetailRows(server.config);
 
   return (
     <div className="space-y-2 border-t border-panel-border px-3 pb-3 pt-2">
@@ -284,14 +307,7 @@ function ServerDetails({ server }: { server: ListedServer }) {
       {server.managed ? (
         <div className="space-y-1">
           <div className={COLUMN_HEADING_CLASS}>Installed In</div>
-          <div className="flex flex-wrap gap-1">
-            {uniqueScopes.map((scope) => (
-              <ScopeBadge
-                key={scope}
-                label={SETTING_WRITE_SCOPE_LABELS[scope]}
-              />
-            ))}
-          </div>
+          <ServerScopeBadges server={server} />
         </div>
       ) : (
         <div className="text-xs text-description-fg">
@@ -478,12 +494,6 @@ function McpServersPanel({
               const isExpanded = expandedId === server.id;
               const displayName =
                 server.managed?.displayName?.trim() || server.config.id;
-              const uniqueScopes = [
-                ...new Set(
-                  server.managed?.locations.map((location) => location.scope) ??
-                    []
-                ),
-              ];
 
               return (
                 <div
@@ -543,21 +553,11 @@ function McpServersPanel({
                           className="max-w-[40%] font-mono text-xxs text-description-fg"
                         />
                       )}
-                      {uniqueScopes.length > 0 && (
-                        <div className="ml-auto flex flex-wrap gap-1">
-                          {uniqueScopes.map((scope) => (
-                            <ScopeBadge
-                              key={scope}
-                              label={SETTING_WRITE_SCOPE_LABELS[scope]}
-                            />
-                          ))}
-                        </div>
-                      )}
                     </button>
                   </div>
 
                   {!isExpanded && (
-                    <div className="min-w-0 px-3 pb-2 text-xxs text-description-fg">
+                    <div className="flex min-w-0 items-center gap-2 px-3 pb-2 text-xxs text-description-fg">
                       <TruncatedServerText
                         value={
                           server.isLegacy
@@ -565,7 +565,11 @@ function McpServersPanel({
                             : (getMcpServerSummary(server.config) ??
                               "Stored by ID")
                         }
-                        className="block"
+                        className="flex-1"
+                      />
+                      <ServerScopeBadges
+                        server={server}
+                        className="shrink-0 justify-end"
                       />
                     </div>
                   )}
