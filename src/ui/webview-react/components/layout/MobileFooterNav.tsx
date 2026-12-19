@@ -11,6 +11,11 @@ import { PANEL_SHORTCUT_TARGETS } from "@root/types/DashboardConstants";
 import { EDITOR_FOOTER_SMALL_WIDTH } from "../editor/EditorFooter";
 import { useWorkflowPropertiesHarnessLabel } from "@hooks/useWorkflowEffectiveHarness";
 import { HarnessIcon } from "../shared/HarnessIcon";
+import { useStepProgress } from "@hooks/useStepProgress";
+import {
+  StepProgressCount,
+  withStepProgressLabel,
+} from "../steps/StepProgressCount";
 
 interface MobileFooterNavProps {
   onToggleMobileSteps: () => void;
@@ -47,7 +52,10 @@ const pullClass = (open: boolean, edge: "left" | "right"): string =>
 /**
  * The narrow layout's bottom bar: the Steps drawer pull on the left, the
  * workflow's Run / Pause / Stop in the centre, and the Workflow Properties
- * pull on the right — each on the side its drawer slides in from.
+ * pull on the right — each on the side its drawer slides in from. Each pull
+ * carries a glance of what its drawer holds: the Steps pull shows the step
+ * count (which bumps when a queued prompt lands in the hidden list), the
+ * Workflow Properties pull the effective harness.
  *
  * The buttons sit on the bar's bottom edge, and the top padding keeps a wider
  * gap from the editor footer's pickers above, so a tap aimed at one row
@@ -67,6 +75,7 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
   const { harness: effectiveHarness, label: workflowPropsLabel } =
     useWorkflowPropertiesHarnessLabel();
   const executionControls = useWorkflowExecutionControls();
+  const stepProgress = useStepProgress();
   const keyboardOpen = useIsSoftKeyboardLikelyOpen();
   const [footerRef, hasNoMenuRoom] = useElementNarrow(
     EDITOR_FOOTER_SMALL_WIDTH
@@ -86,14 +95,18 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
       <div className="flex items-center justify-start">
         <button
           type="button"
-          className={pullClass(mobileStepsOpen, "left")}
+          className={`${pullClass(mobileStepsOpen, "left")} gap-1`}
           style={pullWidth}
           onClick={onToggleMobileSteps}
-          title={withPanelShortcutHint("Steps", PANEL_SHORTCUT_TARGETS.STEPS)}
-          aria-label="Toggle steps panel"
+          title={withPanelShortcutHint(
+            withStepProgressLabel("Steps", stepProgress),
+            PANEL_SHORTCUT_TARGETS.STEPS
+          )}
+          aria-label={withStepProgressLabel("Toggle steps panel", stepProgress)}
           aria-pressed={mobileStepsOpen}
         >
           <Icon name="list-ordered" className={btnSize.icon} />
+          <StepProgressCount progress={stepProgress} layout="inline" />
         </button>
       </div>
 

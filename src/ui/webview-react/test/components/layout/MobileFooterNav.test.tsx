@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MobileFooterNav } from "@components/layout/MobileFooterNav";
@@ -91,7 +92,7 @@ describe("MobileFooterNav", () => {
       b.getAttribute("aria-label")
     );
     expect(labels).toEqual([
-      "Toggle steps panel",
+      "Toggle steps panel, 1 step",
       "Run",
       "Pause",
       "Stop",
@@ -119,7 +120,9 @@ describe("MobileFooterNav", () => {
     useUiStore.setState({ mobileStepsOpen: true });
     const { onToggleMobileSteps, onToggleMobileWorkflowProps } = renderFooter();
 
-    const steps = screen.getByRole("button", { name: "Toggle steps panel" });
+    const steps = screen.getByRole("button", {
+      name: "Toggle steps panel, 1 step",
+    });
     expect(steps).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(steps);
     fireEvent.click(
@@ -156,6 +159,49 @@ describe("MobileFooterNav", () => {
     expect(
       screen.getByRole("contentinfo", { name: "Workflow controls" })
     ).not.toHaveClass("hidden");
+  });
+
+  describe("step count on the Steps pull tab", () => {
+    function stepsTab(): HTMLElement {
+      return screen.getByRole("button", { name: /^Toggle steps panel/ });
+    }
+
+    it("shows the total after the steps icon while idle", () => {
+      renderFooter();
+
+      const tab = stepsTab();
+      expect(within(tab).getByTestId("step-progress-count")).toHaveTextContent(
+        /^1$/
+      );
+      expect(tab.firstElementChild).toHaveClass("codicon-list-ordered");
+    });
+
+    it("shows completed over total and bumps when a prompt is queued mid-run", () => {
+      useWorkflowStore.getState().loadWorkflow({
+        fileName: "workflow.ctrlyoke.json",
+        workflowName: "Footer",
+        steps: [{ prompt: "first" }, { prompt: "second" }],
+        executionState: EXECUTION_STATES.RUNNING,
+        currentStep: 1,
+      });
+      renderFooter();
+      expect(stepsTab()).toHaveAccessibleName(
+        "Toggle steps panel, 1 of 2 done"
+      );
+
+      act(() =>
+        useWorkflowStore
+          .getState()
+          .setPrompts([
+            ...useWorkflowStore.getState().steps,
+            { prompt: "queued" },
+          ])
+      );
+
+      const count = within(stepsTab()).getByTestId("step-progress-count");
+      expect(count).toHaveTextContent(/^1\/3$/);
+      expect(count).toHaveClass("animate-count-bump");
+    });
   });
 
   describe("workflow harness icon on the Properties pull tab", () => {

@@ -92,6 +92,27 @@ describe("StepChipRail", () => {
     expect(onExpand).toHaveBeenCalledOnce();
   });
 
+  it("shows the step count under the header icons, stacked while running", () => {
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "test.prompt.md",
+      steps: [{ prompt: "First" }, { prompt: "Second" }, { prompt: "Third" }],
+      executionState: EXECUTION_STATES.RUNNING,
+      currentStep: 1,
+    });
+    render(<StepChipRail onExpand={vi.fn()} />);
+
+    const header = screen.getByRole("button", {
+      name: "Expand prompts, 1 of 3 done",
+    });
+    const count = within(header).getByTestId("step-progress-count");
+    expect(Array.from(count.children).map((el) => el.textContent)).toEqual([
+      "1",
+      "",
+      "3",
+    ]);
+    expect(count).toHaveClass("text-description-fg");
+  });
+
   it("selects a prompt chip when Space is pressed", async () => {
     const user = userEvent.setup();
     useWorkflowStore.getState().loadWorkflow({

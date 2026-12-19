@@ -78,6 +78,8 @@ import {
   formatParallelStepsLabel,
 } from "@root/utils/FinalStepLabels";
 import { useTouchTap } from "@hooks/useTouchTap";
+import { useStepProgress } from "@hooks/useStepProgress";
+import { StepProgressCount, withStepProgressLabel } from "./StepProgressCount";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -393,6 +395,7 @@ export const StepChipRail: React.FC<StepChipRailProps> = ({
   getStepHarnessModel,
 }) => {
   const expandTap = useTouchTap(onExpand);
+  const stepProgress = useStepProgress();
   const {
     steps: prompts,
     parallelGroups,
@@ -665,18 +668,26 @@ export const StepChipRail: React.FC<StepChipRailProps> = ({
 
   return (
     <div className="flex flex-col h-full">
-      {/* Header: chevron + list icon stacked, expands to full panel on click */}
+      {/* Header: chevron, list icon and step count stacked, expands to full
+          panel on click. It never scrolls, so the count is what shows a step
+          appended below the fold. */}
       <button
         type="button"
         className="flex shrink-0 appearance-none flex-col items-center justify-center border-0 border-b border-panel-border bg-transparent p-0 py-1.5 transition-colors hover:bg-toolbar-hover-bg"
         {...expandTap}
-        aria-label="Expand prompts"
-        title="Expand prompts"
+        aria-label={withStepProgressLabel("Expand prompts", stepProgress)}
+        title={withStepProgressLabel("Expand prompts", stepProgress)}
       >
         <Icon name="chevron-right" className="text-xs text-description-fg" />
         <Icon
           name="list-ordered"
           className="text-xs text-description-fg mt-1"
+        />
+        <StepProgressCount
+          progress={stepProgress}
+          layout="stacked"
+          tone="muted"
+          className="mt-1"
         />
       </button>
 

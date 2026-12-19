@@ -22,6 +22,13 @@ prompt editor in the centre, and Workflow Properties on the right. Drag the
 dividers to resize them, or collapse the steps panel to a narrow rail of step
 chips with **Collapse to sidebar**.
 
+The button that opens the steps drawer on a narrow screen, and the top of the
+collapsed rail, both show the step count: how many steps the workflow has, or
+how many are done out of how many while a run is in progress (`3/5`). The count
+turns red once a step fails, and it briefly grows and flashes each time a step
+is added, so a prompt you queue during a run visibly lands even when the step
+list is out of sight.
+
 When the dashboard is narrower than 640 px (a typical side bar, or a phone), the
 steps panel and Workflow Properties become drawers, and the header becomes one
 row: **New**, the workflow name and state badge, and **… More actions**. A bar

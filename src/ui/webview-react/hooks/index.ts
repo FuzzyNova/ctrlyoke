@@ -29,6 +29,11 @@ export { useLanguageIntelligence } from "./useLanguageIntelligence";
 export { usePropertiesTabOverrides } from "./usePropertiesTabOverrides";
 export { useSettingsDrawerTabOverrides } from "./useSettingsDrawerTabOverrides";
 export { useStepStatus } from "./useStepStatus";
+export {
+  useStepProgress,
+  useStepTotalIncreaseCount,
+  type StepProgress,
+} from "./useStepProgress";
 export { useContextPct } from "./useContextPct";
 export { useStepClickHandler } from "./useStepClickHandler";
 export {

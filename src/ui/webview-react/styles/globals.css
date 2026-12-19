@@ -559,6 +559,7 @@
   --animate-slide-down-out: slide-down-fade-out var(--cy-collapse-duration)
     var(--cy-collapse-ease-close) forwards;
   --animate-ctx-update: ctx-update 0.4s ease-out;
+  --animate-count-bump: count-bump 0.9s ease-out;
   --animate-slide-in-sidebar: slide-in-sidebar 0.25s ease-out both;
   --animate-slide-out-sidebar: slide-out-sidebar 0.22s ease-in both;
   --animate-modal-enter: modal-enter 0.25s ease-out forwards;
@@ -573,6 +574,28 @@
     }
     50% {
       opacity: 0.7;
+    }
+  }
+  /* A step counter's total went up (StepProgressCount): grow and flash the
+     number in the focus color, then settle back. */
+  @keyframes count-bump {
+    0% {
+      transform: scale(1);
+      color: var(--color-focus-highlight);
+    }
+    25% {
+      transform: scale(1.35);
+      color: var(--color-focus-highlight);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+  /* Reduced-motion form: the color flash alone, so the signal survives. */
+  @keyframes count-bump-color {
+    0%,
+    40% {
+      color: var(--color-focus-highlight);
     }
   }
   @keyframes pulse-streaming {
@@ -1804,6 +1827,9 @@ button .cy-lucide-icon {
     var(--cy-collapse-ease-open);
 }
 @media (prefers-reduced-motion: reduce) {
+  .animate-count-bump {
+    animation-name: count-bump-color;
+  }
   .cy-collapsible,
   .cy-collapsible > *,
   .cy-collapsible-cap {

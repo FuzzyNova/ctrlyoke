@@ -1858,7 +1858,7 @@ describe("Header narrow layout", () => {
       screen.queryByRole("group", { name: "App navigation controls" })
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Toggle steps panel" })
+      screen.queryByRole("button", { name: /^Toggle steps panel/ })
     ).not.toBeInTheDocument();
   });
 
