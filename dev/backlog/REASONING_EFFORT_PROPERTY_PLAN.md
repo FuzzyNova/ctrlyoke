@@ -1,6 +1,6 @@
 # Reasoning Effort Property Plan
 
-**Status:** In progress since 2026-12-18 (round 7 queued); see Progress at the end.
+**Status:** In progress since 2026-12-18 (round 8 queued); see Progress at the end.
 
 ## Goal
 
@@ -494,15 +494,30 @@ extension + 7053 UI):
 - 53d9f6c1b: tests for `finalStep`, parallel-member and file sub-workflow resolution, and
   plan-builder "warn and send nothing" for Codex and Qwen.
 
-Whole-spec audit (round 5 pass, re-checked this pass): satisfied except the round 7 item below.
+Round 7 (reviewed 2026-12-18; full `npm test` green, 12104 extension + 7053 UI):
+
+- 2302794e8: `ClaudeLogParser` reports `perTurnEffort` (top-level on session-log `assistant`
+  records, `CLAUDE_PER_TURN_EFFORT_KEY`) through the listener seam. **Covers interactive
+  only.** Probed in review (Claude Code, `-p --output-format stream-json --verbose --effort
+  high`, Sonnet): stdout carries no effort in any record (`system/init`, `assistant`,
+  `rate_limit_event`, `result`), while the session JSONL has `"perTurnEffort":"low"`/`"high"`.
+  Headless Claude reads stdout (`headlessSource = STDOUT`), so it records nothing yet; queued
+  as round 8.
+- d78679e6a: `CopilotLogParser` reports `session.start` `data.reasoningEffort`. Copilot's
+  stdout JSON (`cache-usage.stdout.jsonl`) and `events.jsonl` share the `session.start`
+  shape, so both headless sources and interactive pass through it.
+
+Whole-spec audit (round 5 pass, re-checked this pass): satisfied except the round 8 item below.
 
 ### Next
 
-- **Round 7 (queued):** the effective effort for Claude (session JSONL `perTurnEffort`) and
-  Copilot (`events.jsonl` `session.start` `reasoningEffort`), through the same listener seam
-  Codex uses. "Recording what ran" asks for the effort that ran "where the harness reports
-  it", and the live cases prove both logs carry it.
-- **Round 8:** review round 7, and move the spec to `dev/implemented/` if nothing remains. The
+- **Round 8 (queued):** headless Claude's effective effort. After a headless stdout-mode
+  execution with a resolved session ID and no effort reported, read the session JSONL (the
+  parser already locates it for `probeSessionId`) and report the last `assistant` record's
+  `perTurnEffort` through the same listener. Also update the `_runtime.effectiveReasoningEffort`
+  schema description ("Only Codex (headless) reports it today") to name Codex, Claude Code and
+  Copilot CLI, and `npm run schema:update`.
+- **Round 9:** review round 8, and move the spec to `dev/implemented/` if nothing remains. The
   open questions under Decisions don't block completion; they become follow-ups.
 
 ### Decisions
