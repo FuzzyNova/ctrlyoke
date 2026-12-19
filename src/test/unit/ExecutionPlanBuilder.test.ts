@@ -7,7 +7,7 @@ import { ClaudeHarnessAdapter } from "../../core/harness/claude/ClaudeHarnessAda
 import { PosixClaudeHarnessAdapter } from "../helpers/posixClaudeHarnessAdapter";
 import { CodexHarnessAdapter } from "../../core/harness/codex/CodexHarnessAdapter";
 import { CopilotHarnessAdapter } from "../../core/harness/copilot/CopilotHarnessAdapter";
-import { setModelReasoningEfforts } from "../../utils/ReasoningEffortSupport";
+import type { ModelReasoningEffortLookup } from "../../types/CapabilitiesTypes";
 import { ClaudeReasoningEffortMapper } from "../../core/harness/claude/ClaudeReasoningEffortMapper";
 import { CopilotReasoningEffortMapper } from "../../core/harness/copilot/CopilotReasoningEffortMapper";
 import { setOpenCodeVersionProbe } from "../../core/harness/opencode/OpenCodeVersion";
@@ -26,6 +26,7 @@ import {
 import type { ResolvedProperties } from "../../utils/SettingsPropertyResolver";
 import type { PreparedMutation } from "../../core/harness/shared/interfaces/PreparedMutation";
 import { removeTempDir } from "../helpers/tempWorkspace";
+import { useFakeUserHome } from "../helpers/fakeUserHome";
 import type { PromptFile } from "../../types/CtrlYokeTypes";
 import { COMPATIBILITY_DIAGNOSTIC_CODES } from "../../types/CompatibilityTypes";
 
@@ -119,6 +120,21 @@ function createBuilder(
 }
 
 suite("ExecutionPlanBuilder", () => {
+  let fakeHome: string;
+  let restoreHome: () => void;
+
+  setup(async () => {
+    fakeHome = await fsPromises.mkdtemp(
+      path.join(os.tmpdir(), "cy-plan-home-")
+    );
+    restoreHome = useFakeUserHome(fakeHome);
+  });
+
+  teardown(async () => {
+    restoreHome();
+    await removeTempDir(fakeHome);
+  });
+
   test("merges Claude sandbox settings into its single hook settings file in both modes", async () => {
     const provider = new PosixClaudeHarnessAdapter();
     provider.getVersion = async () => "2.1.316";
@@ -234,44 +250,46 @@ suite("ExecutionPlanBuilder", () => {
   });
 
   test("applies the model's own reported effort levels", async () => {
-    setModelReasoningEfforts(HARNESS_IDS.OPENCODE_CLI, [
-      { value: "opencode/deepseek-v4-pro", reasoningEfforts: ["high", "max"] },
-    ]);
-    setModelReasoningEfforts(HARNESS_IDS.CODEX_CLI, [
-      { value: "gpt-old", reasoningEfforts: ["low", "high"] },
-    ]);
-    try {
-      await assert.rejects(
-        createBuilder(new OpenCodeHarnessAdapter()).plan(
-          createSession("headless", {
-            ...resolvedProperties,
-            harness: HARNESS_IDS.OPENCODE_CLI,
-            model: "opencode/deepseek-v4-pro",
-            reasoningEffort: "low",
-          })
-        ),
-        /doesn't accept the reasoning effort/
-      );
-      const plan = await createBuilder(new CodexHarnessAdapter()).plan(
+    const modelReasoningEfforts: ModelReasoningEffortLookup = {
+      [HARNESS_IDS.OPENCODE_CLI]: [
+        {
+          value: "opencode/deepseek-v4-pro",
+          reasoningEfforts: ["high", "max"],
+        },
+      ],
+      [HARNESS_IDS.CODEX_CLI]: [
+        { value: "gpt-old", reasoningEfforts: ["low", "high"] },
+      ],
+    };
+    await assert.rejects(
+      createBuilder(new OpenCodeHarnessAdapter()).plan(
         createSession("headless", {
           ...resolvedProperties,
-          harness: HARNESS_IDS.CODEX_CLI,
-          model: "gpt-old",
-          reasoningEffort: "ultra",
-        })
-      );
-      assert.ok(
-        plan.diagnostics.some(
-          (item) =>
-            item.code ===
-            COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
-        )
-      );
-      assert.strictEqual(plan.reasoningEffort, undefined);
-    } finally {
-      setModelReasoningEfforts(HARNESS_IDS.OPENCODE_CLI, []);
-      setModelReasoningEfforts(HARNESS_IDS.CODEX_CLI, []);
-    }
+          harness: HARNESS_IDS.OPENCODE_CLI,
+          model: "opencode/deepseek-v4-pro",
+          reasoningEffort: "low",
+        }),
+        { modelReasoningEfforts }
+      ),
+      /doesn't accept the reasoning effort/
+    );
+    const plan = await createBuilder(new CodexHarnessAdapter()).plan(
+      createSession("headless", {
+        ...resolvedProperties,
+        harness: HARNESS_IDS.CODEX_CLI,
+        model: "gpt-old",
+        reasoningEffort: "ultra",
+      }),
+      { modelReasoningEfforts }
+    );
+    assert.ok(
+      plan.diagnostics.some(
+        (item) =>
+          item.code ===
+          COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
+      )
+    );
+    assert.strictEqual(plan.reasoningEffort, undefined);
   });
 
   test("refuses an authored effort Antigravity and OpenCode don't list, but only warns for defaults.reasoningEffort", async () => {

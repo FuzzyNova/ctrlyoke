@@ -180,7 +180,8 @@ import {
 } from "./config/FileConfigBackend";
 import {
   BOOLEAN_STRING_VALUES,
-  CAPABILITIES_FILE,
+  COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
+  COMPATIBILITY_SOURCE_TIERS,
   CTRLYOKE_ENV_VARS,
   CTRLYOKE_DIR,
   DEFAULT_MAX_STEPS,
@@ -201,7 +202,12 @@ import {
   type ExecutionState,
   NODE_ERROR_CODES,
 } from "./types/DashboardConstants";
-import type { CapabilitiesFile } from "./types/CapabilitiesTypes";
+import {
+  modelReasoningEffortsFromCapabilities,
+  readCapabilities,
+} from "./utils/CapabilitiesFile";
+import { reasoningEffortDiagnostics } from "./types/ReasoningEffortDiagnostics";
+import { reasoningEffortCapabilities } from "./core/harness/shared/ReasoningCapabilities";
 import * as WorkflowPaths from "./utils/WorkflowPaths";
 import {
   getGlobalMaxSteps,
@@ -2339,9 +2345,9 @@ export class CtrlYokeMCPServer {
       (step) => laneOrPromptStep(step) ?? []
     );
 
-    await this.validateStepHarnessAndModelCapabilities(
+    const effortWarnings = await this.validateStepCapabilities(
       appendedPromptSteps,
-      attachedRun.harness
+      attachedRun
     );
 
     let response: McpAppendStepResult | null = null;
@@ -2431,10 +2437,10 @@ export class CtrlYokeMCPServer {
       throw new Error("Failed to append steps: no response generated");
     }
 
-    const executionWarnings = executionModeWarnings(
-      appendedPromptSteps,
-      updatedWorkingFile
-    );
+    const executionWarnings = [
+      ...executionModeWarnings(appendedPromptSteps, updatedWorkingFile),
+      ...effortWarnings,
+    ];
     if (executionWarnings.length > 0) {
       response.warnings = executionWarnings;
     }
@@ -2598,6 +2604,7 @@ export class CtrlYokeMCPServer {
       );
     }
     let change: RunStepChange | undefined;
+    let effortWarnings: string[] = [];
     if (existingStep) {
       if (isScriptStep(existingStep)) {
         const allowedScriptStepFields = new Set<string>([
@@ -2660,9 +2667,9 @@ export class CtrlYokeMCPServer {
         change.clearProperties
       );
       const effectivePromptStep = laneOrPromptStep(effectiveStep);
-      await this.validateStepHarnessAndModelCapabilities(
+      effortWarnings = await this.validateStepCapabilities(
         effectivePromptStep ? [effectivePromptStep] : [effectiveStep],
-        workingFile.harness
+        workingFile
       );
     }
     const edited = await RunContinuationService.editStepAtRun(
@@ -2682,9 +2689,12 @@ export class CtrlYokeMCPServer {
     const editedPromptStep = editedStep
       ? laneOrPromptStep(editedStep)
       : undefined;
-    const warnings = editedPromptStep
-      ? executionModeWarnings([editedPromptStep], edited.workingFile)
-      : [];
+    const warnings = [
+      ...(editedPromptStep
+        ? executionModeWarnings([editedPromptStep], edited.workingFile)
+        : []),
+      ...effortWarnings,
+    ];
     return this.mutationResponse(
       MCP_EDIT_STEP_TOOL_NAME,
       selected,
@@ -2885,46 +2895,18 @@ export class CtrlYokeMCPServer {
     };
   }
 
-  /**
-   * Read and parse .ctrlyoke/capabilities.json.
-   * Returns null when the file does not exist. A present but invalid file is
-   * reported separately so callers never mistake corrupted capabilities for
-   * an uninitialized workspace.
-   */
-  private async readCapabilities(): Promise<CapabilitiesFile | null> {
-    const capabilitiesPath = path.join(
-      this.workspaceRoot,
-      CTRLYOKE_DIR,
-      CAPABILITIES_FILE
-    );
-    let content: string;
-    try {
-      content = await fs.readFile(capabilitiesPath, "utf8");
-    } catch (error) {
-      if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) return null;
-      throw error;
-    }
-    try {
-      return JSON.parse(content) as CapabilitiesFile;
-    } catch (error) {
-      throw new Error(
-        `capabilities.json is invalid JSON: ${getErrorMessage(error)}`
-      );
-    }
-  }
-
-  /** Validate prompt-step harness/model values against detected capabilities. */
-  private async validateStepHarnessAndModelCapabilities(
+  /** Validate prompt-step harness, model, and effort against known capabilities. */
+  private async validateStepCapabilities(
     steps: readonly WorkflowStep[],
-    workflowHarness?: PromptStep["harness"]
-  ): Promise<void> {
-    const capabilities = await this.readCapabilities();
+    workflow: WorkingFile
+  ): Promise<string[]> {
+    const capabilities = await readCapabilities(this.workspaceRoot);
 
     for (const step of steps) {
       if (!isPromptStep(step)) continue;
       const effectiveHarness = SettingsPropertyResolver.resolveHarnessValue(
-        (step as PromptStep).harness,
-        workflowHarness
+        step.harness,
+        workflow.harness
       );
       if (effectiveHarness !== undefined && !isHarnessId(effectiveHarness)) {
         throw new Error(
@@ -2933,21 +2915,19 @@ export class CtrlYokeMCPServer {
       }
     }
 
-    if (!capabilities) return;
-
+    const modelReasoningEfforts =
+      modelReasoningEffortsFromCapabilities(capabilities);
+    const warnings: string[] = [];
     for (const step of steps) {
       if (!isPromptStep(step)) continue;
-      const promptStep = step as PromptStep;
       const effectiveHarness = SettingsPropertyResolver.resolveHarnessValue(
-        promptStep.harness,
-        workflowHarness
+        step.harness,
+        workflow.harness
       );
-      if (effectiveHarness === undefined) continue;
-
-      const harnessEntry = capabilities.harnesses.find(
+      const harnessEntry = capabilities?.harnesses.find(
         (harness) => harness.id === effectiveHarness
       );
-      if (!harnessEntry || !harnessEntry.available) {
+      if (effectiveHarness && capabilities && !harnessEntry?.available) {
         const available = capabilities.harnesses
           .filter((harness) => harness.available)
           .map((harness) => harness.id)
@@ -2957,16 +2937,38 @@ export class CtrlYokeMCPServer {
         );
       }
       if (
-        promptStep.model &&
-        harnessEntry.models.length > 0 &&
-        !harnessEntry.models.some((model) => model.value === promptStep.model)
+        step.model &&
+        harnessEntry?.models.length &&
+        !harnessEntry.models.some((model) => model.value === step.model)
       ) {
         const modelValues = harnessEntry.models.map((model) => model.value);
         throw new Error(
-          `Invalid model '${promptStep.model}' for harness '${effectiveHarness}'. Valid models: ${modelValues.join(", ")}`
+          `Invalid model '${step.model}' for harness '${effectiveHarness}'. Valid models: ${modelValues.join(", ")}`
         );
       }
+      if (step.enabled === false) continue;
+      const { properties, sources } = SettingsPropertyResolver.resolveTarget(
+        step,
+        workflow
+      );
+      if (!properties.reasoningEffort) continue;
+      for (const diagnostic of reasoningEffortDiagnostics({
+        harnessId: properties.harness,
+        model: properties.model,
+        level: properties.reasoningEffort,
+        additionalArgs: properties.additionalArgs,
+        fromDefaults:
+          sources.reasoningEffort === COMPATIBILITY_SOURCE_TIERS.DEFAULTS,
+        declaration: reasoningEffortCapabilities(properties.harness).effort,
+        modelReasoningEfforts,
+      })) {
+        if (diagnostic.severity === COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR) {
+          throw new Error(diagnostic.message);
+        }
+        warnings.push(diagnostic.message);
+      }
     }
+    return warnings;
   }
 
   /**
@@ -2974,7 +2976,7 @@ export class CtrlYokeMCPServer {
    * Returns available harnesses and their supported models.
    */
   private async handleListHarnesses() {
-    const capabilities = await this.readCapabilities();
+    const capabilities = await readCapabilities(this.workspaceRoot);
 
     if (!capabilities) {
       throw new Error(

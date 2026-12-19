@@ -16,6 +16,10 @@ import {
   type HarnessId,
 } from "../types/DashboardConstants";
 import { getCliFlagValues, hasCliFlag } from "./CliArgParser";
+import type {
+  ModelReasoningEffort,
+  ModelReasoningEffortLookup,
+} from "../types/CapabilitiesTypes";
 
 /** What a harness does with an effort level it doesn't accept. */
 export const REASONING_EFFORT_REJECTION = {
@@ -92,46 +96,14 @@ export function reasoningEffortNeedsModel(harnessId: HarnessId): boolean {
   return HARNESS_REASONING_EFFORT_SUPPORT[harnessId].needsModel;
 }
 
-interface ModelReasoningEfforts {
-  levels?: readonly string[];
-  defaultLevel?: string;
-}
-
-/**
- * What each harness reported per model (Codex `model/list`, OpenCode variants).
- * `ModelRegistry` fills it after discovery; this module stays free of that
- * import so the CLI and MCP server can load it. Empty until discovery runs,
- * which is when the per-harness lists apply.
- */
-const modelReasoningEfforts = new Map<
-  HarnessId,
-  ReadonlyMap<string, ModelReasoningEfforts>
->();
-
-/** Replace what a harness reported per model. Models without levels are skipped. */
-export function setModelReasoningEfforts(
+function findModelReasoningEffort(
+  lookup: ModelReasoningEffortLookup | undefined,
   harnessId: HarnessId,
-  models: readonly {
-    value: string;
-    reasoningEfforts?: readonly string[];
-    defaultReasoningEffort?: string;
-  }[]
-): void {
-  const reported = new Map<string, ModelReasoningEfforts>();
-  for (const model of models) {
-    const levels = model.reasoningEfforts?.length
-      ? model.reasoningEfforts
-      : undefined;
-    if (levels || model.defaultReasoningEffort) {
-      reported.set(model.value, {
-        ...(levels ? { levels } : {}),
-        ...(model.defaultReasoningEffort
-          ? { defaultLevel: model.defaultReasoningEffort }
-          : {}),
-      });
-    }
-  }
-  modelReasoningEfforts.set(harnessId, reported);
+  model?: string
+): ModelReasoningEffort | undefined {
+  return model
+    ? lookup?.[harnessId]?.find((entry) => entry.value === model)
+    : undefined;
 }
 
 /**
@@ -140,34 +112,27 @@ export function setModelReasoningEfforts(
  */
 export function acceptedReasoningEfforts(
   harnessId: HarnessId,
-  model?: string
+  model?: string,
+  lookup?: ModelReasoningEffortLookup
 ): readonly string[] {
-  const reported = model
-    ? modelReasoningEfforts.get(harnessId)?.get(model)?.levels
-    : undefined;
-  return (
-    reported ??
-    HARNESS_REASONING_EFFORT_SUPPORT[harnessId].levels ??
-    REASONING_EFFORT_LEVELS
-  );
+  const reported = findModelReasoningEffort(
+    lookup,
+    harnessId,
+    model
+  )?.reasoningEfforts;
+  return reported?.length
+    ? reported
+    : (harnessReasoningEfforts(harnessId) ?? REASONING_EFFORT_LEVELS);
 }
 
 /** The level a model runs at when none is asked for, if the harness reported it. */
-export function defaultReasoningEffort(
+export function modelDefaultReasoningEffort(
+  lookup: ModelReasoningEffortLookup | undefined,
   harnessId: HarnessId,
   model?: string
 ): string | undefined {
-  return model
-    ? modelReasoningEfforts.get(harnessId)?.get(model)?.defaultLevel
-    : undefined;
-}
-
-export function isReasoningEffortAccepted(
-  harnessId: HarnessId,
-  level: string,
-  model?: string
-): boolean {
-  return acceptedReasoningEfforts(harnessId, model).includes(level);
+  return findModelReasoningEffort(lookup, harnessId, model)
+    ?.defaultReasoningEffort;
 }
 
 /** Codex's legacy `-c` key for the effort (interactive TUI). */

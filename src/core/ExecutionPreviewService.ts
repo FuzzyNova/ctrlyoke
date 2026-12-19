@@ -160,6 +160,7 @@ import {
   ExecutionPlanBuilder,
   type ExecutionPlan,
 } from "./harness/shared/ExecutionPlanBuilder";
+import type { ModelReasoningEffortLookup } from "../types/CapabilitiesTypes";
 import type { IHarnessAdapter } from "./harness/shared/interfaces/IHarnessAdapter";
 import type { PreparedMutation } from "./harness/shared/interfaces/PreparedMutation";
 import {
@@ -212,6 +213,7 @@ export interface ExecutionPreviewHarness {
 }
 
 export interface ExecutionPreviewServiceOptions {
+  readonly modelReasoningEfforts?: ModelReasoningEffortLookup;
   readonly defaults: ExecutionPropertyDefaults;
   /**
    * The settings an inline child's defaults are computed from. Set once for a
@@ -623,6 +625,7 @@ export class ExecutionPreviewService {
       workflow: preparedWorkflow,
       executionTargets: compatibilityTargets,
       capabilities: this.options.capabilities,
+      modelReasoningEfforts: this.options.modelReasoningEfforts,
       workspace: { workspaceRoot: this.options.workspaceRoot },
     });
 
@@ -1110,6 +1113,7 @@ export class ExecutionPreviewService {
             ]
           : [],
       capabilities: this.options.capabilities,
+      modelReasoningEfforts: this.options.modelReasoningEfforts,
       workspace: { workspaceRoot: this.options.workspaceRoot },
     });
     session.preparePrompt(
@@ -1120,6 +1124,7 @@ export class ExecutionPreviewService {
     );
     const executionPlan = await harness.executionPlanBuilder.plan(session, {
       allowUnsupportedSandboxPreview: true,
+      modelReasoningEfforts: this.options.modelReasoningEfforts,
     });
     const command = this.toCommandPreview(
       executionPlan,

@@ -223,6 +223,11 @@ setting. Leave it out to inherit. Set it to `null` (**Harness default** in the
 dashboard) to pass nothing, so the harness keeps its own setting. The level
 `none` is different: it asks the model not to reason.
 
+When the harness reports levels for a model, ctrlyoke checks your request
+against those levels. The CLI and MCP server use the workspace's
+`.ctrlyoke/capabilities.json` snapshot, which the dashboard publishes. When
+model levels are unavailable, validation uses the harness's known levels.
+
 ```yaml
 reasoningEffort: high
 steps:

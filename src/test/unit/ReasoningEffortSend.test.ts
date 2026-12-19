@@ -4,29 +4,34 @@ import { ClaudeReasoningEffortMapper } from "../../core/harness/claude/ClaudeRea
 import { CopilotReasoningEffortMapper } from "../../core/harness/copilot/CopilotReasoningEffortMapper";
 import { reasoningEffortCapabilities } from "../../core/harness/shared/ReasoningCapabilities";
 import {
-  reasoningEffortDiagnostics,
   reasoningEffortToSend,
+  type ReasoningEffortDiagnosticInput,
 } from "../../types/ReasoningEffortDiagnostics";
 import { HARNESS_IDS, type HarnessId } from "../../types/DashboardConstants";
 
-function diagnose(
+function effortInput(
   harnessId: HarnessId,
   level: string | null | undefined,
-  options: { fromDefaults?: boolean; additionalArgs?: string } = {}
-) {
-  return reasoningEffortDiagnostics({
+  options: Partial<
+    Pick<
+      ReasoningEffortDiagnosticInput,
+      "fromDefaults" | "additionalArgs" | "model"
+    >
+  > = {}
+): ReasoningEffortDiagnosticInput {
+  return {
     harnessId,
     level,
-    fromDefaults: options.fromDefaults ?? false,
-    additionalArgs: options.additionalArgs,
+    fromDefaults: false,
     declaration: reasoningEffortCapabilities(harnessId).effort,
-  });
+    ...options,
+  };
 }
 
 suite("reasoningEffortToSend", () => {
   test("sends a level nothing objects to", () => {
     assert.strictEqual(
-      reasoningEffortToSend("high", diagnose(HARNESS_IDS.CLAUDE_CLI, "high")),
+      reasoningEffortToSend(effortInput(HARNESS_IDS.CLAUDE_CLI, "high")),
       "high"
     );
   });
@@ -34,7 +39,7 @@ suite("reasoningEffortToSend", () => {
   test("sends nothing for None", () => {
     for (const level of [null, undefined, ""]) {
       assert.strictEqual(
-        reasoningEffortToSend(level, diagnose(HARNESS_IDS.CLAUDE_CLI, level)),
+        reasoningEffortToSend(effortInput(HARNESS_IDS.CLAUDE_CLI, level)),
         undefined
       );
     }
@@ -42,7 +47,7 @@ suite("reasoningEffortToSend", () => {
 
   test("sends nothing for a level the harness doesn't list", () => {
     assert.strictEqual(
-      reasoningEffortToSend("bogus", diagnose(HARNESS_IDS.CLAUDE_CLI, "bogus")),
+      reasoningEffortToSend(effortInput(HARNESS_IDS.CLAUDE_CLI, "bogus")),
       undefined
     );
   });
@@ -50,8 +55,7 @@ suite("reasoningEffortToSend", () => {
   test("sends nothing for an inherited default the harness can't take", () => {
     assert.strictEqual(
       reasoningEffortToSend(
-        "bogus",
-        diagnose(HARNESS_IDS.COPILOT_CLI, "bogus", { fromDefaults: true })
+        effortInput(HARNESS_IDS.COPILOT_CLI, "bogus", { fromDefaults: true })
       ),
       undefined
     );
@@ -60,8 +64,7 @@ suite("reasoningEffortToSend", () => {
   test("sends nothing when additionalArgs already sets the effort", () => {
     assert.strictEqual(
       reasoningEffortToSend(
-        "high",
-        diagnose(HARNESS_IDS.CLAUDE_CLI, "high", {
+        effortInput(HARNESS_IDS.CLAUDE_CLI, "high", {
           additionalArgs: "--effort low",
         })
       ),
@@ -71,23 +74,25 @@ suite("reasoningEffortToSend", () => {
 
   test("sends nothing when the harness needs a model and has none", () => {
     assert.strictEqual(
-      reasoningEffortToSend("high", diagnose(HARNESS_IDS.OPENCODE_CLI, "high")),
+      reasoningEffortToSend(effortInput(HARNESS_IDS.OPENCODE_CLI, "high")),
       undefined
     );
   });
 
   test("sends nothing to a harness with no declaration", () => {
-    const diagnostics = reasoningEffortDiagnostics({
+    const input: ReasoningEffortDiagnosticInput = {
       harnessId: HARNESS_IDS.CLAUDE_CLI,
       level: "high",
       fromDefaults: false,
-    });
-    assert.strictEqual(reasoningEffortToSend("high", diagnostics), undefined);
+    };
+    assert.strictEqual(reasoningEffortToSend(input), undefined);
   });
 
   test("an informational diagnostic doesn't withhold the level", () => {
-    const diagnostics = diagnose(HARNESS_IDS.ANTIGRAVITY_CLI, "low");
-    assert.strictEqual(reasoningEffortToSend("low", diagnostics), "low");
+    const input = effortInput(HARNESS_IDS.ANTIGRAVITY_CLI, "low", {
+      model: "gemini-4-neon-high",
+    });
+    assert.strictEqual(reasoningEffortToSend(input), "low");
   });
 });
 

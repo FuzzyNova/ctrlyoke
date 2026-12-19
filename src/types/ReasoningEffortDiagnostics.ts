@@ -25,6 +25,7 @@ import {
   splitAntigravityModelEffort,
 } from "../utils/ReasoningEffortSupport";
 import { MODEL_NONE } from "../utils/ModelConstants";
+import type { ModelReasoningEffortLookup } from "./CapabilitiesTypes";
 
 export interface ReasoningEffortDiagnosticInput {
   harnessId: HarnessId;
@@ -32,6 +33,7 @@ export interface ReasoningEffortDiagnosticInput {
   level: string | null | undefined;
   /** The resolved model; empty when None. */
   model?: string;
+  modelReasoningEfforts?: ModelReasoningEffortLookup;
   additionalArgs?: string;
   /** The level came from `defaults.reasoningEffort`, not the workflow or step. */
   fromDefaults: boolean;
@@ -105,7 +107,13 @@ export function reasoningEffortDiagnostics(
         ];
   }
 
-  if (!acceptedReasoningEfforts(harnessId, model).includes(level)) {
+  if (
+    !acceptedReasoningEfforts(
+      harnessId,
+      model,
+      input.modelReasoningEfforts
+    ).includes(level)
+  ) {
     if (fromDefaults) {
       return skipped();
     }
@@ -170,9 +178,12 @@ const WITHHOLDING_EFFORT_CODES: ReadonlySet<string> = new Set([
  * Adapters and mappers never re-derive this.
  */
 export function reasoningEffortToSend(
-  level: string | null | undefined,
-  diagnostics: readonly CompatibilityDiagnostic[]
+  input: ReasoningEffortDiagnosticInput,
+  diagnostics: readonly CompatibilityDiagnostic[] = reasoningEffortDiagnostics(
+    input
+  )
 ): string | undefined {
+  const { level } = input;
   if (!level) {
     return undefined;
   }

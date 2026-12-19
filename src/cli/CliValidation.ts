@@ -14,6 +14,7 @@ import {
   type CompatibilityTargetResolver,
 } from "../types/CompatibilityAnalyzer";
 import { buildPortabilityReport } from "../types/PortabilityReport";
+import type { ModelReasoningEffortLookup } from "../types/CapabilitiesTypes";
 import type {
   CompatibilityDiagnostic,
   HarnessCapabilityRegistrySnapshot,
@@ -42,6 +43,7 @@ export interface CliCompatibilityAnalysis {
 export interface CliCompatibilityAnalysisOptions {
   /** Use the installed-harness projection for the all-installed target. */
   allInstalled?: boolean;
+  modelReasoningEfforts?: ModelReasoningEffortLookup;
 }
 
 const LOSSY_DIAGNOSTIC_CODES = new Set<string>([
@@ -129,6 +131,7 @@ export function analyzeCliCompatibility(
     const report = buildPortabilityReport({
       workflow,
       capabilities,
+      modelReasoningEfforts: options.modelReasoningEfforts,
       resolveTarget,
     });
     return {
@@ -149,6 +152,7 @@ export function analyzeCliCompatibility(
       workflow,
       executionTargets,
       capabilities,
+      modelReasoningEfforts: options.modelReasoningEfforts,
     }),
     consumerCount: consumers.length,
   };

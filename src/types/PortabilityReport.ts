@@ -16,6 +16,7 @@ import {
   type HookEvent,
 } from "./DashboardConstants";
 import type { PromptFile } from "./CtrlYokeTypes";
+import type { ModelReasoningEffortLookup } from "./CapabilitiesTypes";
 import type {
   CompatibilityConsumerTarget,
   CompatibilityDiagnostic,
@@ -45,6 +46,7 @@ export type PortabilityRowStatus =
 export interface PortabilityReportInput {
   workflow: PromptFile;
   capabilities: HarnessCapabilityRegistrySnapshot;
+  modelReasoningEfforts?: ModelReasoningEffortLookup;
   /** The shared effective-property resolver supplied by the host. */
   resolveTarget: CompatibilityTargetResolver;
   /**
@@ -100,6 +102,7 @@ export interface PortabilityReport {
 export function buildPortabilityReport({
   workflow,
   capabilities,
+  modelReasoningEfforts,
   resolveTarget,
   imageFileRefs,
   workspace,
@@ -125,6 +128,7 @@ export function buildPortabilityReport({
       workflow,
       executionTargets: targets,
       capabilities,
+      modelReasoningEfforts,
       workspace,
     })
       .map((diagnostic) => withDiagnosticIdentity(diagnostic))

@@ -208,6 +208,7 @@ import {
 } from "../types/PresetsPatch";
 import { hasPresetsPatch, mergePresetsPatch } from "../utils/PresetsPatch";
 import { Log } from "../utils/Log";
+import { getWorkspaceModelReasoningEfforts } from "../utils/WorkspaceModelReasoningEfforts";
 import {
   reportWorkflowStarted,
   reportWorkflowCompleted,
@@ -1389,6 +1390,11 @@ export class WorkflowInstance
       workflow: workflowForAnalysis,
       executionTargets: targets,
       capabilities: await this.compatibilityRegistry.getSnapshot(),
+      modelReasoningEfforts: targets.some(
+        (target) => target.resolved.properties.reasoningEffort
+      )
+        ? await getWorkspaceModelReasoningEfforts(this.getStateRoot())
+        : undefined,
       workspace: {
         workspaceRoot: this.workspaceFolderPath,
       },

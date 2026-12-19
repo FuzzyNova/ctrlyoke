@@ -7,6 +7,7 @@ import { useSettingsStore } from "@store/settingsStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import {
   CAPABILITY_DOMAINS,
+  COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   FINAL_STEP_PHASES,
   HARNESS_IDS,
   PERMISSION_MODES,
@@ -18,7 +19,10 @@ import {
 } from "@root/types/CompatibilityAnalyzer";
 import { workflowPermissionDiagnostic } from "@utils/compatibilityDiagnostics";
 import { resolveExecutionProperties } from "@root/types/ExecutionPropertyResolver";
-import type { HarnessCapabilityRegistrySnapshot } from "@root/types/CompatibilityTypes";
+import {
+  COMPATIBILITY_DIAGNOSTIC_CODES,
+  type HarnessCapabilityRegistrySnapshot,
+} from "@root/types/CompatibilityTypes";
 import type { PromptFile } from "@root/types/CtrlYokeTypes";
 
 function makeSnapshot(): HarnessCapabilityRegistrySnapshot {
@@ -46,6 +50,7 @@ function makeSnapshot(): HarnessCapabilityRegistrySnapshot {
         },
         mcp: { perServerToolFiltering: declaration },
         promptInputs: { images: declaration },
+        reasoning: { effort: declaration },
       },
       effective: {
         permissions: {
@@ -57,6 +62,7 @@ function makeSnapshot(): HarnessCapabilityRegistrySnapshot {
         },
         mcp: { perServerToolFiltering: state },
         promptInputs: { images: state },
+        reasoning: { effort: state },
       },
     };
   }
@@ -76,6 +82,7 @@ function makeSnapshot(): HarnessCapabilityRegistrySnapshot {
       CAPABILITY_DOMAINS.PERMISSIONS,
       CAPABILITY_DOMAINS.PROMPT_INPUTS,
       CAPABILITY_DOMAINS.MCP,
+      CAPABILITY_DOMAINS.REASONING,
     ],
     harnesses,
   };
@@ -84,6 +91,9 @@ function makeSnapshot(): HarnessCapabilityRegistrySnapshot {
 function resetStores(): void {
   useHarnessCapabilityStore.getState().resetCapabilitySnapshot();
   useSettingsStore.getState().resetSettings();
+  useSettingsStore.setState({
+    modelOptions: useSettingsStore.getInitialState().modelOptions,
+  });
   useWorkflowStore.setState({
     steps: [],
     finalStep: null,
@@ -92,6 +102,49 @@ function resetStores(): void {
 
 describe("useCompatibilityDiagnostics", () => {
   beforeEach(resetStores);
+
+  it("flags low effort for deepseek-v4-pro as soon as model options arrive", () => {
+    const harness = HARNESS_IDS.OPENCODE_CLI;
+    const model = "opencode/deepseek-v4-pro";
+    const code =
+      COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED;
+    useWorkflowStore.setState({
+      steps: [{ prompt: "Review", harness, model, reasoningEffort: "low" }],
+    });
+    useHarnessCapabilityStore.getState().setCapabilitySnapshot(makeSnapshot());
+
+    const { result } = renderHook(() =>
+      useCompatibilityDiagnostics({ includePortabilityReport: true })
+    );
+    expect(result.current.diagnostics.map((item) => item.code)).not.toContain(
+      code
+    );
+
+    act(() => {
+      useSettingsStore.getState().setModelOptions({
+        [harness]: [
+          { value: model, label: model, reasoningEfforts: ["high", "max"] },
+        ],
+      });
+    });
+    const expected = expect.objectContaining({
+      code,
+      severity: COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR,
+    });
+    expect(result.current.diagnostics).toContainEqual(expected);
+    expect(
+      result.current.portabilityReport?.rows.find(
+        (row) => row.harnessId === harness
+      )?.diagnostics
+    ).toContainEqual(expected);
+
+    act(() => {
+      useWorkflowStore.getState().updatePrompt(0, { reasoningEffort: "high" });
+    });
+    expect(result.current.diagnostics.map((item) => item.code)).not.toContain(
+      code
+    );
+  });
 
   it("emits no speculative diagnostics while the capability snapshot is pending", () => {
     useWorkflowStore.setState({

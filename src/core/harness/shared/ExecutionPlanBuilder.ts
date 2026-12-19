@@ -43,7 +43,9 @@ import { sandboxUnsupportedDiagnostic } from "../../../types/CompatibilityTypes"
 import {
   reasoningEffortDiagnostics,
   reasoningEffortToSend,
+  type ReasoningEffortDiagnosticInput,
 } from "../../../types/ReasoningEffortDiagnostics";
+import type { ModelReasoningEffortLookup } from "../../../types/CapabilitiesTypes";
 import { insertBeforeAdditionalArgs } from "../../../utils/CliArgParser";
 import type { ReasoningEffortApplication } from "./interfaces/IReasoningEffortMapper";
 import { Log } from "../../../utils/Log";
@@ -61,6 +63,9 @@ import {
 } from "./UserHookEnvironment";
 
 export interface ExecutionPlanBuilderDeps {
+  readonly getModelReasoningEfforts?: () => Promise<
+    ModelReasoningEffortLookup | undefined
+  >;
   readonly provider: IHarnessAdapter;
   readonly getWorkspaceRoot: () => string | undefined;
   readonly getWorkspaceRoots: () => readonly string[];
@@ -74,6 +79,11 @@ export interface ExecutionPlanBuilderDeps {
     hooksDisabled: boolean
   ) => import("../../../types/CtrlYokeTypes").HookEvent[];
   readonly resolveCliCommand?: typeof resolveCliCommand;
+}
+
+export interface ExecutionPlanOptions {
+  allowUnsupportedSandboxPreview?: boolean;
+  modelReasoningEfforts?: ModelReasoningEffortLookup;
 }
 
 export interface ExecutionPlan {
@@ -143,7 +153,7 @@ export class ExecutionPlanBuilder {
 
   async plan(
     session: CliExecutionSession,
-    options: { allowUnsupportedSandboxPreview?: boolean } = {}
+    options: ExecutionPlanOptions = {}
   ): Promise<ExecutionPlan> {
     const isInteractive =
       (session.resolvedProperties?.executionMode ??
@@ -160,10 +170,16 @@ export class ExecutionPlanBuilder {
     const authoredWorkflow = session.workflowContext?.workflowFile;
     // Effort ctrlyoke can't honor fails the launch the same way (Antigravity and
     // OpenCode refuse a level they don't list); Dry Run reports it instead.
-    const reasoningDiagnostics = reasoningEffortDiagnostics({
+    const level = session.resolvedProperties?.reasoningEffort;
+    const reasoningInput: ReasoningEffortDiagnosticInput = {
       harnessId: this.deps.provider.config.harnessId,
-      level: session.resolvedProperties?.reasoningEffort,
+      level,
       model: session.resolvedProperties?.model,
+      modelReasoningEfforts: level
+        ? "modelReasoningEfforts" in options
+          ? options.modelReasoningEfforts
+          : await this.deps.getModelReasoningEfforts?.()
+        : undefined,
       additionalArgs: session.resolvedProperties?.additionalArgs,
       // Without the workflow file the level is treated as written (fail closed).
       fromDefaults:
@@ -171,7 +187,8 @@ export class ExecutionPlanBuilder {
         !!authoredWorkflow &&
         authoredWorkflow.reasoningEffort === undefined,
       declaration: this.deps.provider.capabilities?.reasoning?.effort,
-    });
+    };
+    const reasoningDiagnostics = reasoningEffortDiagnostics(reasoningInput);
     const reasoningRefusal = reasoningDiagnostics.find(
       (item) => item.severity === COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR
     )?.message;
@@ -180,7 +197,7 @@ export class ExecutionPlanBuilder {
     }
     // The mapper is called only for a level that is safe to send, never for None.
     const effortLevel = reasoningEffortToSend(
-      session.resolvedProperties?.reasoningEffort,
+      reasoningInput,
       reasoningDiagnostics
     );
     const reasoningEffort =

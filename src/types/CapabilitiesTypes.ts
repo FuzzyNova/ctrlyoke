@@ -1,3 +1,5 @@
+import type { HarnessId } from "./DashboardConstants";
+
 /** The model option shape persisted in `.ctrlyoke/capabilities.json`. */
 export interface CapabilitiesModel {
   value: string;
@@ -29,8 +31,16 @@ export interface CapabilitiesHarness {
   models: CapabilitiesModel[];
 }
 
-/** Cross-process contract written by the extension and read by the MCP server. */
+/** Cross-process contract written by the extension and read by the CLI and MCP server. */
 export interface CapabilitiesFile {
   generatedAt: number;
   harnesses: CapabilitiesHarness[];
 }
+export type ModelReasoningEffort = Pick<
+  CapabilitiesModel,
+  "value" | "reasoningEfforts" | "defaultReasoningEffort"
+>;
+
+export type ModelReasoningEffortLookup = Readonly<
+  Partial<Record<HarnessId, readonly ModelReasoningEffort[]>>
+>;

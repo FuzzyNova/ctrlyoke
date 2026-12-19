@@ -45,6 +45,7 @@ import {
 import type { CompatibilityCaveatCode } from "./CompatibilityTypes";
 import { isShippedDefaultToolList } from "./CtrlYokeSettings";
 import { reasoningEffortDiagnostics } from "./ReasoningEffortDiagnostics";
+import type { ModelReasoningEffortLookup } from "./CapabilitiesTypes";
 import { versionSatisfies } from "../utils/HarnessVersion";
 
 export interface CompatibilityExecutionTarget {
@@ -63,6 +64,7 @@ export interface CompatibilityAnalyzerInput {
   workflow: PromptFile;
   executionTargets: readonly CompatibilityExecutionTarget[];
   capabilities: HarnessCapabilityRegistrySnapshot;
+  modelReasoningEfforts?: ModelReasoningEffortLookup;
   workspace?: CompatibilityWorkspaceState;
 }
 
@@ -132,6 +134,7 @@ export function analyzeCompatibility({
   workflow,
   executionTargets,
   capabilities,
+  modelReasoningEfforts,
   workspace,
 }: CompatibilityAnalyzerInput): CompatibilityDiagnostic[] {
   void workflow;
@@ -182,7 +185,12 @@ export function analyzeCompatibility({
       analyzeSandbox(target, installed, diagnostics);
     }
     if (capabilities.enabledDomains.includes(CAPABILITY_DOMAINS.REASONING)) {
-      analyzeReasoningEffort(target, installed, diagnostics);
+      analyzeReasoningEffort(
+        target,
+        installed,
+        diagnostics,
+        modelReasoningEfforts
+      );
     }
     if (capabilities.enabledDomains.includes(CAPABILITY_DOMAINS.MCP)) {
       analyzeConfiguredMcpFilters(target, installed, diagnostics);
@@ -427,7 +435,8 @@ function analyzeReasoningEffort(
   installed: NonNullable<
     CompatibilityAnalyzerInput["capabilities"]["harnesses"][HarnessId]
   >,
-  diagnostics: CompatibilityDiagnostic[]
+  diagnostics: CompatibilityDiagnostic[],
+  modelReasoningEfforts?: ModelReasoningEffortLookup
 ): void {
   const { properties, sources } = target.resolved;
   const sourceTier = sources.reasoningEffort;
@@ -439,6 +448,7 @@ function analyzeReasoningEffort(
     harnessId: properties.harness,
     level: properties.reasoningEffort,
     model: properties.model,
+    modelReasoningEfforts,
     additionalArgs: properties.additionalArgs,
     fromDefaults: sourceTier === COMPATIBILITY_SOURCE_TIERS.DEFAULTS,
     declaration: installed.descriptor.reasoning?.effort,

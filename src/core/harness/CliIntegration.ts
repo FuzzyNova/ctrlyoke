@@ -32,6 +32,7 @@ import { assertContextResolutionDiagnosticsAllowed } from "../../utils/ContextRe
 import { CliProcessManager } from "../../utils/CliProcessManager";
 import { TempFileManager } from "../../utils/TempFileManager";
 import { Log } from "../../utils/Log";
+import { getWorkspaceModelReasoningEfforts } from "../../utils/WorkspaceModelReasoningEfforts";
 import { SessionAttachmentLedger } from "../../utils/SessionAttachmentLedger";
 import { reportCliNotFound } from "../../utils/TelemetryEvents";
 import {
@@ -1106,6 +1107,8 @@ export class CliIntegration extends HarnessIntegration {
 
     const executionPlanBuilder = new ExecutionPlanBuilder({
       provider: this.provider,
+      getModelReasoningEfforts: () =>
+        getWorkspaceModelReasoningEfforts(this.getStateRoot()),
       getWorkspaceRoot: () => this.getExecutionRoot(),
       getWorkspaceRoots: () => this.getExecutionWorkspaceRoots(),
       getApprovedExternalRoots: (workflowContext) =>

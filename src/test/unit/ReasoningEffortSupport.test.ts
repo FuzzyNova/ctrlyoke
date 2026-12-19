@@ -1,43 +1,40 @@
 import * as assert from "assert";
-import { suite, suiteTeardown, test } from "mocha";
+import { suite, test } from "mocha";
+import type { ModelReasoningEffortLookup } from "../../types/CapabilitiesTypes";
 import { HARNESS_IDS } from "../../types/DashboardConstants";
 import {
   acceptedReasoningEfforts,
-  defaultReasoningEffort,
-  setModelReasoningEfforts,
+  modelDefaultReasoningEffort,
 } from "../../utils/ReasoningEffortSupport";
 import { REASONING_EFFORT_LEVELS } from "../../types/DashboardConstants";
 
 suite("ReasoningEffortSupport per-model levels", () => {
-  suiteTeardown(() => {
-    setModelReasoningEfforts(HARNESS_IDS.CODEX_CLI, []);
-    setModelReasoningEfforts(HARNESS_IDS.OPENCODE_CLI, []);
-  });
-
   test("uses the model's own list when the harness reported one", () => {
-    setModelReasoningEfforts(HARNESS_IDS.CODEX_CLI, [
-      {
-        value: "gpt-a",
-        reasoningEfforts: ["low", "high"],
-        defaultReasoningEffort: "low",
-      },
-    ]);
+    const lookup: ModelReasoningEffortLookup = {
+      [HARNESS_IDS.CODEX_CLI]: [
+        {
+          value: "gpt-a",
+          reasoningEfforts: ["low", "high"],
+          defaultReasoningEffort: "low",
+        },
+      ],
+    };
     assert.deepStrictEqual(
-      acceptedReasoningEfforts(HARNESS_IDS.CODEX_CLI, "gpt-a"),
+      acceptedReasoningEfforts(HARNESS_IDS.CODEX_CLI, "gpt-a", lookup),
       ["low", "high"]
     );
     assert.strictEqual(
-      defaultReasoningEffort(HARNESS_IDS.CODEX_CLI, "gpt-a"),
+      modelDefaultReasoningEffort(lookup, HARNESS_IDS.CODEX_CLI, "gpt-a"),
       "low"
     );
   });
 
   test("falls back to every known level for a model with no reported list", () => {
-    setModelReasoningEfforts(HARNESS_IDS.CODEX_CLI, [
-      { value: "gpt-a", reasoningEfforts: ["low"] },
-    ]);
+    const lookup: ModelReasoningEffortLookup = {
+      [HARNESS_IDS.CODEX_CLI]: [{ value: "gpt-a", reasoningEfforts: ["low"] }],
+    };
     assert.deepStrictEqual(
-      acceptedReasoningEfforts(HARNESS_IDS.CODEX_CLI, "other"),
+      acceptedReasoningEfforts(HARNESS_IDS.CODEX_CLI, "other", lookup),
       REASONING_EFFORT_LEVELS
     );
     assert.deepStrictEqual(
@@ -45,30 +42,18 @@ suite("ReasoningEffortSupport per-model levels", () => {
       REASONING_EFFORT_LEVELS
     );
     assert.strictEqual(
-      defaultReasoningEffort(HARNESS_IDS.CODEX_CLI, "other"),
+      modelDefaultReasoningEffort(lookup, HARNESS_IDS.CODEX_CLI, "other"),
       undefined
     );
   });
 
   test("falls back to the harness list when the model has none", () => {
-    setModelReasoningEfforts(HARNESS_IDS.CLAUDE_CLI, [
-      { value: "opus", reasoningEfforts: [] },
-    ]);
+    const lookup: ModelReasoningEffortLookup = {
+      [HARNESS_IDS.CLAUDE_CLI]: [{ value: "opus", reasoningEfforts: [] }],
+    };
     assert.deepStrictEqual(
-      acceptedReasoningEfforts(HARNESS_IDS.CLAUDE_CLI, "opus"),
+      acceptedReasoningEfforts(HARNESS_IDS.CLAUDE_CLI, "opus", lookup),
       ["low", "medium", "high", "xhigh", "max"]
-    );
-    setModelReasoningEfforts(HARNESS_IDS.CLAUDE_CLI, []);
-  });
-
-  test("replacing a harness's models forgets the old ones", () => {
-    setModelReasoningEfforts(HARNESS_IDS.OPENCODE_CLI, [
-      { value: "p/m", reasoningEfforts: ["high"] },
-    ]);
-    setModelReasoningEfforts(HARNESS_IDS.OPENCODE_CLI, []);
-    assert.deepStrictEqual(
-      acceptedReasoningEfforts(HARNESS_IDS.OPENCODE_CLI, "p/m"),
-      REASONING_EFFORT_LEVELS
     );
   });
 });

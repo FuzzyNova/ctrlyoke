@@ -40,7 +40,6 @@ import { CodexAppServerClient } from "../core/harness/codex/CodexAppServerClient
 import { ClaudeModelCatalogClient } from "../core/harness/claude/ClaudeModelCatalogClient";
 import { collectQwenModelProviderIds } from "../core/harness/qwen/QwenModelProviders";
 import { Log } from "./Log";
-import { setModelReasoningEfforts } from "./ReasoningEffortSupport";
 import { isRecord } from "./JsonTypeGuards";
 import { getQwenHomeDir } from "./HarnessHome";
 import { TypedEmitter } from "./TypedEmitter";
@@ -302,7 +301,6 @@ async function queryCodexModels(): Promise<void> {
       throw new Error("model/list returned no models");
     }
     cachedCodexModels = models;
-    setModelReasoningEfforts(HARNESS_IDS.CODEX_CLI, models);
     Log.debug(
       `[ModelRegistry] Codex reports ${models.length} models: ${models.map((m) => (m.hidden ? `${m.value} (hidden)` : m.value)).join(", ")}`
     );
@@ -311,7 +309,6 @@ async function queryCodexModels(): Promise<void> {
       `[ModelRegistry] Codex model discovery unavailable (${String(error)}), using fallback list`
     );
     cachedCodexModels = FALLBACK_CODEX_CLI_MODELS;
-    setModelReasoningEfforts(HARNESS_IDS.CODEX_CLI, []);
   }
 }
 
@@ -327,25 +324,6 @@ async function queryCodexModels(): Promise<void> {
  * Populates both `cachedOpenCodeModelIds` and `cachedOpenCodeContextWindows`.
  */
 async function queryOpenCodeModels(): Promise<void> {
-  try {
-    await discoverOpenCodeModels();
-  } finally {
-    publishOpenCodeReasoningEfforts();
-  }
-}
-
-/** Hand what OpenCode reported per model to the effort validation. */
-function publishOpenCodeReasoningEfforts(): void {
-  setModelReasoningEfforts(
-    HARNESS_IDS.OPENCODE_CLI,
-    [...cachedOpenCodeReasoningEfforts].map(([value, reasoningEfforts]) => ({
-      value,
-      reasoningEfforts,
-    }))
-  );
-}
-
-async function discoverOpenCodeModels(): Promise<void> {
   cachedOpenCodeReasoningEfforts.clear();
   try {
     // Check availability before querying models to avoid a noisy error when OpenCode is not installed
