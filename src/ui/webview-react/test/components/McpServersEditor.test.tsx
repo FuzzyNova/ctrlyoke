@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Ajv from "ajv/dist/2020";
 import addFormats from "ajv-formats";
@@ -13,6 +13,11 @@ import {
   MCP_COORDINATION_TOOL_NAMES,
   MCP_WORKFLOW_TOOL_NAMES,
 } from "@root/utils/McpToolDefinitions";
+import {
+  SETTING_SCOPES,
+  SPECIAL_TARGET_IDS,
+} from "@root/types/DashboardConstants";
+import { useMcpManagerStore } from "@store/mcpManagerStore";
 
 afterEach(cleanup);
 
@@ -74,5 +79,53 @@ describe("CTRLYOKE_USER_TOOLS", () => {
     const descriptions = CTRLYOKE_USER_TOOLS.map((tool) => tool.description);
     expect(new Set(labels).size).toBe(labels.length);
     expect(new Set(descriptions).size).toBe(descriptions.length);
+  });
+});
+
+describe("McpServersEditor installed-server rows", () => {
+  afterEach(() => {
+    useMcpManagerStore.setState({
+      managedServers: undefined,
+      isLoadingRegistry: false,
+    });
+  });
+
+  it("shows the install scope once, below the title, both collapsed and expanded", async () => {
+    const user = userEvent.setup();
+    useMcpManagerStore.setState({
+      managedServers: [
+        {
+          id: "exa",
+          displayName: "Exa search",
+          config: { id: "exa", url: "https://mcp.exa.ai/mcp" },
+          locations: [
+            {
+              targetId: SPECIAL_TARGET_IDS.CTRLYOKE,
+              scope: SETTING_SCOPES.WORKSPACE,
+              path: "/repo/.ctrlyoke/mcp.json",
+            },
+          ],
+        },
+      ],
+      isLoadingRegistry: false,
+      requestServers: vi.fn(),
+    });
+    render(
+      <McpServersEditor value={[]} onChange={vi.fn()} showDefault={false} />
+    );
+
+    const titleButton = screen.getByRole("button", { name: /exa search/i });
+    // The title line carries no scope; it lives on the summary line instead.
+    expect(within(titleButton).queryByText("workspace")).toBeNull();
+    expect(screen.getAllByText("workspace")).toHaveLength(1);
+    expect(screen.getByText("workspace")).toHaveAttribute(
+      "title",
+      "Installed in workspace MCP config"
+    );
+
+    await user.click(titleButton);
+
+    expect(screen.getByText(/installed in/i)).toBeInTheDocument();
+    expect(screen.getAllByText("workspace")).toHaveLength(1);
   });
 });

@@ -6,9 +6,11 @@ import {
 
 interface Props {
   source: SettingSource;
+  /** Overrides the default "Set in … config" tooltip. */
+  title?: string;
 }
 
-export function SettingSourceBadge({ source }: Props) {
+export function SettingSourceBadge({ source, title }: Props) {
   if (source === SETTING_SCOPES.DEFAULT) return null;
 
   const isCli = source === SETTING_SOURCE_CLI;
@@ -24,11 +26,12 @@ export function SettingSourceBadge({ source }: Props) {
             : "text-scope-user border-scope-user/50 bg-scope-user/10"
       }`}
       title={
-        isCli
+        title ??
+        (isCli
           ? "Overridden by ctrlyoke server command-line flags"
           : isWorkspace
             ? "Set in workspace config"
-            : "Set in user config"
+            : "Set in user config")
       }
     >
       {label}
