@@ -103,6 +103,7 @@ import {
   WorkflowContext,
   type ExecutionWorkspace,
   type RuntimeStepTarget,
+  type WorkflowWorkingFilePersistence,
 } from "../types/WorkflowContextTypes";
 import {
   TIMELINE_ATTEMPT_START_REASONS,
@@ -6461,6 +6462,56 @@ export class WorkflowExecutor {
    * @returns `{ duration }` on success, `null` if `sendPrompt`
    *   returns false.
    */
+  /**
+   * Make the harness runner's effort recording durable per attempt. The queue
+   * keeps the latest launch in `_runtime`; the timeline keeps one record per
+   * attempt, which this knows the identity of and the harness runner does not.
+   */
+  private withReasoningEffortTimeline(
+    persistence: WorkflowWorkingFilePersistence | undefined,
+    context: WorkflowExecutionContext,
+    target: ExecutionTarget,
+    runIndex: number,
+    attemptIndex: number
+  ): WorkflowWorkingFilePersistence | undefined {
+    if (
+      !persistence ||
+      !context.historyFilePath ||
+      !context.outputHistoryManager
+    ) {
+      return persistence;
+    }
+    const historyFilePath = context.historyFilePath;
+    const manager = context.outputHistoryManager;
+    const record = (payload: {
+      sentReasoningEffort?: string;
+      effectiveReasoningEffort?: string;
+    }) =>
+      manager.appendReasoningEffortRecord(
+        historyFilePath,
+        this.toOutputExecutionTarget(target),
+        runIndex,
+        attemptIndex,
+        payload
+      );
+    return {
+      updateWorkingFile: (skipMerge) =>
+        persistence.updateWorkingFile(skipMerge),
+      persistSessionId: persistence.persistSessionId?.bind(persistence),
+      persistSentReasoningEffort: async (runtimeTarget, level) => {
+        await persistence.persistSentReasoningEffort?.(runtimeTarget, level);
+        await record(level ? { sentReasoningEffort: level } : {});
+      },
+      persistEffectiveReasoningEffort: async (runtimeTarget, level) => {
+        await persistence.persistEffectiveReasoningEffort?.(
+          runtimeTarget,
+          level
+        );
+        await record({ effectiveReasoningEffort: level });
+      },
+    };
+  }
+
   private async executeWithStreaming(
     promptStep: PromptStep,
     integration: HarnessIntegration,
@@ -6696,6 +6747,13 @@ export class WorkflowExecutor {
     context.beginSessionActivityTargetCapture?.(integration, target);
     const success = await integration.sendPrompt(promptStep, true, {
       ...sendOptions,
+      workingFilePersistence: this.withReasoningEffortTimeline(
+        sendOptions.workingFilePersistence,
+        context,
+        target,
+        runIndex,
+        attemptIndex
+      ),
       promptStartedAt: initTimestampMs,
     });
     if (!success) {

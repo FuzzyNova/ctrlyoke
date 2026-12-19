@@ -55,6 +55,11 @@ suite("Reasoning effort recording (load -> run)", function () {
   ): Promise<{
     runtime: Record<string, unknown>;
     attemptEfforts: unknown[];
+    effortRecords: Array<{
+      attemptIndex: number;
+      stepIndex?: number;
+      payload: Record<string, unknown>;
+    }>;
   }> {
     const filePath = path.join(workspace, "wf.ctrlyoke.json");
     await fs.writeFile(
@@ -75,17 +80,28 @@ suite("Reasoning effort recording (load -> run)", function () {
     assert.strictEqual(runFiles.length, 1, "the run must keep a working copy");
     const runtime = JSON.parse(await fs.readFile(runFiles[0], "utf8")).steps[0]
       ._runtime as Record<string, unknown>;
-    const attemptEfforts = (await fs.readFile(eventsPath, "utf8"))
+    const events = (await fs.readFile(eventsPath, "utf8"))
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line))
+      .map((line) => JSON.parse(line));
+    const effortRecords = events
+      .filter(
+        (event) =>
+          event.eventType === TIMELINE_EVENT_TYPES.REASONING_EFFORT_RECORDED
+      )
+      .map((event) => ({
+        attemptIndex: event.attemptIndex,
+        stepIndex: event.target?.stepIndex,
+        payload: event.payload,
+      }));
+    const attemptEfforts = events
       .filter(
         (event) =>
           event.eventType === TIMELINE_EVENT_TYPES.ATTEMPT_STARTED &&
           event.payload.kind === "ai"
       )
       .map((event) => event.payload.reasoningEffort);
-    return { runtime, attemptEfforts };
+    return { runtime, attemptEfforts, effortRecords };
   }
 
   test("records the resolved level on _runtime and attemptStarted", async () => {
@@ -137,6 +153,70 @@ suite("Reasoning effort recording (load -> run)", function () {
         level !== undefined
       );
       assert.deepStrictEqual(recorded.attemptEfforts, ["high"]);
+      // The timeline keeps the decision too: the level when sent, an empty
+      // record when the plan withheld the resolved "high".
+      assert.deepStrictEqual(
+        recorded.effortRecords.map((record) => record.payload),
+        [level ? { sentReasoningEffort: level } : {}]
+      );
     });
   }
+
+  test("records the harness-reported level in the timeline", async () => {
+    const recorded = await runAndRead(
+      { reasoningEffort: null },
+      async (_prompt, context) => {
+        const persistence = context?.workingFilePersistence;
+        assert.ok(context?.runtimeTarget);
+        await persistence?.persistSentReasoningEffort?.(
+          context.runtimeTarget,
+          undefined
+        );
+        await persistence?.persistEffectiveReasoningEffort?.(
+          context.runtimeTarget,
+          "low"
+        );
+        return { success: true, responseText: "ok" };
+      }
+    );
+
+    assert.strictEqual(recorded.runtime.effectiveReasoningEffort, "low");
+    assert.deepStrictEqual(
+      recorded.effortRecords.map((record) => record.payload),
+      [{}, { effectiveReasoningEffort: "low" }]
+    );
+  });
+
+  test("gives each step's attempt its own record", async () => {
+    const levels = ["high", "low"];
+    let launch = 0;
+    const recorded = await runAndRead(
+      { steps: [{ prompt: "step 1" }, { prompt: "step 2" }] },
+      async (_prompt, context) => {
+        assert.ok(context?.runtimeTarget);
+        await context.workingFilePersistence?.persistSentReasoningEffort?.(
+          context.runtimeTarget,
+          levels[launch++]
+        );
+        return { success: true, responseText: "ok" };
+      }
+    );
+
+    assert.deepStrictEqual(
+      recorded.effortRecords.map((record) => [
+        record.stepIndex,
+        record.payload,
+      ]),
+      [
+        [0, { sentReasoningEffort: "high" }],
+        [1, { sentReasoningEffort: "low" }],
+      ]
+    );
+  });
+
+  test("writes no record when the harness runner reports nothing", async () => {
+    const recorded = await runAndRead({ reasoningEffort: "high" });
+
+    assert.deepStrictEqual(recorded.effortRecords, []);
+  });
 });
