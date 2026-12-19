@@ -5,6 +5,8 @@ import { HARNESS_IDS } from "../../types/DashboardConstants";
 import {
   acceptedReasoningEfforts,
   modelDefaultReasoningEffort,
+  splitOpenCodeModel,
+  withOpenCodeVariantSuffix,
 } from "../../utils/ReasoningEffortSupport";
 import { REASONING_EFFORT_LEVELS } from "../../types/DashboardConstants";
 
@@ -54,6 +56,27 @@ suite("ReasoningEffortSupport per-model levels", () => {
     assert.deepStrictEqual(
       acceptedReasoningEfforts(HARNESS_IDS.CLAUDE_CLI, "opus", lookup),
       ["low", "medium", "high", "xhigh", "max"]
+    );
+  });
+});
+
+suite("OpenCode model variants", () => {
+  test("splits a model ID at its variant", () => {
+    assert.deepStrictEqual(splitOpenCodeModel("opencode/gpt-6-luna"), {
+      base: "opencode/gpt-6-luna",
+    });
+    assert.deepStrictEqual(splitOpenCodeModel("opencode/gpt-6-luna#high"), {
+      base: "opencode/gpt-6-luna",
+      variant: "high",
+    });
+    assert.deepStrictEqual(splitOpenCodeModel("a/b#"), { base: "a/b" });
+  });
+
+  test("a suffix replaces a variant already written", () => {
+    assert.strictEqual(withOpenCodeVariantSuffix("a/b", "#low"), "a/b#low");
+    assert.strictEqual(
+      withOpenCodeVariantSuffix("a/b#high", "#low"),
+      "a/b#low"
     );
   });
 });

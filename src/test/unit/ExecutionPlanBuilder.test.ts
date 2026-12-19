@@ -1121,6 +1121,22 @@ suite("ExecutionPlanBuilder", () => {
       assert.strictEqual(content?.other, 1);
     });
 
+    for (const mode of ["interactive", "headless"] as const) {
+      test(`${mode}: with no workspace folder the effort is not sent, and the plan warns`, async () => {
+        const plan = await createBuilder(new QwenHarnessAdapter(basePath)).plan(
+          createSession(mode, props({ reasoningEffort: "high", hooks: null }))
+        );
+        assert.strictEqual(plan.reasoningEffort, undefined);
+        assert.strictEqual(settingsMutation(plan), undefined);
+        const warning = plan.diagnostics.find(
+          (item) =>
+            item.code ===
+            COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_WORKSPACE
+        );
+        assert.strictEqual(warning?.severity, "warning");
+      });
+    }
+
     for (const level of [undefined, null] as const) {
       test(`${JSON.stringify(level)}: headless writes no file without hooks`, async () => {
         const plan = await planFor("headless", {
@@ -1248,6 +1264,90 @@ suite("ExecutionPlanBuilder", () => {
       } finally {
         restoreV2();
       }
+    });
+
+    test("a variant already on the model is replaced by the effort, never stacked", async () => {
+      const plan = await planFor(new OpenCodeHarnessAdapter(), "headless", {
+        model: `${MODEL}#high`,
+        reasoningEffort: "low",
+      });
+      assert.deepStrictEqual(modelValues(plan.cliArgs), [`${MODEL}#low`]);
+      assert.strictEqual(plan.reasoningEffort?.level, "low");
+    });
+
+    test("a variant already on the model stays when no effort is asked for", async () => {
+      const plan = await planFor(new OpenCodeHarnessAdapter(), "headless", {
+        model: `${MODEL}#high`,
+        reasoningEffort: null,
+      });
+      assert.deepStrictEqual(modelValues(plan.cliArgs), [`${MODEL}#high`]);
+    });
+
+    test("the effort is validated against the bare model, not the model with its variant", async () => {
+      const modelReasoningEfforts: ModelReasoningEffortLookup = {
+        [HARNESS_IDS.OPENCODE_CLI]: [
+          { value: MODEL, reasoningEfforts: ["high", "max"] },
+        ],
+      };
+      const planWith = (reasoningEffort: string) =>
+        createBuilder(new OpenCodeHarnessAdapter()).plan(
+          createSession(
+            "headless",
+            props({ model: `${MODEL}#high`, reasoningEffort })
+          ),
+          { modelReasoningEfforts }
+        );
+      assert.deepStrictEqual(modelValues((await planWith("max")).cliArgs), [
+        `${MODEL}#max`,
+      ]);
+      await assert.rejects(
+        planWith("low"),
+        /doesn't accept the reasoning effort/
+      );
+    });
+
+    test("with no model at the launch nothing is sent and the plan says why", async () => {
+      for (const model of ["none", "no-provider-slash"]) {
+        const plan = await planFor(new OpenCodeHarnessAdapter(), "headless", {
+          model,
+          reasoningEffort: "low",
+        });
+        assert.deepStrictEqual(modelValues(plan.cliArgs), [], model);
+        assert.strictEqual(plan.reasoningEffort, undefined, model);
+        assert.ok(
+          plan.diagnostics.some(
+            (item) =>
+              item.code ===
+              COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_MODEL
+          ),
+          model
+        );
+      }
+    });
+
+    test("the model the launch uses is the one validated and suffixed", async () => {
+      class DefaultedOpenCode extends OpenCodeHarnessAdapter {
+        // The model getModel() settles on when the resolved one is unusable.
+        override reasoningEffortModel(): string | undefined {
+          return "configured/default-model";
+        }
+      }
+      const modelReasoningEfforts: ModelReasoningEffortLookup = {
+        [HARNESS_IDS.OPENCODE_CLI]: [
+          { value: "configured/default-model", reasoningEfforts: ["max"] },
+        ],
+      };
+      // "low" is fine for the resolved model, but not for the one that launches.
+      await assert.rejects(
+        createBuilder(new DefaultedOpenCode()).plan(
+          createSession(
+            "headless",
+            props({ model: "bad-format", reasoningEffort: "low" })
+          ),
+          { modelReasoningEfforts }
+        ),
+        /doesn't accept the reasoning effort/
+      );
     });
 
     test("readbacks see the bare model ID", async () => {

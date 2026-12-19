@@ -1,4 +1,8 @@
 import type { ReasoningEffortApplication } from "../shared/interfaces/IReasoningEffortMapper";
+import {
+  splitOpenCodeModel,
+  withOpenCodeVariantSuffix,
+} from "../../../utils/ReasoningEffortSupport";
 import { reasoningEffortCapabilities } from "../shared/ReasoningCapabilities";
 import { OpenCodeReasoningEffortMapper } from "./OpenCodeReasoningEffortMapper";
 import { SANDBOX_CAVEAT_CODE } from "../../../types/CompatibilityTypes";
@@ -122,11 +126,6 @@ const OPENCODE_V2_SERVER_FLAG = "--server";
 function flagValue(args: readonly string[], flag: string): string | undefined {
   const index = args.indexOf(flag);
   return index >= 0 ? args[index + 1] : undefined;
-}
-
-/** The model ID without the `#variant` ctrlyoke appends for a reasoning effort. */
-function stripOpenCodeVariant(model: string | undefined): string | undefined {
-  return model?.split("#")[0];
 }
 
 const OPENCODE_MCP_FILTERING_CAPABILITY = {
@@ -427,6 +426,15 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
   }
 
   /**
+   * The model the launch uses for `resolvedModel` (see `getModel`), without any
+   * `#variant`. The effort is validated against, and appended to, this one model.
+   */
+  reasoningEffortModel(resolvedModel: string | undefined): string | undefined {
+    const model = this.getModel(resolvedModel);
+    return model ? splitOpenCodeModel(model).base : undefined;
+  }
+
+  /**
    * Build complete CLI arguments array for OpenCode CLI execution
    *
    * Handles all OpenCode-specific arguments including:
@@ -560,9 +568,13 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
     // The effort rides on the model as `#variant`, in the flag and in config
     // alike (OpenCode 2.6 splits `provider/model#variant` in `model` itself).
     // `model` stays bare for lookups.
-    const launchModel = model
-      ? model + (workflowContext?.reasoningEffort?.modelSuffix ?? "")
-      : undefined;
+    // A variant already written on the model is replaced, never stacked, and a
+    // model with no effort asked for goes through as written.
+    const effortSuffix = workflowContext?.reasoningEffort?.modelSuffix;
+    const launchModel =
+      model && effortSuffix
+        ? withOpenCodeVariantSuffix(model, effortSuffix)
+        : model;
     const modelAsConfig = openCodeV2 && isInteractive;
     if (launchModel && !modelAsConfig) {
       args.push(OPENCODE_CLI_FLAGS.MODEL, launchModel);
@@ -614,7 +626,9 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
             this.setAttachedMcpServerIds([]);
             this.pendingUserHooksEnv = this.serializeUserHooks(userHooks);
             // No model flag means OpenCode picks; its window is then unknown.
-            this.resolvedCurrentModel = model ?? "";
+            this.resolvedCurrentModel = model
+              ? splitOpenCodeModel(model).base
+              : "";
           },
         },
         ...(workspaceRoot
@@ -669,6 +683,7 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
    */
   buildInteractiveArgs(baseArgs: string[], promptText: string): string[] {
     const sessionId = flagValue(baseArgs, OPENCODE_CLI_FLAGS.SESSION);
+    const resumeModel = flagValue(baseArgs, OPENCODE_CLI_FLAGS.MODEL);
     this.pendingResumePrompt =
       sessionId &&
       promptText &&
@@ -676,9 +691,12 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
         OPENCODE_RESUMED_PROMPT_DELIVERIES.PLUGIN
         ? {
             sessionId,
-            model: stripOpenCodeVariant(
-              flagValue(baseArgs, OPENCODE_CLI_FLAGS.MODEL)
-            ),
+            // The plugin's prompt body takes a model and no variant that this
+            // code can verify against OpenCode 1's API, so a resumed turn runs
+            // at the model's default effort, whatever variant `-m` carries.
+            model: resumeModel
+              ? splitOpenCodeModel(resumeModel).base
+              : undefined,
             text: promptText,
           }
         : undefined;

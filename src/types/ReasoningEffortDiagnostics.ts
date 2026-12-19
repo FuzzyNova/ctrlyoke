@@ -21,8 +21,10 @@ import {
   acceptedReasoningEfforts,
   additionalArgsSetReasoningEffort,
   reasoningEffortNeedsModel,
+  reasoningEffortNeedsWorkspace,
   reasoningEffortRejection,
   splitAntigravityModelEffort,
+  splitOpenCodeModel,
 } from "../utils/ReasoningEffortSupport";
 import { MODEL_NONE } from "../utils/ModelConstants";
 import type { ModelReasoningEffortLookup } from "./CapabilitiesTypes";
@@ -35,6 +37,11 @@ export interface ReasoningEffortDiagnosticInput {
   model?: string;
   modelReasoningEfforts?: ModelReasoningEffortLookup;
   additionalArgs?: string;
+  /**
+   * Whether the launch has a workspace folder. Left out where that isn't known
+   * (author-time analysis), which skips the check.
+   */
+  hasWorkspace?: boolean;
   /** The level came from `defaults.reasoningEffort`, not the workflow or step. */
   fromDefaults: boolean;
   /** The harness's declaration; undefined means it declares no effort support. */
@@ -57,8 +64,13 @@ export function reasoningEffortDiagnostics(
     return [];
   }
   // `none` is the model picker's "no --model" value, not a model.
-  const model =
+  // OpenCode's `#variant` is not part of the model the levels belong to.
+  const named =
     input.model && input.model !== MODEL_NONE ? input.model : undefined;
+  const model =
+    named && harnessId === HARNESS_IDS.OPENCODE_CLI
+      ? splitOpenCodeModel(named).base
+      : named;
   const make = (
     code: string,
     severity: CompatibilityDiagnosticSeverity
@@ -137,6 +149,18 @@ export function reasoningEffortDiagnostics(
     ];
   }
 
+  if (
+    input.hasWorkspace === false &&
+    reasoningEffortNeedsWorkspace(harnessId)
+  ) {
+    return [
+      make(
+        COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_WORKSPACE,
+        warning
+      ),
+    ];
+  }
+
   const diagnostics: CompatibilityDiagnostic[] = [];
   if (additionalArgsSetReasoningEffort(harnessId, input.additionalArgs)) {
     diagnostics.push(
@@ -167,6 +191,7 @@ const WITHHOLDING_EFFORT_CODES: ReadonlySet<string> = new Set([
   COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED,
   COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_DEFAULT_SKIPPED,
   COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_MODEL,
+  COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_WORKSPACE,
   COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT,
 ]);
 

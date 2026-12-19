@@ -482,6 +482,11 @@ export const CtrlYokeHook = async (hookContext: OpenCodePluginInput) => {
       return;
     }
     try {
+      // Known limitation: a resumed OpenCode 1 turn runs at the model's default
+      // reasoning effort. The adapter hands over the bare model (no `#variant`),
+      // and this body sends no variant, because the prompt body's variant field
+      // could not be verified against OpenCode 1's API (only the stored message's
+      // `model.variant` is confirmed). Do not guess a field here.
       const model = _parseModel(RESUME_MODEL);
       const result = await promptAsync.call(hookContext.client!.session, {
         path: { id: sessionId },

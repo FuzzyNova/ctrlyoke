@@ -189,6 +189,13 @@ export interface IHarnessAdapter {
    * effort, and `reasoning.effort` is declared `unsupported` for it.
    */
   readonly reasoningEffortMapper?: IReasoningEffortMapper;
+  /**
+   * The model the launch really uses for `resolvedModel`, when the adapter can
+   * substitute one (OpenCode falls back to the configured default). The effort
+   * is validated against this model, so the level checked is the model it is
+   * sent to. Undefined when no model reaches the launch.
+   */
+  reasoningEffortModel?(resolvedModel: string | undefined): string | undefined;
 
   /** Log parser component (for log file monitoring in interactive mode) */
   readonly logParser?: ILogParser;

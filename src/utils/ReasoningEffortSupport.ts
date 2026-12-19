@@ -41,6 +41,8 @@ interface HarnessReasoningEffortSupport {
   readonly rejection: ReasoningEffortRejection;
   /** The effort is set through the model flag, so no model means nothing to set. */
   readonly needsModel: boolean;
+  /** The effort travels in the per-launch settings file, which needs a workspace folder. */
+  readonly needsWorkspace?: boolean;
 }
 
 const HARNESS_REASONING_EFFORT_SUPPORT: Record<
@@ -76,6 +78,7 @@ const HARNESS_REASONING_EFFORT_SUPPORT: Record<
     levels: ["none", "low", "medium", "high", "xhigh", "max"],
     rejection: REASONING_EFFORT_REJECTION.USES_DEFAULT,
     needsModel: false,
+    needsWorkspace: true,
   },
 };
 
@@ -90,6 +93,32 @@ export function reasoningEffortRejection(
   harnessId: HarnessId
 ): ReasoningEffortRejection {
   return HARNESS_REASONING_EFFORT_SUPPORT[harnessId].rejection;
+}
+
+export function reasoningEffortNeedsWorkspace(harnessId: HarnessId): boolean {
+  return HARNESS_REASONING_EFFORT_SUPPORT[harnessId].needsWorkspace === true;
+}
+
+/** Separates an OpenCode model ID from its variant: `provider/model#variant`. */
+export const OPENCODE_VARIANT_SEPARATOR = "#";
+
+/** An OpenCode model ID split into the bare model and the `#variant` it carries. */
+export function splitOpenCodeModel(model: string): {
+  base: string;
+  variant?: string;
+} {
+  const at = model.indexOf(OPENCODE_VARIANT_SEPARATOR);
+  if (at < 0) return { base: model };
+  const variant = model.slice(at + OPENCODE_VARIANT_SEPARATOR.length);
+  return { base: model.slice(0, at), ...(variant ? { variant } : {}) };
+}
+
+/** `model` with its variant replaced by `suffix` (`#low`); a written variant never stacks. */
+export function withOpenCodeVariantSuffix(
+  model: string,
+  suffix: string
+): string {
+  return `${splitOpenCodeModel(model).base}${suffix}`;
 }
 
 export function reasoningEffortNeedsModel(harnessId: HarnessId): boolean {

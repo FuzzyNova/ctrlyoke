@@ -73,6 +73,9 @@ export const COMPATIBILITY_DIAGNOSTIC_CODES = {
   /** Antigravity: the effort replaced the one in the model ID's suffix. */
   REASONING_EFFORT_MODEL_SUFFIX_OVERRIDDEN:
     "compatibility.reasoning.effort.modelSuffixOverridden",
+  /** The effort travels in a settings file ctrlyoke writes, and there is no workspace folder. */
+  REASONING_EFFORT_NEEDS_WORKSPACE:
+    "compatibility.reasoning.effort.needsWorkspace",
   /** `defaults.reasoningEffort` the harness can't take: skipped, not refused. */
   REASONING_EFFORT_DEFAULT_SKIPPED:
     "compatibility.reasoning.effort.defaultSkipped",
@@ -551,6 +554,8 @@ export function getCompatibilityDiagnosticMessage(
       return withCaveat(
         `The reasoning effort${effortSuffix} is ignored because no model is set for ${harness}`
       );
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_WORKSPACE:
+      return `The reasoning effort${effortSuffix} is ignored because ${harness} takes it from a settings file ctrlyoke writes in the workspace folder, and there is none.`;
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT:
       return `Additional Args already set the reasoning effort for ${harness}, which conflicts with the Effort setting${effortSuffix}.`;
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_MODEL_SUFFIX_OVERRIDDEN:
@@ -626,6 +631,8 @@ export function getCompatibilityDiagnosticRemediation(
       return "Choose a level this harness and model list, or set Effort to Harness default.";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_MODEL:
       return "Set a model on the step or workflow, or set Effort to Harness default.";
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_WORKSPACE:
+      return "Open a workspace folder, or set Effort to Harness default.";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT:
       return "Remove the effort flag from Additional Args, or set Effort to Harness default.";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_DEFAULT_SKIPPED:

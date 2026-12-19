@@ -174,7 +174,12 @@ export class ExecutionPlanBuilder {
     const reasoningInput: ReasoningEffortDiagnosticInput = {
       harnessId: this.deps.provider.config.harnessId,
       level,
-      model: session.resolvedProperties?.model,
+      model: this.deps.provider.reasoningEffortModel
+        ? this.deps.provider.reasoningEffortModel(
+            session.resolvedProperties?.model
+          )
+        : session.resolvedProperties?.model,
+      hasWorkspace: !!workspaceRoot,
       modelReasoningEfforts: level
         ? "modelReasoningEfforts" in options
           ? options.modelReasoningEfforts
@@ -208,7 +213,7 @@ export class ExecutionPlanBuilder {
               effortLevel,
               {
                 isInteractive,
-                model: session.resolvedProperties?.model,
+                model: reasoningInput.model,
                 additionalArgs: session.resolvedProperties?.additionalArgs,
               }
             ),
@@ -324,10 +329,9 @@ export class ExecutionPlanBuilder {
         baseArgs[modelFlagIndex + 1] = modelOverride;
       }
     }
-    // Settings keys ride in the per-launch settings file, which needs a workspace.
-    const reasoningSettings = workspaceRoot
-      ? reasoningEffort?.application.systemSettings
-      : undefined;
+    // Settings keys ride in the per-launch settings file; without a workspace
+    // `reasoningEffortDiagnostics` has already withheld the effort.
+    const reasoningSettings = reasoningEffort?.application.systemSettings;
     const settingsUnwritable = !!sandboxApplication.settings && !workspaceRoot;
     const effectiveSandbox: EffectiveSandbox = sandboxRefusal
       ? { kind: EFFECTIVE_SANDBOX_KINDS.OFF, detail: sandboxRefusal }
