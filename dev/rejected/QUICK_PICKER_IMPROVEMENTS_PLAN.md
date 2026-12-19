@@ -37,8 +37,8 @@ worse one. Building it showed why:
 
 ## Direction instead
 
-Keep the footer pickers step-only, and teach the right place for a workflow-wide change: the
-Workflow Properties panel.
+Planned in `dev/backlog/INHERIT_ROW_EDIT_WORKFLOW_VALUE_PLAN.md`. Keep the footer pickers
+step-only, and teach the right place for a workflow-wide change: the Workflow Properties panel.
 
 - Name the scope in each popup's title, for example **Prompt Harness** or **Step Harness**, so
   it is clear from the start that a pick sets only this step's value.
