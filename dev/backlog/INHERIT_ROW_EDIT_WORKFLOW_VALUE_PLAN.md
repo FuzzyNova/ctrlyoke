@@ -1,6 +1,6 @@
 # Inherit Row "Edit Workflow Value" Plan
 
-**Status:** Proposed 2026-12-18. Not started.
+**Status:** In progress (round 2 of 2 queued).
 
 Replaces the rejected Prompt/Workflow scope in
 `dev/rejected/QUICK_PICKER_IMPROVEMENTS_PLAN.md` (built in `597a50f99`, reverted in
@@ -167,17 +167,37 @@ step values on purpose are not nagged. Ship it separately from steps 1–3, if a
 ### Done
 
 - 2026-12-18: first orchestrator pass. Read the code; corrected design §2 (`HarnessDropdown`
-  draws its own Inherit row, so it renders the shared pencil itself). Round 1 queued.
+  draws its own Inherit row, so it renders the shared pencil itself).
+- Round 1, reviewed 2026-12-18:
+  - §2 foundation (4cd4ec11e): `uiStore.openWorkflowPropertiesPage(page, { mobile })` replaces
+    `openWorkflowDefinitions`; `InheritEditButton` and `onEditInherited`/`editInheritedTitle`
+    on `CustomSelect`, `SkillsSelect`, and `HarnessDropdown`, tested in
+    `InheritEditButton.test.tsx`.
+  - §3 harness icon (bbee003f2, merged in 6542ad96e): `useWorkflowEffectiveHarness` feeds the
+    pull tab, the collapsed `PanelBar` (`extraIcon`), and the Harness tab.
+  - §1/§2 footer pickers (f5b395b21): "Prompt …" headings and tooltips; every picker passes
+    `useOpenWorkflowValue(page, close)` (`hooks/useOpenWorkflowValue.ts`).
+  - §2 drawer (8749dcf7b): the pencil on every inheriting select, bulk edit included.
+  - Docs and CHANGELOG (bd9e028ef).
+  - Review fixes (0fbd86d6e): the read-only check called hooks conditionally, and copied the
+    panel's logic. It is now `useIsWorkflowPropertiesReadOnly`, shared with
+    `WorkflowPropertiesPanel`. The footer pickers had passed the footer's own width (<768px) as
+    the mobile flag, so in the wide layout the pencil could open the hidden mobile overlay. The
+    hook now reads `useIsMobile` itself. Also: restored the shortcut hint on both entry-point
+    tooltips, built their label in one place (`useWorkflowPropertiesHarnessLabel`), and moved the
+    "Prompt" wording on Execution Mode from the trigger's accessible name to the popup heading.
+    That rename had broken five `EditorSection` tests.
+  - Checked on the dev host: narrow (420px) and wide (1100px) both close the popup and open the
+    right page; the pull tab with two icons looks balanced (§3 "Open: balance" settled: keep it).
 
 ### Next
 
-- **Round 1** (queued): (a) `uiStore.openWorkflowPropertiesPage`, the shared pencil button, and
-  `onEditInherited` on `CustomSelect`/`SkillsSelect`/`HarnessDropdown`, in parallel with (b) the
-  workflow harness icon on the narrow pull tab and the wide collapsed bar (§3). Then (c) footer
-  pickers: "Prompt …" headings/tooltips and the pencil; (d) the Prompt Properties drawer's
-  inheriting selects, including bulk edit and read-only; (e) docs and CHANGELOG.
-- **Round 2**: review fixes; judge the pull-tab balance on screen (§3 "Open: balance") with the
-  dev host; check the narrow layout end to end.
+- **Round 2** (queued): tests the spec's Tests section asks for that round 1 skipped: every
+  footer picker's heading and pencil (page, both layouts, popup closed); read-only tooltip;
+  `MobileFooterNav`/`PanelBar` harness icon following the workflow harness, and a pull-tab tap
+  keeping the last page.
+- **Then**: final requirement-by-requirement check against the spec, and move the spec to
+  `dev/implemented/`.
 - **Later, separately if at all**: §4 post-send toast.
 
 ### Decisions
@@ -185,5 +205,7 @@ step values on purpose are not nagged. Ship it separately from steps 1–3, if a
 - **Read-only workflows:** the pencil stays visible and opens the panel (which already renders
   read-only). Its tooltip reads **Show workflow value** instead of **Edit workflow value** when
   the workflow is read-only, so it never promises an edit the panel refuses.
-- **Mobile flag:** callers pass the same `isMobile`/`isMobileMode` they already use to choose
-  between `mobileWorkflowPropsOpen` and `settingsCollapsed`; no new layout detection.
+- **Mobile flag:** `useOpenWorkflowValue` reads `useIsMobile()`, the breakpoint `App` lays out
+  with, instead of taking it from callers. A footer's `isNarrow` is its own width, not the layout.
+- **Execution Mode accessible name** stays "Execution mode" (it doubles as the header menu row);
+  only the popup heading says "Prompt Execution Mode".
