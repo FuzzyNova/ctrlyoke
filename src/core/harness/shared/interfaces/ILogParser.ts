@@ -302,6 +302,15 @@ export interface ILogParser {
   ): void;
 
   /**
+   * Read the reasoning effort a finished session's own log records, for a
+   * harness whose headless stdout carries none (Claude: only the session JSONL
+   * has `perTurnEffort`). The runner calls it once after a stdout-sourced
+   * headless run when nothing was reported during it. Best effort: a missing
+   * or unreadable log resolves to `undefined` and never fails the step.
+   */
+  readEffectiveReasoningEffort?(sessionId: string): Promise<string | undefined>;
+
+  /**
    * Extract text content from a single log event for streaming
    *
    * @deprecated Use `extractStructuredEventsFromEvent` for structured streaming.

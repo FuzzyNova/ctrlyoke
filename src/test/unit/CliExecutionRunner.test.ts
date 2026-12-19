@@ -8,6 +8,7 @@ import {
   CTRLYOKE_ENV_VARS,
   FAILURE_KINDS,
   HARNESS_IDS,
+  HEADLESS_SOURCE_MODES,
   INTERACTIVE_TERMINAL_MODES,
   STATUS_MESSAGE_SEVERITY,
   type InteractiveTerminalMode,
@@ -44,8 +45,16 @@ function createProvider(options?: {
   wrapTerminalPromptForPaste?: (promptText: string) => string;
   setRunId?: (runId: string, notifyDir: string | undefined) => void;
   onEffortListener?: (listener: ((level: string) => void) | undefined) => void;
+  /** Makes the provider stdout-sourced and gives its parser a session-log effort reader. */
+  stdoutEffortReader?: (sessionId: string) => Promise<string | undefined>;
 }): IHarnessAdapter {
   return {
+    ...(options?.stdoutEffortReader
+      ? {
+          headlessSource: HEADLESS_SOURCE_MODES.STDOUT,
+          parseHeadlessStdout: () => [],
+        }
+      : {}),
     config: {
       name: "test",
       displayName: "Test CLI",
@@ -96,6 +105,9 @@ function createProvider(options?: {
       ) => {
         options?.onEffortListener?.(listener);
       },
+      ...(options?.stdoutEffortReader
+        ? { readEffectiveReasoningEffort: options.stdoutEffortReader }
+        : {}),
       extractContentFromEvent: () => undefined,
       formatStatistics: () => "",
       getFinalEventsOnCompletion: async () => [],
@@ -147,6 +159,7 @@ function createRunner(options?: {
     sessionId?: string;
   };
   headlessError?: Error;
+  stdoutEffortReader?: (sessionId: string) => Promise<string | undefined>;
   cleanupTempFiles?: (paths: string[]) => Promise<void>;
   recoverableSessionError?: boolean;
   wrapTerminalPromptForPaste?: (promptText: string) => string;
@@ -1131,6 +1144,98 @@ suite("CliExecutionRunner", () => {
     assert.strictEqual(await created.runner.executeHeadless(session, []), true);
     assert.deepStrictEqual(persisted, ["low"]);
     assert.strictEqual(created.getEffortListener(), undefined);
+  });
+
+  suite("effort read from the session log after a stdout-sourced run", () => {
+    const sessionWith = (persisted: string[]) =>
+      new CliExecutionSession({
+        prompt: { prompt: "hi" },
+        workflowContext: {
+          promptIndex: 0,
+          runtimeTarget: { kind: "queue", stepId: "step-1" },
+          allPrompts: [{ prompt: "hi" }],
+          workingFilePersistence: {
+            updateWorkingFile: async () => {},
+            persistEffectiveReasoningEffort: async (_target, level) => {
+              persisted.push(level);
+            },
+          },
+        },
+      });
+
+    test("reads it once when nothing was reported, and persists it", async () => {
+      const readSessions: string[] = [];
+      const { runner } = createRunner({
+        collectedHeadlessResponse: { success: true, sessionId: "sess-1" },
+        stdoutEffortReader: async (sessionId) => {
+          readSessions.push(sessionId);
+          return "high";
+        },
+      });
+      const persisted: string[] = [];
+      assert.strictEqual(
+        await runner.executeHeadless(sessionWith(persisted), []),
+        true
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepStrictEqual(readSessions, ["sess-1"]);
+      assert.deepStrictEqual(persisted, ["high"]);
+    });
+
+    test("does not read it when the run already reported one", async () => {
+      let reads = 0;
+      let handle: { getEffortListener: () => unknown } | undefined;
+      const created = createRunner({
+        collectedHeadlessResponse: { success: true, sessionId: "sess-1" },
+        stdoutEffortReader: async () => {
+          reads++;
+          return "high";
+        },
+        onHeadlessAttempt: async () => {
+          (
+            handle?.getEffortListener() as ((level: string) => void) | undefined
+          )?.("low");
+        },
+      });
+      handle = created;
+      const persisted: string[] = [];
+      assert.strictEqual(
+        await created.runner.executeHeadless(sessionWith(persisted), []),
+        true
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.strictEqual(reads, 0);
+      assert.deepStrictEqual(persisted, ["low"]);
+    });
+
+    test("reads nothing without a resolved session ID", async () => {
+      let reads = 0;
+      const { runner } = createRunner({
+        stdoutEffortReader: async () => {
+          reads++;
+          return "high";
+        },
+      });
+      const persisted: string[] = [];
+      await runner.executeHeadless(sessionWith(persisted), []);
+      assert.strictEqual(reads, 0);
+      assert.deepStrictEqual(persisted, []);
+    });
+
+    test("a failing reader never fails the step", async () => {
+      const { runner } = createRunner({
+        collectedHeadlessResponse: { success: true, sessionId: "sess-1" },
+        stdoutEffortReader: async () => {
+          throw new Error("unreadable");
+        },
+      });
+      const persisted: string[] = [];
+      assert.strictEqual(
+        await runner.executeHeadless(sessionWith(persisted), []),
+        true
+      );
+      assert.deepStrictEqual(persisted, []);
+    });
   });
 
   test("exports the parallel group identity on a spawned step", async () => {

@@ -1606,12 +1606,56 @@ export class ClaudeLogParser extends BaseLogParser implements ILogParser {
     this.effectiveReasoningEffortListener = listener;
   }
 
+  /** The effort an `assistant` record names; anything but a non-empty string is none. */
+  private static perTurnEffortOf(event: BaseCliEvent): string | undefined {
+    if (event.type !== CLAUDE_EVENT_TYPES.ASSISTANT) return undefined;
+    const effort = event[CLAUDE_PER_TURN_EFFORT_KEY];
+    return typeof effort === "string" && effort ? effort : undefined;
+  }
+
   /** An assistant record without a non-empty string effort is ignored. */
   private reportEffectiveReasoningEffort(event: BaseCliEvent): void {
-    const listener = this.effectiveReasoningEffortListener;
-    if (!listener || event.type !== CLAUDE_EVENT_TYPES.ASSISTANT) return;
-    const effort = event[CLAUDE_PER_TURN_EFFORT_KEY];
-    if (typeof effort === "string" && effort) listener(effort);
+    const effort = ClaudeLogParser.perTurnEffortOf(event);
+    if (effort) this.effectiveReasoningEffortListener?.(effort);
+  }
+
+  /**
+   * Headless stdout carries no effort, so read it from the session JSONL: the
+   * last `assistant` record's `perTurnEffort` is the level the final turn ran
+   * at. A missing or unreadable file, or no such record, yields `undefined`.
+   */
+  async readEffectiveReasoningEffort(
+    sessionId: string
+  ): Promise<string | undefined> {
+    try {
+      const logPath = this.findSessionLogAcrossProjectDirectories(
+        path.join(getClaudeConfigDir(), "projects"),
+        [`${sessionId}.jsonl`]
+      );
+      if (!logPath) return undefined;
+      const lines = (await fs.promises.readFile(logPath, "utf8")).split("\n");
+      for (let index = lines.length - 1; index >= 0; index--) {
+        const line = lines[index].trim();
+        if (!line) continue;
+        let record: unknown;
+        try {
+          record = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (typeof record !== "object" || record === null) continue;
+        if ((record as BaseCliEvent).type !== CLAUDE_EVENT_TYPES.ASSISTANT) {
+          continue;
+        }
+        // The last assistant record decides, even when it names no effort.
+        return ClaudeLogParser.perTurnEffortOf(record as BaseCliEvent);
+      }
+    } catch (error) {
+      Log.debug(
+        `[ClaudeLogParser] Could not read the effective effort of ${sessionId}: ${String(error)}`
+      );
+    }
+    return undefined;
   }
 
   /**

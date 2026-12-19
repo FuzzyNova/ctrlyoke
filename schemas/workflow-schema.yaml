@@ -2314,8 +2314,8 @@ $defs:
             type: string
             description: >-
               The reasoning effort the harness reported it ran at. It can differ from
-              `sentReasoningEffort` or exist when no level was sent. Only Codex (headless) reports
-              it today.
+              `sentReasoningEffort` or exist when no level was sent. Codex CLI, Claude Code, and
+              Copilot CLI report it.
             title: Effective Reasoning Effort
     unevaluatedProperties: false
   runtimeMetadata:

@@ -592,6 +592,12 @@ export class CliExecutionRunner {
         );
       },
     };
+    // Whether anything reported an effective effort during this execution.
+    let effortReported = false;
+    const reportEffort = (level: string): void => {
+      effortReported = true;
+      this.persistEffectiveReasoningEffort(session, level);
+    };
     const executeWithRecovery = async (
       args: string[],
       activeSource: HeadlessStreamingSource | undefined,
@@ -626,8 +632,7 @@ export class CliExecutionRunner {
             imageFilePaths: session.imageFileRefs,
             workspaceRoot: this.deps.runtimeState.getWorkspaceRoot(),
             turnParams,
-            onEffectiveReasoningEffort: (level) =>
-              this.persistEffectiveReasoningEffort(session, level),
+            onEffectiveReasoningEffort: reportEffort,
           }
         );
       } catch (error) {
@@ -703,8 +708,7 @@ export class CliExecutionRunner {
             {
               imageFilePaths: session.imageFileRefs,
               turnParams: retryPlan.reasoningEffort?.application.turnParams,
-              onEffectiveReasoningEffort: (level) =>
-                this.persistEffectiveReasoningEffort(session, level),
+              onEffectiveReasoningEffort: reportEffort,
             }
           );
         }
@@ -713,7 +717,10 @@ export class CliExecutionRunner {
       }
     };
 
-    const unbindEffort = this.bindEffectiveReasoningEffort(session);
+    const unbindEffort = this.bindEffectiveReasoningEffort(
+      session,
+      reportEffort
+    );
     try {
       const success = await executeWithRecovery(
         baseArgs,
@@ -721,6 +728,12 @@ export class CliExecutionRunner {
         responseCallback,
         resolvedCommand
       );
+      if (!effortReported && source?.mode === HEADLESS_SOURCE_MODES.STDOUT) {
+        await this.readEffectiveReasoningEffortFromSessionLog(
+          session,
+          reportEffort
+        );
+      }
       hookMonitor?.stop();
       if (!success && this.deps.runtimeState.isCancelling()) {
         this.deps.runtimeState.setFailureReason("Stopped by user");
@@ -1485,13 +1498,36 @@ export class CliExecutionRunner {
    * Returns the unbind function.
    */
   private bindEffectiveReasoningEffort(
-    session: CliExecutionSession
+    session: CliExecutionSession,
+    report: (level: string) => void = (level) =>
+      this.persistEffectiveReasoningEffort(session, level)
   ): () => void {
     const parser = this.deps.provider.logParser;
-    parser?.setEffectiveReasoningEffortListener?.((level) =>
-      this.persistEffectiveReasoningEffort(session, level)
-    );
+    parser?.setEffectiveReasoningEffortListener?.(report);
     return () => parser?.setEffectiveReasoningEffortListener?.(undefined);
+  }
+
+  /**
+   * A stdout-sourced headless run whose stdout names no effort (Claude's does
+   * not) is read once from the harness's session log instead. Best effort:
+   * nothing here may fail the step.
+   */
+  private async readEffectiveReasoningEffortFromSessionLog(
+    session: CliExecutionSession,
+    report: (level: string) => void
+  ): Promise<void> {
+    const parser = this.deps.provider.logParser;
+    const sessionId = session.effectiveSessionId;
+    if (!parser?.readEffectiveReasoningEffort || !sessionId) return;
+    try {
+      const level = await parser.readEffectiveReasoningEffort(sessionId);
+      if (level) report(level);
+    } catch (error) {
+      Log.warn(
+        "[CliExecutionRunner] Failed to read the effective reasoning effort from the session log:",
+        error
+      );
+    }
   }
 
   /** Record the effort the harness reported it will run at (best effort). */

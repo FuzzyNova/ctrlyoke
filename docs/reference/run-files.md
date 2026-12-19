@@ -630,7 +630,7 @@ True once ctrlyoke records the launch plan's reasoning effort decision. When tru
 
 - **Type:** `string`
 
-The reasoning effort the harness reported it ran at. It can differ from `sentReasoningEffort` or exist when no level was sent. Only Codex (headless) reports it today.
+The reasoning effort the harness reported it ran at. It can differ from `sentReasoningEffort` or exist when no level was sent. Codex CLI, Claude Code, and Copilot CLI report it.
 
 ### `childRun` {#step-runtime-childrun}
 
