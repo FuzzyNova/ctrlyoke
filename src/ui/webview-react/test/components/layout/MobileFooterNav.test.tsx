@@ -7,10 +7,18 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MobileFooterNav } from "@components/layout/MobileFooterNav";
+import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { EXECUTION_STATES, MESSAGE_TYPES } from "@/types/messages";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+import { DRAWER_PAGES } from "@/types/drawerPages";
+import {
+  HARNESS_IDS,
+  PANEL_SHORTCUT_TARGETS,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
+import { withPanelShortcutHint } from "@utils/platform";
+import { harnessIconSrc } from "../../fixtures/harnessIconSrc";
 
 const postMessage = vi.fn();
 
@@ -115,7 +123,9 @@ describe("MobileFooterNav", () => {
     expect(steps).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(steps);
     fireEvent.click(
-      screen.getByRole("button", { name: "Workflow Properties: Antigravity CLI" })
+      screen.getByRole("button", {
+        name: "Workflow Properties: Antigravity CLI",
+      })
     );
 
     expect(onToggleMobileSteps).toHaveBeenCalledTimes(1);
@@ -146,5 +156,101 @@ describe("MobileFooterNav", () => {
     expect(
       screen.getByRole("contentinfo", { name: "Workflow controls" })
     ).not.toHaveClass("hidden");
+  });
+
+  describe("workflow harness icon on the Properties pull tab", () => {
+    beforeEach(() => {
+      useSettingsStore.getState().resetSettings();
+      // resetSettings keeps the global settings, so an earlier test's global
+      // harness would otherwise leak into the fallback cases below.
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("harness", HARNESS_IDS.ANTIGRAVITY_CLI);
+    });
+
+    function propertiesTab(): HTMLElement {
+      return screen.getByRole("button", { name: /^Workflow Properties: / });
+    }
+
+    it("shows the effective harness icon after the settings icon", () => {
+      renderFooter();
+
+      const tab = propertiesTab();
+      expect(tab.firstElementChild).toHaveClass("codicon-settings");
+      expect(tab.lastElementChild).toHaveAttribute(
+        "src",
+        harnessIconSrc(HARNESS_IDS.ANTIGRAVITY_CLI)
+      );
+    });
+
+    it("follows the workflow's harness when it changes", () => {
+      renderFooter();
+      expect(propertiesTab()).toHaveAccessibleName(
+        "Workflow Properties: Antigravity CLI"
+      );
+
+      act(() => {
+        useSettingsStore
+          .getState()
+          .updateWorkflowProperty("harness", HARNESS_IDS.CODEX_CLI);
+      });
+
+      expect(propertiesTab()).toHaveAccessibleName(
+        "Workflow Properties: Codex"
+      );
+      expect(propertiesTab().lastElementChild).toHaveAttribute(
+        "src",
+        harnessIconSrc(HARNESS_IDS.CODEX_CLI)
+      );
+    });
+
+    it("falls back to the settings default when the workflow has no harness", () => {
+      renderFooter();
+
+      act(() => {
+        useSettingsStore
+          .getState()
+          .updateGlobalSetting("harness", HARNESS_IDS.CLAUDE_CLI);
+      });
+
+      expect(propertiesTab()).toHaveAccessibleName(
+        "Workflow Properties: Claude Code"
+      );
+      expect(propertiesTab().lastElementChild).toHaveAttribute(
+        "src",
+        harnessIconSrc(HARNESS_IDS.CLAUDE_CLI)
+      );
+    });
+
+    it("opens the drawer without changing the page it last showed", () => {
+      useUiStore.setState({
+        workflowPropertiesActivePage: DRAWER_PAGES.PERMISSIONS,
+      });
+      const { onToggleMobileSteps, onToggleMobileWorkflowProps } =
+        renderFooter();
+
+      fireEvent.click(propertiesTab());
+
+      expect(onToggleMobileWorkflowProps).toHaveBeenCalledTimes(1);
+      expect(onToggleMobileSteps).not.toHaveBeenCalled();
+      expect(useUiStore.getState().workflowPropertiesActivePage).toBe(
+        DRAWER_PAGES.PERMISSIONS
+      );
+    });
+
+    it("keeps the panel shortcut hint in the tooltip", () => {
+      renderFooter();
+
+      expect(propertiesTab().getAttribute("title")).toMatch(
+        /^Workflow Properties: Antigravity CLI \(.+\)$/
+      );
+      expect(propertiesTab()).toHaveAttribute(
+        "title",
+        withPanelShortcutHint(
+          "Workflow Properties: Antigravity CLI",
+          PANEL_SHORTCUT_TARGETS.WORKFLOW_PROPERTIES
+        )
+      );
+    });
   });
 });

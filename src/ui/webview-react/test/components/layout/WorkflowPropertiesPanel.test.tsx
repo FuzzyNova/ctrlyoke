@@ -20,6 +20,7 @@ import {
   vi,
 } from "vitest";
 import { WorkflowPropertiesPanel } from "@components/layout/WorkflowPropertiesPanel";
+import { harnessIconSrc } from "../../fixtures/harnessIconSrc";
 import { useEditorStore } from "@store/editorStore";
 import {
   useSettingsStore,
@@ -2064,6 +2065,58 @@ describe("WorkflowPropertiesPanel picker shortcuts", () => {
       expect.objectContaining({
         type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES,
       })
+    );
+  });
+});
+
+describe("WorkflowPropertiesPanel collapsed bar harness icon", () => {
+  beforeEach(() => {
+    resetStores();
+    postMessage.mockClear();
+    (
+      window.vscodeApi as unknown as { postMessage: typeof postMessage }
+    ).postMessage = postMessage;
+    useUiStore.setState({ settingsCollapsed: true });
+  });
+
+  afterEach(cleanup);
+
+  function collapsedBar(): HTMLElement {
+    return screen.getByRole("button", { name: /^Workflow Properties: / });
+  }
+
+  it("names the workflow's own harness on the collapsed bar", () => {
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("harness", HARNESS_IDS.CODEX_CLI);
+    render(<WorkflowPropertiesPanel />);
+
+    expect(collapsedBar()).toHaveAccessibleName("Workflow Properties: Codex");
+    expect(collapsedBar().lastElementChild).toHaveAttribute(
+      "src",
+      harnessIconSrc(HARNESS_IDS.CODEX_CLI)
+    );
+  });
+
+  it("falls back to the settings default and follows harness changes", () => {
+    useSettingsStore
+      .getState()
+      .updateGlobalSetting("harness", HARNESS_IDS.CLAUDE_CLI);
+    render(<WorkflowPropertiesPanel />);
+    expect(collapsedBar()).toHaveAccessibleName(
+      "Workflow Properties: Claude Code"
+    );
+
+    act(() => {
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("harness", HARNESS_IDS.CODEX_CLI);
+    });
+
+    expect(collapsedBar()).toHaveAccessibleName("Workflow Properties: Codex");
+    expect(collapsedBar().lastElementChild).toHaveAttribute(
+      "src",
+      harnessIconSrc(HARNESS_IDS.CODEX_CLI)
     );
   });
 });
