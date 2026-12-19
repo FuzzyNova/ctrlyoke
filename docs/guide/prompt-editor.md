@@ -221,16 +221,16 @@ the narrowest the **Agent** and **Skills** pickers are hidden; set those from
 the [properties drawer](#properties) instead.
 
 A picker changes only the prompt you are writing. Its popup is titled **Prompt
-Harness**, **Prompt Model** and so on, to make that clear, and the next prompt
+Harness**, **Prompt Model**, and so on, to make that clear, and the next prompt
 starts again from the workflow's value. To change the value the workflow gives
 every step, open its [properties panel](/workflows/properties-panel). Each
 popup's **Inherit** row ends in a pencil button, **Edit workflow value**. It
 closes the popup and opens the panel on the matching tab: **Harness** for the
-harness, model, agent, skills, execution mode and resume session, and
-**Permissions** for the permission mode. For a read-only workflow, such as a deleted one
-or one another process is running, the pencil reads **Show workflow value** and
-the panel opens read-only. The inheriting fields in the [properties drawer](#properties)
-have the same pencil.
+harness, model, agent, skills, execution mode, and resume session, and
+**Permissions** for the permission mode. For a read-only workflow, such as a
+deleted one or one another process is running, the pencil reads **Show workflow
+value** and the panel opens read-only. The inheriting fields in the
+[properties drawer](#properties) have the same pencil.
 
 The model and additional arguments belong to one harness. When a step runs on a
 different harness from the workflow, these pickers show **Default (…)** instead.

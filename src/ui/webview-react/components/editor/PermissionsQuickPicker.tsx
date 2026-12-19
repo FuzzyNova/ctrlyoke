@@ -64,7 +64,6 @@ export const PermissionsQuickPicker: React.FC<PermissionsQuickPickerProps> = ({
   const isOpen = footerOpenPicker === FOOTER_PICKERS.PERMISSIONS;
   const workflowValueAction = useOpenWorkflowValue(
     DRAWER_PAGES.PERMISSIONS,
-    isNarrow,
     () => setFooterOpenPicker(null)
   );
   const isOverride = permissionsValue !== undefined;

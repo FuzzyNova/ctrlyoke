@@ -52,10 +52,8 @@ export const ModelQuickPicker: React.FC<ModelQuickPickerProps> = ({
   const footerOpenPicker = useUiStore((s) => s.footerOpenPicker);
   const setFooterOpenPicker = useUiStore((s) => s.setFooterOpenPicker);
   const isOpen = footerOpenPicker === FOOTER_PICKERS.MODEL;
-  const workflowValueAction = useOpenWorkflowValue(
-    DRAWER_PAGES.HARNESS,
-    isNarrow,
-    () => setFooterOpenPicker(null)
+  const workflowValueAction = useOpenWorkflowValue(DRAWER_PAGES.HARNESS, () =>
+    setFooterOpenPicker(null)
   );
 
   const workflowHarness = (workflowProperties.harness ??

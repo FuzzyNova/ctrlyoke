@@ -44,10 +44,8 @@ export const SkillsQuickPicker: React.FC<SkillsQuickPickerProps> = ({
   const unhideDropdownOption = useUiStore((s) => s.unhideDropdownOption);
 
   const isOpen = footerOpenPicker === FOOTER_PICKERS.SKILLS;
-  const workflowValueAction = useOpenWorkflowValue(
-    DRAWER_PAGES.HARNESS,
-    isNarrow,
-    () => setFooterOpenPicker(null)
+  const workflowValueAction = useOpenWorkflowValue(DRAWER_PAGES.HARNESS, () =>
+    setFooterOpenPicker(null)
   );
 
   const resolvedSkills =

@@ -278,19 +278,9 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
   const { hiddenDropdownOptions, hideDropdownOption, unhideDropdownOption } =
     useUiStore();
   const isMobile = useIsMobile();
-  // The drawer is not a popup, so there is nothing to close before the pencil
-  // opens Workflow Properties.
-  const closeNothing = useCallback(() => undefined, []);
-  const harnessValueAction = useOpenWorkflowValue(
-    DRAWER_PAGES.HARNESS,
-    isMobile,
-    closeNothing
-  );
-  const permissionsValueAction = useOpenWorkflowValue(
-    DRAWER_PAGES.PERMISSIONS,
-    isMobile,
-    closeNothing
-  );
+  // The drawer is not a popup, so the pencil has nothing to close first.
+  const harnessValueAction = useOpenWorkflowValue(DRAWER_PAGES.HARNESS);
+  const permissionsValueAction = useOpenWorkflowValue(DRAWER_PAGES.PERMISSIONS);
   // Driven by PROPERTY_DEFAULTS, which lists every PropertyValues key, so a
   // new drawer property is reset without touching this handler.
   const handleResetAllToInherit = useCallback(() => {

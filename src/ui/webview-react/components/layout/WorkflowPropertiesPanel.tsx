@@ -22,9 +22,8 @@ import { SETTINGS_CATALOG } from "../settings/settingsCatalog";
 import { canSaveReferenceAsDefault } from "@root/types/SettingsDefaultConditions";
 import { includesCtrlYokeServer } from "@root/types/ExecutionPropertyResolver";
 import { useConditionPresetPicker } from "@hooks/useConditionPresetPicker";
-import { useWorkflowEffectiveHarness } from "@hooks/useWorkflowEffectiveHarness";
+import { useWorkflowPropertiesHarnessLabel } from "@hooks/useWorkflowEffectiveHarness";
 import { HarnessIcon } from "../shared/HarnessIcon";
-import { HARNESS_DISPLAY_NAMES } from "@utils/harnessDisplayNames";
 import {
   canSaveWorktreeReferenceAsDefault,
   settingsWorktreeLibrary,
@@ -75,10 +74,8 @@ import { useUiStore } from "../../store/uiStore";
 import { useVsCodeApi } from "../../hooks/useVsCodeApi";
 import { useElementNarrow } from "../../hooks/useElementNarrow";
 import { useScrollFocusedFieldIntoView } from "../../hooks/useScrollFocusedFieldIntoView";
-import { useIsViewingDeletedWorkflow } from "../../hooks/useIsViewingDeletedWorkflow";
-import { useIsSystemGeneratedWorkflow } from "../../hooks/useIsSystemGeneratedWorkflow";
+import { useIsWorkflowPropertiesReadOnly } from "../../hooks/useIsWorkflowPropertiesReadOnly";
 import {
-  useIsInlineProjectionReadOnly,
   useIsEditableRunModeFrame,
   useIsViewingInlineProjection,
   useIsViewingRunModeFrame,
@@ -414,31 +411,14 @@ const WorkflowPropertiesPanelInner: React.FC<{
   );
   const workflowFileName = useWorkflowStore((s) => s.fileName);
 
-  // Derive whether the active workflow is CLI-managed (read-only watch mode)
-  const isExternallyManaged =
-    loadedWorkflows.find((w) => w.id === activeWorkflowId)?.externalOwner !=
-    null;
-  // The lineage on screen was deleted while being viewed — nothing here has
-  // anywhere left to write to.
-  const isViewingDeletedWorkflow = useIsViewingDeletedWorkflow();
-  // The lineage on screen is an internal system lineage (e.g. commit message
-  // generation) — every property here is overridden by its owning feature on
-  // the next run regardless of what's edited, so editing is pure UI theater.
-  const isSystemGeneratedWorkflow = useIsSystemGeneratedWorkflow();
-  // Inside an inline workflow: values layer under the parent's, and the
-  // wrapper step having started makes every control read-only.
+  // Inside an inline workflow: values layer under the parent's.
   const isInlineProjection = useIsViewingInlineProjection();
-  const isInlineProjectionReadOnly = useIsInlineProjectionReadOnly();
   const isRunModeFrame = useIsViewingRunModeFrame();
   const isEditableRunModeFrame = useIsEditableRunModeFrame();
   const frame = useUiStore(topInlineFrame);
   const isFileFrame = frame?.fileChild === true;
-  const readOnly =
-    isExternallyManaged ||
-    isViewingDeletedWorkflow ||
-    isSystemGeneratedWorkflow ||
-    isInlineProjectionReadOnly ||
-    (isRunModeFrame && !isEditableRunModeFrame);
+  // CLI-managed, deleted, system-generated, or a started inline workflow.
+  const readOnly = useIsWorkflowPropertiesReadOnly();
   const inheritedLayer = useSettingsStore((s) => s.inheritedWorkflowProperties);
   const {
     availableAgents,
@@ -514,7 +494,8 @@ const WorkflowPropertiesPanelInner: React.FC<{
   useScrollFocusedFieldIntoView(scrollBodyRef, isMobileMode);
 
   // Get current effective values
-  const effectiveHarness = useWorkflowEffectiveHarness();
+  const { harness: effectiveHarness, label: workflowPropsLabel } =
+    useWorkflowPropertiesHarnessLabel();
   const effectiveModel = getEffectiveModel();
   const effectiveExecutionMode = getEffectiveExecutionMode();
   const {
@@ -1889,13 +1870,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
         onClick={handleToggle}
         shortcutTarget={PANEL_SHORTCUT_TARGETS.WORKFLOW_PROPERTIES}
         extraIcon={
-          <HarnessIcon
-            harnessId={effectiveHarness}
-            size={16}
-            className=""
-          />
+          <HarnessIcon harnessId={effectiveHarness} size={16} className="" />
         }
-        extraIconLabel={`Workflow Properties: ${HARNESS_DISPLAY_NAMES[effectiveHarness] ?? effectiveHarness}`}
+        extraIconLabel={workflowPropsLabel}
       />
     );
   }

@@ -65,10 +65,8 @@ export const HarnessQuickPicker: React.FC<HarnessQuickPickerProps> = ({
   const unhideDropdownOption = useUiStore((s) => s.unhideDropdownOption);
 
   const isOpen = footerOpenPicker === FOOTER_PICKERS.HARNESS;
-  const workflowValueAction = useOpenWorkflowValue(
-    DRAWER_PAGES.HARNESS,
-    isNarrow,
-    () => setFooterOpenPicker(null)
+  const workflowValueAction = useOpenWorkflowValue(DRAWER_PAGES.HARNESS, () =>
+    setFooterOpenPicker(null)
   );
 
   const resolvedHarness = (workflowProperties.harness ??

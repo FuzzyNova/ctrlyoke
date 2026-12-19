@@ -36,9 +36,10 @@ export const PanelBar: React.FC<PanelBarProps> = ({
   extraIconLabel,
 }) => {
   const tap = useTouchTap(onClick);
-  const tooltip = extraIconLabel ?? (shortcutTarget
-    ? withPanelShortcutHint(`Expand ${title}`, shortcutTarget)
-    : undefined);
+  const tooltipLabel = extraIconLabel ?? `Expand ${title}`;
+  const tooltip = shortcutTarget
+    ? withPanelShortcutHint(tooltipLabel, shortcutTarget)
+    : extraIconLabel;
   if (orientation === "vertical") {
     // Thin vertical column: just chevron + icon, no title text
     return (

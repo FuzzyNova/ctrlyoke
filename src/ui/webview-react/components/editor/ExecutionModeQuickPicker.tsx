@@ -1,6 +1,5 @@
 import { useOpenWorkflowValue } from "@hooks/useOpenWorkflowValue";
 import { DRAWER_PAGES } from "../../types/drawerPages";
-import { useIsMobile } from "@hooks/useMediaQuery";
 import React, { useMemo, useRef } from "react";
 import { useEditorStore } from "../../store/editorStore";
 import { useSettingsStore } from "../../store/settingsStore";
@@ -29,7 +28,7 @@ import {
 const POPUP_MIN_WIDTH = 200;
 
 /** The picker's accessible name, and the menu row standing in for it. */
-export const EXECUTION_MODE_PICKER_LABEL = "Prompt Execution Mode";
+export const EXECUTION_MODE_PICKER_LABEL = "Execution mode";
 
 function executionModeIcon(mode: ExecutionMode): string {
   return mode === EXECUTION_MODES.INTERACTIVE
@@ -76,10 +75,7 @@ export function useExecutionModeChoice(): ExecutionModeChoice {
     inheritIcon: executionModeIcon(resolvedMode),
     activeLabel,
     icon: executionModeIcon(activeMode),
-    tooltip:
-      override !== undefined
-        ? `Prompt execution mode: ${activeLabel}\n${EXECUTION_MODE_HELP_TEXT}`
-        : `Prompt execution mode: ${activeLabel}\n${EXECUTION_MODE_HELP_TEXT}`,
+    tooltip: `Prompt execution mode: ${activeLabel}\n${EXECUTION_MODE_HELP_TEXT}`,
     select: (mode) => setProperty("executionMode", mode),
   };
 }
@@ -149,11 +145,8 @@ export const ExecutionModeQuickPicker: React.FC<
   const popupRef = useRef<HTMLDivElement>(null);
 
   const isOpen = footerOpenPicker === FOOTER_PICKERS.EXECUTION_MODE;
-  const isMobile = useIsMobile();
-  const workflowValueAction = useOpenWorkflowValue(
-    DRAWER_PAGES.HARNESS,
-    isMobile,
-    () => setFooterOpenPicker(null)
+  const workflowValueAction = useOpenWorkflowValue(DRAWER_PAGES.HARNESS, () =>
+    setFooterOpenPicker(null)
   );
   const isOverride = choice.override !== undefined;
 
@@ -207,7 +200,7 @@ export const ExecutionModeQuickPicker: React.FC<
       >
         <div className="flex items-center px-3 py-2 border-b border-dropdown-border bg-editor-bg shrink-0">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground">
-            Execution Mode
+            Prompt Execution Mode
           </h3>
         </div>
         <CustomSelect

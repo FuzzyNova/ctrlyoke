@@ -41,10 +41,8 @@ export const ContextQuickPicker: React.FC<ContextQuickPickerProps> = ({
   const setFooterOpenPicker = useUiStore((s) => s.setFooterOpenPicker);
 
   const isOpen = footerOpenPicker === FOOTER_PICKERS.CONTEXT;
-  const workflowValueAction = useOpenWorkflowValue(
-    DRAWER_PAGES.HARNESS,
-    isNarrow,
-    () => setFooterOpenPicker(null)
+  const workflowValueAction = useOpenWorkflowValue(DRAWER_PAGES.HARNESS, () =>
+    setFooterOpenPicker(null)
   );
   const isOverride = properties.resumeSession !== undefined;
 
