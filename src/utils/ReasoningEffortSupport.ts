@@ -197,3 +197,19 @@ export function additionalArgsSetReasoningEffort(
 }
 
 export { splitAntigravityModelEffort };
+
+/**
+ * Whether `model` is one of the `listed` model values for the harness.
+ * Antigravity lists one entry per family, so a stored ID that carries its tier
+ * (`gemini-4-neon-high`), which agy still accepts, counts when its family is listed.
+ */
+export function isListedHarnessModel(
+  harnessId: string | undefined,
+  model: string,
+  listed: readonly string[]
+): boolean {
+  if (listed.includes(model)) return true;
+  if (harnessId !== HARNESS_IDS.ANTIGRAVITY_CLI) return false;
+  const base = splitAntigravityModelEffort(model)?.base;
+  return !!base && listed.includes(base);
+}

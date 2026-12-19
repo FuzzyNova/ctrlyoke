@@ -207,6 +207,7 @@ import {
   readCapabilities,
 } from "./utils/CapabilitiesFile";
 import { reasoningEffortDiagnostics } from "./types/ReasoningEffortDiagnostics";
+import { isListedHarnessModel } from "./utils/ReasoningEffortSupport";
 import { reasoningEffortCapabilities } from "./core/harness/shared/ReasoningCapabilities";
 import * as WorkflowPaths from "./utils/WorkflowPaths";
 import {
@@ -2939,7 +2940,11 @@ export class CtrlYokeMCPServer {
       if (
         step.model &&
         harnessEntry?.models.length &&
-        !harnessEntry.models.some((model) => model.value === step.model)
+        !isListedHarnessModel(
+          effectiveHarness,
+          step.model,
+          harnessEntry.models.map((model) => model.value)
+        )
       ) {
         const modelValues = harnessEntry.models.map((model) => model.value);
         throw new Error(

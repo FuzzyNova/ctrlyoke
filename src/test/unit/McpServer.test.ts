@@ -7235,6 +7235,56 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     );
   });
 
+  test("accepts a suffixed Antigravity model ID whose family is listed", async () => {
+    const server = await setup();
+    const run = await createRun(
+      "antigravity-family",
+      "2026-01-01T00-00-00-000Z",
+      { executionState: EXECUTION_STATES.RUNNING }
+    );
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+    const workingFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    workingFile.harness = "antigravity-cli";
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
+    const capabilitiesDirectory = path.join(workspaceRoot, ".ctrlyoke");
+    await fs.mkdir(capabilitiesDirectory, { recursive: true });
+    await fs.writeFile(
+      path.join(capabilitiesDirectory, "capabilities.json"),
+      JSON.stringify({
+        generatedAt: 1,
+        harnesses: [
+          {
+            id: "antigravity-cli",
+            displayName: "Antigravity CLI",
+            available: true,
+            models: [
+              {
+                value: "gemini-4-neon",
+                label: "Gemini 4 Neon",
+                reasoningEfforts: ["low", "high"],
+              },
+            ],
+          },
+        ],
+      }),
+      "utf8"
+    );
+
+    await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+      position: "end",
+      steps: [{ prompt: "stored tier", model: "gemini-4-neon-high" }],
+    });
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "other family", model: "gemini-9-low" }],
+      }),
+      /Invalid model 'gemini-9-low' for harness 'antigravity-cli'/
+    );
+  });
+
   test("validates inherited model effort on append and edit using capabilities.json", async () => {
     const server = await setup();
     const run = await createRun(
