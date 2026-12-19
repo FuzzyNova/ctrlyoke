@@ -1,6 +1,6 @@
 # Reasoning Effort Property Plan
 
-**Status:** In progress since 2026-12-18 (round 4 queued); see Progress at the end.
+**Status:** In progress since 2026-12-18 (round 5 queued); see Progress at the end.
 
 ## Goal
 
@@ -114,9 +114,11 @@ interface ReasoningEffortApplication {
 - **Antigravity** sends `--effort` only when `reasoningEffort` is set. With a suffixed model ID
   it sends the base ID instead (`gemini-4-neon-high` + `low` → `--model gemini-4-neon --effort
 low`), so the effort property wins over the suffix rather than failing the launch. With
-  `reasoningEffort` None, the suffixed ID goes through unchanged, as today. A model with no
-  suffix (`gemini-pro-orchestrator`) gets `--effort` as is; whether agy accepts that is
-  unverified. The suffix list (`-low`, `-medium`, `-high`, `-xhigh`) and the base IDs must
+  `reasoningEffort` None, the suffixed ID goes through unchanged, as today. Probed with agy
+  1.6.1 (2026-12-18): a base ID with no `--effort` runs at agy's default, and a model with no
+  suffix (`gemini-pro-orchestrator`) **fails the launch** with any `--effort` ("--effort is not
+  supported for model …"), so such a model offers no levels and a set effort is
+  `REASONING_EFFORT_LEVEL_UNSUPPORTED`. The suffix list (`-low`, `-medium`, `-high`, `-xhigh`) and the base IDs must
   come from `agy models`, so add a check to `npm run sync-models:discover` that each family's
   base ID is accepted. The picker should then offer one entry per family with the effort
   picker beside it, while existing workflows that store suffixed IDs keep working; report
@@ -166,7 +168,10 @@ working; `REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT` covers a step that sets bot
     fails the step before launch with this message instead of the harness's own error. On
     Claude, Qwen, Codex and Copilot it's a warning, and ctrlyoke sends nothing, so the harness
     default applies instead of an unknown value.
-  - `REASONING_EFFORT_NEEDS_MODEL`: OpenCode with `model` None.
+  - `REASONING_EFFORT_NEEDS_MODEL`: OpenCode with `model` None, or a model that can't be
+    resolved for the launch.
+  - `REASONING_EFFORT_NEEDS_WORKSPACE` (warning, launch only): Qwen with no workspace folder,
+    where the per-launch settings file can't be written; nothing is sent.
   - `REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT`: `additionalArgs` also sets the effort.
   - `REASONING_EFFORT_MODEL_SUFFIX_OVERRIDDEN` (info): on Antigravity, the effort replaced the
     one in the model ID's suffix.
@@ -406,16 +411,46 @@ Round 3 (reviewed 2026-12-18; full `npm test` green, 12037 extension + 7017 UI):
   `harnessReasoningEfforts`. Nothing in the panels passes them, there are no picker tests for
   it, and "Harness default (low)" never shows.
 
+Round 4 (reviewed 2026-12-18; full `npm test` green after the review fix, 12058 extension + 7038 UI + 172 packaging):
+
+- 9668db572: per-model levels are explicit data. `ModelReasoningEffortLookup`
+  (`CapabilitiesTypes.ts`) is passed to `acceptedReasoningEfforts`, `reasoningEffortDiagnostics`,
+  `reasoningEffortToSend`, `CompatibilityAnalyzerInput` and the plan builder;
+  `getWorkspaceModelReasoningEfforts` (`src/utils/WorkspaceModelReasoningEfforts.ts`) uses live
+  discovery in the extension host and `capabilities.json` (`src/utils/CapabilitiesFile.ts`) in
+  the CLI, dry run, launch and MCP; the webview passes `settingsStore.modelOptions`. The global
+  map is gone. `modelDefaultReasoningEffort(lookup, harness, model)` feeds the picker.
+- 24f2d2013: OpenCode/Qwen gaps (b)–(d) closed. `IHarnessAdapter.reasoningEffortModel()` makes
+  OpenCode validate and suffix the same `getModel()` result (no model → `NEEDS_MODEL`, nothing
+  sent); `splitOpenCodeModel`/`withOpenCodeVariantSuffix` replace the ad-hoc strip/append, so
+  `#high` + `low` becomes `#low`; new `REASONING_EFFORT_NEEDS_WORKSPACE` for Qwen without a
+  workspace. **(a) not closed**: the step found no OpenCode 1 SDK locally and left a comment.
+  The review then checked `@opencode-ai/sdk@1.19.6` from npm: its v2 client's `promptAsync`
+  sends `variant` in the body of the same `/session/{id}/prompt_async` endpoint the v1 plugin
+  client posts to, so the server accepts it. Queued as round 5 step 2.
+- 0e6d1e22c: the picker lists the resolved model's levels (else the harness list, else all)
+  via `reasoningEffortPickerOptions` (`src/ui/webview-react/utils/reasoningEffortPicker.ts`),
+  shows "Harness default (Low)" when the model reports a default, and marks a stored level the
+  model doesn't offer "(not offered by this model)". Global Settings keeps the full list. A
+  `${…}` harness variable gets every level.
+- 66bd188aa: `_runtime.reasoningEffort` (the resolved level), new
+  `_runtime.effectiveReasoningEffort` (Codex headless, from `thread/start`), `attemptStarted`
+  `reasoningEffort`, Details "effort low" / "effort low (harness default)", and `history steps
+--json` fields. **Gaps, queued as round 5 step 1:** (a) the recorded and shown level is the
+  _resolved_ one, so a level ctrlyoke withheld (`LEVEL_UNSUPPORTED` warning, `additionalArgs`
+  conflict, `DEFAULT_SKIPPED`, `NEEDS_*`) still shows "effort high"; (b) when Codex reports an
+  effective level that differs from the requested one, Details shows only the requested one;
+  (c) `codex exec` reports no effective effort (acceptable; no `thread/start`).
+
 ### Next
 
-- **Round 4 (queued):** (1) per-model levels as explicit input instead of a global map,
-  reaching the dashboard, CLI and MCP; (2) the OpenCode/Qwen gaps above; (3) the per-model
-  picker wiring; (4) recording requested and effective effort (`_runtime`, `attemptStarted`,
-  `history steps --json`, step Details).
-- **Round 5:** Antigravity one-entry-per-family picker and the `sync-models:discover` base-ID
-  check; hand-written harness docs (`docs/harnesses/*.md` effort channels) and the
-  step-properties guide.
-- **Round 6:** whole-spec review against the code; gaps; move the spec to `dev/implemented/`.
+- **Round 5 (queued):** (1) record and show what was actually sent, and the effective level
+  when it differs; (2) OpenCode 1 resume passes `variant`; (3) Antigravity one entry per family
+  with per-family levels derived from the suffixed IDs, unsuffixed models offering none, and the
+  `sync-models:discover` base-ID check; (4) hand-written docs (`docs/harnesses/*.md` effort
+  channels, the properties-panel guide, `yaml-format.md`).
+- **Round 6:** whole-spec review against the code, requirement by requirement; gaps; move the
+  spec to `dev/implemented/`.
 
 ### Decisions
 
@@ -459,6 +494,14 @@ Round 3 (reviewed 2026-12-18; full `npm test` green, 12037 extension + 7017 UI):
   and the MCP server.
 - Orchestration note: Codex `gpt-6-luna` stopped partway through on both multi-file steps it
   got (84b9c2e69, 830eee68e) while reporting the gap honestly; give it only narrow steps.
+- Recording (decided for round 5): `_runtime.reasoningEffort` stays the resolved property, like
+  `_runtime.model`. What ctrlyoke actually sent is recorded separately once the plan exists, and
+  Details shows the sent level, the effective level when the harness reports a different one,
+  and a withheld level as not sent, so it never claims an effort that didn't reach the harness.
+- Antigravity levels per family are derived from the suffixed IDs in `ANTIGRAVITY_CLI_MODELS`
+  (a static per-model list, which the "no static per-model lists" decision above allowed once a
+  probe showed a model rejecting levels: `gemini-pro-orchestrator` rejects every `--effort`). A
+  model known to offer no levels must reject every level, not fall back to the harness list.
 - Open (needs Nathan): should MCP `append_step` accept `reasoningEffort` like `model`? It would
   let an orchestrator pick effort per step. Not queued until answered; the spec's open
   questions above also still stand.
