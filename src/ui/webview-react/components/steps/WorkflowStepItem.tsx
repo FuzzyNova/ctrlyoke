@@ -175,6 +175,8 @@ interface WorkflowStepProps {
     contextWindowUsed?: number;
     contextWindowSize?: number;
     failureMessage?: string;
+    reasoningEffort?: string | null;
+    effectiveReasoningEffort?: string;
   };
   /** Right-click context menu handler */
   onContextMenu?: (x: number, y: number) => void;

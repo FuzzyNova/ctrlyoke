@@ -417,6 +417,8 @@ export interface AttemptStartedEventDraft extends TargetedTimelineEventDraftBase
     kind: TimelineAttemptKind;
     startReason: TimelineAttemptStartReason;
     prompt: string;
+    /** The resolved reasoning effort level; absent for None (harness default). */
+    reasoningEffort?: string;
   };
 }
 

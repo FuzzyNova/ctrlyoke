@@ -2062,6 +2062,23 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     await this.updateWorkingFile();
   }
 
+  /** Record the effort a harness reported it runs at, in the step's `_runtime`. */
+  async persistEffectiveReasoningEffort(
+    target: RuntimeStepTarget,
+    level: string
+  ): Promise<void> {
+    const step = this.getRuntimeStepByTarget(target);
+    if (
+      !step ||
+      step.type === STEP_TYPES.WORKFLOW ||
+      getExecutionRuntime(step)?.effectiveReasoningEffort === level
+    ) {
+      return;
+    }
+    step._runtime = { ...step._runtime, effectiveReasoningEffort: level };
+    await this.updateWorkingFile();
+  }
+
   /**
    * The harness session ID recorded for a target, read from the same runtime
    * object {@link persistSessionId} writes, so it is current while the

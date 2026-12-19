@@ -2297,6 +2297,13 @@ $defs:
             type: number
             description: Context window size in tokens, captured from the last completed output
             title: Context Window Size
+          effectiveReasoningEffort:
+            type: string
+            description: >-
+              The reasoning effort the harness reported it ran at, which can differ from the
+              recorded `reasoningEffort` or exist when none was requested. Only Codex (headless)
+              reports it today; absent for other harnesses.
+            title: Effective Reasoning Effort
     unevaluatedProperties: false
   runtimeMetadata:
     type: object

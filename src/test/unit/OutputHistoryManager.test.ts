@@ -412,6 +412,55 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     ]);
   });
 
+  test("records the requested reasoning effort on ATTEMPT_STARTED only when one was set", async () => {
+    const { filePath } = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-attempt-effort"
+    );
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
+    const output = (attemptIndex: number) => ({
+      elapsed: 0,
+      isStreaming: true,
+      timestampMs: 100 + attemptIndex,
+      runIndex: 0,
+      attemptIndex,
+      structured: { events: [], metadata: {} },
+    });
+
+    await manager.startStreamingExecutionOutput(
+      filePath,
+      target,
+      output(0),
+      undefined,
+      {
+        kind: "ai",
+        startReason: "initial",
+        prompt: "sent",
+        reasoningEffort: "high",
+      }
+    );
+    await manager.startStreamingExecutionOutput(
+      filePath,
+      target,
+      output(1),
+      undefined,
+      { kind: "ai", startReason: "retry", prompt: "not sent" }
+    );
+
+    const started = (await recorder.readEvents(filePath)).filter(
+      (event) => event.eventType === TIMELINE_EVENT_TYPES.ATTEMPT_STARTED
+    );
+    assert.deepStrictEqual(
+      started.map((event) =>
+        "payload" in event
+          ? (event.payload as { reasoningEffort?: string }).reasoningEffort
+          : undefined
+      ),
+      ["high", undefined]
+    );
+  });
+
   test("persists replacement snapshots, preserves same-run history across reopen, and finalizes both copies", async () => {
     const { workflowKey, runRef, filePath } = await initTestRun(
       manager,

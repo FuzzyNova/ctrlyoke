@@ -604,6 +604,8 @@ export class CliExecutionRunner {
             imageFilePaths: session.imageFileRefs,
             workspaceRoot: this.deps.runtimeState.getWorkspaceRoot(),
             turnParams,
+            onEffectiveReasoningEffort: (level) =>
+              this.persistEffectiveReasoningEffort(session, level),
           }
         );
       } catch (error) {
@@ -675,6 +677,8 @@ export class CliExecutionRunner {
             {
               imageFilePaths: session.imageFileRefs,
               turnParams: retryPlan.reasoningEffort?.application.turnParams,
+              onEffectiveReasoningEffort: (level) =>
+                this.persistEffectiveReasoningEffort(session, level),
             }
           );
         }
@@ -1421,6 +1425,29 @@ export class CliExecutionRunner {
 
   private async delay(ms: number): Promise<void> {
     await new Promise<void>((resolve) => setTimeout(resolve, ms));
+  }
+
+  /** Record the effort the harness reported it will run at (best effort). */
+  private persistEffectiveReasoningEffort(
+    session: CliExecutionSession,
+    level: string
+  ): void {
+    const context = session.workflowContext;
+    const persistence = context?.workingFilePersistence;
+    if (
+      !context?.runtimeTarget ||
+      !persistence?.persistEffectiveReasoningEffort
+    ) {
+      return;
+    }
+    persistence
+      .persistEffectiveReasoningEffort(context.runtimeTarget, level)
+      .catch((error) =>
+        Log.warn(
+          `[CliExecutionRunner] Failed to persist effective reasoning effort ${level}:`,
+          error
+        )
+      );
   }
 
   private async persistResolvedSessionId(

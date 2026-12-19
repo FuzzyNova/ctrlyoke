@@ -832,6 +832,64 @@ suite("CLI history inspection command handlers", () => {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
+  test("history steps JSON reports requested and effective reasoning effort only when known", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-history-effort-")
+    );
+    const key = "release" as WorkflowKey;
+    const runRef = "run-2026-09-20T12-00-00-000Z" as RunRef;
+    try {
+      await writeTrustedRunFile(WorkflowPaths.runFilePath(root, key, runRef), {
+        steps: [
+          {
+            prompt: "asked",
+            _runtime: {
+              stepId: "e1",
+              reasoningEffort: "high",
+              effectiveReasoningEffort: "high",
+            },
+          },
+          {
+            prompt: "harness chose",
+            _runtime: {
+              stepId: "e2",
+              reasoningEffort: null,
+              effectiveReasoningEffort: "low",
+            },
+          },
+          { prompt: "unknown", _runtime: { stepId: "e3" } },
+        ],
+        finalStep: {
+          prompt: "final",
+          _runtime: { stepId: "e4", reasoningEffort: "max" },
+        },
+      });
+      const io = new TestIo();
+      await stepsHistoryCommand(
+        { workflow: key, run: "3", json: true },
+        io,
+        dependencies(
+          new TestLineageRepository([key], new Map(), new Map()),
+          historyManagerForShow(key),
+          new TestRunOutputResolver([]),
+          undefined,
+          root
+        )
+      );
+      const value = JSON.parse(io.output[0]);
+      const effort = (row: Record<string, unknown>) => [
+        row.reasoningEffort,
+        row.effectiveReasoningEffort,
+      ];
+      assert.deepStrictEqual(effort(value.steps[0]), ["high", "high"]);
+      assert.deepStrictEqual(effort(value.steps[1]), [undefined, "low"]);
+      assert.deepStrictEqual(effort(value.steps[2]), [undefined, undefined]);
+      assert.deepStrictEqual(effort(value.finalStep), ["max", undefined]);
+      assert.strictEqual("reasoningEffort" in value.steps[2], false);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
   test("history steps and show --child read a joined child with no workflow file of its own", async () => {
     const root = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-history-joined-")

@@ -537,8 +537,16 @@ export interface PromptStep extends StepDisplayProperties {
   errorBehavior?: ErrorBehavior | null;
   _runtime?: Pick<
     ExecutionProperties,
-    "harness" | "model" | "executionMode" | "agent" | "skills" | "secrets"
+    | "harness"
+    | "model"
+    | "reasoningEffort"
+    | "executionMode"
+    | "agent"
+    | "skills"
+    | "secrets"
   > & {
+    /** The effort the harness reported it ran at (Codex headless only). */
+    effectiveReasoningEffort?: string;
     /** Step identity — present on every persisted step, executed or not. */
     stepId?: string;
     sessionId?: string;

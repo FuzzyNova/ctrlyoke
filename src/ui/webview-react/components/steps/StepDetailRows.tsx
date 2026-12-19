@@ -8,6 +8,7 @@ import { Icon } from "../shared/Icon";
 import { CopyButton } from "../shared/CopyButton";
 import { formatRetryDenominator } from "../../../../utils/LimitUtils";
 import { formatClockDuration } from "../../utils/time";
+import { stepReasoningEffortLabel } from "../../utils/stepReasoningEffortLabel";
 
 /**
  * A single prompt-level property override to display in the overrides row.
@@ -35,6 +36,10 @@ interface StepDetailRowsProps {
   runtimeMeta?: {
     sessionId?: string;
     elapsed?: number;
+    /** The effort level requested; null or absent means the harness default. */
+    reasoningEffort?: string | null;
+    /** The effort the harness reported it ran at, where it reports one. */
+    effectiveReasoningEffort?: string;
   };
   /** Prompt-level property overrides to display as compact chips */
   overrides?: StepOverrideChip[];
@@ -107,13 +112,17 @@ export const StepDetailRows: React.FC<StepDetailRowsProps> = ({
     details?.duration ?? latestOutput?.elapsed ?? runtimeMeta?.elapsed;
   const sessionId =
     latestOutput?.structured?.metadata?.sessionId ?? runtimeMeta?.sessionId;
+  const effortLabel = stepReasoningEffortLabel(
+    runtimeMeta?.reasoningEffort,
+    runtimeMeta?.effectiveReasoningEffort
+  );
 
   return (
     <>
       {/* Harness / model metadata — shares a line when there's room; the
           model (with its separator) wraps to its own line instead of
           truncating when the row is too narrow to fit both. */}
-      {(harnessLabel || modelLabel) && (
+      {(harnessLabel || modelLabel || effortLabel) && (
         <div
           className={`mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xxs opacity-75 ${isSelected ? "text-list-active-fg" : "text-description-fg"}`}
         >
@@ -150,6 +159,19 @@ export const StepDetailRows: React.FC<StepDetailRowsProps> = ({
                 {modelIsDefault && (
                   <span className="opacity-60"> (default)</span>
                 )}
+              </span>
+            </span>
+          )}
+          {effortLabel && (
+            <span
+              className="inline-flex min-w-0 max-w-full items-center gap-1"
+              data-testid="step-effort"
+            >
+              {(harnessLabel || modelLabel) && (
+                <span className="shrink-0 opacity-40">·</span>
+              )}
+              <span className="truncate" title={effortLabel}>
+                {effortLabel}
               </span>
             </span>
           )}

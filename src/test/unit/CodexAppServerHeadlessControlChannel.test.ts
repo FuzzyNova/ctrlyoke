@@ -402,6 +402,56 @@ suite("CodexAppServerHeadlessControlChannel", () => {
       );
     });
 
+    suite("effective effort", () => {
+      async function startReporting(
+        threadResult: Record<string, unknown>,
+        turnParams?: { effort: string }
+      ): Promise<string[]> {
+        const reported: string[] = [];
+        const writer = new RecordingControlWriter();
+        const channel = new CodexAppServerHeadlessControlChannel({
+          context: {
+            onEffectiveReasoningEffort: (level) => reported.push(level),
+          },
+          turnParams,
+        });
+        const starting = channel.start(writer);
+        await settlePendingRequest(channel, writer, 0, {});
+        await waitForWriteCount(writer, 3);
+        await settlePendingRequest(channel, writer, 2, threadResult);
+        await starting;
+        channel.close();
+        return reported;
+      }
+
+      test("reports the thread/start response's reasoningEffort when ctrlyoke sent none", async () => {
+        assert.deepStrictEqual(
+          await startReporting({
+            thread: { id: "thread-eff" },
+            reasoningEffort: "low",
+          }),
+          ["low"]
+        );
+      });
+
+      test("reports the harness value even when ctrlyoke sent a different level", async () => {
+        assert.deepStrictEqual(
+          await startReporting(
+            { thread: { id: "thread-eff" }, reasoningEffort: "medium" },
+            { effort: "high" }
+          ),
+          ["medium"]
+        );
+      });
+
+      test("reports nothing when the response has no reasoningEffort", async () => {
+        assert.deepStrictEqual(
+          await startReporting({ thread: { id: "thread-eff" } }),
+          []
+        );
+      });
+    });
+
     test("sends effort when the thread is resumed", async () => {
       const writer = new RecordingControlWriter();
       const channel = new CodexAppServerHeadlessControlChannel({

@@ -118,6 +118,8 @@ export interface TimelineAttemptStartContext {
   startReason: TimelineAttemptStartReason;
   prompt: string;
   phase?: ExecutionPhase;
+  /** The resolved reasoning effort level; absent for None (harness default). */
+  reasoningEffort?: string;
 }
 
 export type OutputActivityHandler = (entry: OutputActivityEntry) => void;

@@ -152,6 +152,9 @@ function createRunner(options?: {
   const failureTracker = new CliFailureTracker();
   let failureReason: string | undefined;
   let observedHeadlessEnv: Record<string, string> | undefined;
+  let observedControlContext:
+    | import("../../core/harness/shared/IHeadlessControlChannel").HeadlessControlChannelContext
+    | undefined;
   let observedStandaloneEnv: Record<string, string> | undefined;
   let standaloneTerminations = 0;
   let embeddedPtyStarts = 0;
@@ -210,9 +213,13 @@ function createRunner(options?: {
         _source,
         _resolvedCommand,
         _secretNames,
-        keepTempFiles
+        keepTempFiles,
+        _controlTarget,
+        _approvalContext,
+        controlContext
       ) => {
         observedHeadlessEnv = env;
+        observedControlContext = controlContext;
         const attempt = headlessAttempt++;
         try {
           await options?.onHeadlessAttempt?.(args, keepTempFiles ?? false);
@@ -287,6 +294,7 @@ function createRunner(options?: {
     failureTracker,
     getFailureReason: () => failureReason,
     getHeadlessEnv: () => observedHeadlessEnv,
+    getControlContext: () => observedControlContext,
     getStandaloneEnv: () => observedStandaloneEnv,
     getStandaloneTerminations: () => standaloneTerminations,
     getEmbeddedPtyStarts: () => embeddedPtyStarts,
@@ -976,6 +984,33 @@ suite("CliExecutionRunner", () => {
         target: { kind: "queue", stepId: "step-1" },
         sessionId: "session-live-123",
       },
+    ]);
+  });
+
+  test("persists the effort a harness reports through the working-file seam", async () => {
+    const { runner, getControlContext } = createRunner();
+    const persisted: Array<{ target: unknown; level: string }> = [];
+    const session = new CliExecutionSession({
+      prompt: { prompt: "just say hi" },
+      workflowContext: {
+        promptIndex: 0,
+        runtimeTarget: { kind: "queue", stepId: "step-1" },
+        allPrompts: [{ prompt: "just say hi" }],
+        workingFilePersistence: {
+          updateWorkingFile: async () => {},
+          persistEffectiveReasoningEffort: async (target, level) => {
+            persisted.push({ target, level });
+          },
+        },
+      },
+    });
+
+    assert.strictEqual(await runner.executeHeadless(session, []), true);
+    getControlContext()?.onEffectiveReasoningEffort?.("low");
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.deepStrictEqual(persisted, [
+      { target: { kind: "queue", stepId: "step-1" }, level: "low" },
     ]);
   });
 

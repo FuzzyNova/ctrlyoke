@@ -138,6 +138,15 @@ export class CodexAppServerHeadlessControlChannel implements IHeadlessControlCha
       }
       this.threadId = thread.id;
       this.options.context?.onSessionId?.(thread.id);
+      if (
+        isRecord(result) &&
+        typeof result.reasoningEffort === "string" &&
+        result.reasoningEffort
+      ) {
+        this.options.context?.onEffectiveReasoningEffort?.(
+          result.reasoningEffort
+        );
+      }
     } catch (error) {
       const message = getErrorMessage(error);
       if (

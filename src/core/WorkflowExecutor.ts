@@ -3601,6 +3601,10 @@ export class WorkflowExecutor {
       await this.promptQueue.persistRuntimeMetadata(runtimeStepIndex, {
         harness: resolvedProperties.harness,
         model: resolvedProperties.model,
+        // null (None) and a level are both recorded; the effective value is
+        // reset so a rerun never shows the previous attempt's report.
+        reasoningEffort: resolvedProperties.reasoningEffort,
+        effectiveReasoningEffort: undefined,
         executionMode: resolvedProperties.executionMode,
         agent: resolvedProperties.agent,
         skills: resolvedProperties.skills,
@@ -6506,6 +6510,11 @@ export class WorkflowExecutor {
           kind: "ai",
           startReason: attemptStartReason,
           prompt: promptStep.prompt,
+          ...(sendOptions.resolvedProperties?.reasoningEffort
+            ? {
+                reasoningEffort: sendOptions.resolvedProperties.reasoningEffort,
+              }
+            : {}),
         }
       );
     }

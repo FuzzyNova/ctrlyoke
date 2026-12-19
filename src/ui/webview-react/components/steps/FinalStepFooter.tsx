@@ -305,6 +305,15 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
                   isPromptStep(finalStep) ? modelIsDefault : undefined
                 }
                 latestOutput={latestOutput}
+                runtimeMeta={
+                  isPromptStep(finalStep)
+                    ? {
+                        reasoningEffort: finalStep._runtime?.reasoningEffort,
+                        effectiveReasoningEffort:
+                          finalStep._runtime?.effectiveReasoningEffort,
+                      }
+                    : undefined
+                }
                 isSelected={isSelected}
                 overrides={isPromptStep(finalStep) ? overrides : undefined}
               />

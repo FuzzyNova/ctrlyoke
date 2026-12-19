@@ -61,6 +61,11 @@ export interface HeadlessControlChannelContext {
   turnParams?: { readonly effort: string };
   workspaceRoot?: string;
   onSessionId?: (sessionId: string) => void;
+  /**
+   * Called when the harness reports the reasoning effort the thread will run
+   * at (Codex's `thread/start` response), whether or not ctrlyoke sent one.
+   */
+  onEffectiveReasoningEffort?: (level: string) => void;
 }
 
 export interface HeadlessApprovalExecutionContext extends HeadlessControlChannelOptions {

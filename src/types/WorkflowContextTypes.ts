@@ -110,6 +110,11 @@ export interface WorkflowWorkingFilePersistence {
     target: RuntimeStepTarget,
     sessionId: string
   ): Promise<void>;
+  /** Persist the reasoning effort a harness reported it runs at. */
+  persistEffectiveReasoningEffort?(
+    target: RuntimeStepTarget,
+    level: string
+  ): Promise<void>;
 }
 
 /** Stable address for runtime writes made after queue topology can change. */

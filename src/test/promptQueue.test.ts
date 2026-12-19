@@ -293,6 +293,25 @@ suite("PromptQueue State Machine Tests", () => {
       );
     });
 
+    test("records the effort a harness reports, by step target, and not for a sub-workflow step", async () => {
+      queue.loadPrompts(createPromptFile([{ prompt: "pending" }]));
+      const stepId = queue.getState().steps[0]._runtime?.stepId as string;
+
+      await queue.persistEffectiveReasoningEffort(
+        { kind: "queue", stepId },
+        "low"
+      );
+
+      assert.strictEqual(
+        (
+          queue.getState().steps[0]._runtime as {
+            effectiveReasoningEffort?: string;
+          }
+        ).effectiveReasoningEffort,
+        "low"
+      );
+    });
+
     test("claims by ID without bumping the definition revision and refuses a second claim", async () => {
       const workspace = await fs.mkdtemp(
         path.join(os.tmpdir(), "ctrlyoke-prompt-queue-claim-")
