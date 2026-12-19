@@ -1,6 +1,6 @@
 # Reasoning Effort Property Plan
 
-**Status:** In progress since 2026-12-18; see Progress at the end.
+**Status:** In progress since 2026-12-18 (round 4 queued); see Progress at the end.
 
 ## Goal
 
@@ -374,19 +374,48 @@ Round 2 (reviewed 2026-12-18; full `npm test` green, 12005 extension + 7017 UI):
 - **Gap, queued as round 3 step 2:** headless Codex without app-server support falls back to
   `codex exec`, which gets no effort.
 
+Round 3 (reviewed 2026-12-18; full `npm test` green, 12037 extension + 7017 UI):
+
+- 435ad56b4: Qwen and OpenCode finished. Qwen writes `model.reasoningEffort` into the
+  per-launch system settings file, now written also when a step has no hooks (and still not
+  at all with neither); the file is registered for cleanup. OpenCode appends `#variant` in the
+  `-m` flag and in the OpenCode 2 inline config; the context-window lookup reads the bare ID.
+  Live cases for both; `UNPROVEN_CLAIMS` no longer holds any effort claim. **Gaps, queued as
+  round 4 step 2:** (a) the OpenCode 1 resume plugin strips the variant and calls
+  `promptAsync` with no variant, so a resumed interactive turn probably runs at the default;
+  (b) the suffix is validated against `resolvedProperties.model` but appended to
+  `getModel(resolvedModel)`, which can fall back to the configured default (wrong model) or
+  return undefined (effort silently dropped while the plan still records it as sent, and no
+  `NEEDS_MODEL`); (c) a model already written as `provider/model#high` plus an effort becomes
+  `#high#low`; (d) Qwen with no workspace root sends nothing but the plan records it as sent.
+  The Qwen live case proves only `enable_thinking: true`, not the level.
+- 1f9aa6677: `codex exec` fallback gets `-c model_reasoning_effort`; unit tests for the exec
+  args and the `turnParams` hand-off into the control channel. Review fix 9242dea10: the
+  adapter's context uses `ReasoningEffortApplication` instead of an inline type.
+- c0d4ab432: `CapabilitiesModel.reasoningEfforts`/`defaultReasoningEffort`, filled from Codex
+  `model/list` and OpenCode variants, written to `capabilities.json` and to the webview's
+  `modelOptions` (`settingsStore`). **Bug, queued as round 4 step 1:** the levels reach
+  `acceptedReasoningEfforts` only through a module-global map (`setModelReasoningEfforts` in
+  `ReasoningEffortSupport.ts`) that only `ModelRegistry` in the extension host fills. The
+  dashboard's `useCompatibilityDiagnostics` (webview bundle), the CLI and the MCP server
+  always see an empty map, so the dashboard shows no error for `deepseek-v4-pro` + `low`
+  while the launch refuses it. Static per-model lists for Claude, Copilot and Antigravity were
+  not added; the per-harness lists cover them (see Decisions).
+- **Incomplete, queued as round 4 step 3:** 830eee68e (Codex `gpt-6-luna`) only extended
+  `reasoningEffortSelectOptions` with `offeredLevels`/`defaultLevel` and added
+  `harnessReasoningEfforts`. Nothing in the panels passes them, there are no picker tests for
+  it, and "Harness default (low)" never shows.
+
 ### Next
 
-- **Round 3 (queued):** (1) finish Qwen and OpenCode; (2) the Codex `exec` fallback, plus a
-  unit test of the `turnParams` hand-off into the control channel; (3) per-model levels in
-  `capabilities.json` (`CapabilitiesModel.reasoningEfforts`/`defaultReasoningEffort`, from Codex
-  `model/list` and OpenCode's model list, static lists for the rest) feeding
-  `acceptedReasoningEfforts(harness, model)`; (4) the picker reading them, with "Harness
-  default (low)".
-- **Round 4:** Antigravity one-entry-per-family picker and the `sync-models:discover` base-ID
-  check; recording requested and effective effort (`_runtime`, `attemptStarted`, Details,
-  `history steps --json`).
-- **Round 5:** hand-written harness docs (`docs/harnesses/*.md` effort channels) and the
-  step-properties guide; whole-spec review against the code; gaps.
+- **Round 4 (queued):** (1) per-model levels as explicit input instead of a global map,
+  reaching the dashboard, CLI and MCP; (2) the OpenCode/Qwen gaps above; (3) the per-model
+  picker wiring; (4) recording requested and effective effort (`_runtime`, `attemptStarted`,
+  `history steps --json`, step Details).
+- **Round 5:** Antigravity one-entry-per-family picker and the `sync-models:discover` base-ID
+  check; hand-written harness docs (`docs/harnesses/*.md` effort channels) and the
+  step-properties guide.
+- **Round 6:** whole-spec review against the code; gaps; move the spec to `dev/implemented/`.
 
 ### Decisions
 
@@ -421,6 +450,15 @@ Round 2 (reviewed 2026-12-18; full `npm test` green, 12005 extension + 7017 UI):
   was asked".
 - Live-case proofs: whatever the harness records most cheaply (session log, rollout, or a
   launch agy would refuse otherwise); the effort need not appear in ctrlyoke's own output.
+- Claude, Copilot and Antigravity get no static per-model lists for now: their per-harness
+  lists in `ReasoningEffortSupport.ts` are what their help output gives, and none of them
+  reports levels per model. Add a per-model list only once a probe shows a model rejecting a
+  listed level.
+- Per-model levels travel as data (a lookup passed into the diagnostics and plan builder),
+  never through module state, because the analyzer also runs in the webview bundle, the CLI
+  and the MCP server.
+- Orchestration note: Codex `gpt-6-luna` stopped partway through on both multi-file steps it
+  got (84b9c2e69, 830eee68e) while reporting the gap honestly; give it only narrow steps.
 - Open (needs Nathan): should MCP `append_step` accept `reasoningEffort` like `model`? It would
   let an orchestrator pick effort per step. Not queued until answered; the spec's open
   questions above also still stand.
