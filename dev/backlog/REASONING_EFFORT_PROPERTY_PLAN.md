@@ -1,6 +1,6 @@
 # Reasoning Effort Property Plan
 
-**Status:** In progress since 2026-12-18 (round 5 queued); see Progress at the end.
+**Status:** In progress since 2026-12-18 (round 6 queued); see Progress at the end.
 
 ## Goal
 
@@ -442,15 +442,49 @@ Round 4 (reviewed 2026-12-18; full `npm test` green after the review fix, 12058 
   effective level that differs from the requested one, Details shows only the requested one;
   (c) `codex exec` reports no effective effort (acceptable; no `thread/start`).
 
+Round 5 (reviewed 2026-12-18; full `npm test` had one failure, fixed in review; targeted suites
+green after the fixes):
+
+- 267894478: `_runtime.sentReasoningEffort` plus a `reasoningEffortPlanRecorded` marker, written
+  from `CliExecutionRunner.executePlan` (first launch and the session-rejected retry plan);
+  Details shows "effort high", "effort low (asked high)", "effort high (not sent)" or "effort
+  low (harness default)", and older runs without the marker show nothing rather than a false
+  "not sent"; `history steps --json` `sentReasoningEffort`. **Bug fixed in review (3a95b0cd2):**
+  `PromptQueue.persistSentReasoningEffort` replaced the step's `_runtime` object, which the
+  integration's prompt shares (`CliPromptRuntimeCoordinator` writes the session ID into it at
+  turn end), so the session ID was lost
+  (`mixedModeExecution.integration.test.ts` failed). It and `persistEffectiveReasoningEffort`
+  now update in place, with an identity test in `promptQueue.test.ts`. Not done: the timeline
+  carries only the resolved level (queued as round 6 step 3).
+- 3e0ef98c2: OpenCode 1 resume passes `variant` (`CTRLYOKE_OPENCODE_RESUME_VARIANT` → the
+  plugin's `promptAsync` body).
+- 683889d87: Antigravity families (`src/utils/AntigravityModelFamilies.ts`): one picker entry per
+  base ID, levels from its suffixed IDs, unsuffixed models `reasoningEfforts: []` (an empty
+  reported list now means "offers none"; absent still means unknown); stored suffixed IDs are
+  validated against their family; `sync-models:discover` prints the families and flags unknown
+  suffix words. **Regression fixed in review (3b474376c):** `capabilities.json` now lists only
+  family IDs, so MCP `append_step` rejected `gemini-4-neon-high`; `isListedHarnessModel`
+  (`ReasoningEffortSupport.ts`) is now shared by MCP and the dashboard's `modelWarning`. **Gap,
+  queued as round 6 step 2:** with no lookup (a headless host without `capabilities.json`),
+  `gemini-pro-orchestrator` + a level still gets `--effort` and agy refuses the launch.
+- 8f0def19c: "Reasoning effort" sections on all six harness pages, the properties-panel guide,
+  the output guide and `yaml-format.md`. The review also clarified the CHANGELOG entry: on
+  Antigravity and OpenCode an unoffered level fails before launch.
+
+Whole-spec audit (this pass, requirement by requirement): satisfied except the round 6 items
+below.
+
 ### Next
 
-- **Round 5 (queued):** (1) record and show what was actually sent, and the effective level
-  when it differs; (2) OpenCode 1 resume passes `variant`; (3) Antigravity one entry per family
-  with per-family levels derived from the suffixed IDs, unsuffixed models offering none, and the
-  `sync-models:discover` base-ID check; (4) hand-written docs (`docs/harnesses/*.md` effort
-  channels, the properties-panel guide, `yaml-format.md`).
-- **Round 6:** whole-spec review against the code, requirement by requirement; gaps; move the
-  spec to `dev/implemented/`.
+- **Round 6 (queued):** (1) OpenCode `additionalArgs` conflict (`--variant`, or a `-m`/`--model`
+  value carrying `#variant`), which is undetected today, so OpenCode can get two efforts;
+  (2) Antigravity static family fallback when no lookup exists; (3) an additive timeline record of
+  the sent and the effective level per attempt; (4) effective effort for Codex interactive and
+  `codex exec` from the rollout's `configuration_update`; (5) the missing tests from the spec's
+  Tests section: `finalStep`, parallel-member and file sub-workflow resolution, and plan-builder
+  "warn and send nothing" for Codex and Qwen.
+- **Round 7:** review round 6, re-check the spec, and move it to `dev/implemented/` if nothing
+  remains.
 
 ### Decisions
 
@@ -502,6 +536,13 @@ Round 4 (reviewed 2026-12-18; full `npm test` green after the review fix, 12058 
   (a static per-model list, which the "no static per-model lists" decision above allowed once a
   probe showed a model rejecting levels: `gemini-pro-orchestrator` rejects every `--effort`). A
   model known to offer no levels must reject every level, not fall back to the harness list.
-- Open (needs Nathan): should MCP `append_step` accept `reasoningEffort` like `model`? It would
+- `sync-models:discover` checks only that each Antigravity base ID can be derived from
+  `agy models`, not that agy accepts it: a live call per family costs quota, and acceptance was
+  probed once with agy 1.6.1. Re-probe when agy's ID scheme changes.
+- `_runtime` effort writes update the object in place (see round 5); any new `_runtime` writer
+  that runs while a turn is in flight must do the same.
+- Open (needs Nathan): should MCP `append_step` accept `reasoningEffort` like `model`? Since
+  round 5, Antigravity's `list_harnesses` models are family IDs, so without it an orchestrator
+  can only choose an Antigravity tier by passing a suffixed ID (still accepted). It would
   let an orchestrator pick effort per step. Not queued until answered; the spec's open
   questions above also still stand.
