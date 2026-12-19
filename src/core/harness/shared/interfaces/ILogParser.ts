@@ -292,6 +292,16 @@ export interface ILogParser {
   extractStructuredEventsFromEvent(event: BaseCliEvent): CliEvent[];
 
   /**
+   * Best-effort report of the reasoning effort the harness's own log says the
+   * current turn runs at (Codex's rollout `configuration_update`). The parser
+   * is a long-lived singleton, so the runner binds a listener for the duration
+   * of one execution and passes `undefined` to unbind it.
+   */
+  setEffectiveReasoningEffortListener?(
+    listener: ((level: string) => void) | undefined
+  ): void;
+
+  /**
    * Extract text content from a single log event for streaming
    *
    * @deprecated Use `extractStructuredEventsFromEvent` for structured streaming.

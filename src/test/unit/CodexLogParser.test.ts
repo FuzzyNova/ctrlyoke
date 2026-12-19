@@ -246,4 +246,62 @@ suite("CodexLogParser", () => {
       removeTempDir(home);
     }
   });
+  suite("rollout configuration_update effort", () => {
+    const update = (reasoning?: unknown) => ({
+      type: CODEX_EVENT_TYPES.RESPONSE_ITEM,
+      payload: {
+        type: CODEX_PAYLOAD_TYPES.CONFIGURATION_UPDATE,
+        ...(reasoning === undefined ? {} : { reasoning }),
+      },
+    });
+
+    function reported(records: unknown[]): string[] {
+      const parser = new CodexLogParser();
+      const levels: string[] = [];
+      parser.setEffectiveReasoningEffortListener((level) => levels.push(level));
+      for (const record of records) {
+        parser.extractStructuredEventsFromEvent(record as BaseCliEvent);
+      }
+      return levels;
+    }
+
+    test("reports the effort of each configuration_update in order", () => {
+      assert.deepStrictEqual(
+        reported([update({ effort: "low" }), update({ effort: "high" })]),
+        ["low", "high"]
+      );
+    });
+
+    test("ignores a configuration_update without an effort", () => {
+      assert.deepStrictEqual(
+        reported([
+          update(),
+          update({}),
+          update({ effort: "" }),
+          update({ effort: 3 }),
+        ]),
+        []
+      );
+    });
+
+    test("ignores other records and an unbound listener", () => {
+      const parser = new CodexLogParser();
+      parser.setEffectiveReasoningEffortListener(() => assert.fail("bound"));
+      parser.setEffectiveReasoningEffortListener(undefined);
+      assert.doesNotThrow(() =>
+        parser.extractStructuredEventsFromEvent(
+          update({ effort: "low" }) as BaseCliEvent
+        )
+      );
+      assert.deepStrictEqual(
+        reported([
+          {
+            type: CODEX_EVENT_TYPES.EVENT_MSG,
+            payload: { type: CODEX_PAYLOAD_TYPES.CONFIGURATION_UPDATE },
+          },
+        ]),
+        []
+      );
+    });
+  });
 });

@@ -77,6 +77,12 @@ export const CODEX_EVENT_TYPES = {
   TOKEN_USAGE_RECORD: "token_usage_record",
 } as const;
 
+/** Keys of a `configuration_update` rollout payload. */
+export const CODEX_CONFIGURATION_UPDATE_KEYS = {
+  REASONING: "reasoning",
+  EFFORT: "effort",
+} as const;
+
 export const CODEX_PAYLOAD_TYPES = {
   TASK_STARTED: "task_started",
   TASK_COMPLETE: "task_complete",
@@ -84,6 +90,11 @@ export const CODEX_PAYLOAD_TYPES = {
   PATCH_APPLY_END: "patch_apply_end",
   ITEM_COMPLETED: "item_completed",
   TURN_COMPLETED: "turn.completed",
+  /**
+   * Written to the rollout after every user message with the effort the turn
+   * runs at, even when nothing asked for one (the model catalog's default).
+   */
+  CONFIGURATION_UPDATE: "configuration_update",
   USER_MESSAGE: "user_message",
   AGENT_MESSAGE: "agent_message",
   TODO_LIST: "todo_list",

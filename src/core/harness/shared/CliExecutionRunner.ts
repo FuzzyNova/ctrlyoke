@@ -713,6 +713,7 @@ export class CliExecutionRunner {
       }
     };
 
+    const unbindEffort = this.bindEffectiveReasoningEffort(session);
     try {
       const success = await executeWithRecovery(
         baseArgs,
@@ -751,6 +752,7 @@ export class CliExecutionRunner {
       this.deps.runtimeState.setFailureReason(getErrorMessage(error));
       return false;
     } finally {
+      unbindEffort();
       if (deferTempFileCleanup) {
         await this.deps.factories.cleanupTempFiles(session.tempFilePaths);
       }
@@ -1185,13 +1187,19 @@ export class CliExecutionRunner {
       hostCallbacks: this.deps.hostCallbacks,
     });
 
-    const result = await monitor.monitor(
-      logPath,
-      params.sessionId,
-      params.startTime,
-      session.resolvedProperties?.model ?? "",
-      session.promptArgument
-    );
+    const unbindEffort = this.bindEffectiveReasoningEffort(session);
+    let result: Awaited<ReturnType<CliLogMonitor["monitor"]>>;
+    try {
+      result = await monitor.monitor(
+        logPath,
+        params.sessionId,
+        params.startTime,
+        session.resolvedProperties?.model ?? "",
+        session.promptArgument
+      );
+    } finally {
+      unbindEffort();
+    }
 
     if (result.parsedOutput) {
       session.updateParsedOutput(result.parsedOutput);
@@ -1468,6 +1476,22 @@ export class CliExecutionRunner {
           error
         )
       );
+  }
+
+  /**
+   * Route the effort a harness's own log reports (Codex's rollout
+   * `configuration_update`, the only source for interactive and `codex exec`
+   * runs) to the same persistence as the app-server's `thread/start` reply.
+   * Returns the unbind function.
+   */
+  private bindEffectiveReasoningEffort(
+    session: CliExecutionSession
+  ): () => void {
+    const parser = this.deps.provider.logParser;
+    parser?.setEffectiveReasoningEffortListener?.((level) =>
+      this.persistEffectiveReasoningEffort(session, level)
+    );
+    return () => parser?.setEffectiveReasoningEffortListener?.(undefined);
   }
 
   /** Record the effort the harness reported it will run at (best effort). */

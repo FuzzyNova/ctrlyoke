@@ -43,6 +43,7 @@ function createProvider(options?: {
   recoverableSessionError?: boolean;
   wrapTerminalPromptForPaste?: (promptText: string) => string;
   setRunId?: (runId: string, notifyDir: string | undefined) => void;
+  onEffortListener?: (listener: ((level: string) => void) | undefined) => void;
 }): IHarnessAdapter {
   return {
     config: {
@@ -90,6 +91,11 @@ function createProvider(options?: {
       },
       extractSessionId: () => null,
       extractStructuredEventsFromEvent: () => [],
+      setEffectiveReasoningEffortListener: (
+        listener: ((level: string) => void) | undefined
+      ) => {
+        options?.onEffortListener?.(listener);
+      },
       extractContentFromEvent: () => undefined,
       formatStatistics: () => "",
       getFinalEventsOnCompletion: async () => [],
@@ -168,7 +174,13 @@ function createRunner(options?: {
   let embeddedPtyStarts = 0;
   let inheritedStdioStarts = 0;
   let headlessAttempt = 0;
-  const provider = createProvider(options);
+  let effortListener: ((level: string) => void) | undefined;
+  const provider = createProvider({
+    ...options,
+    onEffortListener: (listener) => {
+      effortListener = listener;
+    },
+  });
 
   const runner = new CliExecutionRunner({
     provider,
@@ -303,6 +315,7 @@ function createRunner(options?: {
     getFailureReason: () => failureReason,
     getHeadlessEnv: () => observedHeadlessEnv,
     getControlContext: () => observedControlContext,
+    getEffortListener: () => effortListener,
     getStandaloneEnv: () => observedStandaloneEnv,
     getStandaloneTerminations: () => standaloneTerminations,
     getEmbeddedPtyStarts: () => embeddedPtyStarts,
@@ -1086,6 +1099,38 @@ suite("CliExecutionRunner", () => {
     assert.deepStrictEqual(persisted, [
       { target: { kind: "queue", stepId: "step-1" }, level: "low" },
     ]);
+  });
+
+  test("persists the effort the parser reads from the rollout while a headless run is live, then unbinds it", async () => {
+    const persisted: string[] = [];
+    let handle: { getEffortListener: () => unknown } | undefined;
+    const created = createRunner({
+      onHeadlessAttempt: async () => {
+        (
+          handle?.getEffortListener() as ((level: string) => void) | undefined
+        )?.("low");
+        await new Promise((resolve) => setImmediate(resolve));
+      },
+    });
+    handle = created;
+    const session = new CliExecutionSession({
+      prompt: { prompt: "exec fallback" },
+      workflowContext: {
+        promptIndex: 0,
+        runtimeTarget: { kind: "queue", stepId: "step-1" },
+        allPrompts: [{ prompt: "exec fallback" }],
+        workingFilePersistence: {
+          updateWorkingFile: async () => {},
+          persistEffectiveReasoningEffort: async (_target, level) => {
+            persisted.push(level);
+          },
+        },
+      },
+    });
+
+    assert.strictEqual(await created.runner.executeHeadless(session, []), true);
+    assert.deepStrictEqual(persisted, ["low"]);
+    assert.strictEqual(created.getEffortListener(), undefined);
   });
 
   test("exports the parallel group identity on a spawned step", async () => {

@@ -44,7 +44,9 @@ import {
   buildCodexReasoningBlock,
   CodexReasoningGrouper,
 } from "./CodexReasoningGrouper";
+import { isRecord } from "../../../utils/JsonTypeGuards";
 import {
+  CODEX_CONFIGURATION_UPDATE_KEYS,
   CODEX_CONTENT_BLOCK_TYPES,
   CODEX_EVENT_TYPES,
   CODEX_ITEM_TYPES,
@@ -1421,6 +1423,7 @@ export class CodexLogParser extends BaseLogParser {
    */
   extractStructuredEventsFromEvent(event: BaseCliEvent): CliEvent[] {
     const e = event as CodexProviderEvent;
+    this.reportEffectiveReasoningEffort(e);
     // The parent thread ID locates subagent rollouts, so a live tail must
     // record it too, not only extractResponse(). A child's own header names
     // its parent and must not replace the parent's.
@@ -1433,6 +1436,33 @@ export class CodexLogParser extends BaseLogParser {
     }
     this.observeSubagentActivity(e);
     return this.mapStreamRecord(e, this.parentStream);
+  }
+
+  private effectiveReasoningEffortListener?: (level: string) => void;
+
+  setEffectiveReasoningEffortListener(
+    listener: ((level: string) => void) | undefined
+  ): void {
+    this.effectiveReasoningEffortListener = listener;
+  }
+
+  /** A `configuration_update` without an effort is ignored, never an error. */
+  private reportEffectiveReasoningEffort(event: CodexProviderEvent): void {
+    const listener = this.effectiveReasoningEffortListener;
+    const payload: unknown = event.payload;
+    if (
+      !listener ||
+      event.type !== CODEX_EVENT_TYPES.RESPONSE_ITEM ||
+      !isRecord(payload) ||
+      payload.type !== CODEX_PAYLOAD_TYPES.CONFIGURATION_UPDATE
+    ) {
+      return;
+    }
+    const reasoning = payload[CODEX_CONFIGURATION_UPDATE_KEYS.REASONING];
+    const effort = isRecord(reasoning)
+      ? reasoning[CODEX_CONFIGURATION_UPDATE_KEYS.EFFORT]
+      : undefined;
+    if (typeof effort === "string" && effort) listener(effort);
   }
 
   /**
