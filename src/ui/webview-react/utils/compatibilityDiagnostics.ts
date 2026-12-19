@@ -77,7 +77,7 @@ export function sandboxSupportDiagnostic(
   );
 }
 
-/** Every reasoning-effort note (level, model, Additional Args) shown under the Effort control. */
+/** Every reasoning-effort note (level, model, Additional Args) shown under the Reasoning Effort control. */
 export function reasoningEffortDiagnostics(
   diagnostics: readonly CompatibilityDiagnostic[]
 ): CompatibilityDiagnostic[] {

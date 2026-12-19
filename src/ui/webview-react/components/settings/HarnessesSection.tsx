@@ -102,7 +102,7 @@ export function HarnessesSection({
       >
         <div className="border-t border-panel-border pt-4">
           <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
-            Model, Effort & Extra Args Defaults
+            Model, Reasoning Effort & Extra Args Defaults
           </h3>
         </div>
         <p className="text-xs text-description-fg -mt-2">

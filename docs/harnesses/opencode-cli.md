@@ -83,9 +83,9 @@ with a warning in the log. If your default is `none`, no model flag is passed.
 OpenCode sets the level through the model's variant. ctrlyoke adds it to the
 model ID as `#<level>`, so `provider/model` at **High** runs as
 `provider/model#high`. Each model has its own variants, named by level, and the
-**Effort** picker offers the ones the selected model lists.
+**Reasoning Effort** picker offers the ones the selected model lists.
 
-- Effort needs a model. With **Model** set to none, ctrlyoke shows a warning and
+- Reasoning Effort needs a model. With **Model** set to none, ctrlyoke shows a warning and
   passes nothing.
 - A level the model doesn't list fails the step before OpenCode starts.
 - A model ID that already has a variant, such as `provider/model#high`, gives way

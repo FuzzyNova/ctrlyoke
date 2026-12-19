@@ -107,7 +107,7 @@ a step fails because the model is not supported, run `codex update` and restart 
 ## Reasoning effort {#reasoning-effort}
 
 The levels depend on the model. ctrlyoke reads each model's list from Codex and
-offers those levels in the **Effort** picker. A level the selected model doesn't
+offers those levels in the **Reasoning Effort** picker. A level the selected model doesn't
 list shows a warning and passes nothing, so the step runs at Codex's default.
 
 A headless step sends the level to Codex's app server when each turn starts, so

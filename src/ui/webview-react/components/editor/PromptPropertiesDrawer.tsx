@@ -306,7 +306,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
     globalSettings.harness) as HarnessId;
   const defaultHarnessLabel = `Inherit (${HARNESS_DISPLAY_NAMES[resolvedHarness] ?? resolvedHarness})`;
 
-  // The harness this step runs on. Model, Effort and Additional Args fall back to the
+  // The harness this step runs on. Model, Reasoning Effort and Additional Args fall back to the
   // workflow's values only on the workflow's own harness (see
   // inheritsWorkflowHarnessScopedValues); `null` marks a bulk selection whose
   // steps run on different harnesses.
@@ -940,7 +940,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
               </div>
             </DrawerRow>
 
-            {/* Effort + Execution Mode */}
+            {/* Reasoning Effort + Execution Mode */}
             <DrawerRow narrow={isNarrow}>
               <div className="flex flex-col gap-1">
                 <label

@@ -71,7 +71,7 @@ to use categorized temporary files and references instead.
 ## Model selection {#model-selection}
 
 The **Model** picker lists one entry per model family from the list `agy models` reports, such as
-`gemini-4-hydrogen`. The **Effort** picker chooses the tier. ctrlyoke reads that list when it starts,
+`gemini-4-hydrogen`. The **Reasoning Effort** picker chooses the tier. ctrlyoke reads that list when it starts,
 so reload the window after agy adds a model. If the command fails, ctrlyoke uses its built-in list
 instead.
 
@@ -92,7 +92,7 @@ its default, so the step fails.
 ## Reasoning effort {#reasoning-effort}
 
 ctrlyoke passes the level as agy's `--effort` flag. The levels depend on the
-model: the **Effort** picker offers the tiers in the model's ID, which are
+model: the **Reasoning Effort** picker offers the tiers in the model's ID, which are
 `low`, `medium`, `high`, and `xhigh`. A model whose ID has no tier, such as
 `gemini-pro-orchestrator`, takes no level at all.
 

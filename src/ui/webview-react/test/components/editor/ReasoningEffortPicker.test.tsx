@@ -70,12 +70,12 @@ function resetStores(): void {
   useSecretRegistryStore.getState().resetSecretRegistry();
 }
 
-/** The Effort trigger, whatever its current value is. */
+/** The Reasoning Effort trigger, whatever its current value is. */
 function effortTrigger(): HTMLElement {
-  return screen.getByRole("button", { name: /^Effort/ });
+  return screen.getByRole("button", { name: /^Reasoning Effort/ });
 }
 
-/** Visible option labels of the open Effort list, in order. */
+/** Visible option labels of the open Reasoning Effort list, in order. */
 function openOptionLabels(): string[] {
   fireEvent.click(effortTrigger());
   return screen
@@ -101,14 +101,14 @@ function before(a: HTMLElement, b: HTMLElement): boolean {
 const STEP_LABELS = [
   "Harness",
   "Model",
-  "Effort",
+  "Reasoning Effort",
   "Execution Mode",
   "Agent",
   "Skills",
   "Additional Args",
 ] as const;
 
-describe("PromptPropertiesDrawer Effort picker", () => {
+describe("PromptPropertiesDrawer Reasoning Effort picker", () => {
   beforeEach(() => {
     layout.narrow = false;
     resetStores();
@@ -319,7 +319,7 @@ describe("PromptPropertiesDrawer Effort picker", () => {
     ).toBeUndefined();
   });
 
-  it("puts Effort beside Execution Mode, in Harness Setup order, in wide layout", () => {
+  it("puts Reasoning Effort beside Execution Mode, in Harness Setup order, in wide layout", () => {
     useSettingsStore
       .getState()
       .updateGlobalSetting("stepColorMode", STEP_COLOR_MODES.HARNESS);
@@ -335,7 +335,7 @@ describe("PromptPropertiesDrawer Effort picker", () => {
     const effortRow = labels[2].closest(".grid");
     expect(effortRow).not.toBeNull();
     expect(effortRow).toContainElement(labels[3]);
-    // Effort is the left column.
+    // Reasoning Effort is the left column.
     expect(before(labels[2], labels[3])).toBe(true);
 
     const stepColor = screen.getByLabelText(/^Step Color, color:/);
@@ -362,7 +362,7 @@ describe("PromptPropertiesDrawer Effort picker", () => {
   });
 });
 
-describe("WorkflowPropertiesPanel Effort picker", () => {
+describe("WorkflowPropertiesPanel Reasoning Effort picker", () => {
   beforeEach(() => {
     layout.narrow = false;
     resetStores();
@@ -501,7 +501,7 @@ describe("WorkflowPropertiesPanel Effort picker", () => {
     ["wide", false],
     ["narrow", true],
   ])(
-    "orders Harness Setup with Effort after Model in %s layout",
+    "orders Harness Setup with Reasoning Effort after Model in %s layout",
     (_n, narrow) => {
       layout.narrow = narrow;
       render(<WorkflowPropertiesPanel />);
@@ -509,7 +509,7 @@ describe("WorkflowPropertiesPanel Effort picker", () => {
       const labels = [
         "Harness",
         "Model",
-        "Effort",
+        "Reasoning Effort",
         "Execution Mode",
         "Agent",
       ].map((text) => screen.getByText(text, { selector: "label" }));

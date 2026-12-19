@@ -1107,7 +1107,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
         updates.model = defaultModel;
       }
 
-      // Effort is harness-scoped like the model: take the new harness's
+      // Reasoning Effort is harness-scoped like the model: take the new harness's
       // default (null is None), written so an inline child doesn't keep the
       // parent's level for another harness.
       updates.reasoningEffort =

@@ -557,9 +557,9 @@ export function getCompatibilityDiagnosticMessage(
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_WORKSPACE:
       return `The reasoning effort${effortSuffix} is ignored because ${harness} takes it from a settings file ctrlyoke writes in the workspace folder, and there is none.`;
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT:
-      return `Additional Args already set the reasoning effort for ${harness}, which conflicts with the Effort setting${effortSuffix}.`;
+      return `Additional Args already set the reasoning effort for ${harness}, which conflicts with the Reasoning Effort setting${effortSuffix}.`;
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_MODEL_SUFFIX_OVERRIDDEN:
-      return `The Effort setting${effortSuffix} replaces the effort named in the ${harness} model ID${context.model ? ` "${context.model}"` : ""}.`;
+      return `The Reasoning Effort setting${effortSuffix} replaces the effort named in the ${harness} model ID${context.model ? ` "${context.model}"` : ""}.`;
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_DEFAULT_SKIPPED:
       return `The default reasoning effort${effortSuffix} is not one ${harness}${modelSuffix} can take, so it is skipped for this step and ${harness}'s own default applies.`;
     case COMPATIBILITY_DIAGNOSTIC_CODES.PERMISSION_TRANSLATION_LOSSY:
@@ -626,17 +626,17 @@ export function getCompatibilityDiagnosticRemediation(
     case COMPATIBILITY_DIAGNOSTIC_CODES.SANDBOX_MODE_UNUSED:
       return "Turn Sandbox on, or remove the Sandbox mode override.";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_UNSUPPORTED:
-      return "Set Effort to None (harness default), or select a harness with a reasoning effort setting.";
+      return "Set Reasoning Effort to None (harness default), or select a harness with a reasoning effort setting.";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED:
-      return "Choose a level this harness and model list, or set Effort to None (harness default).";
+      return "Choose a level this harness and model list, or set Reasoning Effort to None (harness default).";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_MODEL:
-      return "Set a model on the step or workflow, or set Effort to None (harness default).";
+      return "Set a model on the step or workflow, or set Reasoning Effort to None (harness default).";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_WORKSPACE:
-      return "Open a workspace folder, or set Effort to None (harness default).";
+      return "Open a workspace folder, or set Reasoning Effort to None (harness default).";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT:
-      return "Remove the effort flag from Additional Args, or set Effort to None (harness default).";
+      return "Remove the effort flag from Additional Args, or set Reasoning Effort to None (harness default).";
     case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_DEFAULT_SKIPPED:
-      return "Change this harness's default Effort in Global Settings, set Effort to None (harness default) on the workflow or step, or run it on a harness that accepts the level.";
+      return "Change this harness's default Reasoning Effort in Global Settings, set Reasoning Effort to None (harness default) on the workflow or step, or run it on a harness that accepts the level.";
     case COMPATIBILITY_DIAGNOSTIC_CODES.IMAGE_INPUT_UNSUPPORTED:
       return "Remove the image reference or select a harness with verified native image-input support.";
     case COMPATIBILITY_DIAGNOSTIC_CODES.IMAGE_INPUT_PARTIAL:

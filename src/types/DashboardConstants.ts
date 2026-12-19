@@ -2672,7 +2672,8 @@ export const HARNESS_DEFAULT_NONE_LABELS = {
  * read alike, hence "No reasoning" versus "None (harness default)".
  */
 export const REASONING_EFFORT_UI_LABELS = {
-  FIELD: "Effort",
+  /** Matches the `reasoningEffort` property, as other field labels match theirs. */
+  FIELD: "Reasoning Effort",
   INHERIT: "Inherit",
   /** The None option itself; `HARNESS_DEFAULT` is its short form. */
   NONE_OPTION: HARNESS_DEFAULT_NONE_LABELS.OPTION,
@@ -2682,6 +2683,8 @@ export const REASONING_EFFORT_UI_LABELS = {
   NOT_OFFERED: "not offered by this model",
 } as const;
 export const STEP_REASONING_EFFORT_LABELS = {
+  /** The short prefix of a step's Details line ("effort high"), where space is tight. */
+  EFFORT: "effort",
   ASKED: "asked",
   NOT_SENT: "not sent",
 } as const;

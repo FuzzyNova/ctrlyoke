@@ -158,7 +158,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
     "id": "section:workflow.harness.modelDefaults",
     "tab": "workflow",
     "page": "harness",
-    "label": "Model, Effort & Extra Args Defaults",
+    "label": "Model, Reasoning Effort & Extra Args Defaults",
     "text": "Configure the default model, reasoning effort and additional CLI args for each harness. These are used when no workflow-level override is set. Antigravity CLI Claude Code Codex Copilot CLI OpenCode Qwen Code"
   },
   {

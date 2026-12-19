@@ -18,7 +18,7 @@ export function stepReasoningEffortLabel(
     effectiveReasoningEffort: effective,
     reasoningEffortPlanRecorded,
   } = runtime ?? {};
-  const effort = REASONING_EFFORT_UI_LABELS.FIELD.toLowerCase();
+  const effort = STEP_REASONING_EFFORT_LABELS.EFFORT;
   if (sent) {
     return effective && effective !== sent
       ? `${effort} ${effective} (${STEP_REASONING_EFFORT_LABELS.ASKED} ${sent})`
