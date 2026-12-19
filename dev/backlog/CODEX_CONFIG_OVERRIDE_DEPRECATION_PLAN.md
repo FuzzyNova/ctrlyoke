@@ -23,19 +23,19 @@ The list is described as frozen. A config key Codex adds later won't be settable
 files (`harness-adapters.instructions.md`), and Codex has no config-content environment variable
 like OpenCode's `OPENCODE_CONFIG_CONTENT`. Today ctrlyoke sends:
 
-| Key                                                        | Where                                                                    |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `check_for_update_on_startup`                              | `CODEX_SKIP_UPDATE_CHECK_ARGS`, `CodexHarnessAdapter.ts`                 |
-| `model_reasoning_summary`                                  | `CODEX_REASONING_SUMMARY_ARGS`, `CodexHarnessAdapter.ts`                 |
-| `approval_policy`                                          | `CodexHarnessAdapter.ts`, `CodexToolPermissionMapper.ts`                 |
-| `approvals_reviewer`                                       | `CODEX_APPROVALS_REVIEWER_OVERRIDES`, `CodexToolPermissionMapper.ts`     |
-| `mcp_servers.<id>` (inline stdio and remote server tables) | `CliMcpConfigGenerator`, called from `CodexHarnessAdapter.ts`            |
-| `mcp_servers.<id>.default_tools_approval_mode`             | `CodexHarnessAdapter.ts`                                                 |
-| `mcp_servers.<id>.tools.<tool>.approval_mode`              | `CodexHarnessAdapter.ts`                                                 |
-| `mcp_servers.<id>.disabled_tools`                          | `foldMcpToolDenialsIntoServers`, `src/utils/ToolPermissionUtils.ts`      |
-| `hooks.<event>`, `hooks.state`                             | `CodexInlineHooksBuilder.ts`                                             |
-| `model`, `sandbox_mode`, `approval_policy` (app-server)    | `CodexAppServerArgs.ts`, which turns `exec` flags into `-c`              |
-| `model_reasoning_effort` (interactive TUI only)            | `CodexReasoningEffortMapper.ts`; headless sends `effort` on `turn/start` |
+| Key                                                        | Where                                                                      |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `check_for_update_on_startup`                              | `CODEX_SKIP_UPDATE_CHECK_ARGS`, `CodexHarnessAdapter.ts`                   |
+| `model_reasoning_summary`                                  | `CODEX_REASONING_SUMMARY_ARGS`, `CodexHarnessAdapter.ts`                   |
+| `approval_policy`                                          | `CodexHarnessAdapter.ts`, `CodexToolPermissionMapper.ts`                   |
+| `approvals_reviewer`                                       | `CODEX_APPROVALS_REVIEWER_OVERRIDES`, `CodexToolPermissionMapper.ts`       |
+| `mcp_servers.<id>` (inline stdio and remote server tables) | `CliMcpConfigGenerator`, called from `CodexHarnessAdapter.ts`              |
+| `mcp_servers.<id>.default_tools_approval_mode`             | `CodexHarnessAdapter.ts`                                                   |
+| `mcp_servers.<id>.tools.<tool>.approval_mode`              | `CodexHarnessAdapter.ts`                                                   |
+| `mcp_servers.<id>.disabled_tools`                          | `foldMcpToolDenialsIntoServers`, `src/utils/ToolPermissionUtils.ts`        |
+| `hooks.<event>`, `hooks.state`                             | `CodexInlineHooksBuilder.ts`                                               |
+| `model`, `sandbox_mode`, `approval_policy` (app-server)    | `CodexAppServerArgs.ts`, which turns `exec` flags into `-c`                |
+| `model_reasoning_effort` (TUI and `codex exec` fallback)   | `CodexReasoningEffortMapper.ts`; app-server sends `effort` on `turn/start` |
 
 Every one of these is on the legacy list as of `2233acc357` (the last commit to
 `legacy_fields.rs`). An offline check with `codex -c … features list` passed the legacy-key check

@@ -174,7 +174,7 @@ suite("HarnessVersion", () => {
  * declared separately by the harness adapter.
  */
 // `reasoning.effort` was probed only at each CLI's current version (2026-12-18,
-// dev/backlog/REASONING_EFFORT_PROPERTY_PLAN.md); older CLIs are unverified.
+// dev/implemented/REASONING_EFFORT_PROPERTY_PLAN.md); older CLIs are unverified.
 const FEATURES_UNVERIFIED_AT_MINIMUM: Partial<Record<HarnessId, string[]>> = {
   [HARNESS_IDS.COPILOT_CLI]: [
     "sandbox.terminal",

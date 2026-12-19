@@ -1,6 +1,7 @@
 # Reasoning Effort Property Plan
 
-**Status:** In progress since 2026-12-18 (round 8 queued); see Progress at the end.
+**Status:** Implemented 2026-12-18 (eight rounds, reviewed in a ninth); see Progress at the end.
+The open questions below are follow-ups, not part of this spec.
 
 ## Goal
 
@@ -499,7 +500,7 @@ Round 7 (reviewed 2026-12-18; full `npm test` green, 12104 extension + 7053 UI):
 - 2302794e8: `ClaudeLogParser` reports `perTurnEffort` (top-level on session-log `assistant`
   records, `CLAUDE_PER_TURN_EFFORT_KEY`) through the listener seam. **Covers interactive
   only.** Probed in review (Claude Code, `-p --output-format stream-json --verbose --effort
-  high`, Sonnet): stdout carries no effort in any record (`system/init`, `assistant`,
+high`, Sonnet): stdout carries no effort in any record (`system/init`, `assistant`,
   `rate_limit_event`, `result`), while the session JSONL has `"perTurnEffort":"low"`/`"high"`.
   Headless Claude reads stdout (`headlessSource = STDOUT`), so it records nothing yet; queued
   as round 8.
@@ -507,18 +508,24 @@ Round 7 (reviewed 2026-12-18; full `npm test` green, 12104 extension + 7053 UI):
   stdout JSON (`cache-usage.stdout.jsonl`) and `events.jsonl` share the `session.start`
   shape, so both headless sources and interactive pass through it.
 
-Whole-spec audit (round 5 pass, re-checked this pass): satisfied except the round 8 item below.
+Round 8 (reviewed 2026-12-18; full `npm test` green, 12112 extension + 7053 UI):
+
+- 8d900351b: headless Claude's effective effort. After a stdout-sourced headless run that
+  reported none, `CliExecutionRunner` calls the optional
+  `ILogParser.readEffectiveReasoningEffort(sessionId)` once; `ClaudeLogParser` returns the last
+  `assistant` record's `perTurnEffort` from the session JSONL (a missing file, torn line or
+  reader error yields nothing and never fails the step). The `_runtime.effectiveReasoningEffort`
+  description now names Codex CLI, Claude Code and Copilot CLI; the Claude harness page says
+  Details show the level it ran at. Review fix: the `CODEX_CONFIG_OVERRIDE_DEPRECATION_PLAN.md`
+  row for `model_reasoning_effort` now includes the `codex exec` fallback (round 3).
+
+Whole-spec audit (round 5, re-checked in rounds 8 and 9): every Design, Implementation step and
+Tests requirement is satisfied. **Spec complete.**
 
 ### Next
 
-- **Round 8 (queued):** headless Claude's effective effort. After a headless stdout-mode
-  execution with a resolved session ID and no effort reported, read the session JSONL (the
-  parser already locates it for `probeSessionId`) and report the last `assistant` record's
-  `perTurnEffort` through the same listener. Also update the `_runtime.effectiveReasoningEffort`
-  schema description ("Only Codex (headless) reports it today") to name Codex, Claude Code and
-  Copilot CLI, and `npm run schema:update`.
-- **Round 9:** review round 8, and move the spec to `dev/implemented/` if nothing remains. The
-  open questions under Decisions don't block completion; they become follow-ups.
+Nothing. The follow-ups are the open questions above and the MCP `append_step` question under
+Decisions; each needs Nathan's answer before it becomes a new spec.
 
 ### Decisions
 

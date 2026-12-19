@@ -6,7 +6,7 @@
  * round, the launch-time adapters. Lives here rather than in `ModelConstants.ts`
  * because `sync-models:discover` rewrites that file wholesale.
  *
- * Values are from the probes in `dev/backlog/REASONING_EFFORT_PROPERTY_PLAN.md`
+ * Values are from the probes in `dev/implemented/REASONING_EFFORT_PROPERTY_PLAN.md`
  * ("What each harness supports", 2026-12-18).
  */
 
