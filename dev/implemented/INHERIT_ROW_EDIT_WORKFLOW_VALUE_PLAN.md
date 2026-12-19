@@ -1,6 +1,7 @@
 # Inherit Row "Edit Workflow Value" Plan
 
-**Status:** In progress (round 2 of 2 queued).
+**Status:** Implemented (§1–§3). §4 (post-send toast) was deferred to
+`dev/backlog/POST_SEND_WORKFLOW_VALUE_TOAST_PLAN.md`.
 
 Replaces the rejected Prompt/Workflow scope in
 `dev/rejected/QUICK_PICKER_IMPROVEMENTS_PLAN.md` (built in `597a50f99`, reverted in
@@ -190,15 +191,22 @@ step values on purpose are not nagged. Ship it separately from steps 1–3, if a
   - Checked on the dev host: narrow (420px) and wide (1100px) both close the popup and open the
     right page; the pull tab with two icons looks balanced (§3 "Open: balance" settled: keep it).
 
+- Round 2, reviewed 2026-12-18:
+  - Footer picker tests (a02e75e78): `footerPickerWorkflowValue.test.tsx` checks all seven
+    pickers' "Prompt …" heading, target page, popup closing, and layout (wide, narrow, and a
+    narrow footer in a wide app); `useOpenWorkflowValue.test.tsx` covers close-before-open and
+    the read-only **Show workflow value** tooltip.
+  - Entry-point tests (aff1aa14a): the pull tab, `PanelBar`'s `extraIcon`/`extraIconLabel`, and
+    the collapsed Workflow Properties bar follow the effective harness (own value and settings
+    fallback) and keep the shortcut hint; a pull-tab tap keeps the last page.
+  - Full `npm test` passed (extension 12113, UI 7120, packaging).
+- Final check, 2026-12-18: every §1–§3 requirement, the Tests section, and the docs and
+  CHANGELOG items checked against the code. Spec complete.
+
 ### Next
 
-- **Round 2** (queued): tests the spec's Tests section asks for that round 1 skipped: every
-  footer picker's heading and pencil (page, both layouts, popup closed); read-only tooltip;
-  `MobileFooterNav`/`PanelBar` harness icon following the workflow harness, and a pull-tab tap
-  keeping the last page.
-- **Then**: final requirement-by-requirement check against the spec, and move the spec to
-  `dev/implemented/`.
-- **Later, separately if at all**: §4 post-send toast.
+- Nothing for this spec. §4 (post-send toast) moved to
+  `dev/backlog/POST_SEND_WORKFLOW_VALUE_TOAST_PLAN.md`, to build separately if at all.
 
 ### Decisions
 
