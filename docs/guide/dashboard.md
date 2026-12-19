@@ -14,7 +14,7 @@ a wider layout. The same dashboard also runs in a browser (see
 | 1   | **Header**              | Workflow actions, the workflow name and state, the run controls, and buttons for history search and settings.                                  |
 | 2   | **Steps panel**         | Every step in the workflow, its status, and the final step at the bottom.                                                                      |
 | 3   | **Output**              | The output of each step as it runs, with a **Terminal** tab beside it for interactive sessions. See [The output pane](/guide/output).          |
-| 4   | **Prompt editor**       | Write a new step, or select a step to edit it. Its footer holds the per-step quick pickers and the **Queue** and **Run** buttons.              |
+| 4   | **Prompt editor**       | Write a new step, or select a step to edit it. Its footer holds the per-step quick pickers and the **Append** and **Run** buttons.             |
 | 5   | **Workflow Properties** | The workflow-level harness, definitions, validation, MCP, hooks and permissions. See [Workflow properties panel](/workflows/properties-panel). |
 
 On a wide window these sit side by side: steps on the left, output above the
@@ -145,22 +145,27 @@ the run's captured file state for the re-run steps is overwritten. Use
 Setting the start position to a _later_ pending step skips the steps before it
 instead.
 
-## Adding steps: Queue and Run
+## Adding steps: Append and Run {#adding-steps-queue-and-run}
 
-When the prompt editor holds a new step, its footer has two buttons:
+When the prompt editor holds a new step, its footer has two buttons. Both
+append the step to the workflow's queue of pending steps:
 
-- **Queue** (`Ctrl+Shift+Enter`) adds the step to the end of the workflow
+- **Append** (`Ctrl+Shift+Enter`) appends the step to the end of the queue
   without starting anything.
-- **Run** (`Ctrl+Enter`) adds the step and makes sure the workflow runs. If the
-  workflow still has pending steps, the button reads **Run Next** and the new
-  step runs before them. On a running workflow it runs as soon as the current
-  step finishes. On a completed run it resumes that run with the new step.
+- **Run** (`Ctrl+Enter`) appends the step and makes sure the workflow runs. If
+  the workflow still has pending steps, the new step goes to the front of the
+  queue, ahead of them. The button reads **Run Next** whenever the step won't
+  start at once: while a step is running, the new one runs as soon as that step
+  finishes. On a completed run it resumes that run with the new step.
 
 With no workflow loaded, both buttons create a new workflow.
 
+To reach a running step now instead of after it finishes, send the prompt as a
+[steer message](#the-run-menu) with `Alt+Enter`.
+
 The row below the steps header shows progress and running, failed, or skipped counts when present. Selecting multiple steps replaces the counts with the selection count and **Clear**.
 
-When the list is empty, **Add a step** opens the same menu, while **Create from Template** starts from a template. You can also write a prompt in the editor and use **Queue (+)** or **Send**.
+When the list is empty, **Add a step** opens the same menu, while **Create from Template** starts from a template. You can also write a prompt in the editor and use **Append (+)** or **Run**.
 
 ### The Add step menu {#add-step-menu}
 
@@ -282,6 +287,10 @@ The arrow beside **Run** opens more ways to send the prompt:
 | **Send Steer Message**  | Sends text to the live session for a running step without adding a queue step. Available for open interactive AI-CLI terminals (including a finished step's terminal that is still open) and for running headless steps on every harness (Copilot CLI 1.0.112+ outside `auto` mode, OpenCode 2.3.0+). Claude, Codex and OpenCode receive it in the current turn; Qwen, Antigravity and Copilot queue it after the current turn. Step overrides are ignored. With several live sessions, for example in a parallel group, the menu lists one **Steer Step N · Harness** item per session instead; **(after turn)** marks a queued delivery and **(finished)** a finished step's terminal. |
 | **Run in Parallel**     | Starts the prompt beside the running step as a [parallel group](/workflows/parallel-steps). Its prior context resolves from before that step. Needs a running step, and `queue.maxParallelSteps` of 2 or more.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | **Run in New Workflow** | Starts a separate workflow with default settings and just this prompt.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+
+`Alt+Enter` (`Option+Enter` on macOS) in the prompt editor sends the steer
+message without opening the menu. With several live sessions it opens the menu
+instead, so you can pick the step.
 
 Hover a disabled option to see why it's unavailable.
 
@@ -486,15 +495,15 @@ needed.
 
 The prompt box sends a follow-up to the child:
 
-- **Queue** adds the step to the child. It runs when the child next runs: when the
+- **Append** adds the step to the child. It runs when the child next runs: when the
   parent re-enters the step, or when you continue the child.
 - **Run** adds the step and continues the child directly, without its parent.
   While the parent run (in this window or another process) is executing, **Run**
   and the header's **Continue** are off with the usual "Execution is active"
-  tooltip; **Queue** stays on.
+  tooltip; **Append** stays on.
 
 A stopped or failed child shows **Continue** in the header, and so does a
-completed child that has a queued step still pending (add one with **Queue**,
+completed child that has a queued step still pending (add one with **Append**,
 then **Continue** runs it). **Stop** stops
 a child that is running on its own. Re-run, Resume, Schedule and Save stay hidden,
 because they would act on the parent. When the parent has already moved past the
@@ -557,14 +566,15 @@ call `ctrlyoke run <workflow-file>`.
 ## Keyboard shortcuts {#keyboard-shortcuts}
 
 These work while the dashboard has focus. Press `Alt+Q` to see them in the dashboard, or use **View keyboard shortcuts** in **Settings → General → Accessibility**. On macOS, use `Cmd` for `Ctrl` and
-`Option` for `Alt`, except Run and Queue, which use `Ctrl` on every platform.
+`Option` for `Alt`, except Run and Append, which use `Ctrl` on every platform.
 
 | Shortcut           | Action                                                                                 |
 | ------------------ | -------------------------------------------------------------------------------------- |
 | `Ctrl+N`           | New blank workflow, with the cursor in its name                                        |
 | `Ctrl+Shift+N`     | New workflow from a template                                                           |
-| `Ctrl+Enter`       | Run the prompt in the editor                                                           |
-| `Ctrl+Shift+Enter` | Queue the prompt in the editor                                                         |
+| `Ctrl+Enter`       | Append the prompt in the editor and run it                                             |
+| `Ctrl+Shift+Enter` | Append the prompt in the editor without running it                                     |
+| `Alt+Enter`        | Send the prompt in the editor to the running step as a steer message                   |
 | `Alt+S`            | Expand or collapse the Steps panel                                                     |
 | `Alt+Shift+S`      | Expand or collapse the step editor                                                     |
 | `Alt+O`            | Expand or collapse the output                                                          |

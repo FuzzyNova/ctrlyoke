@@ -17,7 +17,7 @@ import {
   BULK_EDIT_DISABLED_REASONS,
   PANEL_SHORTCUT_TARGETS,
 } from "@root/types/DashboardConstants";
-import { withPanelShortcutHint } from "@utils/platform";
+import { formatSteerShortcut, withPanelShortcutHint } from "@utils/platform";
 import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
 import { Icon } from "../shared/Icon";
 import { ParallelStepsIcon } from "../shared/ParallelStepsIcon";
@@ -43,9 +43,9 @@ export const EDITOR_FOOTER_HEIGHT = "var(--cy-editor-footer-height)";
  */
 export const EDITOR_FOOTER_SMALL_WIDTH = 400;
 
-/** The footer's action buttons (Cancel, Update, Queue, Run). */
+/** The footer's action buttons (Cancel, Update, Append, Run). */
 const ACTION_BUTTON_CLASS = `${FOOTER_ICON_BUTTON_CLASS} border border-btn-border px-3 py-1 text-xs rounded-sm flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed transition-colors`;
-/** Cancel and Queue. */
+/** Cancel and Append. */
 const SECONDARY_ACTION_BUTTON_CLASS = `${ACTION_BUTTON_CLASS} bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover`;
 /** Update/Save and Run. */
 const PRIMARY_ACTION_BUTTON_CLASS = `${ACTION_BUTTON_CLASS} bg-btn-bg text-btn-fg hover:bg-btn-hover`;
@@ -71,7 +71,7 @@ interface EditorFooterProps {
   runButtonTooltip: string;
   queueButtonTooltip: string;
   onRun: () => void;
-  /** Why Run is off while Queue stays open (a joined child's root is executing); unset when Run is allowed. */
+  /** Why Run is off while Append stays open (a joined child's root is executing); unset when Run is allowed. */
   runBlockedReason?: string;
   /** A joined child's run-mode frame: Run appends and continues the child, with no Run menu. */
   isRunModeFrame?: boolean;
@@ -82,6 +82,8 @@ interface EditorFooterProps {
   newWorkflowTarget: RunDispatchTarget;
   /** One Run-menu item per live steer destination. */
   steerTargets: SteerDispatchTarget[];
+  /** Bumped to open the Run menu (Alt+Enter with several steer destinations). */
+  runMenuOpenRequest?: number;
   onQueue: () => void;
   onUpdate: () => void;
   onCancel: () => void;
@@ -104,7 +106,7 @@ interface EditorFooterProps {
  * - Token count display (left side)
  * - Properties drawer toggle button
  * - Action buttons based on mode:
- *   - New mode: Run, Queue buttons
+ *   - New mode: Run, Append buttons
  *   - Edit mode: Cancel, Update buttons (Delete is in the editor header)
  * - Proper enable/disable states
  */
@@ -134,6 +136,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
   runInParallelTarget,
   newWorkflowTarget,
   steerTargets,
+  runMenuOpenRequest,
   onQueue,
   onUpdate,
   onCancel,
@@ -146,8 +149,8 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
   drawerHarnessId,
   drawerTabOverrides,
 }) => {
-  // A definition projection serves EXECUTE_PROMPT's queue action only (it
-  // appends a step to the inline workflow); the host refuses Run, so Run and
+  // A definition projection serves EXECUTE_PROMPT's queue action (Append)
+  // only (it appends a step to the inline workflow); the host refuses Run, so Run and
   // its menu are hidden. A joined child's run-mode frame also serves Run
   // (append and continue the child), without the menu: steering, parallel and
   // new-workflow runs all act on the bound parent.
@@ -374,7 +377,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
               className={`btn-editor-queue ${SECONDARY_ACTION_BUTTON_CLASS}`}
               onClick={onQueue}
               disabled={isExternallyManaged || isBulkMode || !hasContent}
-              aria-label="Queue"
+              aria-label="Append"
               title={
                 isExternallyManaged
                   ? (externalReadOnlyLabel ?? "Read-only — external run")
@@ -382,7 +385,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
               }
             >
               <Icon name="add" />
-              {!isMediumWidth && <span className="btn-text">Queue</span>}
+              {!isMediumWidth && <span className="btn-text">Append</span>}
             </button>
 
             {isRunModeFrame && (
@@ -434,6 +437,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
                 size="compact"
                 menuPlacement="top"
                 hideMenuButton={isSmallWidth}
+                menuOpenRequest={runMenuOpenRequest}
                 options={[
                   ...steerTargets.map((steerTarget) => ({
                     label: steerTarget.label,
@@ -456,6 +460,12 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
                         ? "Enter a prompt first"
                         : steerTarget.title,
                     icon: <Icon name="arrow-up" />,
+                    // Alt+Enter sends to a lone destination; with several it
+                    // opens this menu, so no single item owns the shortcut. The
+                    // no-destination placeholder has nothing to send to.
+                    ...(steerTargets.length === 1 && steerTarget.sessionId
+                      ? { shortcut: formatSteerShortcut() }
+                      : {}),
                   })),
                   {
                     label: "Run in Parallel",

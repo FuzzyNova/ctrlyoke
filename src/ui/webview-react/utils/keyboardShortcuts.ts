@@ -15,6 +15,7 @@ import {
   formatPanelShortcut,
   formatPickerShortcut,
   formatShortcut,
+  formatSteerShortcut,
 } from "./platform";
 
 export interface KeyboardShortcutEntry {
@@ -79,8 +80,19 @@ export function getKeyboardShortcutGroups(
           action: "New workflow from a template",
         },
         // Literal Ctrl on every platform; see KEYBOARD_SHORTCUTS.md.
-        { keys: "Ctrl+Enter", action: "Run the prompt in the editor" },
-        { keys: "Ctrl+Shift+Enter", action: "Queue the prompt in the editor" },
+        {
+          keys: "Ctrl+Enter",
+          action: "Append the prompt in the editor and run it",
+        },
+        {
+          keys: "Ctrl+Shift+Enter",
+          action: "Append the prompt in the editor without running it",
+        },
+        {
+          keys: formatSteerShortcut(),
+          action:
+            "Send the prompt in the editor to the running step as a steer",
+        },
         { keys: formatShortcut("Ctrl", "F"), action: "Find in the output" },
         {
           keys: formatShortcut("Ctrl", "Z"),

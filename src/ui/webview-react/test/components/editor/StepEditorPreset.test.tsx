@@ -68,14 +68,14 @@ afterEach(() => {
 });
 
 describe("StepEditor with a preset open", () => {
-  it("offers Save and Cancel, and no Send, Queue, Update or Delete", () => {
+  it("offers Save and Cancel, and no Send, Append, Update or Delete", () => {
     seed("user", fixTests);
     useEditorStore.getState().openPresetEditor("user", "fix-tests", fixTests);
     render(<StepEditor />);
 
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-    for (const name of ["Run", "Queue", "Update", "Delete", "Disable"]) {
+    for (const name of ["Run", "Append", "Update", "Delete", "Disable"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
   });

@@ -588,7 +588,7 @@ The Inline form shows:
 The steps, prompts, scripts and settings of an inline workflow are edited inside
 it, not in the step editor.
 
-**Run**, **Queue** and **Update** save the step as
+**Run**, **Append** and **Update** save the step as
 `{ type: workflow, workflow: <path> }`, plus the fields you set. The Inline
 form's definition is saved as you edit it inside the inline workflow, not by
 these buttons. A field you set back to its default is removed from the step.
@@ -665,7 +665,7 @@ there as you open an inline workflow, go back, or switch workflows. A step you
 were editing at a level is still selected when you come back to it.
 
 Editing works as it does in the workflow itself: the steps panel, the step
-editor, **Queue** and the workflow properties panel all act on the inline
+editor, **Append** and the workflow properties panel all act on the inline
 workflow.
 
 - **Changes are written as you make them.** Opening an inline workflow writes
@@ -983,14 +983,14 @@ of the parent reads the file again and does not carry these follow-ups forward.
   view, except the ones that [lock once it starts](#editing-running-settings),
   and its name can't. In a file definition frame, trusted external roots are
   read-only and come from the file itself.
-- **Queue** appends the step to the child. It runs the next time the child runs,
+- **Append** appends the step to the child. It runs the next time the child runs,
   whether the parent re-enters the step or you continue the child.
 - **Run** appends the step and continues the child on its own, in the checkout it
   ran in. **Continue** in the header does the same without a new step, for a
   child that stopped or failed, or that completed with a queued step still
   pending, and **Stop** stops a child you continued this way.
   Both are refused while the parent run is running in this window or another
-  process; **Queue** is not. Re-run, Resume of the parent and Schedule stay
+  process; **Append** is not. Re-run, Resume of the parent and Schedule stay
   hidden, since they act on the parent. **Save** writes a copy of the child's
   workflow, follow-ups included, to a new file.
 - **The parent does not re-run.** A follow-up changes what the child contains for

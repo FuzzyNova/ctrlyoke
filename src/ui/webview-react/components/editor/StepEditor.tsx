@@ -131,6 +131,7 @@ import {
   SubWorkflowStepFields,
 } from "./SubWorkflowStepFields";
 import { Icon } from "../shared/Icon";
+import { formatSteerShortcut } from "@utils/platform";
 import { useEditedLinkedStep } from "@hooks/useEditedLinkedStep";
 import {
   linkedExecuteUpdate,
@@ -1183,6 +1184,33 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     [activeWorkflowId, promptText, runDispatchTargets.steer]
   );
 
+  // Steer destinations Alt+Enter can reach now. None inside an inline
+  // workflow, whose footer has no Run menu: steering there would act on the
+  // bound parent.
+  const enabledSteerTargets = useMemo(
+    () =>
+      viewingInlineProjection
+        ? []
+        : runDispatchTargets.steer.filter(
+            (target) => target.enabled && target.sessionId
+          ),
+    [runDispatchTargets.steer, viewingInlineProjection]
+  );
+  // Bumped to open the Run menu when Alt+Enter has several destinations.
+  const [runMenuOpenRequest, setRunMenuOpenRequest] = useState(0);
+  // Alt+Enter: steer the one live destination at once. With several, the
+  // Run menu opens on its steer items rather than guessing which step.
+  const handleEditorSteer = useCallback(() => {
+    if (enabledSteerTargets.length === 1) {
+      const [target] = enabledSteerTargets;
+      if (target.sessionId) sendSteerMessage(target.sessionId);
+      return;
+    }
+    if (enabledSteerTargets.length > 1) {
+      setRunMenuOpenRequest((request) => request + 1);
+    }
+  }, [enabledSteerTargets, sendSteerMessage]);
+
   const runInNewWorkflow = useCallback(() => {
     const currentWorkflowId = useUiStore.getState().activeWorkflowId;
     const currentWorkflowName = workflowName || fileName || "current workflow";
@@ -1540,38 +1568,53 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     ]
   );
 
-  // Get button text based on pending prompts
+  // "Run Next" whenever the step will not start at once: it waits for the
+  // running step, or goes ahead of pending ones.
   const getRunButtonText = () => {
-    return hasPendingPrompts() ? "Run Next" : "Run";
+    return hasPendingPrompts() || isExecutionBusy(executionState)
+      ? "Run Next"
+      : "Run";
   };
 
-  // Get button tooltip based on workflow state.
+  // Get button tooltip based on workflow state. The queue is where a step
+  // goes; "append" is the action, matching the header's Append menu items.
   // "Ctrl+Enter"/"Ctrl+Shift+Enter" stay literal on every OS, including macOS
   // — a deliberate branding choice (see dev/reference/KEYBOARD_SHORTCUTS.md).
   // Do not run these through @utils/platform's formatShortcut.
   const getRunButtonTooltip = () => {
-    if (!hasActiveQueue) {
-      return "Queue step to new workflow and run (Ctrl+Enter)";
-    }
-
-    switch (executionState) {
-      case EXECUTION_STATES.IDLE:
-        return "Queue step and run workflow (Ctrl+Enter)";
-      case EXECUTION_STATES.RUNNING:
-      case EXECUTION_STATES.PAUSING:
-        return "Queue step to current workflow (Ctrl+Enter)";
-      case EXECUTION_STATES.COMPLETED:
-        return "Queue step and resume workflow (Ctrl+Enter)";
-      default:
-        return "Run step (Ctrl+Enter)";
-    }
+    const action = (() => {
+      if (!hasActiveQueue) return "Append step to a new workflow and start it";
+      const busy = isExecutionBusy(executionState);
+      if (hasPendingPrompts()) {
+        return busy
+          ? "Append step to the front of the queue, to run when the current step finishes"
+          : "Append step to the front of the queue and start the workflow";
+      }
+      if (busy) {
+        return "Append step to the end of the queue, to run when the current step finishes";
+      }
+      switch (executionState) {
+        case EXECUTION_STATES.IDLE:
+          return "Append step to the end of the queue and start the workflow";
+        case EXECUTION_STATES.COMPLETED:
+          return "Append step to the end of the queue and resume the workflow";
+        default:
+          return "Append step to the end of the queue and run it";
+      }
+    })();
+    const shortcut = `${action} (Ctrl+Enter)`;
+    // Point anyone expecting "send now" at the steer that does that.
+    if (enabledSteerTargets.length === 0) return shortcut;
+    const destination =
+      enabledSteerTargets.length === 1 ? "the running step" : "a running step";
+    return `${shortcut}\n\nTo send it to ${destination} now instead, press ${formatSteerShortcut()} to steer.`;
   };
 
   const getQueueButtonTooltip = () => {
     if (!hasActiveQueue) {
-      return "Add step to new workflow (won't auto-start the workflow) (Ctrl+Shift+Enter)";
+      return "Append step to a new workflow without starting it (Ctrl+Shift+Enter)";
     }
-    return "Add step to workflow (won't auto-start the workflow) (Ctrl+Shift+Enter)";
+    return "Append step to the end of the queue without starting the workflow (Ctrl+Shift+Enter)";
   };
 
   return (
@@ -1636,6 +1679,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
             readOnly={isExternallyManaged || isBulkMode || linkedContentLocked}
             onRun={handleEditorRun}
             onQueue={handleEditorQueue}
+            onSteer={handleEditorSteer}
             stepCount={stepCount}
             hasFinalStep={hasFinalStep}
             hasPreCondition={hasPreCondition}
@@ -1915,6 +1959,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
         onRunInParallel={runInParallel}
         onRunInNewWorkflow={runInNewWorkflow}
         onSendSteerMessage={sendSteerMessage}
+        runMenuOpenRequest={runMenuOpenRequest}
         runInParallelTarget={runDispatchTargets.parallel}
         newWorkflowTarget={runDispatchTargets.newWorkflow}
         steerTargets={runDispatchTargets.steer}

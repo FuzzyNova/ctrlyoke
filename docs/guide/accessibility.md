@@ -98,7 +98,8 @@ other text field, so you don't need anything from ctrlyoke to speak a prompt:
 | iOS      | Tap the microphone on the keyboard in the browser dashboard.        |
 | Android  | Tap the microphone on Gboard in the browser dashboard.              |
 
-Then run the prompt with `Ctrl+Enter`, or queue it with `Ctrl+Shift+Enter`.
+Then run the prompt with `Ctrl+Enter`, append it without running with
+`Ctrl+Shift+Enter`, or send it to the running step as a steer with `Alt+Enter`.
 
 ## Related
 

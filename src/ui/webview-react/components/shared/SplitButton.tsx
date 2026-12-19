@@ -84,6 +84,13 @@ export interface SplitButtonProps {
    * (`useElementNarrow`) or the viewport (`useIsMobile`) instead.
    */
   hideMenuButton?: boolean;
+  /**
+   * Open the menu from outside, as if by keyboard: each new nonzero value
+   * focuses the button that opens the menu and highlights the first enabled
+   * item. A keyboard shortcut handled elsewhere (the prompt editor's
+   * `Alt+Enter`) uses it when the menu holds the choice it needs.
+   */
+  menuOpenRequest?: number;
 }
 
 export const SplitButton: React.FC<SplitButtonProps> = ({
@@ -106,6 +113,7 @@ export const SplitButton: React.FC<SplitButtonProps> = ({
   size = DEFAULT_BUTTON_SIZE,
   menuPlacement = DEFAULT_MENU_PLACEMENT,
   hideMenuButton = false,
+  menuOpenRequest = 0,
 }) => {
   const isMobile = useIsMobile();
   const btnSizes =
@@ -177,6 +185,18 @@ export const SplitButton: React.FC<SplitButtonProps> = ({
       setFocusedIndex(firstEnabled >= 0 ? firstEnabled : -1);
     }
   }, [isOpen, options, isMenuMounted]);
+
+  // Focus moves to the menu's own button so the group's key handling (arrows,
+  // Enter, Escape back to that button) works exactly as after ArrowDown.
+  const lastMenuOpenRequestRef = useRef(menuOpenRequest);
+  useEffect(() => {
+    if (menuOpenRequest === lastMenuOpenRequestRef.current) return;
+    lastMenuOpenRequestRef.current = menuOpenRequest;
+    if (menuOpenRequest === 0 || menuDisabled) return;
+    getMenuAnchor()?.focus();
+    openedWithKeyboardRef.current = true;
+    setIsOpen(true);
+  }, [menuOpenRequest, menuDisabled, getMenuAnchor]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -374,6 +394,8 @@ ${MENU_GESTURE_HINT}`
         onClick={() => handleOptionClick(option)}
         disabled={option.disabled}
         title={option.title}
+        // The shortcut is announced as one, not read into the item's name.
+        aria-keyshortcuts={option.shortcut}
         className={`cy-dropdown-row w-full text-left px-3 py-2 text-sm transition-colors flex items-center justify-between gap-2 ${
           option.disabled
             ? "opacity-50 cursor-not-allowed text-disabled-fg"
@@ -383,7 +405,10 @@ ${MENU_GESTURE_HINT}`
         {option.icon && <span className="shrink-0">{option.icon}</span>}
         <span className="flex-1">{option.label}</span>
         {option.shortcut && (
-          <kbd className="text-xs text-description-fg bg-keybinding-bg px-1.5 py-0.5 rounded-sm font-mono">
+          <kbd
+            aria-hidden="true"
+            className="text-xs text-description-fg bg-keybinding-bg px-1.5 py-0.5 rounded-sm font-mono"
+          >
             {option.shortcut}
           </kbd>
         )}

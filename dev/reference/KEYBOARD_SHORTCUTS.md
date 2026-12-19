@@ -43,7 +43,7 @@ VS Code resolves conflicts by **specificity** — a more specific `when` clause 
 
 ### `Ctrl+Enter` in the webview is not a VS Code-layer conflict
 
-The Prompt Editor's `Ctrl+Enter` (Run) and `Ctrl+Shift+Enter` (Queue) are wired entirely inside the CodeMirror instance in the webview iframe — they are **not** registered in `package.json`, so they never go through VS Code's command/keybinding resolution at all. There is no `when`-clause conflict to manage for them; the only thing that matters is precedence _inside_ CodeMirror's own keymap facet (see below).
+The Prompt Editor's `Ctrl+Enter` (Run), `Ctrl+Shift+Enter` (Append) and `Alt+Enter` (steer) are wired entirely inside the CodeMirror instance in the webview iframe — they are **not** registered in `package.json`, so they never go through VS Code's command/keybinding resolution at all. There is no `when`-clause conflict to manage for them; the only thing that matters is precedence _inside_ CodeMirror's own keymap facet (see below).
 
 ### Known VS Code built-in conflicts to watch (for future `package.json` bindings)
 
@@ -169,7 +169,9 @@ Prec.highest(
 
 `insertBlankLine` (the command we're overriding) is not the same thing as plain `Enter`: plain `Enter` (`insertNewlineAndIndent`, from `standardKeymap`, still active and unaffected) splits the line at the cursor. `insertBlankLine` ignores cursor position and inserts a fresh indented line below the current one — CodeMirror's "insert line below" convenience, not core newline behavior. That's the only functionality traded away by claiming `Ctrl-Enter`.
 
-`Ctrl-Shift-Enter` (queue) has no such conflict — checked across `defaultKeymap`, `historyKeymap`, `searchKeymap`, `completionKeymap`, and `lintKeymap`, none bind it — but it still lives in the boosted keymap for consistency with Run.
+`Ctrl-Shift-Enter` (append) and `Alt-Enter` (steer) have no such conflict — checked across `defaultKeymap`, `historyKeymap`, `searchKeymap`, `completionKeymap`, and `lintKeymap`, none bind them — but they still live in the boosted keymap for consistency with Run.
+
+**Why `Alt-Enter` follows the platform:** unlike Run and Append it is an Alt shortcut like the panel and picker ones, so its label goes through `formatSteerShortcut()` (`Option+Enter` on macOS) and `e.altKey` is the Option key. With one live steer destination it steers at once; with several it bumps `SplitButton`'s `menuOpenRequest`, which focuses the Run menu's button and opens it as `ArrowDown` would, so the user picks the step instead of the shortcut guessing.
 
 **Why literal `Ctrl-Enter`, not `Mod-Enter`:** The Run shortcut intentionally uses literal `Ctrl` on every platform, including macOS (rather than `Mod-Enter`, which would map to `Cmd-Enter` there). This is a deliberate branding choice — leaning into the "ctrlyoke" name — not an oversight.
 
@@ -185,8 +187,9 @@ When a webview shortcut needs to trigger extension host logic, use `postMessage`
 
 | Key                | Effect                                                                               |
 | ------------------ | ------------------------------------------------------------------------------------ |
-| `Ctrl+Enter`       | Run — queue (if needed) and run/send the prompt                                      |
-| `Ctrl+Shift+Enter` | Queue — add the prompt to the execution queue without running                        |
+| `Ctrl+Enter`       | Run — append the prompt (to the front of the queue when steps are pending) and run   |
+| `Ctrl+Shift+Enter` | Append — add the prompt to the end of the queue without running                      |
+| `Alt+Enter`        | Steer — send the prompt to the lone live session, or open the Run menu to pick one   |
 | `Ctrl+F` / `Cmd+F` | Open CodeMirror's search panel (editor-scoped find)                                  |
 | `Tab`              | Accept the active completion if a dropdown is open; otherwise insert a tab character |
 

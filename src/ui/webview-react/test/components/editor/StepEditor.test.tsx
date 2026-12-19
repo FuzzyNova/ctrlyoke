@@ -38,13 +38,17 @@ vi.mock("@components/shared/HarnessIcon", () => ({
 
 // A pass-through EditorFooter that records its latest `onUpdate`, so a test
 // can drive the Update handler's own guards, which a disabled button hides.
-const footer = vi.hoisted(() => ({ onUpdate: null as null | (() => void) }));
+const footer = vi.hoisted(() => ({
+  onUpdate: null as null | (() => void),
+  runButtonText: "",
+}));
 vi.mock("@components/editor/EditorFooter", async (importOriginal) => {
   const React = await import("react");
   const actual =
     await importOriginal<typeof import("@components/editor/EditorFooter")>();
   const RecordingFooter: typeof actual.EditorFooter = (props) => {
     footer.onUpdate = props.onUpdate;
+    footer.runButtonText = props.runButtonText;
     return React.createElement(actual.EditorFooter, props);
   };
   return { ...actual, EditorFooter: RecordingFooter };
@@ -165,7 +169,9 @@ describe("StepEditor accessibility names", () => {
     expect(
       screen.getByRole("button", { name: "Toggle prompt properties" })
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Queue$/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Append$/ })
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Run$/ })).toBeInTheDocument();
   });
 });
@@ -1031,6 +1037,86 @@ describe("StepEditor — Send Steer Message", () => {
       )?.[0]
     ).not.toHaveProperty("mutation");
     expect(useEditorStore.getState().promptText).toBe("");
+  });
+
+  function pressAltEnter(container: HTMLElement) {
+    fireEvent.keyDown(container.querySelector(".cm-content") as HTMLElement, {
+      key: "Enter",
+      altKey: true,
+    });
+  }
+
+  it("steers the lone live destination with Alt+Enter", () => {
+    enableSteerDispatch();
+    useEditorStore.getState().setPromptText("steer from the keyboard");
+    const { container } = render(<StepEditor />);
+
+    pressAltEnter(container);
+
+    expect(postMessageSpy).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.SEND_STEER_MESSAGE,
+      workflowId: "workflow-1",
+      sessionId: "session-1",
+      text: "steer from the keyboard",
+    });
+    expect(useEditorStore.getState().promptText).toBe("");
+  });
+
+  it("opens the Run menu with Alt+Enter when several steps are live", async () => {
+    useUiStore.setState({ activeWorkflowId: "workflow-1" });
+    useWorkflowStore.setState({ activeStepIndices: [0, 1] });
+    const session = (id: string, stepIndex: number) => ({
+      id,
+      workflowId: "workflow-1",
+      stepName: `Step ${stepIndex + 1}`,
+      stepIndex,
+      kind: SESSION_KINDS.AI_CLI,
+      harnessId: "codex-cli" as const,
+      status: TERMINAL_SESSION_STATUS.RUNNING,
+      isController: true,
+    });
+    useTerminalStore.setState({
+      sessions: { "workflow-1": [session("pty-1", 0), session("pty-2", 1)] },
+      activeSessionIds: { "workflow-1": "pty-1" },
+    });
+    useEditorStore.getState().setPromptText("which step?");
+    const { container } = render(<StepEditor />);
+
+    pressAltEnter(container);
+
+    expect(
+      await screen.findByRole("option", { name: /^Steer Step 1/ })
+    ).toBeInTheDocument();
+    expect(postMessageSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: MESSAGE_TYPES.SEND_STEER_MESSAGE })
+    );
+  });
+
+  it("reads Run Next on a running workflow with nothing pending", () => {
+    useEditorStore.setState({ hasActiveQueue: true });
+    useWorkflowStore.setState({ executionState: EXECUTION_STATES.RUNNING });
+    useEditorStore.getState().setPromptText("draft");
+    render(<StepEditor />);
+
+    const run = screen.getByRole("button", { name: "Run" });
+    expect(footer.runButtonText).toBe("Run Next");
+    // A narrow footer adds the menu-gesture hint after it.
+    expect(run.title).toMatch(
+      /^Append step to the end of the queue, to run when the current step finishes \(Ctrl\+Enter\)/
+    );
+    expect(screen.getByRole("button", { name: "Append" }).title).toBe(
+      "Append step to the end of the queue without starting the workflow (Ctrl+Shift+Enter)"
+    );
+  });
+
+  it("points Run's tooltip at the steer shortcut while a step is live", () => {
+    enableSteerDispatch();
+    useEditorStore.getState().setPromptText("draft");
+    render(<StepEditor />);
+
+    expect(screen.getByRole("button", { name: "Run" }).title).toContain(
+      "press Alt+Enter to steer"
+    );
   });
 
   it("uses the control session id when steering a headless step", async () => {
@@ -1950,7 +2036,7 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
     });
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Queue" }));
+      .click(screen.getByRole("button", { name: "Append" }));
 
     expect(findMessage(MESSAGE_TYPES.EXECUTE_PROMPT)).toMatchObject({
       text: "workflows/verify.ctrlyoke.yaml",
@@ -2178,9 +2264,9 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
       await userEvent.setup().click(screen.getByRole("button", { name }));
     }
 
-    it("sends a confirmed copy's source with Queue", async () => {
+    it("sends a confirmed copy's source with Append", async () => {
       startInlineStep();
-      await press("Queue");
+      await press("Append");
       expect(findMessage(MESSAGE_TYPES.EXECUTE_PROMPT)).toMatchObject({
         action: ACTION_TYPES.QUEUE,
         inlineCopy: copied,
@@ -2204,7 +2290,7 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
         } as never)
       );
       render(<StepEditor />);
-      await press("Queue");
+      await press("Append");
       expect(findMessage(MESSAGE_TYPES.EXECUTE_PROMPT)).not.toHaveProperty(
         "inlineCopy"
       );
@@ -2217,7 +2303,7 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
         store.setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.FILE);
         store.setSubWorkflowPath("workflows/checks.ctrlyoke.yaml");
       });
-      await press("Queue");
+      await press("Append");
       expect(findMessage(MESSAGE_TYPES.EXECUTE_PROMPT)).not.toHaveProperty(
         "inlineCopy"
       );
@@ -2267,7 +2353,7 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
     });
     render(<StepEditor />);
 
-    expect(screen.getByRole("button", { name: /^Queue/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Append/ })).toBeDisabled();
     expect(
       screen.getByRole("button", { name: "New inline workflow" })
     ).toBeEnabled();
@@ -2349,14 +2435,14 @@ describe("StepEditor — composer in a joined child's run-mode frame", () => {
     openJoinedChildFrame(null, EXECUTION_STATES.STOPPED);
     render(<StepEditor />);
 
-    expect(screen.getByRole("button", { name: "Queue" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Append" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
     // Steering, parallel and new-workflow runs act on the bound parent.
     expect(
       screen.queryByRole("button", { name: "More options" })
     ).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Queue" }));
+    await user.click(screen.getByRole("button", { name: "Append" }));
     expect(findExecutePromptMessage()).toMatchObject({
       text: "follow-up",
       action: ACTION_TYPES.QUEUE,
@@ -2387,9 +2473,9 @@ describe("StepEditor — composer in a joined child's run-mode frame", () => {
     expect(
       screen.queryByRole("button", { name: "More options" })
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Queue" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Append" })).toBeEnabled();
 
-    await user.click(screen.getByRole("button", { name: "Queue" }));
+    await user.click(screen.getByRole("button", { name: "Append" }));
     expect(findExecutePromptMessage()).toMatchObject({
       action: ACTION_TYPES.QUEUE,
     });
@@ -2414,7 +2500,7 @@ describe("StepEditor — composer in a joined child's run-mode frame", () => {
     openJoinedChildFrame(null, EXECUTION_STATES.RUNNING);
     render(<StepEditor />);
 
-    expect(screen.getByRole("button", { name: "Queue" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Append" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Run" }));
     expect(findExecutePromptMessage()).toMatchObject({
       action: ACTION_TYPES.RUN_NEXT,
@@ -2440,7 +2526,7 @@ describe("StepEditor — composer in a joined child's run-mode frame", () => {
     expect(
       screen.queryByRole("button", { name: "Run" })
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Queue" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Append" })).toBeEnabled();
   });
 });
 

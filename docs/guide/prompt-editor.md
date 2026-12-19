@@ -175,13 +175,14 @@ See the [compatibility matrix](/harnesses/compatibility).
 | Keys                      | Action                         |
 | ------------------------- | ------------------------------ |
 | `Ctrl+Enter`              | **Run** a new prompt           |
-| `Ctrl+Shift+Enter`        | **Queue** a new prompt         |
+| `Ctrl+Shift+Enter`        | **Append** a new prompt        |
+| `Alt+Enter`               | Steer the running step         |
 | `Ctrl+F`                  | Find and replace in the prompt |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo                    |
 | `Ctrl+Space`              | Open the completion list       |
 
-See [Adding steps: Queue and Run](/guide/dashboard#adding-steps-queue-and-run)
-for what **Run** and **Queue** do in each workflow state.
+See [Adding steps: Append and Run](/guide/dashboard#adding-steps-queue-and-run)
+for what **Run** and **Append** do in each workflow state.
 
 ### Find and replace {#find-and-replace}
 
@@ -301,7 +302,7 @@ Selecting one shows a banner, **Linked to preset 'name'**, with these actions:
 
 While a step is linked, its prompt, harness, model, conditions and every other
 preset field are read-only. Its name, colour and enabled toggle stay editable,
-and **Update**, **Run** and **Queue** keep the link. A step that has started
+and **Update**, **Run** and **Append** keep the link. A step that has started
 reads **From preset 'name'** and keeps the text it ran. If you rewind it to run
 again, **Relink** makes it follow the preset once more, as long as the workflow
 still defines that preset.

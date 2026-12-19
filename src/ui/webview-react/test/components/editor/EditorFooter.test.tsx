@@ -49,7 +49,7 @@ const defaultProps: React.ComponentProps<typeof EditorFooter> = {
   hasPendingPrompts: false,
   runButtonText: "Run",
   runButtonTooltip: "Run this prompt",
-  queueButtonTooltip: "Queue this prompt",
+  queueButtonTooltip: "Append this prompt",
   onRun: vi.fn(),
   onRunInParallel: vi.fn(),
   onRunInNewWorkflow: vi.fn(),
@@ -220,9 +220,43 @@ describe("EditorFooter run menu", () => {
       "title",
       "Sends to the live Codex session (step 3). Prompt overrides are ignored."
     );
+    expect(steer).toHaveAttribute("aria-keyshortcuts", "Alt+Enter");
+    expect(steer).toHaveTextContent("Alt+Enter");
     await user.click(steer);
     expect(defaultProps.onSendSteerMessage).toHaveBeenCalledTimes(1);
     expect(defaultProps.onSendSteerMessage).toHaveBeenCalledWith("session-3");
+  });
+
+  it("opens the menu with focus on its button when asked to", async () => {
+    const props = {
+      steerTargets: [
+        {
+          label: "Steer Step 2 · Claude Code",
+          sessionId: "control-2",
+          enabled: true,
+          title: "Sends to step 2",
+        },
+        {
+          label: "Steer Step 3 · Codex",
+          sessionId: "control-3",
+          enabled: true,
+          title: "Sends to step 3",
+        },
+      ],
+    };
+    const { rerender } = renderFooter({ ...props, runMenuOpenRequest: 0 });
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    rerender(
+      <EditorFooter {...defaultProps} {...props} runMenuOpenRequest={1} />
+    );
+
+    expect(await screen.findByRole("listbox")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More options" })).toHaveFocus();
+    // Several destinations: Alt+Enter opened the menu, so no item claims it.
+    for (const option of screen.getAllByRole("option")) {
+      expect(option).not.toHaveAttribute("aria-keyshortcuts");
+    }
   });
 
   it("lists one steer item per destination before Run in Parallel", async () => {
@@ -349,7 +383,7 @@ describe("EditorFooter inside an inline workflow", () => {
     useUiStore.setState({ inlineFrames: [] });
   });
 
-  it("hides Run and its menu, which the host refuses, and keeps Queue", async () => {
+  it("hides Run and its menu, which the host refuses, and keeps Append", async () => {
     const user = userEvent.setup();
     useUiStore.setState({
       inlineFrames: [
@@ -366,9 +400,9 @@ describe("EditorFooter inside an inline workflow", () => {
 
     expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
     expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
-    const queue = screen.getByRole("button", { name: "Queue" });
+    const queue = screen.getByRole("button", { name: "Append" });
     expect(queue).toBeEnabled();
-    expect(queue).toHaveAttribute("title", "Queue this prompt");
+    expect(queue).toHaveAttribute("title", "Append this prompt");
     await user.click(queue);
     expect(defaultProps.onQueue).toHaveBeenCalledTimes(1);
   });
@@ -389,7 +423,7 @@ describe("EditorFooter with a preset open", () => {
     expect(save).toHaveAttribute("title", "Save the step to the preset");
     expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Append" })).toBeNull();
     await user.click(save);
     expect(onUpdate).toHaveBeenCalledOnce();
   });

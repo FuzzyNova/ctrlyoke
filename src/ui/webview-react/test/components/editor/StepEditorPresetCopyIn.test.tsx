@@ -192,7 +192,7 @@ describe("StepEditor copy at save", () => {
     ).toBe(false);
   });
 
-  it("Queue carries a picked built-in end condition", () => {
+  it("Append carries a picked built-in end condition", () => {
     seed({}, {});
     act(() => {
       useEditorStore.getState().setPromptText("do the work");
@@ -204,7 +204,7 @@ describe("StepEditor copy at save", () => {
       });
     });
     render(<StepEditor />);
-    fireEvent.click(screen.getByRole("button", { name: /^Queue$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Append$/ }));
 
     expect(sent(MESSAGE_TYPES.EXECUTE_PROMPT)[0]).toMatchObject({
       conditions: { committed: BUILT_IN_CONDITION_PRESETS.committed },

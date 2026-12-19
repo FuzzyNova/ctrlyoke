@@ -55,6 +55,15 @@ export function formatShortcut(...parts: string[]): string {
     .join("+");
 }
 
+/**
+ * The prompt editor's steer shortcut, "Alt+Enter" ("Option+Enter" on macOS).
+ * Unlike Run and Queue it follows the platform: it is an Alt shortcut, and
+ * `e.altKey` is the Option key.
+ */
+export function formatSteerShortcut(): string {
+  return formatShortcut("Alt", "Enter");
+}
+
 /** Label for an Alt shortcut, e.g. "Alt+Shift+M" ("Option+Shift+M" on macOS). */
 export function formatAltShortcut({
   shift,

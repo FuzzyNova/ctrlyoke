@@ -192,6 +192,8 @@ interface CodeMirrorEditorProps {
   onRun?: () => void;
   /** Called when Ctrl+Shift+Enter is pressed. */
   onQueue?: () => void;
+  /** Called when Alt+Enter (Option+Enter on macOS) is pressed. */
+  onSteer?: () => void;
   /** Number of steps that precede the currently-edited prompt (for $prior-context validation). */
   stepCount?: number;
   /** Whether a final step is configured (for $finalStep/$allFinalStep validation). */
@@ -347,6 +349,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
     maxHeightClassName,
     onRun,
     onQueue,
+    onSteer,
     onBlur,
     pendingInsertRequest,
     onInsertApplied,
@@ -392,6 +395,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
   const onChangeRef = useRef(onChange);
   const onRunRef = useRef(onRun);
   const onQueueRef = useRef(onQueue);
+  const onSteerRef = useRef(onSteer);
   const onBlurRef = useRef(onBlur);
   const readOnlyRef = useRef(readOnly);
   const documentKeyRef = useRef(documentKey);
@@ -465,6 +469,10 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
   useEffect(() => {
     onQueueRef.current = onQueue;
   }, [onQueue]);
+
+  useEffect(() => {
+    onSteerRef.current = onSteer;
+  }, [onSteer]);
 
   useEffect(() => {
     onBlurRef.current = onBlur;
@@ -1180,6 +1188,16 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
               run: () => {
                 if (!onRunRef.current) return false;
                 onRunRef.current();
+                return true;
+              },
+            },
+            {
+              // Unbound in every bundled keymap; claimed here so a steer
+              // never also inserts a newline.
+              key: "Alt-Enter",
+              run: () => {
+                if (!onSteerRef.current) return false;
+                onSteerRef.current();
                 return true;
               },
             },

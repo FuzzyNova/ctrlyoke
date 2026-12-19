@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The dashboard, CLI, and MCP server check reported per-model levels when available.
 - An agent can change a running sub-workflow's default harness or model over MCP: `edit_step` with `index: "workflow"` and `run.child` naming the sub-workflow. See [MCP tools](https://ctrlyoke.dev/docs/reference/mcp-tools).
 - **Edit workflow value pencil.** The Inherit row of the footer's pickers, and of the inheriting selects in the prompt properties drawer, ends in a pencil button. It closes the popup and opens Workflow Properties on that setting's tab, so you can change what the workflow gives every step without finding the panel first. For a read-only workflow, such as a deleted one, the pencil reads **Show workflow value** and the panel opens read-only. See [The footer quick pickers](https://ctrlyoke.dev/docs/guide/prompt-editor#quick-pickers).
+- **`Alt+Enter` steers the running step** (`Option+Enter` on macOS): it sends the prompt editor's text as a steer message to the running step's live session, the way **Send Steer Message** in the Run menu does. With several live sessions, such as in a parallel group, it opens the Run menu so you can pick the step. See [The Run menu](https://ctrlyoke.dev/docs/guide/dashboard#the-run-menu).
 
 ### Changed
 
@@ -23,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The footer's quick pickers say **Prompt Harness**, **Prompt Model**, and so on, in their popups and tooltips, so it is clear that a pick changes only the prompt you are writing. Before, the popups were titled **Harness**, **Permission Mode**, and so on.
 - The control that opens Workflow Properties shows the workflow's harness icon beside its settings icon: on the narrow screen's right-hand button, and on the collapsed Workflow Properties bar. You can see the workflow's harness without opening the panel. Before, those controls showed only the settings icon.
 - The button that opens the steps drawer on a narrow screen, and the top of the collapsed steps rail, show the step count: the number of steps, or, while a run is in progress, the number done stacked over the total. A count over 999 reads `999+`, and the tooltip gives the exact numbers. The count turns red once a step fails and briefly grows and flashes when a step is added, so a prompt queued during a run no longer seems to vanish while the step list is hidden. Before, those controls showed only the steps icon. See [The dashboard](https://ctrlyoke.dev/docs/guide/dashboard).
+- The prompt editor's **Queue** button is now **Append**, with Run and Append tooltips that say where the step goes: the end of the queue, or the front when steps are pending, and whether the workflow starts. **Run** reads **Run Next** whenever the step won't start at once, including while a step is running with nothing pending. While a step is running, the tooltip also points to `Alt+Enter` for sending the prompt to it now. The shortcuts are unchanged.
 
 ### Fixed
 
