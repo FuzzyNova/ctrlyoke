@@ -6947,6 +6947,12 @@ export const PRIOR_CONTEXT_LIMITS = {
    * and the latest one is always kept. Full-detail steps are not counted.
    */
   SUMMARY_BUDGET_BYTES: 409600,
+  /**
+   * Tail of each earlier attempt's reply in a retried step's attempt list
+   * (prior context and `read_output`); the full text is one
+   * `read_output { attempt }` call away.
+   */
+  EARLIER_ATTEMPT_RESPONSE_TAIL_BYTES: 1024,
 } as const;
 
 export const PRIOR_CONTEXT_TRUNCATION = {

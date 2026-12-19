@@ -567,6 +567,29 @@ suite("prior-context XML", () => {
           filesChanged: [
             { path: "src/old.ts", operation: "deleted", added: 0, removed: 0 },
           ],
+          attempts: [
+            {
+              number: 1,
+              runIndex: 0,
+              attemptIndex: 0,
+              startReason: "initial",
+              responseTail: { text: "first" },
+            },
+            {
+              number: 2,
+              runIndex: 0,
+              attemptIndex: 1,
+              startReason: "retry",
+              responseTail: { text: "second" },
+            },
+          ],
+          latest: {
+            number: 3,
+            runIndex: 0,
+            attemptIndex: 2,
+            startReason: "retry",
+            responseTail: { text: "" },
+          },
         },
       },
     ]);
@@ -584,9 +607,78 @@ suite("prior-context XML", () => {
       "<userSteer>\nKeep going\n</userSteer>",
       "<systemMessage>\nImage resized\n</systemMessage>",
       '<terminalOutput reason="exit &amp; failed">\ncrashed\n</terminalOutput>',
+      '<step index="1" attempt="3" attempts="3">',
       '<earlierAttempts count="2">\n<filesChanged>\nRemoved src/old.ts',
     ])
       assert.ok(xml.includes(fragment), `missing ${fragment}: ${xml}`);
+  });
+
+  test("labels a retried step's response and lists its earlier attempts in full detail only", () => {
+    const retried = (detail: "full" | "summary") =>
+      buildPriorContextXmlFromItems([
+        {
+          index: 2,
+          stepKind: "prompt",
+          detail,
+          prompt: "Implement it",
+          text: "Tree is clean; recording an empty commit.",
+          earlierAttempts: {
+            count: 1,
+            filesChanged: [],
+            attempts: [
+              {
+                number: 1,
+                runIndex: 0,
+                attemptIndex: 0,
+                startReason: "initial",
+                terminalState: "completed",
+                prompt: "Implement it",
+                endCondition: {
+                  outcome: "failed",
+                  action: "retry",
+                  output: { text: "No new commit since abc123" },
+                },
+                responseTail: {
+                  text: "I couldn't complete the implementation in this turn.",
+                  omitted: "start",
+                  omittedBytes: 40,
+                },
+              },
+            ],
+            latest: {
+              number: 2,
+              runIndex: 0,
+              attemptIndex: 1,
+              startReason: "retry",
+              prompt: "No commit was made. Finish the work.",
+              responseTail: { text: "" },
+            },
+          },
+        },
+      ]);
+
+    const full = retried("full");
+    for (const fragment of [
+      '<step index="3" attempt="2" attempts="2">',
+      "<prompt>\nImplement it\n</prompt>",
+      '<attemptPrompt attempt="2">\nNo commit was made. Finish the work.\n</attemptPrompt>',
+      '<earlierAttempts count="1">\n<attempt number="1" startReason="initial" state="completed" endCondition="failed" readOutput="read_output { indices: [2], attempt: 1 }">',
+      "<endConditionOutput>\nNo new commit since abc123\n</endConditionOutput>",
+      '<responseTail omitted="start" omittedBytes="40">\nI couldn\'t complete the implementation in this turn.\n</responseTail>',
+    ])
+      assert.ok(full.includes(fragment), `missing ${fragment}: ${full}`);
+
+    // Summary detail keeps the label, so the response is never presented as
+    // the reply to the step's own prompt, but spends no bytes on the rest.
+    const summary = retried("summary");
+    assert.ok(
+      summary.includes(
+        '<step index="3" detail="summary" attempt="2" attempts="2">'
+      ),
+      summary
+    );
+    assert.ok(!summary.includes("<earlierAttempts"), summary);
+    assert.ok(!summary.includes("<attemptPrompt"), summary);
   });
 
   test("renders summary as a bounded text projection with prompt head and net files", () => {

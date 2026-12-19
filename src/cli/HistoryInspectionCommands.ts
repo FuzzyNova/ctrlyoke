@@ -1823,6 +1823,13 @@ function writeHistoryAttemptJson(
       target: attempt.target,
       runIndex: attempt.runIndex,
       attemptIndex: attempt.attemptIndex,
+      // A step's condition and setup scripts share its attempt indices; these
+      // tell their records apart from the step's own and a retry from the first.
+      ...(attempt.phase !== undefined ? { phase: attempt.phase } : {}),
+      ...(attempt.kind !== undefined ? { kind: attempt.kind } : {}),
+      ...(attempt.startReason !== undefined
+        ? { startReason: attempt.startReason }
+        : {}),
       state: unterminated
         ? HISTORY_STEP_STATES.UNTERMINATED
         : (attempt.terminalState ?? HISTORY_STEP_STATES.UNKNOWN),

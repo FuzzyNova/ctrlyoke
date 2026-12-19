@@ -238,7 +238,11 @@ import {
   flattenParallelItems,
   type ResolvedParallelItem,
 } from "./core/ParallelGroupTopology";
-import { RunOutputResolver } from "./core/orchestration/RunOutputResolver";
+import {
+  RunOutputResolver,
+  type StepAttemptHistory,
+} from "./core/orchestration/RunOutputResolver";
+import { buildReadOutputAttemptFields } from "./core/orchestration/StepAttemptReport";
 import {
   projectResolvedAttemptUsage,
   type AttemptUsageProjection,
@@ -3114,19 +3118,35 @@ export class CtrlYokeMCPServer {
       );
     }
     const paging = this.parseReadOutputPaging(args, requestedIndices, allSteps);
+    const attemptNumber = this.parseReadOutputAttempt(
+      args,
+      requestedIndices,
+      allSteps
+    );
 
     const resolver = new RunOutputResolver();
-    const resolved = selected.runRef
-      ? await resolver.resolveLatestAttempts(
+    const attemptHistories: Map<string, StepAttemptHistory> = selected.runRef
+      ? await resolver.resolveStepAttemptHistory(
           WorkflowPaths.runAddressManifestPath(
             this.workspaceRoot,
             selected.address
           ),
           requestedIndices
             .filter((i) => i >= 0 && i < allSteps.length)
-            .map((stepIndex) => ({ kind: "queue" as const, stepIndex }))
+            .map((stepIndex) => ({ kind: "queue" as const, stepIndex })),
+          attemptNumber
         )
       : new Map();
+    if (attemptNumber !== undefined) {
+      const stepIndex = requestedIndices[0];
+      const attempts =
+        attemptHistories.get(queueTargetKey(stepIndex))?.attempts.length ?? 0;
+      if (attemptNumber > attempts) {
+        throw new Error(
+          `${MCP_READ_OUTPUT_TOOL_NAME}: step ${stepIndex} has no attempt ${attemptNumber}, so nothing was read. ${attempts === 0 ? "It has no recorded attempt." : `It has ${attempts} attempt${attempts === 1 ? "" : "s"}, so valid attempt numbers are 1 to ${attempts}.`}`
+        );
+      }
+    }
     // Settlements only: a streaming scan, not a second output projection.
     const subWorkflowOutputs = selectLatestSubWorkflowSettlements(
       selected.runRef
@@ -3144,7 +3164,8 @@ export class CtrlYokeMCPServer {
         .filter((i) => i >= 0 && i < allSteps.length)
         .map(async (i) => {
           const p = allSteps[i];
-          const resolvedOutput = resolved.get(queueTargetKey(i));
+          const attemptHistory = attemptHistories.get(queueTargetKey(i));
+          const resolvedOutput = attemptHistory?.selected?.value;
           let workflowItem: PriorContextItem | undefined;
           const subWorkflowOutput = subWorkflowOutputs.get(i);
           if (isSubWorkflowStep(p) && subWorkflowOutput) {
@@ -3164,11 +3185,20 @@ export class CtrlYokeMCPServer {
             : resolvedOutput
               ? getStepOutputText(resolvedOutput, StepOutputTextMode.TRANSCRIPT)
               : null;
+          // A workflow step's attempts are its child runs, read with run.child.
+          const attemptFields = workflowItem
+            ? {}
+            : buildReadOutputAttemptFields(
+                attemptHistory,
+                isPromptStep(p) ? p.prompt : undefined,
+                attemptNumber !== undefined
+              );
           const baseOutput = {
             index: i,
             ...stepOutputContent(p),
             status: stepStatuses[i],
             responseText: fullResponseText,
+            ...attemptFields,
           };
 
           if (!paging || fullResponseText === null) {
@@ -3201,6 +3231,32 @@ export class CtrlYokeMCPServer {
         },
       ],
     };
+  }
+
+  /** Validate `read_output`'s `attempt`: one prompt or script step only. */
+  private parseReadOutputAttempt(
+    args: McpReadOutputArguments,
+    requestedIndices: readonly number[],
+    allSteps: readonly WorkflowStep[]
+  ): number | undefined {
+    if (args.attempt === undefined) return undefined;
+    if (!Number.isSafeInteger(args.attempt) || args.attempt < 1) {
+      throw new Error(
+        `${MCP_READ_OUTPUT_TOOL_NAME}: attempt must be a whole number from 1`
+      );
+    }
+    if (args.indices?.length !== 1 || requestedIndices.length !== 1) {
+      throw new Error(
+        `${MCP_READ_OUTPUT_TOOL_NAME}: attempt requires indices to name exactly one step`
+      );
+    }
+    const step = allSteps[requestedIndices[0]];
+    if (step && isSubWorkflowStep(step)) {
+      throw new Error(
+        `${MCP_READ_OUTPUT_TOOL_NAME}: step ${requestedIndices[0]} is a workflow step, whose attempts are child runs; read one with run.child and #<attempt> (see the step's childRun in ${MCP_WORKFLOW_STATUS_TOOL_NAME})`
+      );
+    }
+    return args.attempt;
   }
 
   private parseReadOutputPaging(

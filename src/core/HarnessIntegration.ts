@@ -56,6 +56,7 @@ import type {
   PriorContextText,
 } from "./PriorContextTranscript";
 import { boundPriorContextText, utf8Bytes } from "./PriorContextTranscript";
+import type { StepAttemptSummary } from "./StepAttemptSummary";
 import { ctrlYokeDeniedToolNames } from "../types/ExecutionPropertyResolver";
 import { scanCtrlYokeSlashTokens } from "../utils/CtrlYokeSlashTokens";
 import {
@@ -87,7 +88,18 @@ export type PriorContextItem = {
   /** Legacy fallback for timeline records without structured events. */
   text?: string;
   filesChanged?: PriorContextFileChange[];
-  earlierAttempts?: { count: number; filesChanged: PriorContextFileChange[] };
+  /**
+   * Set when the step ran more than once: `latest` is the attempt the
+   * transcript comes from, `attempts` every other one. Summary detail keeps
+   * only the attempt label on `<step>`.
+   */
+  earlierAttempts?: {
+    count: number;
+    /** Files the earlier attempts changed. */
+    filesChanged: PriorContextFileChange[];
+    attempts: StepAttemptSummary[];
+    latest: StepAttemptSummary;
+  };
   /** Discriminant set when the item originates from a finalStep/finalStep loop (not a queue prompt). */
   type?: PriorContextItemType;
   /** Budget chronology only: addressed items precede items from the current run. */
@@ -153,7 +165,6 @@ function summarizePriorContextItem(item: PriorContextItem): PriorContextItem {
     default:
       return assertNever(stepKind, "summarizePriorContextItem");
   }
-  delete summary.earlierAttempts;
   if (item.prompt !== undefined) {
     summary.summaryPrompt = boundPriorContextText(
       item.prompt,
@@ -351,7 +362,12 @@ function priorContextStepAttributes(item: PriorContextItem): string {
       ? ` detail="${PRIOR_CONTEXT_DETAILS.SUMMARY}"`
       : "";
   const parentAttr = item.fromParent ? ` parent="true"` : "";
-  return `index="${item.index + 1}"${parentAttr}${typeAttr}${nameAttr}${detailAttr}`;
+  // A retried step's prompt and response come from different attempts, so
+  // say which attempt the response is.
+  const attemptAttr = item.earlierAttempts
+    ? ` attempt="${item.earlierAttempts.latest.number}" attempts="${item.earlierAttempts.count + 1}"`
+    : "";
+  return `index="${item.index + 1}"${parentAttr}${typeAttr}${nameAttr}${detailAttr}${attemptAttr}`;
 }
 
 /**
@@ -434,15 +450,24 @@ function applySummaryBudget(
  */
 function readOutputCall(
   item: PriorContextItem,
-  tail?: number
+  tail?: number,
+  attempt?: number
 ): string | undefined {
-  if (!item.containingRun) return undefined;
+  const attemptArgument = attempt === undefined ? "" : `, attempt: ${attempt}`;
+  if (!item.containingRun) {
+    // A step of the reader's own run needs no `run`; an earlier attempt is
+    // still worth naming, except a final-step pass, which read_output can't read.
+    return attempt !== undefined &&
+      item.type !== PRIOR_CONTEXT_ITEM_TYPES.FINAL_STEP
+      ? `read_output { indices: [${item.index}]${attemptArgument} }`
+      : undefined;
+  }
   const { workflowKey, runRef, child } = item.containingRun;
   const childArgument = child
     ? `, child: ${formatChildRunSelector(child)}`
     : "";
   const tailArgument = tail === undefined ? "" : `, tail: ${tail}`;
-  return `read_output { run: { workflowKey: ${workflowKey}, runRef: ${runRef}${childArgument} }, indices: [${item.index}]${tailArgument} }`;
+  return `read_output { run: { workflowKey: ${workflowKey}, runRef: ${runRef}${childArgument} }, indices: [${item.index}]${tailArgument}${attemptArgument} }`;
 }
 
 /** ` readOutput="…"` for a marker inside a child-run step, else nothing. */
@@ -460,9 +485,7 @@ function renderPriorContextStep(item: PriorContextItem): string {
   const verdictSection = item.scriptVerdict
     ? buildScriptVerdictXml(item.scriptVerdict)
     : "";
-  const earlierAttempts = item.earlierAttempts
-    ? `<earlierAttempts count="${item.earlierAttempts.count}">\n${renderFilesChanged(item.earlierAttempts.filesChanged)}\n</earlierAttempts>\n`
-    : "";
+  const earlierAttempts = renderEarlierAttempts(item);
   switch (item.stepKind) {
     case STEP_TYPES.WORKFLOW: {
       if (!item.subWorkflow) return `<step ${attributes}/>`;
@@ -551,6 +574,15 @@ function renderPriorContextStep(item: PriorContextItem): string {
   const promptSection = item.prompt
     ? `<prompt${item.summaryPrompt ? omittedAttributes(item.summaryPrompt, item) : ""}>\n${item.prompt.trim()}\n</prompt>\n`
     : "";
+  // What the attempt behind the response was sent, when that was a retry
+  // prompt rather than the step's own.
+  const latestAttempt = item.earlierAttempts?.latest;
+  const attemptPromptSection =
+    item.detail !== PRIOR_CONTEXT_DETAILS.SUMMARY &&
+    latestAttempt?.prompt &&
+    latestAttempt.prompt.trim() !== (item.prompt ?? "").trim()
+      ? `<attemptPrompt attempt="${latestAttempt.number}">\n${latestAttempt.prompt.trim()}\n</attemptPrompt>\n`
+      : "";
   const transcript = item.transcript
     ? item.transcript
         .map((entry) => renderPriorContextEntry(entry, item))
@@ -564,7 +596,45 @@ function renderPriorContextStep(item: PriorContextItem): string {
       : ""
     : "";
   const responseSection = `<response${item.summaryResponse ? omittedAttributes(item.summaryResponse, item) : ""}>\n${transcript}\n</response>\n`;
-  return `<step ${attributes}>\n${promptSection}${responseSection}${filesChanged}${verdictSection}${earlierAttempts}</step>`;
+  return `<step ${attributes}>\n${promptSection}${attemptPromptSection}${responseSection}${filesChanged}${verdictSection}${earlierAttempts}</step>`;
+}
+
+/**
+ * A retried step's other attempts, in full detail only: each one's start
+ * reason, outcome, end-condition verdict and the end of its reply, plus the
+ * `read_output` call that returns it whole.
+ */
+function renderEarlierAttempts(item: PriorContextItem): string {
+  const earlier = item.earlierAttempts;
+  if (!earlier || item.detail === PRIOR_CONTEXT_DETAILS.SUMMARY) return "";
+  const filesChanged = earlier.filesChanged.length
+    ? `${renderFilesChanged(earlier.filesChanged)}\n`
+    : "";
+  const attempts = earlier.attempts
+    .map((attempt) => {
+      const readOutput = readOutputCall(item, undefined, attempt.number);
+      const attrs = [
+        ["number", String(attempt.number)],
+        ["startReason", attempt.startReason],
+        ["state", attempt.terminalState],
+        ["endCondition", attempt.endCondition?.outcome],
+        ["readOutput", readOutput],
+      ]
+        .filter(
+          (entry): entry is [string, string] => typeof entry[1] === "string"
+        )
+        .map(([name, value]) => ` ${name}="${escapeXmlAttribute(value)}"`)
+        .join("");
+      const conditionOutput = attempt.endCondition?.output
+        ? `<endConditionOutput${omittedAttributes(attempt.endCondition.output)}>\n${stripAnsiCodes(attempt.endCondition.output.text)}\n</endConditionOutput>\n`
+        : "";
+      const responseTail = attempt.responseTail.text
+        ? `<responseTail${omittedAttributes(attempt.responseTail)}>\n${attempt.responseTail.text}\n</responseTail>\n`
+        : "";
+      return `<attempt${attrs}>\n${conditionOutput}${responseTail}</attempt>`;
+    })
+    .join("\n");
+  return `<earlierAttempts count="${earlier.count}">\n${filesChanged}${attempts}\n</earlierAttempts>\n`;
 }
 
 function renderFilesChanged(

@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-18 by the orchestrator final step (editable running sub-workflow settings plan, round 2 review)
 - **Area:** `src/mcp-server.ts` (read_output handler), `src/core/orchestration/RunOutputResolver.ts` (`earlierAttempts`), `src/core/HarnessIntegration.ts` (prior-context rendering)
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

@@ -959,19 +959,30 @@ suite("RunOutputResolver", () => {
       undefined,
       "structured records use transcript entries instead of responseText"
     );
-    assert.deepStrictEqual(items[0].earlierAttempts, {
-      count: 1,
-      filesChanged: [
-        { path: "src/old.ts", operation: "modified", added: 3, removed: 3 },
-        { path: "src/new.ts", operation: "created", added: 2, removed: 1 },
-        {
-          path: path.join(approvedExternalRoot, "external.ts"),
-          operation: "modified",
-          added: 1,
-          removed: 1,
-        },
-      ],
-    });
+    assert.strictEqual(items[0].earlierAttempts?.latest.number, 2);
+    assert.deepStrictEqual(
+      items[0].earlierAttempts?.attempts.map(({ number }) => number),
+      [1]
+    );
+    assert.deepStrictEqual(
+      {
+        count: items[0].earlierAttempts?.count,
+        filesChanged: items[0].earlierAttempts?.filesChanged,
+      },
+      {
+        count: 1,
+        filesChanged: [
+          { path: "src/old.ts", operation: "modified", added: 3, removed: 3 },
+          { path: "src/new.ts", operation: "created", added: 2, removed: 1 },
+          {
+            path: path.join(approvedExternalRoot, "external.ts"),
+            operation: "modified",
+            added: 1,
+            removed: 1,
+          },
+        ],
+      }
+    );
     const injected = buildPriorContextXmlFromItems(items);
     assert.match(
       injected,

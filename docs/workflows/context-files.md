@@ -113,6 +113,13 @@ results, questions and answers, user steering, and earlier attempts. Command out
 tail-truncated to keep large logs bounded. File reads include only the path and line range, never
 the captured file contents. Failed file operations are marked as failed and do not include a diff.
 
+When an end condition retried a step, its output is the latest attempt's, and the `<step>`
+element says so with `attempt` and `attempts` attributes, in the full and summary forms alike. The full form
+also gives the retry prompt that attempt was sent (`<attemptPrompt>`) and lists every other
+attempt in `<earlierAttempts>`: its start reason, its end-condition verdict and that condition's
+output, the files it changed, and the last 1 KB of its reply. Each one names the
+[`read_output`](/reference/mcp-tools#read-output) call that returns it in full.
+
 A script step's output includes its pass/fail verdict; see
 [Using script output in later prompts](/workflows/script-steps#using-script-output-in-later-prompts).
 

@@ -83,7 +83,9 @@ import {
   DEFAULT_MAX_STEPS,
   CLI_EVENT_TYPES,
   EXECUTION_MODES,
+  EXECUTION_PHASES,
   EXECUTION_STATES,
+  SCRIPT_OUTPUT_SOURCES,
   FAILURE_KINDS,
   RUN_END_REASON_KINDS,
   FINAL_STEP_PHASES,
@@ -1519,6 +1521,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       .getToolDefinitions()
       .find((tool) => tool.name === "read_output")!.inputSchema;
     assert.deepStrictEqual(Object.keys(readOutput.properties).sort(), [
+      "attempt",
       "cursor",
       "indices",
       "limit",
@@ -3616,6 +3619,197 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         null,
         2
       )
+    );
+  });
+
+  test("read_output labels a retried step's attempts and reads each one", async () => {
+    const server = await setup();
+    const run = await createRun("retried", "2026-01-01T00-00-00-000Z", {
+      prompt: "Implement it",
+      responseText: "I couldn't complete the implementation in this turn.",
+    });
+    const target = { kind: "queue" as const, stepIndex: 0 };
+    const retryPrompt = "No commit was made. Finish the work and commit it.";
+    const endCondition = (
+      attemptIndex: number,
+      timestampMs: number,
+      passed: boolean
+    ) =>
+      [
+        {
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
+          timestampMs,
+          target,
+          runIndex: 0,
+          attemptIndex,
+          phase: EXECUTION_PHASES.END_CONDITION,
+          definitionRevision: 1,
+          payload: {
+            kind: "condition",
+            startReason: attemptIndex === 0 ? "initial" : "retry",
+            prompt: "ctrlyoke:made-commits",
+          },
+        },
+        {
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+          timestampMs,
+          target,
+          runIndex: 0,
+          attemptIndex,
+          phase: EXECUTION_PHASES.END_CONDITION,
+          definitionRevision: 1,
+          responseKind: "condition",
+          payload: {
+            cliOutput: {
+              source: SCRIPT_OUTPUT_SOURCES.END_CONDITION,
+              elapsed: 1,
+              isStreaming: false,
+              scriptVerdict: {
+                compareSource: "exitCode",
+                operator: "eq",
+                expected: "0",
+                actual: passed ? "0" : "1",
+                outcome: passed ? "passed" : "failed",
+                action: passed ? "continue" : "retry",
+                durationMs: 1,
+              },
+            },
+          },
+        },
+        {
+          eventType: TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED,
+          timestampMs,
+          target,
+          runIndex: 0,
+          attemptIndex,
+          phase: EXECUTION_PHASES.END_CONDITION,
+          definitionRevision: 1,
+          payload: {
+            command: "ctrlyoke:made-commits",
+            stdout: passed
+              ? "1 new commit"
+              : "No new commit since abc123: HEAD has not moved.",
+            stderr: "",
+            exitCode: passed ? 0 : 1,
+          },
+        },
+      ] as const;
+    await new TimelineRecorder().appendEvents(
+      WorkflowPaths.manifestPath(workspaceRoot, run.workflowKey, run.runRef),
+      [
+        {
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_TERMINATED,
+          timestampMs: 3,
+          target,
+          runIndex: 0,
+          attemptIndex: 0,
+          definitionRevision: 1,
+          payload: { terminalState: "completed" },
+        },
+        ...endCondition(0, 4, false),
+        {
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
+          timestampMs: 5,
+          target,
+          runIndex: 0,
+          attemptIndex: 1,
+          definitionRevision: 1,
+          payload: { kind: "ai", startReason: "retry", prompt: retryPrompt },
+        },
+        {
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+          timestampMs: 6,
+          target,
+          runIndex: 0,
+          attemptIndex: 1,
+          definitionRevision: 1,
+          responseKind: "ai",
+          payload: {
+            cliOutput: {
+              structured: {
+                events: [
+                  { type: "text", data: { text: "Committed the change." } },
+                ],
+                metadata: {},
+              },
+              elapsed: 1,
+              isStreaming: false,
+            },
+          },
+        },
+        {
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_TERMINATED,
+          timestampMs: 7,
+          target,
+          runIndex: 0,
+          attemptIndex: 1,
+          definitionRevision: 1,
+          payload: { terminalState: "completed" },
+        },
+        ...endCondition(1, 8, true),
+      ]
+    );
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+
+    // By default: the latest attempt, labeled with the retry prompt it was
+    // actually sent, never presented as the reply to the step's own prompt.
+    const latest = responseJson(await server.invokeTool("read_output", {}))
+      .outputs[0];
+    assert.strictEqual(latest.prompt, "Implement it");
+    assert.strictEqual(latest.responseText, "Committed the change.");
+    assert.deepStrictEqual(latest.attempt, {
+      number: 2,
+      startReason: "retry",
+      terminalState: "completed",
+      endCondition: {
+        outcome: "passed",
+        action: "continue",
+        output: "1 new commit",
+      },
+      of: 2,
+      prompt: retryPrompt,
+    });
+    assert.deepStrictEqual(latest.otherAttempts, [
+      {
+        number: 1,
+        terminalState: "completed",
+        endCondition: {
+          outcome: "failed",
+          action: "retry",
+          output: "No new commit since abc123: HEAD has not moved.",
+        },
+        responseTail: "I couldn't complete the implementation in this turn.",
+      },
+    ]);
+
+    // Each attempt reads back in full.
+    const first = responseJson(
+      await server.invokeTool("read_output", { indices: [0], attempt: 1 })
+    ).outputs[0];
+    assert.strictEqual(
+      first.responseText,
+      "I couldn't complete the implementation in this turn."
+    );
+    assert.strictEqual(first.attempt.number, 1);
+    assert.strictEqual(first.attempt.endCondition.outcome, "failed");
+    assert.strictEqual("prompt" in first.attempt, false);
+    assert.deepStrictEqual(
+      first.otherAttempts.map(({ number }: { number: number }) => number),
+      [2]
+    );
+    const second = responseJson(
+      await server.invokeTool("read_output", { indices: [0], attempt: 2 })
+    ).outputs[0];
+    assert.strictEqual(second.responseText, "Committed the change.");
+    assert.strictEqual(second.attempt.prompt, retryPrompt);
+
+    await assert.rejects(
+      () => server.invokeTool("read_output", { indices: [0], attempt: 3 }),
+      /has no attempt 3[\s\S]*valid attempt numbers are 1 to 2/
+    );
+    await assert.rejects(
+      () => server.invokeTool("read_output", { attempt: 1 }),
+      /attempt requires indices to name exactly one step/
     );
   });
 

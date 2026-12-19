@@ -23,6 +23,7 @@ import { setup, suite, teardown, test } from "mocha";
 import {
   EXECUTION_STATES,
   type ExecutionState,
+  EXECUTION_PHASES,
   FINAL_STEP_PHASES,
   HISTORY_SHOW_ATTEMPT_SELECTORS,
   HISTORY_SHOW_STEP_SELECTORS,
@@ -3556,6 +3557,7 @@ suite("CLI history inspection command handlers", () => {
       {
         runIndex: 2,
         attemptIndex: 1,
+        startReason: "retry",
         prompt: "the prompt",
         definition: {
           definitionRevision: 7,
@@ -3618,6 +3620,8 @@ suite("CLI history inspection command handlers", () => {
       target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
       runIndex: 2,
       attemptIndex: 1,
+      kind: "ai",
+      startReason: "retry",
       state: "completed",
       timings: { elapsed: 2, timestampMs: 123 },
       tokens: { prompt: 4, completion: 5, total: 9 },
@@ -3632,6 +3636,55 @@ suite("CLI history inspection command handlers", () => {
       ["text", "toolCall"]
     );
     assert.ok(events.every(({ target }) => target.stepIndex === 0));
+  });
+
+  test("summary records tell a step's end condition and retry apart from its first attempt", async () => {
+    const key = "release" as WorkflowKey;
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
+    const io = new TestIo();
+    await showHistoryCommand(
+      { workflow: key, run: "3", json: true, summary: true },
+      io,
+      dependencies(
+        new TestLineageRepository([key], new Map(), new Map()),
+        historyManagerForShow(key),
+        new TestRunOutputResolver([
+          settledAttempt(target, { startReason: "initial" }),
+          settledAttempt(target, {
+            phase: EXECUTION_PHASES.END_CONDITION,
+            kind: "condition",
+            startReason: "initial",
+            prompt: "ctrlyoke:made-commits",
+          }),
+          settledAttempt(target, { attemptIndex: 1, startReason: "retry" }),
+        ])
+      )
+    );
+    assert.deepStrictEqual(
+      io.output
+        .map((line) => JSON.parse(line))
+        .map(({ attemptIndex, phase, kind, startReason }) => ({
+          attemptIndex,
+          phase,
+          kind,
+          startReason,
+        })),
+      [
+        {
+          attemptIndex: 0,
+          phase: undefined,
+          kind: "ai",
+          startReason: "initial",
+        },
+        {
+          attemptIndex: 0,
+          phase: EXECUTION_PHASES.END_CONDITION,
+          kind: "condition",
+          startReason: "initial",
+        },
+        { attemptIndex: 1, phase: undefined, kind: "ai", startReason: "retry" },
+      ]
+    );
   });
 
   test("requires JSON and disallows combining history show projections", async () => {

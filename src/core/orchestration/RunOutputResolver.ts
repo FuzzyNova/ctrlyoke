@@ -27,6 +27,9 @@ import {
   RUN_OUTPUT_RESOLVER_EVENT_KINDS,
   RUN_FILE_CHANGE_SCOPES,
   SCRIPT_OUTPUT_SOURCES,
+  EXECUTION_PHASES,
+  PRIOR_CONTEXT_LIMITS,
+  PRIOR_CONTEXT_TRUNCATION,
   StepOutputTextMode,
   type ExecutionPhase,
   type ExecutionState,
@@ -92,7 +95,15 @@ import {
   type PriorContextFileChange,
   type PriorContextItem,
 } from "../HarnessIntegration";
-import { projectPriorContextTranscript } from "../PriorContextTranscript";
+import {
+  boundPriorContextText,
+  projectPriorContextTranscript,
+  type PriorContextText,
+} from "../PriorContextTranscript";
+import type {
+  StepAttemptEndCondition,
+  StepAttemptSummary,
+} from "../StepAttemptSummary";
 import {
   deduplicatePriorContextItems,
   mergePriorContextReferences,
@@ -243,6 +254,15 @@ export interface RunLatestAttemptProjection {
   startReason: TimelineAttemptStartReason;
   terminalState?: TimelineAttemptTerminalState;
   terminalReason?: string;
+}
+
+export type { StepAttemptEndCondition, StepAttemptSummary };
+
+export interface StepAttemptHistory {
+  /** Every step attempt of the target, oldest first. */
+  attempts: StepAttemptSummary[];
+  /** The full value of the selected attempt; unset when it was not found. */
+  selected?: { summary: StepAttemptSummary; value: ResolvedRunAttemptValue };
 }
 
 export interface RunAttemptProjection {
@@ -1021,6 +1041,30 @@ export class RunOutputResolver {
   }
 
   /**
+   * List every step attempt of each selected target, with the full value of
+   * one of them: attempt `attemptNumber` when given, otherwise the latest.
+   * Every other attempt is reduced to its summary as it settles, so retained
+   * memory is one full attempt per target plus a bounded tail per attempt.
+   */
+  async resolveStepAttemptHistory(
+    manifestPath: string,
+    targets: readonly OutputExecutionTarget[],
+    attemptNumber?: number,
+    cutoff?: RunReadCutoff
+  ): Promise<Map<string, StepAttemptHistory>> {
+    const accumulator = new StepAttemptHistoryAccumulator(targets, {
+      attemptNumber,
+      retainOutput: true,
+    });
+    for await (const event of this.streamAttempts(manifestPath, cutoff)) {
+      if (event.kind === RUN_OUTPUT_RESOLVER_EVENT_KINDS.ATTEMPT_SETTLED) {
+        accumulator.record(event);
+      }
+    }
+    return accumulator.histories;
+  }
+
+  /**
    * Project selected queue targets and final-step loops in one timeline pass.
    *
    * The final-step targets are reduced as they are encountered: only the
@@ -1427,8 +1471,11 @@ export class RunOutputResolver {
     const scriptVerdicts = new Map<string, ScriptVerdict>();
     const earlierAttempts = new Map<
       string,
-      { count: number; filesChanged: PriorContextFileChange[] }
+      NonNullable<PriorContextItem["earlierAttempts"]>
     >();
+    const attemptHistory = new StepAttemptHistoryAccumulator(targets, {
+      retainOutput: false,
+    });
     const fileHistory = new Map<
       string,
       {
@@ -1437,7 +1484,6 @@ export class RunOutputResolver {
           changes: PriorContextFileChange[];
         };
         earlier: Map<string, PriorContextFileChange>;
-        attemptCount: number;
       }
     >();
     for await (const event of this.streamAttempts(
@@ -1445,6 +1491,8 @@ export class RunOutputResolver {
       cutoff,
       observed
     )) {
+      if (event.kind === RUN_OUTPUT_RESOLVER_EVENT_KINDS.ATTEMPT_SETTLED)
+        attemptHistory.record(event);
       if (
         event.kind !== RUN_OUTPUT_RESOLVER_EVENT_KINDS.ATTEMPT_SETTLED ||
         !isStepAttemptKind(event.attempt.kind ?? TIMELINE_ATTEMPT_KINDS.AI)
@@ -1476,9 +1524,7 @@ export class RunOutputResolver {
         scriptVerdicts.set(getAttemptKey(value), scriptVerdict);
       const prior = fileHistory.get(key) ?? {
         earlier: new Map<string, PriorContextFileChange>(),
-        attemptCount: 0,
       };
-      if (!event.continuation) prior.attemptCount++;
       if (
         !prior.latest ||
         isNewerProjectionAttempt(identity, prior.latest.identity)
@@ -1528,13 +1574,15 @@ export class RunOutputResolver {
       }
       fileHistory.set(key, prior);
     }
-    for (const [key, history] of fileHistory) {
-      // D4: earlier attempts are listed only when they changed files.
-      if (history.attemptCount > 1 && history.earlier.size > 0)
-        earlierAttempts.set(key, {
-          count: history.attemptCount - 1,
-          filesChanged: [...history.earlier.values()],
-        });
+    for (const [key, history] of attemptHistory.histories) {
+      const latest = history.selected?.summary;
+      if (!latest || history.attempts.length < 2) continue;
+      earlierAttempts.set(key, {
+        count: history.attempts.length - 1,
+        filesChanged: [...(fileHistory.get(key)?.earlier.values() ?? [])],
+        attempts: history.attempts.filter((attempt) => attempt !== latest),
+        latest,
+      });
     }
     const allAttemptFileChanges = new Map<string, PriorContextFileChange[]>();
     for (const [key, history] of fileHistory) {
@@ -2242,6 +2290,149 @@ function lifecycleRecord(
     ...(event.phase !== undefined ? { phase: event.phase } : {}),
     timestampMs: event.timestampMs,
   };
+}
+
+/**
+ * Folds settled attempts into each selected target's attempt list, keeping the
+ * value of one attempt per target: `attemptNumber` when given, otherwise the
+ * latest. Without `retainOutput` that value carries no output, for callers
+ * that project the output themselves as it streams by.
+ */
+export class StepAttemptHistoryAccumulator {
+  readonly histories = new Map<string, StepAttemptHistory>();
+  private readonly requested: Set<string>;
+  // Attempt identity (no phase) → its summary, shared with the history list.
+  private readonly summaries = new Map<string, StepAttemptSummary>();
+  // An end condition can in principle settle before its step attempt does.
+  private readonly pendingVerdicts = new Map<string, StepAttemptEndCondition>();
+
+  constructor(
+    targets: readonly OutputExecutionTarget[],
+    private readonly options: { attemptNumber?: number; retainOutput: boolean }
+  ) {
+    this.requested = new Set(targets.map(outputTargetKey));
+  }
+
+  record(
+    event: Extract<
+      RunOutputResolverAttemptEvent,
+      { kind: typeof RUN_OUTPUT_RESOLVER_EVENT_KINDS.ATTEMPT_SETTLED }
+    >
+  ): void {
+    const value = event.attempt;
+    const targetKey = outputTargetKey(value.target);
+    if (!this.requested.has(targetKey)) return;
+    const identityKey = outputAttemptKey(
+      value.target,
+      value.runIndex,
+      value.attemptIndex
+    );
+
+    if (!isStepAttemptKind(value.kind ?? TIMELINE_ATTEMPT_KINDS.AI)) {
+      const endCondition = getEndConditionSummary(value);
+      if (!endCondition) return;
+      const summary = this.summaries.get(identityKey);
+      if (summary) summary.endCondition = endCondition;
+      else this.pendingVerdicts.set(identityKey, endCondition);
+      return;
+    }
+
+    const history = this.histories.get(targetKey) ?? { attempts: [] };
+    this.histories.set(targetKey, history);
+    let summary = this.summaries.get(identityKey);
+    if (!summary) {
+      summary = {
+        number: history.attempts.length + 1,
+        runIndex: value.runIndex,
+        attemptIndex: value.attemptIndex,
+        ...(value.startReason ? { startReason: value.startReason } : {}),
+        ...(value.prompt ? { prompt: value.prompt } : {}),
+        responseTail: { text: "" },
+      };
+      const endCondition = this.pendingVerdicts.get(identityKey);
+      if (endCondition) {
+        summary.endCondition = endCondition;
+        this.pendingVerdicts.delete(identityKey);
+      }
+      this.summaries.set(identityKey, summary);
+      history.attempts.push(summary);
+    }
+    if (value.terminalState) summary.terminalState = value.terminalState;
+    if (value.terminalReason) summary.terminalReason = value.terminalReason;
+
+    const held =
+      history.selected && history.selected.summary === summary
+        ? history.selected.value
+        : undefined;
+    const folded = held ? foldSettledAttempt(held, event) : value;
+    // A follow-up recorded after an attempt whose output was not kept only
+    // extends its text, so its tail is cut from both.
+    summary.responseTail = boundStepAttemptResponseTail(
+      (held && this.options.retainOutput) || !event.appendsOutput
+        ? stepAttemptResponseText(folded)
+        : [summary.responseTail.text, stepAttemptResponseText(value)]
+            .filter(Boolean)
+            .join("\n")
+    );
+
+    const wanted =
+      this.options.attemptNumber === undefined
+        ? !history.selected ||
+          history.selected.summary === summary ||
+          isNewerAttempt(value, history.selected.value)
+        : summary.number === this.options.attemptNumber;
+    if (wanted) {
+      history.selected = {
+        summary,
+        value: this.options.retainOutput
+          ? folded
+          : { ...folded, output: undefined },
+      };
+    }
+  }
+}
+
+/** Size of the condition output kept with an attempt's end-condition verdict. */
+const END_CONDITION_OUTPUT_TAIL_BYTES = 512;
+
+/** An end-condition attempt's verdict, or undefined for any other script. */
+function getEndConditionSummary(
+  value: ResolvedRunAttemptValue
+): StepAttemptEndCondition | undefined {
+  const verdict = value.output?.scriptVerdict;
+  if (value.phase !== EXECUTION_PHASES.END_CONDITION || !verdict) {
+    return undefined;
+  }
+  const output = getStepOutputText(value, StepOutputTextMode.TRANSCRIPT).trim();
+  return {
+    outcome: verdict.outcome,
+    action: verdict.action,
+    ...(output
+      ? {
+          output: boundPriorContextText(
+            output,
+            END_CONDITION_OUTPUT_TAIL_BYTES,
+            PRIOR_CONTEXT_TRUNCATION.TAIL
+          ),
+        }
+      : {}),
+  };
+}
+
+/** An attempt's reply: the agent's own text, else its whole transcript. */
+function stepAttemptResponseText(value: StepOutputSource): string {
+  return (
+    getStepOutputText(value, StepOutputTextMode.ASSISTANT).trim() ||
+    getStepOutputText(value, StepOutputTextMode.TRANSCRIPT).trim()
+  );
+}
+
+function boundStepAttemptResponseTail(text: string): PriorContextText {
+  return boundPriorContextText(
+    text,
+    PRIOR_CONTEXT_LIMITS.EARLIER_ATTEMPT_RESPONSE_TAIL_BYTES,
+    PRIOR_CONTEXT_TRUNCATION.TAIL
+  );
 }
 
 /**

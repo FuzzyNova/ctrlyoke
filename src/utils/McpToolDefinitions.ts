@@ -232,6 +232,7 @@ export interface McpReadOutputArguments {
   cursor?: string;
   limit?: number;
   tail?: number;
+  attempt?: number;
 }
 
 export interface McpWorkflowStatusArguments {
@@ -784,7 +785,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_READ_OUTPUT_TOOL_NAME,
     description:
-      "Read the full output of any step in your workflow, and what earlier steps produced. A workflow step returns the same recursive XML metadata and child output used by prior context. Use this to build on a previous step's conclusions instead of repeating its work, or to see exactly what a step was asked to do; for a large output, page one selected step with limit and cursor or inspect its tail. Pass run to inspect the attached workflow or a child run started by one of its sub-workflow steps; descendants at any depth are accepted.",
+      "Read the full output of any step in your workflow, and what earlier steps produced. A workflow step returns the same recursive XML metadata and child output used by prior context. Use this to build on a previous step's conclusions instead of repeating its work, or to see exactly what a step was asked to do; for a large output, page one selected step with limit and cursor or inspect its tail. A step that was retried returns its latest attempt, labeled in attempt (with the retry prompt it was sent and its end-condition verdict), and lists the others in otherAttempts with the end of each reply; pass attempt to read one of them in full, for example to find out why the first attempt failed. Pass run to inspect the attached workflow or a child run started by one of its sub-workflow steps; descendants at any depth are accepted.",
     inputSchema: {
       type: "object",
       properties: {
@@ -810,6 +811,12 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
           type: "number",
           description:
             "Return the last N characters of the selected step instead of reading forward. Do not combine with cursor or limit.",
+        },
+        attempt: {
+          type: "number",
+          minimum: 1,
+          description:
+            "Read this attempt of the selected step instead of its latest, numbered from 1 as in attempt and otherAttempts. Requires indices to name exactly one prompt or script step.",
         },
       },
     },

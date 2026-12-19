@@ -20,7 +20,7 @@ ctrlyoke's built-in MCP server gives a harness tools to inspect and adjust the r
 | `remove_step`           | Remove a pending step                                      | `index` (required), `run`                                          |
 | `reorder_steps`         | Reorder the pending steps                                  | `indices` (required), `run`                                        |
 | `list_harnesses`        | Installed harnesses, their models, and quota usage         | none                                                               |
-| `read_output`           | Read output from earlier steps                             | `indices`, `cursor`, `limit`, `tail`, `run`                        |
+| `read_output`           | Read output from earlier steps                             | `indices`, `attempt`, `cursor`, `limit`, `tail`, `run`             |
 | `global_status`         | List executing workflows in the workspace                  | `workflowKey`, `runRef`                                            |
 | `post_note`             | Post a coordination note for other participants            | `text` (required), `to`                                            |
 | `read_notes`            | Read coordination notes                                    | `since`, `from`                                                    |
@@ -202,6 +202,23 @@ step that does not exist is an error. Only queue steps are readable, not the `fi
 A workflow step's entry, a lane's included, returns the same output a later step's `$step:N` gets once its child settles: the child's outcome, its worktree branch and merge result, and each child step's output. Pass `run` with the step's `childRun` to read the child run itself. Use `run.child` for a child stored inside the run, as described under `workflow_status`.
 
 A member of a parallel group can read only steps before the group started.
+
+A step that an end condition retried ran more than once. Its entry returns the latest
+attempt's `responseText` and adds two fields, so the step's own `prompt` is never shown as if
+it produced that response:
+
+- `attempt`: which attempt the response is from. It has `number` (1-based, counted like
+  `ctrlyoke history show --attempt`), `of` (how many attempts the step has), `startReason`
+  (`initial`, `retry` or `resumed`), `terminalState`, and `endCondition` (the verdict's
+  `outcome` and `action`, plus the end of what the condition script printed, in `output`).
+  `prompt` is the retry prompt the attempt was sent, present when it differs from the step's own.
+- `otherAttempts`: every other attempt, with the same fields and `responseTail`, the last 1 KB
+  of its reply (`responseTailOmittedBytes` says how much was cut before it).
+
+Pass `attempt` with a single index to read one attempt in full instead, for example
+`{ "indices": [3], "attempt": 1 }` to see why the first attempt failed. Its entry then always
+carries `attempt`. Paging arguments page that attempt. A workflow step's attempts are child
+runs: read one with `run.child` and `#<attempt>` instead. A step that ran once gets neither field.
 
 For a long response, three optional arguments return a bounded slice instead. All
 three require `indices` to name **exactly one** step — supplying them with zero or

@@ -1154,8 +1154,10 @@ prompt and response appear once, as top-level `prompt` and derived
 from structured events or the script execution record. Thinking appears in
 `responseText` only when it is part of the transcript projection, so `--events`
 does not print the same thinking block a second time.
-`--summary` emits only the target, run and attempt indices, state, timings,
-tokens, prompt, and response text. `--events` emits one record per structured
+`--summary` emits only the target, run and attempt indices, `phase` (present
+for a step's pre-condition, end condition and worktree setup, which share its
+attempt indices), `kind`, `startReason` (`initial`, `retry` or `resumed`),
+state, timings, tokens, prompt, and response text. `--events` emits one record per structured
 output event, with the attempt target and indices on every line; with paging it
 emits one text record carrying the page. These projections require `--json`
 and are mutually exclusive.

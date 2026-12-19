@@ -25,6 +25,7 @@ import {
 import {
   parseReadOutputParams,
   parseReadOutputResultText,
+  readOutputHeading,
   readOutputSearchText,
 } from "@root/utils/ctrlyokeToolViews/readOutputModel";
 import {
@@ -428,6 +429,18 @@ describe("status and output ctrlyoke tool views", () => {
       />
     );
     expect(screen.getByText("Found it")).toBeInTheDocument();
+  });
+
+  it("labels a retried step's read_output entry with its attempt", () => {
+    const [first] = readOutput.outputs;
+    expect(
+      readOutputHeading({ ...first, attempt: { number: 2, of: 3 } })
+    ).toMatch(/ · attempt 2 of 3$/);
+    expect(readOutputHeading(first)).not.toContain("attempt");
+    expect(parseReadOutputParams({ indices: [0], attempt: 1 })).toEqual({
+      indices: [0],
+      attempt: 1,
+    });
   });
 
   it("validates and renders all harness availability with models collapsed", () => {

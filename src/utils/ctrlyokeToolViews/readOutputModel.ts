@@ -10,6 +10,7 @@ export interface ReadOutputParams {
   cursor?: string;
   limit?: number;
   tail?: number;
+  attempt?: number;
 }
 export interface ReadOutputItem {
   index: number;
@@ -21,6 +22,8 @@ export interface ReadOutputItem {
   status: string;
   responseText: string | null;
   nextCursor?: string;
+  /** Which attempt `responseText` is from; set when the step ran more than once. */
+  attempt?: { number: number; of: number };
 }
 export interface ReadOutputResult {
   workflowKey: string;
@@ -41,11 +44,14 @@ export function parseReadOutputParams(
   if (raw.limit !== undefined && typeof raw.limit !== "number")
     return undefined;
   if (raw.tail !== undefined && typeof raw.tail !== "number") return undefined;
+  if (raw.attempt !== undefined && typeof raw.attempt !== "number")
+    return undefined;
   return {
     ...(Array.isArray(raw.indices) ? { indices: raw.indices as number[] } : {}),
     ...(typeof raw.cursor === "string" ? { cursor: raw.cursor } : {}),
     ...(typeof raw.limit === "number" ? { limit: raw.limit } : {}),
     ...(typeof raw.tail === "number" ? { tail: raw.tail } : {}),
+    ...(typeof raw.attempt === "number" ? { attempt: raw.attempt } : {}),
   };
 }
 
@@ -118,7 +124,10 @@ export function readOutputSearchText(
 }
 
 export function readOutputHeading(output: ReadOutputItem): string {
-  return `${formatIndex(output.index)} · ${toolViewPromptPreview(readOutputItemText(output))} · ${output.status}`;
+  const attempt = output.attempt
+    ? ` · attempt ${output.attempt.number} of ${output.attempt.of}`
+    : "";
+  return `${formatIndex(output.index)} · ${toolViewPromptPreview(readOutputItemText(output))} · ${output.status}${attempt}`;
 }
 
 function readOutputItemText(output: ReadOutputItem): string {
