@@ -1,6 +1,9 @@
 import * as assert from "assert";
 import { suite, test } from "mocha";
-import { CodexReasoningEffortMapper } from "../../core/harness/codex/CodexReasoningEffortMapper";
+import {
+  buildCodexReasoningEffortArgs,
+  CodexReasoningEffortMapper,
+} from "../../core/harness/codex/CodexReasoningEffortMapper";
 
 suite("CodexReasoningEffortMapper", () => {
   const mapper = new CodexReasoningEffortMapper();
@@ -18,5 +21,12 @@ suite("CodexReasoningEffortMapper", () => {
       turnParams: { effort: "ultra" },
       diagnostics: [],
     });
+  });
+
+  test("builds the shared legacy config override pair", () => {
+    assert.deepStrictEqual(buildCodexReasoningEffortArgs("low"), [
+      "-c",
+      'model_reasoning_effort="low"',
+    ]);
   });
 });

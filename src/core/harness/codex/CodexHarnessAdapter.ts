@@ -28,6 +28,7 @@ import {
 } from "./CodexToolPermissionMapper";
 import { CodexSandboxMapper, codexSandboxFlag } from "./CodexSandboxMapper";
 import { CodexReasoningEffortMapper } from "./CodexReasoningEffortMapper";
+import { buildCodexReasoningEffortArgs } from "./CodexReasoningEffortMapper";
 import { gitWritableAdminDirs } from "../../../utils/GitUtils";
 import { CODEX_SANDBOX_MODES } from "../../../types/DashboardConstants";
 import { foldMcpToolDenialsIntoServers } from "../../../utils/ToolPermissionUtils";
@@ -469,6 +470,7 @@ export class CodexHarnessAdapter implements IHarnessAdapter {
       allPrompts: WorkflowStep[];
       filePath?: string;
       resolvedProperties?: ResolvedProperties;
+      reasoningEffort?: { turnParams?: { effort: string } };
       workingFilePath?: string;
       stateRoot?: string;
       secretEnvironment?: Readonly<Record<string, string>>;
@@ -502,6 +504,7 @@ export class CodexHarnessAdapter implements IHarnessAdapter {
       allPrompts: WorkflowStep[];
       filePath?: string;
       resolvedProperties?: ResolvedProperties;
+      reasoningEffort?: { turnParams?: { effort: string } };
       workingFilePath?: string;
       stateRoot?: string;
       secretEnvironment?: Readonly<Record<string, string>>;
@@ -556,6 +559,8 @@ export class CodexHarnessAdapter implements IHarnessAdapter {
         args.push(...CODEX_APP_SERVER_ARGS);
       } else {
         args.push("exec");
+        const effort = workflowContext?.reasoningEffort?.turnParams?.effort;
+        if (effort) args.push(...buildCodexReasoningEffortArgs(effort));
         args.push("--json");
         args.push("--skip-git-repo-check"); // Allow headless/CI use outside git repos
       }

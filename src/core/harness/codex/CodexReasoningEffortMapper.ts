@@ -20,12 +20,17 @@ export class CodexReasoningEffortMapper implements IReasoningEffortMapper {
   ): ReasoningEffortApplication {
     return context.isInteractive
       ? {
-          cliArgs: [
-            CODEX_EXEC_ARGUMENTS.CONFIG_OVERRIDE,
-            `${CODEX_REASONING_EFFORT_CONFIG_KEY}=${quoteTomlBasicString(level)}`,
-          ],
+          cliArgs: [...buildCodexReasoningEffortArgs(level)],
           diagnostics: [],
         }
       : { cliArgs: [], turnParams: { effort: level }, diagnostics: [] };
   }
+}
+
+/** Build Codex's legacy config override for either TUI or `codex exec`. */
+export function buildCodexReasoningEffortArgs(level: string): string[] {
+  return [
+    CODEX_EXEC_ARGUMENTS.CONFIG_OVERRIDE,
+    `${CODEX_REASONING_EFFORT_CONFIG_KEY}=${quoteTomlBasicString(level)}`,
+  ];
 }
