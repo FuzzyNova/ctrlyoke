@@ -41,8 +41,11 @@ popup and opens Workflow Properties on the property's page.
 - **Always visible,** not hover-only. The users who most need it are the ones who don't know to
   look for it.
 - **Built once.** Add an optional `onEditInherited` prop (with its tooltip text) to `CustomSelect`
-  and the matching prop to `SkillsSelect`, and render the pencil there. Every select with an
-  Inherit row then gets it by passing the prop, instead of each picker drawing its own button:
+  and the matching prop to `SkillsSelect`, and render the pencil there. `HarnessDropdown` draws
+  its own Inherit row (it does not render through `CustomSelect`), so it takes the same prop and
+  renders the same pencil on that row. The button itself is one shared component used by all
+  three. Every select with an Inherit row then gets it by passing the prop, instead of each picker
+  drawing its own button:
   - the footer pickers: Harness (`HarnessDropdown`), Model, Agent, Skills, Context (Resume
     Session), Permissions, and Execution Mode;
   - the Prompt Properties drawer's selects that inherit from the workflow.
@@ -132,7 +135,7 @@ step values on purpose are not nagged. Ship it separately from steps 1–3, if a
 | Component                                                                                                     | Change                                                                             |
 | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `components/shared/CustomSelect.tsx`, `SkillsSelect.tsx`                                                      | Optional `onEditInherited` pencil on the Inherit row.                              |
-| `components/shared/HarnessDropdown.tsx`                                                                       | Pass the prop through to its select.                                               |
+| `components/shared/HarnessDropdown.tsx`                                                                       | Same prop; renders the shared pencil on its own Inherit row.                       |
 | `components/editor/{Harness,Model,Agent,Skills,Context,Permissions,ExecutionMode}QuickPicker.tsx`             | "Prompt …" headings and tooltips; pass `onEditInherited` with the right page.      |
 | `components/editor/PromptPropertiesDrawer.tsx`                                                                | Pass `onEditInherited` on its inheriting selects.                                  |
 | `store/uiStore.ts`                                                                                            | One page-taking "open Workflow Properties" action, replacing the per-page variant. |
@@ -158,3 +161,29 @@ step values on purpose are not nagged. Ship it separately from steps 1–3, if a
 - `CHANGELOG.md`: the footer pickers have shipped, so the new heading wording and the pull-tab
   icon go under **Changed**, and the pencil under **Added**. Check the latest `v*` tag first, as
   `CLAUDE.md` describes.
+
+## Progress
+
+### Done
+
+- 2026-12-18: first orchestrator pass. Read the code; corrected design §2 (`HarnessDropdown`
+  draws its own Inherit row, so it renders the shared pencil itself). Round 1 queued.
+
+### Next
+
+- **Round 1** (queued): (a) `uiStore.openWorkflowPropertiesPage`, the shared pencil button, and
+  `onEditInherited` on `CustomSelect`/`SkillsSelect`/`HarnessDropdown`, in parallel with (b) the
+  workflow harness icon on the narrow pull tab and the wide collapsed bar (§3). Then (c) footer
+  pickers: "Prompt …" headings/tooltips and the pencil; (d) the Prompt Properties drawer's
+  inheriting selects, including bulk edit and read-only; (e) docs and CHANGELOG.
+- **Round 2**: review fixes; judge the pull-tab balance on screen (§3 "Open: balance") with the
+  dev host; check the narrow layout end to end.
+- **Later, separately if at all**: §4 post-send toast.
+
+### Decisions
+
+- **Read-only workflows:** the pencil stays visible and opens the panel (which already renders
+  read-only). Its tooltip reads **Show workflow value** instead of **Edit workflow value** when
+  the workflow is read-only, so it never promises an edit the panel refuses.
+- **Mobile flag:** callers pass the same `isMobile`/`isMobileMode` they already use to choose
+  between `mobileWorkflowPropsOpen` and `settingsCollapsed`; no new layout detection.
