@@ -116,6 +116,7 @@ function resumedPromptDelivery(
 interface OpenCodeResumePrompt {
   sessionId: string;
   model: string | undefined;
+  variant: string | undefined;
   text: string;
 }
 
@@ -691,11 +692,11 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
         OPENCODE_RESUMED_PROMPT_DELIVERIES.PLUGIN
         ? {
             sessionId,
-            // The plugin's prompt body takes a model and no variant that this
-            // code can verify against OpenCode 1's API, so a resumed turn runs
-            // at the model's default effort, whatever variant `-m` carries.
             model: resumeModel
               ? splitOpenCodeModel(resumeModel).base
+              : undefined,
+            variant: resumeModel
+              ? splitOpenCodeModel(resumeModel).variant
               : undefined,
             text: promptText,
           }
@@ -1078,6 +1079,9 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
       [OPENCODE_RESUME_PROMPT_ENV.SESSION]: resume.sessionId,
       ...(resume.model
         ? { [OPENCODE_RESUME_PROMPT_ENV.MODEL]: resume.model }
+        : {}),
+      ...(resume.variant
+        ? { [OPENCODE_RESUME_PROMPT_ENV.VARIANT]: resume.variant }
         : {}),
     };
   }
