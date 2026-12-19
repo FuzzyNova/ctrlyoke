@@ -337,21 +337,56 @@ Round 1 (reviewed 2026-12-18; `npm test` green after the review fix):
   `HarnessVersion.test.ts` (it was probed only at current CLI versions; this broke six tests),
   plus prettier on round 1's files.
 
+Round 2 (reviewed 2026-12-18; full `npm test` green, 12005 extension + 7017 UI):
+
+- 02bb195fe: round 1's gaps. Resolution tests (`SettingsPropertyResolver.test.ts`), inline
+  sub-workflow inheritance, CLI level validation (`parseReasoningEffort`), CLI tests, the CLI
+  docs rows and the clipboard line. No `finalStep`/parallel-member `sandboxMode` resolution
+  tests existed to mirror, so none were added for the effort either.
+- 2efd759ff: `IReasoningEffortMapper` (`src/core/harness/shared/interfaces/`) with
+  `ReasoningEffortApplication` (`cliArgs`, `modelSuffix`, `modelOverride`, `systemSettings`,
+  `turnParams`, `diagnostics`); `reasoningEffortToSend` beside `reasoningEffortDiagnostics`;
+  `ExecutionPlan.reasoningEffort` (absent when nothing is sent); `cliArgs` placed before the
+  `additionalArgs` tokens with `insertBeforeAdditionalArgs` (sandbox args go after them, so
+  that path couldn't be reused); `REASONING_EFFORT` in the spawn identity; the Claude and
+  Copilot flag mappers (shared `FlagReasoningEffortMapper`); live cases that read the effort
+  from Claude's session JSONL (`perTurnEffort`, Sonnet only: Haiku's log lacks it) and
+  Copilot's `events.jsonl`.
+- 10532292f: Antigravity `--effort` with `modelOverride` to the base ID whenever an effort is
+  sent (also for a matching suffix). The plan builder rewrites the value of ctrlyoke's own
+  `--model`/`-m`; `_runtime.model` keeps the model the user chose. The live case proves the
+  rewrite indirectly (agy would refuse the suffixed ID beside `--effort`), since agy logs no
+  effort.
+- e0606e754: Codex. Headless sends `turnParams.effort` on `turn/start` (carried plan →
+  `CliIntegration` → `CliExecutionRunner.executeHeadless` → the control channel, including the
+  session-rejected retry plan); later turns in one channel use `turn/steer`, which has no
+  effort, and each end-condition retry builds a fresh channel from a new plan. Interactive
+  gets `-c model_reasoning_effort="<level>"`. The `-c` row is in
+  `CODEX_CONFIG_OVERRIDE_DEPRECATION_PLAN.md`. Live case reads `"effort":"low"` from the rollout.
+- **Incomplete, queued as round 3 step 1:** 84b9c2e69 (Qwen and OpenCode) committed only the
+  two mappers. Qwen's `systemSettings` is never written (`QwenHarnessAdapter.planHookSettings`
+  doesn't read the plan, and returns before writing any file when there are no hooks).
+  OpenCode's `#variant` is appended only where a `-m` flag exists, so OpenCode 2 interactive,
+  whose model goes through the inline config, gets nothing; the resumed-prompt plugin reads
+  the suffixed `-m` value back. No tests, no live cases (both claims still in
+  `UNPROVEN_CLAIMS`, the placeholder case still skips for them). The CHANGELOG entry already
+  claims both harnesses receive the effort.
+- **Gap, queued as round 3 step 2:** headless Codex without app-server support falls back to
+  `codex exec`, which gets no effort.
+
 ### Next
 
-- **Round 2 (queued):** (1) close round 1's gaps; (2) the shared `IReasoningEffortMapper` seam,
-  `ExecutionPlanBuilder` wiring, the spawn identity, and the Claude and Copilot flags; (3) Qwen
-  system settings and the OpenCode variant suffix; (4) Antigravity (flag plus the base-ID
-  rewrite); (5) Codex (`turn/start` `effort` headless, `-c` interactive, the row in
-  `CODEX_CONFIG_OVERRIDE_DEPRECATION_PLAN.md`). Steps 3–5 also replace their `UNPROVEN_CLAIMS`
-  entries with live cases in `capabilities.harness.test.ts`, written but not run.
-- **Round 3:** per-model levels in `capabilities.json` (Codex `model/list`, OpenCode
-  `/api/model`, static lists in `ModelConstants.ts`), the picker reading them with "Harness
-  default (low)", Antigravity one-entry-per-family picker, and `sync-models:discover` base-ID
-  check.
-- **Round 4:** recording requested and effective effort (`_runtime`, `attemptStarted`, Details,
-  `history steps --json`), hand-written harness docs and the step-properties guide.
-- **Round 5:** whole-spec review against the code; gaps.
+- **Round 3 (queued):** (1) finish Qwen and OpenCode; (2) the Codex `exec` fallback, plus a
+  unit test of the `turnParams` hand-off into the control channel; (3) per-model levels in
+  `capabilities.json` (`CapabilitiesModel.reasoningEfforts`/`defaultReasoningEffort`, from Codex
+  `model/list` and OpenCode's model list, static lists for the rest) feeding
+  `acceptedReasoningEfforts(harness, model)`; (4) the picker reading them, with "Harness
+  default (low)".
+- **Round 4:** Antigravity one-entry-per-family picker and the `sync-models:discover` base-ID
+  check; recording requested and effective effort (`_runtime`, `attemptStarted`, Details,
+  `history steps --json`).
+- **Round 5:** hand-written harness docs (`docs/harnesses/*.md` effort channels) and the
+  step-properties guide; whole-spec review against the code; gaps.
 
 ### Decisions
 
@@ -378,6 +413,14 @@ Round 1 (reviewed 2026-12-18; `npm test` green after the review fix):
 - The effort is part of the spawn identity (`ExecutionSpawnIdentity.ts`): a step with a
   different effort must not reuse a process launched with another one. Codex headless sends it
   per turn, but keying it for every harness is simpler and safe.
+- The seam carries `modelOverride` (Antigravity's base-ID rewrite), which the spec's
+  `ReasoningEffortApplication` sketch lacked. The plan builder, not each adapter, applies
+  `modelOverride` and `modelSuffix` to ctrlyoke's own model flag.
+- Codex's `codex exec` fallback (no app-server support) gets `-c model_reasoning_effort`,
+  like the TUI: it has no turn API, and dropping the effort silently would break "send what
+  was asked".
+- Live-case proofs: whatever the harness records most cheaply (session log, rollout, or a
+  launch agy would refuse otherwise); the effort need not appear in ctrlyoke's own output.
 - Open (needs Nathan): should MCP `append_step` accept `reasoningEffort` like `model`? It would
   let an orchestrator pick effort per step. Not queued until answered; the spec's open
   questions above also still stand.
