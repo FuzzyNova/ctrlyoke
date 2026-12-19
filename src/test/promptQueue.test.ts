@@ -315,6 +315,21 @@ suite("PromptQueue State Machine Tests", () => {
       assert.strictEqual(retry?.effectiveReasoningEffort, undefined);
     });
 
+    test("effort persistence keeps the _runtime object the integration's prompt shares", async () => {
+      queue.loadPrompts(createPromptFile([{ prompt: "pending" }]));
+      const step = queue.getState().steps[0];
+      const stepId = step._runtime?.stepId;
+      assert.ok(stepId);
+      const target = { kind: FINAL_STEP_PHASES.QUEUE, stepId } as const;
+      const shared = step._runtime;
+
+      await queue.persistSentReasoningEffort(target, "high");
+      await queue.persistEffectiveReasoningEffort(target, "low");
+
+      // CliPromptRuntimeCoordinator writes the session ID into this object.
+      assert.strictEqual(queue.getState().steps[0]._runtime, shared);
+    });
+
     test("records the effort a harness reports, by step target, and not for a sub-workflow step", async () => {
       queue.loadPrompts(createPromptFile([{ prompt: "pending" }]));
       const stepId = queue.getState().steps[0]._runtime?.stepId as string;

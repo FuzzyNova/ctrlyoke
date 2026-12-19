@@ -2071,12 +2071,14 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     if (!step || step.type === STEP_TYPES.WORKFLOW) {
       return;
     }
-    step._runtime = {
-      ...step._runtime,
+    // Update in place: the prompt object the harness integration holds shares
+    // this `_runtime`, and writes the session ID into it when the turn ends.
+    // Replacing the object here would detach that write from the queue.
+    step._runtime = Object.assign(step._runtime ?? {}, {
       reasoningEffortPlanRecorded: true,
       sentReasoningEffort: level,
       effectiveReasoningEffort: undefined,
-    };
+    });
     await this.updateWorkingFile();
   }
 
@@ -2093,7 +2095,10 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     ) {
       return;
     }
-    step._runtime = { ...step._runtime, effectiveReasoningEffort: level };
+    // In place, for the same reason as persistSentReasoningEffort.
+    step._runtime = Object.assign(step._runtime ?? {}, {
+      effectiveReasoningEffort: level,
+    });
     await this.updateWorkingFile();
   }
 
