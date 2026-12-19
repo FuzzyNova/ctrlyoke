@@ -11,6 +11,17 @@ matching [`defaults.*` setting](/reference/settings#defaults). See
 [How values are inherited](/reference/workflow-schema#how-values-are-inherited)
 for the full order.
 
+The control that opens this panel shows the workflow's harness icon, so you can
+see the harness without opening the panel. On a narrow dashboard it is the
+button at the right of the bottom bar, and the harness icon sits beside its
+settings icon. Tapping it still opens or closes the panel. On a wide window, the
+collapsed Workflow Properties bar shows the harness icon under its settings
+icon. Hover over either one to read **Workflow Properties: Claude Code**, which
+names the harness. The icon shows the harness the workflow
+resolves to, including one it gets from your defaults. A pencil in the
+[prompt editor's pickers](/guide/prompt-editor#quick-pickers) opens this panel
+on the tab for that setting.
+
 In the run view of a started [sub-workflow](/workflows/sub-workflow-steps#editing-running-settings),
 the panel is editable too, and its changes apply to the steps that have not run
 yet. The settings that lock once the sub-workflow starts show read-only with the
