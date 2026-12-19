@@ -24,6 +24,50 @@ suite("ClaudeLogParser", () => {
     }
   });
 
+  suite("effective reasoning effort", () => {
+    const assistant = (extra: Record<string, unknown>): BaseCliEvent => ({
+      type: "assistant",
+      message: { content: [{ type: "text", text: "hi" }] },
+      ...extra,
+    });
+
+    test("reports a record's perTurnEffort to the bound listener", () => {
+      const parser = new ClaudeLogParser();
+      const levels: string[] = [];
+      parser.setEffectiveReasoningEffortListener((level) => levels.push(level));
+      parser.extractStructuredEventsFromEvent(
+        assistant({ perTurnEffort: "low" })
+      );
+      assert.deepStrictEqual(levels, ["low"]);
+    });
+
+    test("ignores a missing, null, empty or non-string perTurnEffort", () => {
+      const parser = new ClaudeLogParser();
+      const levels: string[] = [];
+      parser.setEffectiveReasoningEffortListener((level) => levels.push(level));
+      for (const extra of [
+        {},
+        { perTurnEffort: null },
+        { perTurnEffort: "" },
+        { perTurnEffort: 3 },
+      ]) {
+        parser.extractStructuredEventsFromEvent(assistant(extra));
+      }
+      assert.deepStrictEqual(levels, []);
+    });
+
+    test("reports nothing once the listener is unbound", () => {
+      const parser = new ClaudeLogParser();
+      const levels: string[] = [];
+      parser.setEffectiveReasoningEffortListener((level) => levels.push(level));
+      parser.setEffectiveReasoningEffortListener(undefined);
+      parser.extractStructuredEventsFromEvent(
+        assistant({ perTurnEffort: "high" })
+      );
+      assert.deepStrictEqual(levels, []);
+    });
+  });
+
   test("ignores synthetic assistant usage when computing step context", () => {
     const parser = new ClaudeLogParser();
     const events: BaseCliEvent[] = [

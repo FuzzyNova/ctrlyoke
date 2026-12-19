@@ -46,6 +46,7 @@ import {
   CLAUDE_CONTENT_BLOCK_TYPES,
   CLAUDE_EVENT_TYPES,
   CLAUDE_MODEL_SENTINELS,
+  CLAUDE_PER_TURN_EFFORT_KEY,
   CLAUDE_QUEUED_COMMAND_MODES,
   CLAUDE_QUEUED_COMMAND_ORIGINS,
   CLAUDE_PROGRESS_TYPES,
@@ -1597,6 +1598,22 @@ export class ClaudeLogParser extends BaseLogParser implements ILogParser {
     return undefined;
   }
 
+  private effectiveReasoningEffortListener?: (level: string) => void;
+
+  setEffectiveReasoningEffortListener(
+    listener: ((level: string) => void) | undefined
+  ): void {
+    this.effectiveReasoningEffortListener = listener;
+  }
+
+  /** An assistant record without a non-empty string effort is ignored. */
+  private reportEffectiveReasoningEffort(event: BaseCliEvent): void {
+    const listener = this.effectiveReasoningEffortListener;
+    if (!listener || event.type !== CLAUDE_EVENT_TYPES.ASSISTANT) return;
+    const effort = event[CLAUDE_PER_TURN_EFFORT_KEY];
+    if (typeof effort === "string" && effort) listener(effort);
+  }
+
   /**
    * Extract structured CliEvents from a single Claude log event for streaming.
    *
@@ -1608,6 +1625,7 @@ export class ClaudeLogParser extends BaseLogParser implements ILogParser {
    * - `progress` bash_progress → TEXT (same as extractContentFromEvent)
    */
   override extractStructuredEventsFromEvent(event: BaseCliEvent): CliEvent[] {
+    this.reportEffectiveReasoningEffort(event);
     // Headless stdout reaches this once per record as it streams, so quota is
     // pushed when Claude reports it rather than when the step ends. It maps to
     // no dashboard event.
