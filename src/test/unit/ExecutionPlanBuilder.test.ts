@@ -1,7 +1,7 @@
 import * as assert from "assert";
 import * as os from "os";
 import * as path from "path";
-import { suite, test } from "mocha";
+import { setup, suite, teardown, test } from "mocha";
 import { AntigravityHarnessAdapter } from "../../core/harness/antigravity/AntigravityHarnessAdapter";
 import { ClaudeHarnessAdapter } from "../../core/harness/claude/ClaudeHarnessAdapter";
 import { PosixClaudeHarnessAdapter } from "../helpers/posixClaudeHarnessAdapter";
@@ -9,6 +9,8 @@ import { CodexHarnessAdapter } from "../../core/harness/codex/CodexHarnessAdapte
 import { CopilotHarnessAdapter } from "../../core/harness/copilot/CopilotHarnessAdapter";
 import { ClaudeReasoningEffortMapper } from "../../core/harness/claude/ClaudeReasoningEffortMapper";
 import { CopilotReasoningEffortMapper } from "../../core/harness/copilot/CopilotReasoningEffortMapper";
+import { setOpenCodeVersionProbe } from "../../core/harness/opencode/OpenCodeVersion";
+import { OPENCODE_RESUME_PROMPT_ENV } from "../../core/harness/opencode/OpenCodeProtocolConstants";
 import { OpenCodeHarnessAdapter } from "../../core/harness/opencode/OpenCodeHarnessAdapter";
 import { QwenHarnessAdapter } from "../../core/harness/qwen/QwenHarnessAdapter";
 import { CliExecutionSession } from "../../core/harness/shared/CliExecutionSession";
@@ -21,6 +23,8 @@ import {
   HARNESS_IDS,
 } from "../../types/DashboardConstants";
 import type { ResolvedProperties } from "../../utils/SettingsPropertyResolver";
+import type { PreparedMutation } from "../../core/harness/shared/interfaces/PreparedMutation";
+import { removeTempDir } from "../helpers/tempWorkspace";
 import type { PromptFile } from "../../types/CtrlYokeTypes";
 import { COMPATIBILITY_DIAGNOSTIC_CODES } from "../../types/CompatibilityTypes";
 
@@ -970,5 +974,239 @@ suite("ExecutionPlanBuilder", () => {
         assert.strictEqual(plan.reasoningEffort, undefined);
       });
     }
+  });
+  suite("reasoning effort on Qwen", () => {
+    let workspaceRoot: string;
+    let basePath: string;
+    setup(async () => {
+      workspaceRoot = await fsPromises.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-plan-qwen-effort-")
+      );
+      basePath = path.join(workspaceRoot, "system", "settings.json");
+    });
+    teardown(async () => {
+      await removeTempDir(workspaceRoot);
+    });
+
+    const props = (extra: Partial<ResolvedProperties>): ResolvedProperties => ({
+      ...resolvedProperties,
+      harness: HARNESS_IDS.QWEN_CLI,
+      ...extra,
+    });
+    const settingsMutation = (plan: { mutations: PreparedMutation[] }) =>
+      plan.mutations.find(
+        (mutation) =>
+          mutation.description?.startsWith("Write Qwen") &&
+          mutation.description.endsWith("hook settings")
+      );
+    const contentOf = (plan: { mutations: PreparedMutation[] }) => {
+      const mutation = settingsMutation(plan);
+      return mutation?.intendedContent
+        ? (JSON.parse(mutation.intendedContent) as Record<string, any>)
+        : undefined;
+    };
+    const planFor = (
+      mode: "interactive" | "headless",
+      extra: Partial<ResolvedProperties>,
+      provider = new QwenHarnessAdapter(basePath)
+    ) =>
+      createBuilder(provider, workspaceRoot).plan(
+        createSession(mode, props(extra))
+      );
+
+    for (const mode of ["interactive", "headless"] as const) {
+      test(`${mode}: a level goes in the settings file, and a headless step with no hooks still gets one`, async () => {
+        const provider = new QwenHarnessAdapter(basePath);
+        const plan = await planFor(
+          mode,
+          { reasoningEffort: "high", hooks: null },
+          provider
+        );
+        assert.strictEqual(contentOf(plan)?.model?.reasoningEffort, "high");
+        const mutation = settingsMutation(plan)!;
+        await mutation.apply();
+        assert.ok(
+          provider.getHeadlessSpawnEnv().QWEN_CODE_SYSTEM_SETTINGS_PATH,
+          "the file is passed to Qwen"
+        );
+        await provider.cleanupWorkspaceArtifacts(workspaceRoot);
+      });
+    }
+
+    test("keeps the hooks beside the level", async () => {
+      const plan = await planFor("headless", {
+        reasoningEffort: "low",
+        hooks: [{ event: "stop", command: "echo done" }],
+      });
+      const content = contentOf(plan);
+      assert.strictEqual(content?.model?.reasoningEffort, "low");
+      assert.ok(content?.hooks?.Stop?.length > 0);
+    });
+
+    test("merges into the model object of the real system settings", async () => {
+      await fsPromises.mkdir(path.dirname(basePath), { recursive: true });
+      await fsPromises.writeFile(
+        basePath,
+        JSON.stringify({ model: { name: "qwen3.7-flash" }, other: 1 })
+      );
+      const plan = await planFor("headless", {
+        reasoningEffort: "medium",
+        hooks: null,
+      });
+      const content = contentOf(plan);
+      assert.deepStrictEqual(content?.model, {
+        name: "qwen3.7-flash",
+        reasoningEffort: "medium",
+      });
+      assert.strictEqual(content?.other, 1);
+    });
+
+    for (const level of [undefined, null] as const) {
+      test(`${JSON.stringify(level)}: headless writes no file without hooks`, async () => {
+        const plan = await planFor("headless", {
+          reasoningEffort: level,
+          hooks: null,
+        });
+        assert.strictEqual(settingsMutation(plan), undefined);
+        assert.strictEqual(plan.reasoningEffort, undefined);
+      });
+
+      test(`${JSON.stringify(level)}: the settings file has no model key of its own`, async () => {
+        const plan = await planFor("interactive", {
+          reasoningEffort: level,
+        });
+        const content = contentOf(plan);
+        assert.ok(content?.hooks);
+        assert.ok(!("model" in content), JSON.stringify(content));
+      });
+    }
+
+    test("None leaves an existing model object byte-identical", async () => {
+      await fsPromises.mkdir(path.dirname(basePath), { recursive: true });
+      await fsPromises.writeFile(
+        basePath,
+        JSON.stringify({ model: { name: "x" } })
+      );
+      const plan = await planFor("interactive", {});
+      assert.deepStrictEqual(contentOf(plan)?.model, { name: "x" });
+    });
+  });
+
+  suite("reasoning effort on OpenCode", () => {
+    const MODEL = "opencode/gpt-6-luna";
+    let restore: () => void;
+    setup(() => {
+      restore = setOpenCodeVersionProbe(async () => "opencode v1.3.16");
+    });
+    teardown(() => restore());
+
+    const props = (extra: Partial<ResolvedProperties>): ResolvedProperties => ({
+      ...resolvedProperties,
+      harness: HARNESS_IDS.OPENCODE_CLI,
+      model: MODEL,
+      ...extra,
+    });
+    const modelValues = (args: readonly string[]) =>
+      args.flatMap((arg, index) => (arg === "-m" ? [args[index + 1]] : []));
+    const planFor = (
+      provider: OpenCodeHarnessAdapter,
+      mode: "interactive" | "headless",
+      extra: Partial<ResolvedProperties>
+    ) => createBuilder(provider).plan(createSession(mode, props(extra)));
+    const applyInlineState = async (plan: { mutations: PreparedMutation[] }) =>
+      plan.mutations
+        .find(
+          (mutation) =>
+            mutation.description === "Prepare OpenCode inline execution state"
+        )!
+        .apply();
+
+    for (const mode of ["interactive", "headless"] as const) {
+      test(`OpenCode 1 ${mode}: -m carries the variant`, async () => {
+        const plan = await planFor(new OpenCodeHarnessAdapter(), mode, {
+          reasoningEffort: "low",
+        });
+        assert.deepStrictEqual(modelValues(plan.cliArgs), [`${MODEL}#low`]);
+      });
+
+      test(`OpenCode 1 ${mode}: None leaves -m bare`, async () => {
+        const plan = await planFor(new OpenCodeHarnessAdapter(), mode, {
+          reasoningEffort: null,
+        });
+        assert.deepStrictEqual(modelValues(plan.cliArgs), [MODEL]);
+      });
+    }
+
+    test("OpenCode 2 headless: -m carries the variant", async () => {
+      const restoreV2 = setOpenCodeVersionProbe(async () => "opencode v2.6.3");
+      try {
+        const plan = await planFor(new OpenCodeHarnessAdapter(), "headless", {
+          reasoningEffort: "low",
+        });
+        assert.deepStrictEqual(modelValues(plan.cliArgs), [`${MODEL}#low`]);
+      } finally {
+        restoreV2();
+      }
+    });
+
+    test("OpenCode 2 interactive: the inline config model carries the variant and no -m is added", async () => {
+      const restoreV2 = setOpenCodeVersionProbe(async () => "opencode v2.6.3");
+      try {
+        for (const [reasoningEffort, expected] of [
+          ["max", `${MODEL}#max`],
+          [null, MODEL],
+        ] as const) {
+          const provider = new OpenCodeHarnessAdapter();
+          const plan = await planFor(provider, "interactive", {
+            reasoningEffort,
+            additionalArgs: "--auto",
+          });
+          assert.deepStrictEqual(modelValues(plan.cliArgs), []);
+          await applyInlineState(plan);
+          const config = JSON.parse(
+            provider.getInteractiveSpawnEnv().OPENCODE_CONFIG_CONTENT!
+          );
+          assert.strictEqual(config.model, expected);
+        }
+      } finally {
+        restoreV2();
+      }
+    });
+
+    test("OpenCode 2 interactive: a -m in additionalArgs is left alone", async () => {
+      const restoreV2 = setOpenCodeVersionProbe(async () => "opencode v2.6.3");
+      try {
+        const plan = await planFor(
+          new OpenCodeHarnessAdapter(),
+          "interactive",
+          {
+            reasoningEffort: "low",
+            additionalArgs: "-m other/model",
+          }
+        );
+        assert.deepStrictEqual(modelValues(plan.cliArgs), ["other/model"]);
+      } finally {
+        restoreV2();
+      }
+    });
+
+    test("readbacks see the bare model ID", async () => {
+      const provider = new OpenCodeHarnessAdapter();
+      const plan = await planFor(provider, "headless", {
+        reasoningEffort: "low",
+      });
+      await applyInlineState(plan);
+      assert.strictEqual((provider as any).resolvedCurrentModel, MODEL);
+
+      // The resumed-prompt plugin gets the bare ID from the suffixed flag.
+      provider.buildInteractiveArgs(
+        ["-m", `${MODEL}#low`, "-s", "ses_resumed"],
+        "next"
+      );
+      assert.strictEqual(
+        provider.getInteractiveSpawnEnv()[OPENCODE_RESUME_PROMPT_ENV.MODEL],
+        MODEL
+      );
+    });
   });
 });

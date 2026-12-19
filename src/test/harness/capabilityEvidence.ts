@@ -44,10 +44,6 @@ export function collectClaims(
   return claims;
 }
 
-const REASONING_EFFORT_UNPROVEN_PATH = "reasoning.effort";
-const REASONING_EFFORT_UNPROVEN_REASON =
-  "Adapter passing lands in a later round of dev/backlog/REASONING_EFFORT_PROPERTY_PLAN.md; a live case replaces this entry then.";
-
 /**
  * Claims the suite cannot trigger with a short, cheap case. Their
  * declarations stay `kind: "manual"`, and the suite reports instead of
@@ -71,12 +67,6 @@ export const UNPROVEN_CLAIMS: Partial<
   "antigravity-cli": {
     "mcp.perServerToolFiltering":
       "dev/implemented/ANTIGRAVITY_PERMISSION_RULES_PLAN.md#translating-patterns",
-  },
-  "opencode-cli": {
-    [REASONING_EFFORT_UNPROVEN_PATH]: REASONING_EFFORT_UNPROVEN_REASON,
-  },
-  "qwen-cli": {
-    [REASONING_EFFORT_UNPROVEN_PATH]: REASONING_EFFORT_UNPROVEN_REASON,
   },
 };
 

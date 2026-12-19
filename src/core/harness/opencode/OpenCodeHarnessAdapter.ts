@@ -1,3 +1,4 @@
+import type { ReasoningEffortApplication } from "../shared/interfaces/IReasoningEffortMapper";
 import { reasoningEffortCapabilities } from "../shared/ReasoningCapabilities";
 import { OpenCodeReasoningEffortMapper } from "./OpenCodeReasoningEffortMapper";
 import { SANDBOX_CAVEAT_CODE } from "../../../types/CompatibilityTypes";
@@ -121,6 +122,11 @@ const OPENCODE_V2_SERVER_FLAG = "--server";
 function flagValue(args: readonly string[], flag: string): string | undefined {
   const index = args.indexOf(flag);
   return index >= 0 ? args[index + 1] : undefined;
+}
+
+/** The model ID without the `#variant` ctrlyoke appends for a reasoning effort. */
+function stripOpenCodeVariant(model: string | undefined): string | undefined {
+  return model?.split("#")[0];
 }
 
 const OPENCODE_MCP_FILTERING_CAPABILITY = {
@@ -480,6 +486,7 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
       workingFilePath?: string;
       stateRoot?: string;
       secretEnvironment?: Readonly<Record<string, string>>;
+      reasoningEffort?: ReasoningEffortApplication;
     },
     _workspaceRoots?: readonly string[],
     _approvedExternalRoots?: readonly string[]
@@ -550,11 +557,17 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
     // Model selection — use resolved property if available. The OpenCode 2
     // TUI has no -m flag, so an interactive V2 launch carries it as config.
     const model = this.getModel(resolvedModel);
+    // The effort rides on the model as `#variant`, in the flag and in config
+    // alike (OpenCode 2.6 splits `provider/model#variant` in `model` itself).
+    // `model` stays bare for lookups.
+    const launchModel = model
+      ? model + (workflowContext?.reasoningEffort?.modelSuffix ?? "")
+      : undefined;
     const modelAsConfig = openCodeV2 && isInteractive;
-    if (model && !modelAsConfig) {
-      args.push(OPENCODE_CLI_FLAGS.MODEL, model);
+    if (launchModel && !modelAsConfig) {
+      args.push(OPENCODE_CLI_FLAGS.MODEL, launchModel);
     }
-    const inlineModel = model && modelAsConfig ? model : undefined;
+    const inlineModel = launchModel && modelAsConfig ? launchModel : undefined;
 
     // Session management — resume with explicit session ID only
     // NOTE: We do NOT use -c (continue last session) because:
@@ -663,7 +676,9 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
         OPENCODE_RESUMED_PROMPT_DELIVERIES.PLUGIN
         ? {
             sessionId,
-            model: flagValue(baseArgs, OPENCODE_CLI_FLAGS.MODEL),
+            model: stripOpenCodeVariant(
+              flagValue(baseArgs, OPENCODE_CLI_FLAGS.MODEL)
+            ),
             text: promptText,
           }
         : undefined;

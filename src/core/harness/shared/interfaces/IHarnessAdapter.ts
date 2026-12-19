@@ -36,6 +36,7 @@ import type { CliEvent } from "../../../../types/CliOutputTypes";
 import type { HarnessQuotaSnapshot } from "../../../../types/UsageTypes";
 import type { StatuslineInstallResult } from "../StatuslineManager";
 import type { SessionProbeResult } from "../../../../types/DashboardConstants";
+import type { ReasoningEffortApplication } from "./IReasoningEffortMapper";
 
 /** Timeout for CLI version/help-check subprocesses. */
 export const CLI_VERSION_CHECK_TIMEOUT_MS = 30_000;
@@ -329,6 +330,8 @@ export interface IHarnessAdapter {
       resolvedProperties?: ResolvedProperties;
       workingFilePath?: string;
       stateRoot?: string;
+      /** What the step's reasoning effort asks of this launch; absent when nothing is sent. */
+      reasoningEffort?: ReasoningEffortApplication;
       workflowFile?: Pick<PromptFile, "trustedExternalRoots">;
     },
     workspaceRoots?: readonly string[],
@@ -582,7 +585,9 @@ export interface IHarnessAdapter {
     workingFilePath: string | undefined,
     userHooks: UserHookConfig[] | undefined,
     enabledNotificationHookEvents: HookEvent[],
-    sandboxSettings?: Record<string, unknown>
+    sandboxSettings?: Record<string, unknown>,
+    /** The reasoning effort's `systemSettings` (Qwen), when one is sent. */
+    reasoningSettings?: Record<string, unknown>
   ): Promise<HarnessAdapterPreparation>;
 
   /**
@@ -608,7 +613,9 @@ export interface IHarnessAdapter {
     workingFilePath: string | undefined,
     userHooks: UserHookConfig[] | undefined,
     enabledNotificationHookEvents: HookEvent[],
-    sandboxSettings?: Record<string, unknown>
+    sandboxSettings?: Record<string, unknown>,
+    /** The reasoning effort's `systemSettings` (Qwen), when one is sent. */
+    reasoningSettings?: Record<string, unknown>
   ): Promise<HarnessAdapterPreparation>;
 
   /**

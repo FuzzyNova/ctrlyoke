@@ -622,7 +622,9 @@ export class QwenHarnessAdapter implements IHarnessAdapter {
     _promptIndex: number,
     _workingFilePath: string | undefined,
     userHooks: UserHookConfig[] | undefined,
-    enabledNotificationHookEvents: HookEvent[]
+    enabledNotificationHookEvents: HookEvent[],
+    _sandboxSettings?: Record<string, unknown>,
+    reasoningSettings?: Record<string, unknown>
   ): Promise<HarnessAdapterPreparation> {
     const scriptPath = path.join(
       extensionPath,
@@ -661,7 +663,8 @@ export class QwenHarnessAdapter implements IHarnessAdapter {
       workspaceRoot,
       ctrlyokeHooksSection,
       this.buildUserHooksSection(userHooks, wrappedCtrlYokeEvents),
-      "Write Qwen notification hook settings"
+      "Write Qwen notification hook settings",
+      reasoningSettings
     );
   }
 
@@ -696,7 +699,9 @@ export class QwenHarnessAdapter implements IHarnessAdapter {
     _promptIndex: number,
     _workingFilePath: string | undefined,
     userHooks: UserHookConfig[] | undefined,
-    enabledNotificationHookEvents: HookEvent[]
+    enabledNotificationHookEvents: HookEvent[],
+    _sandboxSettings?: Record<string, unknown>,
+    reasoningSettings?: Record<string, unknown>
   ): Promise<HarnessAdapterPreparation> {
     const ctrlyokeHooksSection =
       enabledNotificationHookEvents.length > 0
@@ -722,7 +727,8 @@ export class QwenHarnessAdapter implements IHarnessAdapter {
       workspaceRoot,
       ctrlyokeHooksSection,
       this.buildUserHooksSection(userHooks, enabledNotificationHookEvents),
-      "Write Qwen headless hook settings"
+      "Write Qwen headless hook settings",
+      reasoningSettings
     );
   }
 
@@ -731,12 +737,14 @@ export class QwenHarnessAdapter implements IHarnessAdapter {
    * QWEN_CODE_SYSTEM_SETTINGS_PATH: Qwen 0.26.9 holds project hooks back for
    * an approval a step can't give (see QwenSystemSettings.ts). A per-launch
    * file also keeps parallel workflows' hooks out of each other's processes.
+   * `extraSettings` (the reasoning effort) needs the file even with no hooks.
    */
   private async planHookSettings(
     workspaceRoot: string,
     ctrlyokeHooks: Record<string, unknown[]>,
     userHooks: Record<string, unknown[]>,
-    description: string
+    description: string,
+    extraSettings?: Record<string, unknown>
   ): Promise<HarnessAdapterPreparation> {
     const orphanCleanup: PreparedMutation = {
       path: path.join(workspaceRoot, ".qwen", "settings.json"),
@@ -749,7 +757,7 @@ export class QwenHarnessAdapter implements IHarnessAdapter {
     for (const [event, groups] of Object.entries(userHooks)) {
       hooks[event] = [...(hooks[event] ?? []), ...groups];
     }
-    if (Object.keys(hooks).length === 0) {
+    if (Object.keys(hooks).length === 0 && !extraSettings) {
       this.hookSettingsPath = undefined;
       return { cliArgs: [], mutations: [orphanCleanup], diagnostics: [] };
     }
@@ -762,7 +770,8 @@ export class QwenHarnessAdapter implements IHarnessAdapter {
     );
     const content = await buildQwenSystemSettings(
       hooks,
-      this.systemSettingsBasePath
+      this.systemSettingsBasePath,
+      extraSettings
     );
     this.hookSettingsPath = settingsPath;
     return {

@@ -9,13 +9,17 @@ export interface ReasoningEffortContext {
 
 /**
  * What a mapper asks of the launch. Each harness fills the channel it uses;
- * `ExecutionPlanBuilder` carries the rest on the plan.
+ * `ExecutionPlanBuilder` carries the rest on the plan, and hands the adapter the
+ * whole application through the workflow context (`reasoningEffort`) and
+ * `systemSettings` through the hook-settings methods.
  */
 export interface ReasoningEffortApplication {
   /** Flags (Claude, Copilot, Antigravity, Codex TUI), placed before `additionalArgs`. */
   cliArgs: string[];
   /**
-   * OpenCode `#variant`, appended to the `--model` value by `ExecutionPlanBuilder`.
+   * OpenCode `#variant`. The adapter appends it to the model wherever the model
+   * travels (the `-m` flag, or the OpenCode 2 inline config), because
+   * `ExecutionPlanBuilder` only sees the flag.
    */
   modelSuffix?: string;
   /**

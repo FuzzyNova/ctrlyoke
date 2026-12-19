@@ -23,6 +23,7 @@
  */
 
 import * as assert from "assert";
+import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -193,16 +194,22 @@ const REASONING_EFFORT_LEVEL = "low";
  * How a case sees the effort a harness actually ran at: its own session log
  * records it. A harness without an entry doesn't pass the effort yet.
  */
-const REASONING_EFFORT_PROOFS: Partial<
-  Record<
-    HarnessId,
-    {
-      /** Replaces the cheapest model where that one doesn't take an effort. */
-      model?: string;
-      sessionLog?: (sessionId: string) => string | undefined;
-      recordsEffort?: (level: string) => RegExp;
-    }
-  >
+const REASONING_EFFORT_PROOFS: Record<
+  HarnessId,
+  {
+    /** Replaces the cheapest model where that one doesn't take an effort. */
+    model?: string;
+    /** Extra `additionalArgs` the case needs to make the harness record it. */
+    additionalArgs?: (workspaceDir: string) => string;
+    /** The session log file the harness writes, if it keeps one. */
+    sessionLog?: (sessionId: string) => string | undefined;
+    /** Or the run's record as text, where no single file holds it. */
+    sessionRecord?: (
+      sessionId: string,
+      workspaceDir: string
+    ) => string | undefined;
+    recordsEffort?: (level: string) => RegExp;
+  }
 > = {
   // Session JSONL records `"perTurnEffort":"<level>"` and the request's
   // `output_config.effort`. Haiku takes no effort, so the case runs Sonnet.
@@ -233,6 +240,46 @@ const REASONING_EFFORT_PROOFS: Partial<
   "codex-cli": {
     sessionLog: (sessionId) => findRolloutFile(getCodexHomeDir(), sessionId),
     recordsEffort: (level) => new RegExp(`"effort":\\s*"${level}"`),
+  },
+  // Qwen sends `enable_thinking: true` for `low` and nothing at all without an
+  // effort, so the request log shows it was sent.
+  "qwen-cli": {
+    additionalArgs: (dir) =>
+      `--openai-logging --openai-logging-dir ${JSON.stringify(path.join(dir, "qwen-api-logs"))}`,
+    sessionRecord: (_sessionId, dir) => {
+      const logDir = path.join(dir, "qwen-api-logs");
+      if (!fs.existsSync(logDir)) return undefined;
+      return fs
+        .readdirSync(logDir)
+        .filter(
+          (name) => name.startsWith("openai-") && !name.includes("subagent")
+        )
+        .map((name) => fs.readFileSync(path.join(logDir, name), "utf8"))
+        .join("\n");
+    },
+    recordsEffort: () => /"enable_thinking":\s*true/,
+  },
+  // `session export` records the model's `"variant"`; an unavailable one would
+  // have failed the launch.
+  "opencode-cli": {
+    sessionRecord: (sessionId, dir) => {
+      for (const args of [
+        ["session", "export", sessionId],
+        ["export", sessionId],
+      ]) {
+        try {
+          return execFileSync("opencode", args, {
+            cwd: dir,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+          });
+        } catch {
+          // OpenCode 1 has no `session export`.
+        }
+      }
+      return undefined;
+    },
+    recordsEffort: (level) => new RegExp(`"variant":\\s*"${level}"`),
   },
   // agy records no effort in its logs. The workflow's model carries a different
   // effort suffix (`gemini-4-hydrogen-medium`), which agy refuses beside
@@ -900,16 +947,15 @@ suite("Harness capability tests", function () {
       test(`${harness}: ${CASES.reasoningEffort}`, async function () {
         if (!applies("reasoningEffort")) this.skip();
         const proof = REASONING_EFFORT_PROOFS[harness];
-        // Adapter passing lands harness by harness in
-        // dev/backlog/REASONING_EFFORT_PROPERTY_PLAN.md; each one adds a proof
-        // here and leaves `UNPROVEN_CLAIMS`.
-        if (!proof) this.skip();
         const result = await runInMode(
           workflowFor(
             harness,
             {
               reasoningEffort: REASONING_EFFORT_LEVEL,
               ...(proof.model ? { model: proof.model } : {}),
+              ...(proof.additionalArgs
+                ? { additionalArgs: proof.additionalArgs(workspace.dir) }
+                : {}),
             },
             [{ name: "effort", prompt: "Reply with exactly: OK" }]
           ),
@@ -918,16 +964,21 @@ suite("Harness capability tests", function () {
         );
         if (logAndMaybeSkip(harness, result)) return;
         assertSucceeded(harness, result);
-        if (!proof.sessionLog || !proof.recordsEffort) return;
+        if (!proof.recordsEffort) return;
         const sessionId = readRunSteps(workspace)[0]?._runtime?.sessionId;
         assert.ok(sessionId, `${harness}: the step has no session`);
-        const sessionLog = proof.sessionLog(sessionId);
-        assert.ok(sessionLog, `${harness}: no session log for ${sessionId}`);
-        console.log(`  ↳ session log: ${sessionLog}`);
+        const sessionLog = proof.sessionLog?.(sessionId);
+        const record = proof.sessionRecord
+          ? proof.sessionRecord(sessionId, workspace.dir)
+          : sessionLog
+            ? fs.readFileSync(sessionLog, "utf8")
+            : undefined;
+        assert.ok(record, `${harness}: no session record for ${sessionId}`);
+        console.log(`  ↳ session record: ${sessionLog ?? "(exported)"}`);
         assert.match(
-          fs.readFileSync(sessionLog, "utf8"),
+          record,
           proof.recordsEffort(REASONING_EFFORT_LEVEL),
-          `${harness}: the session log doesn't record effort ${REASONING_EFFORT_LEVEL}`
+          `${harness}: the session record doesn't show effort ${REASONING_EFFORT_LEVEL}`
         );
       });
 

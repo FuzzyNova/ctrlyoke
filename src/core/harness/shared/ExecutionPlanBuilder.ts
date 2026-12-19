@@ -157,6 +157,55 @@ export class ExecutionPlanBuilder {
     const approvedExternalRoots =
       this.deps.getApprovedExternalRoots?.(workflowContext) ?? [];
 
+    const authoredWorkflow = session.workflowContext?.workflowFile;
+    // Effort ctrlyoke can't honor fails the launch the same way (Antigravity and
+    // OpenCode refuse a level they don't list); Dry Run reports it instead.
+    const reasoningDiagnostics = reasoningEffortDiagnostics({
+      harnessId: this.deps.provider.config.harnessId,
+      level: session.resolvedProperties?.reasoningEffort,
+      model: session.resolvedProperties?.model,
+      additionalArgs: session.resolvedProperties?.additionalArgs,
+      // Without the workflow file the level is treated as written (fail closed).
+      fromDefaults:
+        session.prompt.reasoningEffort === undefined &&
+        !!authoredWorkflow &&
+        authoredWorkflow.reasoningEffort === undefined,
+      declaration: this.deps.provider.capabilities?.reasoning?.effort,
+    });
+    const reasoningRefusal = reasoningDiagnostics.find(
+      (item) => item.severity === COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR
+    )?.message;
+    if (reasoningRefusal && !options.allowUnsupportedSandboxPreview) {
+      throw new Error(reasoningRefusal);
+    }
+    // The mapper is called only for a level that is safe to send, never for None.
+    const effortLevel = reasoningEffortToSend(
+      session.resolvedProperties?.reasoningEffort,
+      reasoningDiagnostics
+    );
+    const reasoningEffort =
+      effortLevel && this.deps.provider.reasoningEffortMapper
+        ? {
+            level: effortLevel,
+            application: this.deps.provider.reasoningEffortMapper.prepare(
+              effortLevel,
+              {
+                isInteractive,
+                model: session.resolvedProperties?.model,
+                additionalArgs: session.resolvedProperties?.additionalArgs,
+              }
+            ),
+          }
+        : undefined;
+    // The adapter reads what it applies itself (OpenCode's `#variant`) from here.
+    const planContext = workflowContext
+      ? {
+          ...workflowContext,
+          ...(reasoningEffort
+            ? { reasoningEffort: reasoningEffort.application }
+            : {}),
+        }
+      : undefined;
     const providerPreparation = this.deps.provider.planCliArgs
       ? await this.deps.provider.planCliArgs(
           session.prompt,
@@ -164,7 +213,7 @@ export class ExecutionPlanBuilder {
           extensionPath,
           workspaceRoot,
           session.resolvedSessionId,
-          workflowContext,
+          planContext,
           this.deps.getWorkspaceRoots(),
           approvedExternalRoots
         )
@@ -175,7 +224,7 @@ export class ExecutionPlanBuilder {
             extensionPath,
             workspaceRoot,
             session.resolvedSessionId,
-            workflowContext,
+            planContext,
             this.deps.getWorkspaceRoots(),
             approvedExternalRoots
           ),
@@ -187,7 +236,6 @@ export class ExecutionPlanBuilder {
     // A `true` inherited from `defaults.sandbox` is skipped on a harness that
     // can't sandbox; one written in the workflow or step refuses to launch.
     // Without the workflow file the request is treated as written (fail closed).
-    const authoredWorkflow = session.workflowContext?.workflowFile;
     const requestFromDefaults =
       session.prompt.sandbox === undefined &&
       !!authoredWorkflow &&
@@ -236,45 +284,6 @@ export class ExecutionPlanBuilder {
     if (sandboxRefusal && !options.allowUnsupportedSandboxPreview) {
       throw new Error(sandboxRefusal);
     }
-    // Effort ctrlyoke can't honor fails the launch the same way (Antigravity and
-    // OpenCode refuse a level they don't list); Dry Run reports it instead.
-    const reasoningDiagnostics = reasoningEffortDiagnostics({
-      harnessId: this.deps.provider.config.harnessId,
-      level: session.resolvedProperties?.reasoningEffort,
-      model: session.resolvedProperties?.model,
-      additionalArgs: session.resolvedProperties?.additionalArgs,
-      // Without the workflow file the level is treated as written (fail closed).
-      fromDefaults:
-        session.prompt.reasoningEffort === undefined &&
-        !!authoredWorkflow &&
-        authoredWorkflow.reasoningEffort === undefined,
-      declaration: this.deps.provider.capabilities?.reasoning?.effort,
-    });
-    const reasoningRefusal = reasoningDiagnostics.find(
-      (item) => item.severity === COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR
-    )?.message;
-    if (reasoningRefusal && !options.allowUnsupportedSandboxPreview) {
-      throw new Error(reasoningRefusal);
-    }
-    // The mapper is called only for a level that is safe to send, never for None.
-    const effortLevel = reasoningEffortToSend(
-      session.resolvedProperties?.reasoningEffort,
-      reasoningDiagnostics
-    );
-    const reasoningEffort =
-      effortLevel && this.deps.provider.reasoningEffortMapper
-        ? {
-            level: effortLevel,
-            application: this.deps.provider.reasoningEffortMapper.prepare(
-              effortLevel,
-              {
-                isInteractive,
-                model: session.resolvedProperties?.model,
-                additionalArgs: session.resolvedProperties?.additionalArgs,
-              }
-            ),
-          }
-        : undefined;
     if (reasoningEffort && reasoningEffort.application.cliArgs.length > 0) {
       baseArgs.splice(
         0,
@@ -286,18 +295,22 @@ export class ExecutionPlanBuilder {
         )
       );
     }
+    // Antigravity's base ID; OpenCode applies its own `#variant` in the adapter,
+    // because its model also travels in inline config, not only in a flag.
     const modelOverride = reasoningEffort?.application.modelOverride;
-    const modelSuffix = reasoningEffort?.application.modelSuffix;
-    if (modelOverride || modelSuffix) {
+    if (modelOverride) {
       // ctrlyoke's own model flag comes first; one in `additionalArgs` follows.
       const modelFlagIndex = baseArgs.findIndex(
         (arg) => arg === "-m" || arg === "--model"
       );
       if (modelFlagIndex >= 0 && baseArgs[modelFlagIndex + 1]) {
-        baseArgs[modelFlagIndex + 1] =
-          (modelOverride ?? baseArgs[modelFlagIndex + 1]) + (modelSuffix ?? "");
+        baseArgs[modelFlagIndex + 1] = modelOverride;
       }
     }
+    // Settings keys ride in the per-launch settings file, which needs a workspace.
+    const reasoningSettings = workspaceRoot
+      ? reasoningEffort?.application.systemSettings
+      : undefined;
     const settingsUnwritable = !!sandboxApplication.settings && !workspaceRoot;
     const effectiveSandbox: EffectiveSandbox = sandboxRefusal
       ? { kind: EFFECTIVE_SANDBOX_KINDS.OFF, detail: sandboxRefusal }
@@ -422,7 +435,8 @@ export class ExecutionPlanBuilder {
               workingFilePath,
               userHooks,
               enabledNotificationHookEvents,
-              sandboxSettings
+              sandboxSettings,
+              reasoningSettings
             )
           : this.deps.provider.buildNotificationHookArgs
             ? {
@@ -438,7 +452,9 @@ export class ExecutionPlanBuilder {
                 diagnostics: [],
               }
             : emptyPreparation()
-        : (!hooksExplicitlyDisabled || sandboxSettings !== undefined) &&
+        : (!hooksExplicitlyDisabled ||
+              sandboxSettings !== undefined ||
+              reasoningSettings !== undefined) &&
             this.deps.provider.planHeadlessUserHookArgs
           ? await this.deps.provider.planHeadlessUserHookArgs(
               extensionPath,
@@ -447,7 +463,8 @@ export class ExecutionPlanBuilder {
               workingFilePath,
               userHooks,
               enabledNotificationHookEvents,
-              sandboxSettings
+              sandboxSettings,
+              reasoningSettings
             )
           : !hooksExplicitlyDisabled &&
               this.deps.provider.buildHeadlessUserHookArgs
