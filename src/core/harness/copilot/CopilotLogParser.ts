@@ -340,9 +340,7 @@ export class CopilotLogParser extends BaseLogParser {
 
   private reportEffectiveReasoningEffort(event: CopilotProviderEvent): void {
     const listener = this.effectiveReasoningEffortListener;
-    const effort = event.data?.[
-      COPILOT_SESSION_START_FIELDS.REASONING_EFFORT
-    ];
+    const effort = event.data?.[COPILOT_SESSION_START_FIELDS.REASONING_EFFORT];
     if (
       listener &&
       event.type === COPILOT_EVENT_TYPES.SESSION_START &&
