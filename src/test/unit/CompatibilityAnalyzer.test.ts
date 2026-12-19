@@ -1863,10 +1863,9 @@ suite("CompatibilityAnalyzer reasoning effort", () => {
     );
     assert.strictEqual(diagnostic.severity, SEVERITIES.INFO);
     assert.match(diagnostic.message, /gemini-4-neon-high/);
-    // The same level, an unsuffixed model, or no effort: nothing to note.
+    // The same level or no effort: nothing to note.
     for (const step of [
       { model: "gemini-4-neon-high", reasoningEffort: "high" },
-      { model: "gemini-pro-orchestrator", reasoningEffort: "low" },
       { model: "gemini-4-neon-high", reasoningEffort: null },
     ]) {
       assert.deepStrictEqual(
@@ -1874,6 +1873,17 @@ suite("CompatibilityAnalyzer reasoning effort", () => {
         []
       );
     }
+    // An unsuffixed model has no suffix to replace; it offers no levels at
+    // all, so the effort is refused instead (static family fallback).
+    assert.deepStrictEqual(
+      effortDiagnostics(
+        stepWith(HARNESS_IDS.ANTIGRAVITY_CLI, {
+          model: "gemini-pro-orchestrator",
+          reasoningEffort: "low",
+        })
+      ).map((d) => d.code),
+      [CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED]
+    );
   });
 
   test("a harness without effort support ignores the value with a warning", () => {

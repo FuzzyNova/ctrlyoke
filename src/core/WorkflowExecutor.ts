@@ -6450,19 +6450,6 @@ export class WorkflowExecutor {
   }
 
   /**
-   * Sends a prompt and manages the full streaming lifecycle: dashboard init,
-   * listener setup and teardown, and response-completion waiting.
-   *
-   * Used by both the main execution loop (`attemptIndex = 0`) and retry
-   * callbacks (`attemptIndex = N`).
-   *
-   * @param onPromptSent Optional async callback invoked after a successful send
-   *   but *before* awaiting the response. Use for queue bookkeeping that must
-   *   happen in that specific window (e.g. `markStepAsSent`).
-   * @returns `{ duration }` on success, `null` if `sendPrompt`
-   *   returns false.
-   */
-  /**
    * Make the harness runner's effort recording durable per attempt. The queue
    * keeps the latest launch in `_runtime`; the timeline keeps one record per
    * attempt, which this knows the identity of and the harness runner does not.
@@ -6512,6 +6499,19 @@ export class WorkflowExecutor {
     };
   }
 
+  /**
+   * Sends a prompt and manages the full streaming lifecycle: dashboard init,
+   * listener setup and teardown, and response-completion waiting.
+   *
+   * Used by both the main execution loop (`attemptIndex = 0`) and retry
+   * callbacks (`attemptIndex = N`).
+   *
+   * @param onPromptSent Optional async callback invoked after a successful send
+   *   but *before* awaiting the response. Use for queue bookkeeping that must
+   *   happen in that specific window (e.g. `markStepAsSent`).
+   * @returns `{ duration }` on success, `null` if `sendPrompt`
+   *   returns false.
+   */
   private async executeWithStreaming(
     promptStep: PromptStep,
     integration: HarnessIntegration,
