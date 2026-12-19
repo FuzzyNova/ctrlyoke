@@ -33,6 +33,7 @@ import {
   COPILOT_COMPACTION_APPLIED_OUTCOME,
   COPILOT_COMPACTION_MANUAL_TRIGGER,
   COPILOT_EVENT_TYPES,
+  COPILOT_SESSION_START_FIELDS,
   COPILOT_SESSION_INFO_TYPES,
   COPILOT_USER_MESSAGE_DELIVERIES,
   COPILOT_TOOL_NAMES,
@@ -329,6 +330,29 @@ const COPILOT_OTEL_TOKEN_LIMIT_ATTRIBUTE = "github.copilot.token_limit";
 const COPILOT_OTEL_CURRENT_TOKENS_ATTRIBUTE = "github.copilot.current_tokens";
 
 export class CopilotLogParser extends BaseLogParser {
+  private effectiveReasoningEffortListener?: (level: string) => void;
+
+  setEffectiveReasoningEffortListener(
+    listener: ((level: string) => void) | undefined
+  ): void {
+    this.effectiveReasoningEffortListener = listener;
+  }
+
+  private reportEffectiveReasoningEffort(event: CopilotProviderEvent): void {
+    const listener = this.effectiveReasoningEffortListener;
+    const effort = event.data?.[
+      COPILOT_SESSION_START_FIELDS.REASONING_EFFORT
+    ];
+    if (
+      listener &&
+      event.type === COPILOT_EVENT_TYPES.SESSION_START &&
+      typeof effort === "string" &&
+      effort.length > 0
+    ) {
+      listener(effort);
+    }
+  }
+
   /** Check the Copilot session store by ID without prompt matching. */
   probeSessionId(sessionId: string): SessionProbeResult {
     const logDir = path.join(this.getHomeDir(), "session-state");
@@ -1727,6 +1751,7 @@ export class CopilotLogParser extends BaseLogParser {
    */
   override extractStructuredEventsFromEvent(event: BaseCliEvent): CliEvent[] {
     const ev = event as CopilotProviderEvent;
+    this.reportEffectiveReasoningEffort(ev);
     const timestamp = ev.timestamp
       ? new Date(ev.timestamp as string | number).getTime()
       : Date.now();

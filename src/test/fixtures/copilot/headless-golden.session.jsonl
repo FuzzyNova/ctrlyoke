@@ -1,4 +1,4 @@
-{"type":"session.start","timestamp":"2026-07-26T12:00:00.000Z","data":{"sessionId":"copilot-session-golden","selectedModel":"gpt-5.4"}}
+{"type":"session.start","timestamp":"2026-07-26T12:00:00.000Z","data":{"sessionId":"copilot-session-golden","selectedModel":"gpt-5.4","reasoningEffort":"high"}}
 {"type":"assistant.message","timestamp":"2026-07-26T12:00:01.000Z","data":{"content":"I will update the file.","reasoningText":"Planning the file update.","outputTokens":12}}
 {"type":"tool.execution_start","timestamp":"2026-07-26T12:00:02.000Z","data":{"toolCallId":"write-1","toolName":"write_file","arguments":{"path":"golden.txt","content":"before\nafter\n"}}}
 {"type":"tool.execution_complete","timestamp":"2026-07-26T12:00:03.000Z","data":{"toolCallId":"write-1","success":true,"result":{"content":"Wrote golden.txt"}}}

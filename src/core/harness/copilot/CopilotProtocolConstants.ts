@@ -49,6 +49,7 @@ export const COPILOT_ACP_SESSION_EVENTS = [
 ] as const;
 
 export const COPILOT_EVENT_TYPES = {
+  SESSION_START: "session.start",
   RESULT: "result",
   AUTO_MODE_RESOLVED: "session.auto_mode_resolved",
   SESSION_INFO: "session.info",
@@ -58,6 +59,11 @@ export const COPILOT_EVENT_TYPES = {
   SUBAGENT_STARTED: "subagent.started",
   SUBAGENT_COMPLETED: "subagent.completed",
   SUBAGENT_FAILED: "subagent.failed",
+} as const;
+
+/** Fields recorded on Copilot session lifecycle events. */
+export const COPILOT_SESSION_START_FIELDS = {
+  REASONING_EFFORT: "reasoningEffort",
 } as const;
 
 /** `session.usage_record` `usage.initiator` values. */
