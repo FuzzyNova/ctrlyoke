@@ -2665,6 +2665,8 @@ export const REASONING_EFFORT_UI_LABELS = {
   INHERIT: "Inherit",
   HARNESS_DEFAULT: "Harness default",
   NO_REASONING: "No reasoning",
+  /** Marks a stored level the resolved model doesn't offer; it still displays and saves. */
+  NOT_OFFERED: "not offered by this model",
 } as const;
 export const REASONING_EFFORT_LABELS: Record<ReasoningEffortLevel, string> = {
   none: REASONING_EFFORT_UI_LABELS.NO_REASONING,
@@ -2711,12 +2713,13 @@ export function reasoningEffortSelectOptions(
   inherited: string | null | undefined,
   current?: string | null,
   offeredLevels: readonly string[] = REASONING_EFFORT_LEVELS,
-  defaultLevel?: string
+  defaultLevel?: string,
+  markNotOffered = false
 ): { value: string; label: string }[] {
   const levels: string[] = [...offeredLevels];
-  if (typeof current === "string" && !levels.includes(current)) {
-    levels.push(current);
-  }
+  const notOffered =
+    typeof current === "string" && !levels.includes(current) ? current : null;
+  if (notOffered !== null) levels.push(notOffered);
   return [
     ...(inherited === undefined
       ? []
@@ -2738,7 +2741,10 @@ export function reasoningEffortSelectOptions(
     },
     ...levels.map((level) => ({
       value: level,
-      label: reasoningEffortLabel(level),
+      label:
+        markNotOffered && level === notOffered
+          ? `${reasoningEffortLabel(level)} (${REASONING_EFFORT_UI_LABELS.NOT_OFFERED})`
+          : reasoningEffortLabel(level),
     })),
   ];
 }

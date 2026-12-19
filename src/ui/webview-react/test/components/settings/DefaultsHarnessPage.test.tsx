@@ -93,6 +93,38 @@ describe("DefaultsHarnessPage execution defaults", () => {
     );
   });
 
+  it("keeps the full known level list, whatever a harness offers", async () => {
+    const user = userEvent.setup();
+    render(
+      <DefaultsHarnessPage
+        settings={createSettings()}
+        activeScope={SETTING_SCOPES.USER}
+        onUpdate={() => {}}
+        onReset={() => {}}
+      />
+    );
+
+    await user.click(
+      screen.getByRole("button", {
+        name: /^Harness default, property defaults\.reasoningEffort/,
+      })
+    );
+    for (const label of [
+      "No reasoning",
+      "Minimal",
+      "Low",
+      "Medium",
+      "High",
+      "Extra high",
+      "Max",
+      "Ultra",
+    ]) {
+      expect(
+        screen.getByRole("button", { name: new RegExp(`^${label}(,|$)`) })
+      ).toBeInTheDocument();
+    }
+  });
+
   it("shows a stored default outside the known levels", () => {
     const settings = createSettings();
     settings.settings.defaults.reasoningEffort = "turbo";

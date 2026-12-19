@@ -11,6 +11,7 @@ import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
 import { WorktreePresetsEditor } from "../shared/WorktreePresetsEditor";
 import { StepPresetsEditor } from "../shared/StepPresetsEditor";
 import { openPresetInEditor } from "@utils/presetEditor";
+import { reasoningEffortPickerOptions } from "@utils/reasoningEffortPicker";
 import {
   replaceWorkflowStepPresets,
   saveWorkflowStepPreset,
@@ -187,7 +188,6 @@ import {
   workflowSandboxModeVisible,
   REASONING_EFFORT_UI_LABELS,
   reasoningEffortSelectionFromValue,
-  reasoningEffortSelectOptions,
   reasoningEffortValueFromSelection,
   sandboxModeSelectOptions,
   sandboxModeSelectionFromValue,
@@ -2148,10 +2148,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
                           reasoningEffortValueFromSelection(value),
                       })
                     }
-                    options={reasoningEffortSelectOptions(
-                      globalSettings.reasoningEffort,
-                      workflowProperties.reasoningEffort
-                    )}
+                    options={reasoningEffortPickerOptions({
+                      harness: effectiveHarness,
+                      model: effectiveModel,
+                      models: currentHarnessModels,
+                      inherited: globalSettings.reasoningEffort,
+                      current: workflowProperties.reasoningEffort,
+                    })}
                   />
                   {reasoningEffortNotes.length > 0 && (
                     <FieldDiagnostic

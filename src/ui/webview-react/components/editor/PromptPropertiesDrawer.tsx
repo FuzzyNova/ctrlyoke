@@ -42,7 +42,6 @@ import {
   sandboxModeApplies,
   REASONING_EFFORT_UI_LABELS,
   reasoningEffortSelectionFromValue,
-  reasoningEffortSelectOptions,
   reasoningEffortValueFromSelection,
   sandboxModeSelectOptions,
   sandboxModeSelectionFromValue,
@@ -133,6 +132,7 @@ import {
 import { useExecutionPreviewStore } from "@store/executionPreviewStore";
 import { getExecutionPreviewEditorSnapshot } from "@utils/executionPreview";
 import { parseSecretReferences } from "@root/utils/SecretReferenceParser";
+import { reasoningEffortPickerOptions } from "@utils/reasoningEffortPicker";
 import { Icon } from "../shared/Icon";
 import {
   getBulkDisplayValue,
@@ -959,11 +959,19 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                       reasoningEffortValueFromSelection(v)
                     )
                   }
-                  options={reasoningEffortSelectOptions(
-                    workflowProperties.reasoningEffort ??
+                  options={reasoningEffortPickerOptions({
+                    harness: currentHarness,
+                    model:
+                      typeof displayedProperties.model === "string" &&
+                      (displayedProperties.model as unknown) !== MIXED_VALUE
+                        ? displayedProperties.model
+                        : resolvedModelValue,
+                    models,
+                    inherited:
+                      workflowProperties.reasoningEffort ??
                       globalSettings.reasoningEffort,
-                    displayedProperties.reasoningEffort
-                  )}
+                    current: displayedProperties.reasoningEffort,
+                  })}
                   disabled={fieldDisabled(PROMPT_PROPERTIES.REASONING_EFFORT)}
                   triggerTitle={bulkEditDisabledReason}
                 />

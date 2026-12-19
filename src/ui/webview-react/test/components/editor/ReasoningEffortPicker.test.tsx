@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PromptPropertiesDrawer } from "@components/editor/PromptPropertiesDrawer";
 import { WorkflowPropertiesPanel } from "@components/layout/WorkflowPropertiesPanel";
@@ -9,10 +15,7 @@ import { useWorkflowStore } from "@store/workflowStore";
 import { useSecretRegistryStore } from "@store/secretRegistryStore";
 import { useExecutionPreviewStore } from "@store/executionPreviewStore";
 import { DRAWER_PAGES } from "@/types/drawerPages";
-import {
-  REASONING_EFFORT_LEVELS,
-  STEP_COLOR_MODES,
-} from "@root/types/DashboardConstants";
+import { HARNESS_IDS, STEP_COLOR_MODES } from "@root/types/DashboardConstants";
 
 const layout = vi.hoisted(() => ({ narrow: false }));
 
@@ -20,6 +23,28 @@ vi.mock("@hooks/useElementNarrow", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@hooks/useElementNarrow")>()),
   useElementNarrow: () => [() => undefined, layout.narrow] as const,
 }));
+
+/** Codex models as `capabilities.json` reports them, with per-model levels. */
+const CODEX_MODELS = [
+  {
+    value: "gpt-6.1-terra",
+    label: "GPT-6.1 Terra",
+    reasoningEfforts: ["low", "medium", "high", "max", "ultra"],
+    defaultReasoningEffort: "low",
+  },
+  {
+    value: "gpt-6-luna",
+    label: "GPT-6 Luna",
+    reasoningEfforts: ["none", "low", "medium"],
+    defaultReasoningEffort: "medium",
+  },
+];
+
+function seedCodexModels(): void {
+  useSettingsStore
+    .getState()
+    .setModelOptions({ [HARNESS_IDS.CODEX_CLI]: CODEX_MODELS });
+}
 
 function resetStores(): void {
   useEditorStore.getState().resetEditor();
@@ -101,16 +126,95 @@ describe("PromptPropertiesDrawer Effort picker", () => {
     expect(effortTrigger()).toHaveTextContent("Inherit (High)");
   });
 
-  it("offers Inherit, Harness default, No reasoning, then the known levels", () => {
+  it("offers Inherit, Harness default, No reasoning, then the harness's levels", () => {
+    useEditorStore.getState().setProperty("harness", HARNESS_IDS.COPILOT_CLI);
     renderDrawer();
-    const labels = openOptionLabels();
-    expect(labels.slice(0, 3)).toEqual([
-      expect.stringContaining("Inherit"),
+    expect(openOptionLabels()).toEqual([
+      "Inherit (Harness default)",
       "Harness default",
       "No reasoning",
+      "Minimal",
+      "Low",
+      "Medium",
+      "High",
+      "Extra high",
+      "Max",
     ]);
-    expect(labels).toHaveLength(2 + REASONING_EFFORT_LEVELS.length + 1 - 1);
-    expect(labels).toContain("High");
+  });
+
+  it("offers the step's model levels and names the model's default", () => {
+    seedCodexModels();
+    useEditorStore.getState().setProperty("harness", HARNESS_IDS.CODEX_CLI);
+    useEditorStore.getState().setProperty("model", "gpt-6.1-terra");
+    renderDrawer();
+    expect(openOptionLabels()).toEqual([
+      "Inherit (Harness default)",
+      "Harness default (Low)",
+      "Low",
+      "Medium",
+      "High",
+      "Max",
+      "Ultra",
+    ]);
+  });
+
+  it("resolves the model through the workflow when the step sets none", () => {
+    seedCodexModels();
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("harness", HARNESS_IDS.CODEX_CLI);
+    useSettingsStore.getState().updateWorkflowProperty("model", "gpt-6-luna");
+    renderDrawer();
+    const labels = openOptionLabels();
+    expect(labels).toContain("Harness default (Medium)");
+    expect(labels).toContain("No reasoning");
+    expect(labels).not.toContain("High");
+  });
+
+  it("updates the options when the step's model changes", () => {
+    seedCodexModels();
+    useEditorStore.getState().setProperty("harness", HARNESS_IDS.CODEX_CLI);
+    useEditorStore.getState().setProperty("model", "gpt-6.1-terra");
+    renderDrawer();
+    expect(openOptionLabels()).toContain("Ultra");
+    fireEvent.click(effortTrigger());
+
+    act(() => {
+      useEditorStore.getState().setProperty("model", "gpt-6-luna");
+    });
+    const labels = openOptionLabels();
+    expect(labels).not.toContain("Ultra");
+    expect(labels).toContain("No reasoning");
+    expect(labels).toContain("Harness default (Medium)");
+  });
+
+  it("updates the options when the step's harness changes", () => {
+    renderDrawer();
+    act(() => {
+      useEditorStore.getState().setProperty("harness", HARNESS_IDS.CLAUDE_CLI);
+    });
+    const claude = openOptionLabels();
+    expect(claude).not.toContain("No reasoning");
+    expect(claude).toContain("Extra high");
+    fireEvent.click(effortTrigger());
+
+    act(() => {
+      useEditorStore.getState().setProperty("harness", HARNESS_IDS.COPILOT_CLI);
+    });
+    expect(openOptionLabels()).toContain("No reasoning");
+  });
+
+  it("marks a stored level the resolved model doesn't offer, and keeps it", () => {
+    seedCodexModels();
+    useEditorStore.getState().setProperty("harness", HARNESS_IDS.CODEX_CLI);
+    useEditorStore.getState().setProperty("model", "gpt-6-luna");
+    useEditorStore.getState().setProperty("reasoningEffort", "ultra");
+    renderDrawer();
+    expect(effortTrigger()).toHaveTextContent(
+      "Ultra (not offered by this model)"
+    );
+    expect(openOptionLabels()).toContain("Ultra (not offered by this model)");
+    expect(useEditorStore.getState().properties.reasoningEffort).toBe("ultra");
   });
 
   it("writes null for Harness default and none for No reasoning, distinctly", () => {
@@ -142,7 +246,7 @@ describe("PromptPropertiesDrawer Effort picker", () => {
     renderDrawer();
 
     expect(effortTrigger()).toHaveTextContent("turbo");
-    expect(openOptionLabels()).toContain("turbo");
+    expect(openOptionLabels()).toContain("turbo (not offered by this model)");
     expect(useEditorStore.getState().properties.reasoningEffort).toBe("turbo");
   });
 
@@ -218,6 +322,9 @@ describe("WorkflowPropertiesPanel Effort picker", () => {
   });
 
   it("keeps No reasoning distinct and clears back to inherit", () => {
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("harness", HARNESS_IDS.COPILOT_CLI);
     render(<WorkflowPropertiesPanel />);
 
     choose("No reasoning");
@@ -238,6 +345,76 @@ describe("WorkflowPropertiesPanel Effort picker", () => {
       .updateWorkflowProperty("reasoningEffort", "turbo");
     render(<WorkflowPropertiesPanel />);
     expect(effortTrigger()).toHaveTextContent("turbo");
+  });
+
+  it("offers the workflow model's levels and its default", () => {
+    seedCodexModels();
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("harness", HARNESS_IDS.CODEX_CLI);
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("model", "gpt-6.1-terra");
+    render(<WorkflowPropertiesPanel />);
+    expect(openOptionLabels()).toEqual([
+      "Inherit (Harness default)",
+      "Harness default (Low)",
+      "Low",
+      "Medium",
+      "High",
+      "Max",
+      "Ultra",
+    ]);
+  });
+
+  it("updates the options when the workflow's model or harness changes", () => {
+    seedCodexModels();
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("harness", HARNESS_IDS.CODEX_CLI);
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("model", "gpt-6.1-terra");
+    render(<WorkflowPropertiesPanel />);
+    expect(openOptionLabels()).toContain("Ultra");
+    fireEvent.click(effortTrigger());
+
+    act(() => {
+      useSettingsStore.getState().updateWorkflowProperty("model", "gpt-6-luna");
+    });
+    const luna = openOptionLabels();
+    expect(luna).not.toContain("Ultra");
+    expect(luna).toContain("No reasoning");
+    expect(luna).toContain("Harness default (Medium)");
+    fireEvent.click(effortTrigger());
+
+    act(() => {
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("harness", HARNESS_IDS.CLAUDE_CLI);
+      useSettingsStore.getState().updateWorkflowProperty("model", undefined);
+    });
+    const claude = openOptionLabels();
+    expect(claude).not.toContain("No reasoning");
+    expect(claude).toContain("Extra high");
+  });
+
+  it("marks a stored level the model doesn't offer, and keeps it", () => {
+    seedCodexModels();
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("harness", HARNESS_IDS.CODEX_CLI);
+    useSettingsStore.getState().updateWorkflowProperty("model", "gpt-6-luna");
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("reasoningEffort", "ultra");
+    render(<WorkflowPropertiesPanel />);
+    expect(effortTrigger()).toHaveTextContent(
+      "Ultra (not offered by this model)"
+    );
+    expect(useSettingsStore.getState().workflowProperties.reasoningEffort).toBe(
+      "ultra"
+    );
   });
 
   it.each([
