@@ -9,6 +9,9 @@ import { Icon } from "../shared/Icon";
 import { withPanelShortcutHint } from "@utils/platform";
 import { PANEL_SHORTCUT_TARGETS } from "@root/types/DashboardConstants";
 import { EDITOR_FOOTER_SMALL_WIDTH } from "../editor/EditorFooter";
+import { useWorkflowEffectiveHarness } from "@hooks/useWorkflowEffectiveHarness";
+import { HarnessIcon } from "../shared/HarnessIcon";
+import { HARNESS_DISPLAY_NAMES } from "../shared/HarnessDropdown";
 
 interface MobileFooterNavProps {
   onToggleMobileSteps: () => void;
@@ -62,6 +65,8 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
 }) => {
   const mobileStepsOpen = useUiStore((s) => s.mobileStepsOpen);
   const mobileWorkflowPropsOpen = useUiStore((s) => s.mobileWorkflowPropsOpen);
+  const effectiveHarness = useWorkflowEffectiveHarness();
+  const harnessName = HARNESS_DISPLAY_NAMES[effectiveHarness] ?? effectiveHarness;
   const executionControls = useWorkflowExecutionControls();
   const keyboardOpen = useIsSoftKeyboardLikelyOpen();
   const [footerRef, hasNoMenuRoom] = useElementNarrow(
@@ -105,14 +110,12 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
           className={pullClass(mobileWorkflowPropsOpen, "right")}
           style={pullWidth}
           onClick={onToggleMobileWorkflowProps}
-          title={withPanelShortcutHint(
-            "Workflow Properties",
-            PANEL_SHORTCUT_TARGETS.WORKFLOW_PROPERTIES
-          )}
-          aria-label="Toggle workflow properties"
+          title={`Workflow Properties: ${harnessName}`}
+          aria-label={`Workflow Properties: ${harnessName}`}
           aria-pressed={mobileWorkflowPropsOpen}
         >
           <Icon name="settings" className={btnSize.icon} />
+          <HarnessIcon harnessId={effectiveHarness} size={16} />
         </button>
       </div>
     </footer>

@@ -87,7 +87,7 @@ describe("MobileFooterNav", () => {
       "Run",
       "Pause",
       "Stop",
-      "Toggle workflow properties",
+      "Workflow Properties: Antigravity CLI",
     ]);
   });
 
@@ -115,7 +115,7 @@ describe("MobileFooterNav", () => {
     expect(steps).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(steps);
     fireEvent.click(
-      screen.getByRole("button", { name: "Toggle workflow properties" })
+      screen.getByRole("button", { name: "Workflow Properties: Antigravity CLI" })
     );
 
     expect(onToggleMobileSteps).toHaveBeenCalledTimes(1);
