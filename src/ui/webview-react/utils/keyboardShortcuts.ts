@@ -48,9 +48,9 @@ const PICKER_ACTIONS: Record<PickerShortcutTarget, string> = {
   [PICKER_SHORTCUT_TARGETS.WORKFLOW_RESUME]:
     "Pick the workflow's resume session setting",
   [PICKER_SHORTCUT_TARGETS.STEP_HARNESS]:
-    "Pick the harness for the step you're editing",
+    "Open the footer's harness picker (step or workflow)",
   [PICKER_SHORTCUT_TARGETS.STEP_MODEL]:
-    "Pick the model for the step you're editing",
+    "Open the footer's model picker (step or workflow)",
   [PICKER_SHORTCUT_TARGETS.STEP_RESUME]:
     "Pick the resume session setting for the step you're editing",
 };

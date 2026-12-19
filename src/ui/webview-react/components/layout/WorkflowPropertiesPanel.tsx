@@ -49,7 +49,6 @@ import type {
 import { EXECUTION_PROPERTY_KEYS } from "@root/types/CtrlYokeTypes";
 import { resolveWorkflowUsageGuard } from "@root/types/ExecutionPropertyResolver";
 import type { InlineInheritableKey } from "@root/types/WebviewMessageTypes";
-import type { PresetsPatch } from "@root/types/PresetsPatch";
 import {
   CONDITION_USE_SITES,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
@@ -71,11 +70,8 @@ import { useUiStore } from "../../store/uiStore";
 import { useVsCodeApi } from "../../hooks/useVsCodeApi";
 import { useElementNarrow } from "../../hooks/useElementNarrow";
 import { useScrollFocusedFieldIntoView } from "../../hooks/useScrollFocusedFieldIntoView";
-import { useIsViewingDeletedWorkflow } from "../../hooks/useIsViewingDeletedWorkflow";
-import { useIsSystemGeneratedWorkflow } from "../../hooks/useIsSystemGeneratedWorkflow";
+import { useIsWorkflowPropertiesReadOnly } from "@hooks/useIsWorkflowPropertiesReadOnly";
 import {
-  useIsInlineProjectionReadOnly,
-  useIsEditableRunModeFrame,
   useIsViewingInlineProjection,
   useIsViewingRunModeFrame,
 } from "../../hooks/useIsViewingInlineProjection";
@@ -101,7 +97,6 @@ import {
 import { useModelDropdownHiding } from "../../hooks/useModelDropdownHiding";
 import { triggerPanelAnimation } from "@utils/panelAnimation";
 import { topInlineFrame } from "@utils/viewAddress";
-import { defaultModelForHarness } from "@utils/harnessChangeCascade";
 import {
   PanelBar,
   PageTitle,
@@ -217,10 +212,7 @@ import {
 import { getAutoResumePreview } from "../../utils/autoResumePreview";
 import { holdsValueFieldPlaceholder } from "../../utils/wholeValueVariables";
 import { parseSecretReferences } from "@root/utils/SecretReferenceParser";
-import {
-  clearedWorkflowPropertyKeys,
-  postWorkflowDefinitionMutation,
-} from "../../utils/workflowMutation";
+import { useWorkflowPropertyUpdater } from "@hooks/useWorkflowPropertyUpdater";
 import {
   agentWarning,
   modelWarning,
@@ -406,31 +398,12 @@ const WorkflowPropertiesPanelInner: React.FC<{
   );
   const workflowFileName = useWorkflowStore((s) => s.fileName);
 
-  // Derive whether the active workflow is CLI-managed (read-only watch mode)
-  const isExternallyManaged =
-    loadedWorkflows.find((w) => w.id === activeWorkflowId)?.externalOwner !=
-    null;
-  // The lineage on screen was deleted while being viewed — nothing here has
-  // anywhere left to write to.
-  const isViewingDeletedWorkflow = useIsViewingDeletedWorkflow();
-  // The lineage on screen is an internal system lineage (e.g. commit message
-  // generation) — every property here is overridden by its owning feature on
-  // the next run regardless of what's edited, so editing is pure UI theater.
-  const isSystemGeneratedWorkflow = useIsSystemGeneratedWorkflow();
-  // Inside an inline workflow: values layer under the parent's, and the
-  // wrapper step having started makes every control read-only.
+  // Inside an inline workflow: values layer under the parent's.
   const isInlineProjection = useIsViewingInlineProjection();
-  const isInlineProjectionReadOnly = useIsInlineProjectionReadOnly();
   const isRunModeFrame = useIsViewingRunModeFrame();
-  const isEditableRunModeFrame = useIsEditableRunModeFrame();
   const frame = useUiStore(topInlineFrame);
   const isFileFrame = frame?.fileChild === true;
-  const readOnly =
-    isExternallyManaged ||
-    isViewingDeletedWorkflow ||
-    isSystemGeneratedWorkflow ||
-    isInlineProjectionReadOnly ||
-    (isRunModeFrame && !isEditableRunModeFrame);
+  const readOnly = useIsWorkflowPropertiesReadOnly();
   const inheritedLayer = useSettingsStore((s) => s.inheritedWorkflowProperties);
   const {
     availableAgents,
@@ -1021,136 +994,29 @@ const WorkflowPropertiesPanelInner: React.FC<{
     ]
   );
 
-  const postWorkflowPropertiesUpdate = useCallback(
-    (
-      updates: Partial<WorkflowProperties>,
-      containingPresets?: PresetsPatch
-    ) => {
-      const settingsStore = useSettingsStore.getState();
-
-      for (const [property, value] of Object.entries(updates)) {
-        settingsStore.updateWorkflowProperty(
-          property as keyof WorkflowProperties,
-          value as WorkflowProperties[keyof WorkflowProperties]
-        );
-      }
-
-      if (
-        containingPresets?.worktreePresets &&
-        settingsStore.inheritedWorkflowProperties
-      ) {
-        settingsStore.setInheritedWorkflowProperties(
-          settingsStore.inheritedWorkflowProperties,
-          {
-            ...settingsStore.containingWorktreePresets,
-            ...containingPresets.worktreePresets,
-          }
-        );
-      }
-
-      // Joined settings writes record the authored inverse from the host.
-      if (!isEditableRunModeFrame) {
-        useWorkflowStore
-          .getState()
-          .setUndoWorkflowProperties(
-            useSettingsStore.getState().workflowProperties,
-            containingPresets?.worktreePresets
-              ? useSettingsStore.getState().containingWorktreePresets
-              : undefined
-          );
-      }
-
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES,
-        properties: updates,
-        // JSON drops `undefined` members, so a patch that only clears
-        // properties would arrive empty and be skipped outright — which is how
-        // moving Trusted External Roots back to "Inherit" used to persist
-        // nothing at all.
-        clearedProperties: clearedWorkflowPropertyKeys(updates),
-        ...(containingPresets ?? {}),
-      });
-    },
-    [isEditableRunModeFrame, vscode]
-  );
-
-  const syncWorkflowPropertiesForUndo = useCallback(() => {
-    if (isEditableRunModeFrame) return;
-    useWorkflowStore
-      .getState()
-      .setUndoWorkflowProperties(
-        useSettingsStore.getState().workflowProperties
-      );
-  }, [isEditableRunModeFrame]);
+  const {
+    updateWorkflowProperty,
+    updateWorkflowProperties: postWorkflowPropertiesUpdate,
+    setWorkflowHarness: handleHarnessChange,
+  } = useWorkflowPropertyUpdater();
 
   // ============================================================================
   // HANDLERS
   // ============================================================================
 
-  const handleHarnessChange = useCallback(
-    (harness: string) => {
-      const settingsStore = useSettingsStore.getState();
-
-      // Update model dropdown options for new harness (like old implementation)
-      // Get models for the new harness
-      const newHarnessModels = getModelsForHarness(harness as any);
-      const updates: Partial<WorkflowProperties> = { harness };
-
-      // Always update model to the global default for the new harness
-      const defaultModel = defaultModelForHarness(
-        harness,
-        settingsStore.globalSettings.harnessDefaultModels,
-        newHarnessModels
-      );
-      if (defaultModel !== undefined) {
-        updates.model = defaultModel;
-      }
-
-      // Always update additionalArgs to the global default for the new harness.
-      // Use the empty string directly (not undefined) so JSON serialization
-      // preserves the value and the extension receives the clear instruction.
-      const globalDefaultAdditionalArgs =
-        settingsStore.globalSettings.harnessDefaultAdditionalArgs[harness] ??
-        "";
-      updates.additionalArgs = globalDefaultAdditionalArgs;
-
-      postWorkflowPropertiesUpdate(updates);
-    },
-    [getModelsForHarness, postWorkflowPropertiesUpdate]
-  );
-
   const handleModelChange = useCallback(
-    (model: string) => {
-      // Optimistic update
-      const settingsStore = useSettingsStore.getState();
-      settingsStore.updateWorkflowProperty(PROMPT_PROPERTIES.MODEL, model);
-      syncWorkflowPropertiesForUndo();
-
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.MODEL,
-        value: model,
-      });
-    },
-    [syncWorkflowPropertiesForUndo, vscode]
+    (model: string) => updateWorkflowProperty(PROMPT_PROPERTIES.MODEL, model),
+    [updateWorkflowProperty]
   );
 
   const handleExecutionModeChange = useCallback(
     (executionMode: string) => {
-      const settingsStore = useSettingsStore.getState();
-      settingsStore.updateWorkflowProperty(
+      updateWorkflowProperty(
         PROMPT_PROPERTIES.EXECUTION_MODE,
         executionMode as WorkflowProperties["executionMode"]
       );
-      syncWorkflowPropertiesForUndo();
-
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.EXECUTION_MODE,
-        value: executionMode,
-      });
     },
-    [syncWorkflowPropertiesForUndo, vscode]
+    [updateWorkflowProperty]
   );
 
   const handleWorktreeChange = useCallback(
@@ -1193,21 +1059,12 @@ const WorkflowPropertiesPanelInner: React.FC<{
         }
         return;
       }
-      const settingsStore = useSettingsStore.getState();
-      settingsStore.updateWorkflowProperty(PROMPT_PROPERTIES.WORKTREE, value);
-      syncWorkflowPropertiesForUndo();
-
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.WORKTREE,
-        value,
-      });
+      updateWorkflowProperty(PROMPT_PROPERTIES.WORKTREE, value);
     },
     [
       isInlineProjection,
       postWorkflowPropertiesUpdate,
-      syncWorkflowPropertiesForUndo,
-      vscode,
+      updateWorkflowProperty,
       workflowProperties.worktreePresets,
       worktreeLibrary,
       worktreePresetCatalog,
@@ -1276,17 +1133,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
       // Optimistic update — store raw value (including "" for explicit "None")
       // so that getEffectiveAgent() can distinguish "no override" (undefined)
       // from "explicitly set to None" (""), which allows clearing a global default.
-      const settingsStore = useSettingsStore.getState();
-      settingsStore.updateWorkflowProperty(PROMPT_PROPERTIES.AGENT, agent);
-      syncWorkflowPropertiesForUndo();
-
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.AGENT,
-        value: agent,
-      });
+      updateWorkflowProperty(PROMPT_PROPERTIES.AGENT, agent);
     },
-    [syncWorkflowPropertiesForUndo, vscode]
+    [updateWorkflowProperty]
   );
 
   const handleSkillsChange = useCallback(
@@ -1294,17 +1143,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
       // Optimistic update — store raw array (including [] for explicit "None")
       // so that getEffectiveSkills() can distinguish "no override" (undefined)
       // from "explicitly cleared" ([]), which allows clearing a global default.
-      const settingsStore = useSettingsStore.getState();
-      settingsStore.updateWorkflowProperty(PROMPT_PROPERTIES.SKILLS, skills);
-      syncWorkflowPropertiesForUndo();
-
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.SKILLS,
-        value: skills,
-      });
+      updateWorkflowProperty(PROMPT_PROPERTIES.SKILLS, skills);
     },
-    [syncWorkflowPropertiesForUndo, vscode]
+    [updateWorkflowProperty]
   );
 
   const handleVarsChange = useCallback(
@@ -1320,20 +1161,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
         secrets,
         inlineSecretNames
       );
-      const settingsStore = useSettingsStore.getState();
-      settingsStore.updateWorkflowProperty(
-        PROMPT_PROPERTIES.SECRETS,
-        explicitSecrets
-      );
-      syncWorkflowPropertiesForUndo();
-
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.SECRETS,
-        value: explicitSecrets,
-      });
+      updateWorkflowProperty(PROMPT_PROPERTIES.SECRETS, explicitSecrets);
     },
-    [inlineSecretNames, syncWorkflowPropertiesForUndo, vscode]
+    [inlineSecretNames, updateWorkflowProperty]
   );
 
   const handleResumeSessionChange = useCallback(
@@ -1372,127 +1202,57 @@ const WorkflowPropertiesPanelInner: React.FC<{
         : value.trim() || undefined;
 
       // Optimistic update
-      const settingsStore = useSettingsStore.getState();
-      settingsStore.updateWorkflowProperty(
-        PROMPT_PROPERTIES.SESSION_ID,
-        parsedValue
-      );
-      syncWorkflowPropertiesForUndo();
-
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.SESSION_ID,
-        value: parsedValue,
-      });
+      updateWorkflowProperty(PROMPT_PROPERTIES.SESSION_ID, parsedValue);
     },
-    [syncWorkflowPropertiesForUndo, vscode]
+    [updateWorkflowProperty]
   );
 
   const handleMcpServersChange = useCallback(
     (newValue: McpServersValue) => {
-      const settingsStore = useSettingsStore.getState();
-      settingsStore.updateWorkflowProperty(
+      updateWorkflowProperty(
         PROMPT_PROPERTIES.MCP_SERVERS,
         newValue as WorkflowProperties["mcpServers"]
       );
-      syncWorkflowPropertiesForUndo();
-
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.MCP_SERVERS,
-        value: newValue,
-      });
     },
-    [syncWorkflowPropertiesForUndo, vscode]
+    [updateWorkflowProperty]
   );
 
   const handleHooksChange = useCallback(
     (newValue: UserHookConfig[] | null | undefined) => {
-      const settingsStore = useSettingsStore.getState();
-      settingsStore.updateWorkflowProperty(PROMPT_PROPERTIES.HOOKS, newValue);
-      syncWorkflowPropertiesForUndo();
-
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.HOOKS,
-        value: newValue,
-      });
+      updateWorkflowProperty(PROMPT_PROPERTIES.HOOKS, newValue);
     },
-    [syncWorkflowPropertiesForUndo, vscode]
+    [updateWorkflowProperty]
   );
 
   const handleToolPermissionsChange = useCallback(
     (value: WorkflowProperties["toolPermissions"]) => {
-      const settingsStore = useSettingsStore.getState();
-      settingsStore.updateWorkflowProperty(
-        PROMPT_PROPERTIES.TOOL_PERMISSIONS,
-        value
-      );
-      syncWorkflowPropertiesForUndo();
-
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.TOOL_PERMISSIONS,
-        value: value,
-      });
+      updateWorkflowProperty(PROMPT_PROPERTIES.TOOL_PERMISSIONS, value);
     },
-    [syncWorkflowPropertiesForUndo, vscode]
+    [updateWorkflowProperty]
   );
 
   const handleAdditionalArgsChange = useCallback(
     (value: string) => {
-      const settingsStore = useSettingsStore.getState();
       // Store the empty string explicitly (not undefined) so the extension
       // receives the update and "Set as Default" can appear when the field
       // is cleared while a non-empty VS Code default exists.
-      settingsStore.updateWorkflowProperty(
-        PROMPT_PROPERTIES.ADDITIONAL_ARGS,
-        value
-      );
-      syncWorkflowPropertiesForUndo();
-
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.ADDITIONAL_ARGS,
-        value: value,
-      });
+      updateWorkflowProperty(PROMPT_PROPERTIES.ADDITIONAL_ARGS, value);
     },
-    [syncWorkflowPropertiesForUndo, vscode]
+    [updateWorkflowProperty]
   );
 
   const handlePriorContextChange = useCallback(
     (value: PriorContext | undefined) => {
-      const settingsStore = useSettingsStore.getState();
-      settingsStore.updateWorkflowProperty(
-        PROMPT_PROPERTIES.PRIOR_CONTEXT,
-        value
-      );
-      syncWorkflowPropertiesForUndo();
-
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.PRIOR_CONTEXT,
-        value: value,
-      });
+      updateWorkflowProperty(PROMPT_PROPERTIES.PRIOR_CONTEXT, value);
     },
-    [syncWorkflowPropertiesForUndo, vscode]
+    [updateWorkflowProperty]
   );
 
   const handlePriorContextDetailChange = useCallback(
     (value: PriorContextDetail | undefined) => {
-      const settingsStore = useSettingsStore.getState();
-      settingsStore.updateWorkflowProperty(
-        PROMPT_PROPERTIES.PRIOR_CONTEXT_DETAIL,
-        value
-      );
-      syncWorkflowPropertiesForUndo();
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.PRIOR_CONTEXT_DETAIL,
-        value,
-      });
+      updateWorkflowProperty(PROMPT_PROPERTIES.PRIOR_CONTEXT_DETAIL, value);
     },
-    [syncWorkflowPropertiesForUndo, vscode]
+    [updateWorkflowProperty]
   );
 
   const updateCondition = useCallback(
@@ -1501,15 +1261,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
       value:
         WorkflowProperties["endCondition"] | WorkflowProperties["preCondition"]
     ) => {
-      useSettingsStore.getState().updateWorkflowProperty(key, value);
-      syncWorkflowPropertiesForUndo();
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: key,
-        value,
-      });
+      updateWorkflowProperty(key, value);
     },
-    [syncWorkflowPropertiesForUndo, vscode]
+    [updateWorkflowProperty]
   );
 
   const changeConditionSource =
@@ -1564,35 +1318,19 @@ const WorkflowPropertiesPanelInner: React.FC<{
 
   const handleErrorBehaviorChange = useCallback(
     (updated: ErrorBehavior) => {
-      useSettingsStore
-        .getState()
-        .updateWorkflowProperty(
-          PROMPT_PROPERTIES.ERROR_BEHAVIOR,
-          updated as WorkflowProperties["errorBehavior"]
-        );
-      syncWorkflowPropertiesForUndo();
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.ERROR_BEHAVIOR,
-        value: updated,
-      });
+      updateWorkflowProperty(
+        PROMPT_PROPERTIES.ERROR_BEHAVIOR,
+        updated as WorkflowProperties["errorBehavior"]
+      );
     },
-    [syncWorkflowPropertiesForUndo, vscode]
+    [updateWorkflowProperty]
   );
 
   const handleMaxStepsChange = useCallback(
     (value: number | undefined) => {
-      useSettingsStore
-        .getState()
-        .updateWorkflowProperty(PROMPT_PROPERTIES.MAX_STEPS, value);
-      syncWorkflowPropertiesForUndo();
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.MAX_STEPS,
-        value,
-      });
+      updateWorkflowProperty(PROMPT_PROPERTIES.MAX_STEPS, value);
     },
-    [syncWorkflowPropertiesForUndo, vscode]
+    [updateWorkflowProperty]
   );
 
   const handleUsageGuardToggle = useCallback(

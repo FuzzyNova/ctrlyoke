@@ -551,29 +551,29 @@ call `ctrlyoke run <workflow-file>`.
 These work while the dashboard has focus. Press `Alt+Q` to see them in the dashboard, or use **View keyboard shortcuts** in **Settings → General → Accessibility**. On macOS, use `Cmd` for `Ctrl` and
 `Option` for `Alt`, except Run and Queue, which use `Ctrl` on every platform.
 
-| Shortcut           | Action                                                                                 |
-| ------------------ | -------------------------------------------------------------------------------------- |
-| `Ctrl+N`           | New blank workflow, with the cursor in its name                                        |
-| `Ctrl+Shift+N`     | New workflow from a template                                                           |
-| `Ctrl+Enter`       | Run the prompt in the editor                                                           |
-| `Ctrl+Shift+Enter` | Queue the prompt in the editor                                                         |
-| `Alt+S`            | Expand or collapse the Steps panel                                                     |
-| `Alt+Shift+S`      | Expand or collapse the step editor                                                     |
-| `Alt+O`            | Expand or collapse the output                                                          |
-| `Alt+P`            | Expand or collapse Workflow Properties                                                 |
-| `Alt+Shift+P`      | Open or close the properties drawer of the prompt you're editing                       |
-| `Alt+G`            | Open or close Settings                                                                 |
-| `Alt+K`            | Open or close Search History                                                           |
-| `Alt+X`            | Open or close the [workspace viewer](/guide/workspace-viewer) (browser dashboard only) |
-| `Alt+H`            | Pick the workflow harness                                                              |
-| `Alt+M`            | Pick the workflow model                                                                |
-| `Alt+R`            | Pick the workflow's resume session setting                                             |
-| `Alt+Shift+H`      | Pick the harness for the step you're editing                                           |
-| `Alt+Shift+M`      | Pick the model for the step you're editing                                             |
-| `Alt+Shift+R`      | Pick the resume session setting for the step you're editing                            |
-| `Alt+L`            | [Read the last response](/guide/accessibility#read-last-response) with a screen reader |
-| `Alt+Shift+L`      | [Pick a step](/guide/accessibility#read-step-response) and read its response           |
-| `Alt+Q`            | Show this list of shortcuts in the dashboard                                           |
+| Shortcut           | Action                                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `Ctrl+N`           | New blank workflow, with the cursor in its name                                                                                    |
+| `Ctrl+Shift+N`     | New workflow from a template                                                                                                       |
+| `Ctrl+Enter`       | Run the prompt in the editor                                                                                                       |
+| `Ctrl+Shift+Enter` | Queue the prompt in the editor                                                                                                     |
+| `Alt+S`            | Expand or collapse the Steps panel                                                                                                 |
+| `Alt+Shift+S`      | Expand or collapse the step editor                                                                                                 |
+| `Alt+O`            | Expand or collapse the output                                                                                                      |
+| `Alt+P`            | Expand or collapse Workflow Properties                                                                                             |
+| `Alt+Shift+P`      | Open or close the properties drawer of the prompt you're editing                                                                   |
+| `Alt+G`            | Open or close Settings                                                                                                             |
+| `Alt+K`            | Open or close Search History                                                                                                       |
+| `Alt+X`            | Open or close the [workspace viewer](/guide/workspace-viewer) (browser dashboard only)                                             |
+| `Alt+H`            | Pick the workflow harness                                                                                                          |
+| `Alt+M`            | Pick the workflow model                                                                                                            |
+| `Alt+R`            | Pick the workflow's resume session setting                                                                                         |
+| `Alt+Shift+H`      | Open the footer's harness picker, for the step or the workflow (see [Prompt or Workflow](/guide/prompt-editor#quick-picker-scope)) |
+| `Alt+Shift+M`      | Open the footer's model picker, for the step or the workflow (see [Prompt or Workflow](/guide/prompt-editor#quick-picker-scope))   |
+| `Alt+Shift+R`      | Pick the resume session setting for the step you're editing                                                                        |
+| `Alt+L`            | [Read the last response](/guide/accessibility#read-last-response) with a screen reader                                             |
+| `Alt+Shift+L`      | [Pick a step](/guide/accessibility#read-step-response) and read its response                                                       |
+| `Alt+Q`            | Show this list of shortcuts in the dashboard                                                                                       |
 
 A new workflow takes no mouse at all: press `Ctrl+N`, type its name, press
 `Tab` (or `Enter`) to move to the prompt editor, type the prompt and press

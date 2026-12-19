@@ -42,6 +42,11 @@ interface SkillsSelectProps extends HideableProps {
   onChange: (v: string[] | null | undefined) => void;
   availableSkills: SkillsSelectEntry[];
   defaultLabel?: string;
+  /**
+   * Whether to offer the `Inherit` row (default true). A workflow-level
+   * picker has nothing in the prompt to inherit from, so it hides it.
+   */
+  showInherit?: boolean;
   placeholder?: string;
   dropdownMaxHeight?: string;
   /** When true, renders the list inline without a trigger button. Used in FooterQuickPicker. */
@@ -75,6 +80,7 @@ export const SkillsSelect: React.FC<SkillsSelectProps> = ({
   onChange,
   availableSkills,
   defaultLabel,
+  showInherit = true,
   placeholder,
   dropdownMaxHeight = "60vh",
   inline = false,
@@ -198,8 +204,11 @@ export const SkillsSelect: React.FC<SkillsSelectProps> = ({
           (mixed)
         </button>
       )}
-      {toSelectOptions(SKILLS_SELECTION_OPTIONS_META, schemaPath).map(
-        (option) => {
+      {toSelectOptions(SKILLS_SELECTION_OPTIONS_META, schemaPath)
+        .filter(
+          (option) => showInherit || option.value !== INHERIT_DEFAULT_OPTION
+        )
+        .map((option) => {
           const keyword = option.value;
           const isSelected =
             keyword === INHERIT_DEFAULT_OPTION
@@ -244,8 +253,7 @@ export const SkillsSelect: React.FC<SkillsSelectProps> = ({
               </span>
             </button>
           );
-        }
-      )}
+        })}
 
       {availableSkills.length > 0 && (
         <>

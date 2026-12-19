@@ -11,6 +11,7 @@ import { useUiStore } from "../../store/uiStore";
 import {
   INHERIT_DEFAULT_OPTION,
   PERMISSION_MODES,
+  QUICK_PICKER_TARGETS,
 } from "@root/types/DashboardConstants";
 import type { PermissionMode } from "@root/types/DashboardConstants";
 import { FOOTER_PICKERS } from "@root/types/DashboardConstants";
@@ -117,6 +118,7 @@ export const PermissionsQuickPicker: React.FC<PermissionsQuickPickerProps> = ({
       onClose={() => setFooterOpenPicker(null)}
       title={`Permissions: ${valueLabel}`}
       heading="Permission Mode"
+      target={QUICK_PICKER_TARGETS.PROMPT}
       popupMinWidth="220px"
       disabled={disabled}
       disabledReason={disabledReason}

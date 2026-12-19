@@ -1,7 +1,17 @@
 # Quick Picker Improvements Plan
 
-**Status:** Partial — title-bar heading and bottom `Show hidden` placement shipped
-(`8e8468375`); the Prompt/Workflow target scope is not started.
+**Status:** Partial — steps 1–6 are implemented (title bar, target scope, remembered
+targets, workflow writes, trigger styling, tests). Still open: the post-send toast (see
+"Related" below) and the Open Questions.
+
+> **2026-12-18 (implementation):** `hooks/useWorkflowPropertyUpdater.ts` now owns every
+> workflow-property write (`WorkflowPropertiesPanel` and the pickers both use it), and
+> `hooks/useIsWorkflowPropertiesReadOnly.ts` the panel's read-only rule. The pickers read
+> their target through `hooks/useQuickPickerTarget.ts`; it falls back to a fixed `Prompt`
+> in bulk edit and while the workflow properties are read-only (a CLI-watched, deleted,
+> system or started-inline workflow), which settles the first Open Question for those
+> cases. `Alt+Shift+H`/`M` still open the footer popups, so they now edit whichever
+> target the picker remembers.
 
 > **2026-10-10 audit:** `FooterQuickPicker` already has a `heading` prop rendered as a
 > popup title bar, and every footer picker passes one (Harness, Model, Agent, Skills,
@@ -117,7 +127,7 @@ Workflow target:
 - For properties that support an explicit none state, keep that row:
   - Agent: `None`
   - Skills: `None`
-- Clearing a workflow override back to global settings should be a separate affordance, not another `Inherit` row. Use a small title-bar action such as `Use Global` or a reset icon with a tooltip.
+- The quick picker offers no way to clear a workflow value back to the defaults: neither an `Inherit` row nor a title-bar reset. A `Use Global` action was built and removed (2026-12-18): it used a different word from the rest of the UI, which says "default", and the Workflow Properties panel already resets values to the defaults.
 
 ### Sub-workflows
 
@@ -126,8 +136,7 @@ the sub-workflow and `Prompt` edits a step inside it. The remembered target is t
 everywhere; a sub-workflow does not keep a target of its own. Two things differ:
 
 - **What a cleared value falls back to.** An inline workflow's values layer under its parent's
-  (`settingsStore.inheritedWorkflowProperties`), so on the `Workflow` target the reset action
-  reads `Use parent's` instead of `Use Global`, and the `Prompt` target's `Inherit (...)` row
+  (`settingsStore.inheritedWorkflowProperties`), so the `Prompt` target's `Inherit (...)` row
   resolves step → sub-workflow → parent chain → global settings. Take the baseline from the
   same inherited layer `WorkflowPropertiesPanel` uses, not a second resolver.
 - **A started sub-workflow.** Opening a sub-workflow step that has already started shows its run
@@ -215,29 +224,29 @@ This avoids making inherited workflow configuration look like an accidental prom
 
 ## Implementation Steps
 
-1. **Refactor workflow updates**
+1. ~~**Refactor workflow updates**~~ — done
    - Extract a shared webview hook/utility from `WorkflowPropertiesPanel` for workflow-property updates and undo synchronization.
    - Update `WorkflowPropertiesPanel` to use it.
 
-2. **Add quick picker title shell**
+2. ~~**Add quick picker title shell**~~ — done
    - ~~Extend `FooterQuickPicker` with `heading`~~ (done), then add the optional target control and optional title actions.
    - Keep current props backward-compatible while migrating each picker.
 
 3. ~~**Normalize hidden-option footer placement**~~ — done in `8e8468375`.
 
-4. **Implement target-aware harness picker**
+4. ~~**Implement target-aware harness picker**~~ — done
    - Add `Prompt`/`Workflow` target state.
    - Use prompt update path in prompt mode.
    - Use workflow update path in workflow mode.
    - Hide `Inherit` in workflow mode.
    - Preserve harness-dependent model/additional-args reset behavior.
 
-5. **Implement target-aware model, agent, and skills pickers**
+5. ~~**Implement target-aware model, agent, and skills pickers**~~ — done
    - Apply the same shell and target behavior.
    - Ensure model options resolve against the right harness for the selected target.
    - Keep explicit `None` semantics for agent and skills.
 
-6. **Add tests**
+6. ~~**Add tests**~~ — done (`test/components/editor/QuickPickerTargets.test.tsx`)
    - `FooterQuickPicker` renders the target selector (heading and bottom `Show hidden` are already covered).
    - Each quick picker writes to prompt properties in prompt mode.
    - Each quick picker writes to workflow properties and syncs undo state in workflow mode.
@@ -256,9 +265,8 @@ This avoids making inherited workflow configuration look like an accidental prom
 Independent of the target control, and worth shipping first. After a send, if the step's
 harness or model override differs from the workflow's effective value, show a toast: "Sent to
 **Codex** for this step only. New prompts still use **Claude**, the workflow default." Its action
-is "Use Codex for this workflow", which goes through `useWorkflowPropertyUpdater` (step 1). Until
-that hook exists, the action opens Workflow Properties: the pull-tab drawer in the narrow layout,
-the panel otherwise. Use a `dedupeKey`, stop after a few appearances or offer "Don't show
+is "Use Codex for this workflow", which goes through `useWorkflowPropertyUpdater` (step 1, now
+available). Use a `dedupeKey`, stop after a few appearances or offer "Don't show
 again", and fire only for harness and model, so users who set step overrides on purpose are not
 nagged.
 

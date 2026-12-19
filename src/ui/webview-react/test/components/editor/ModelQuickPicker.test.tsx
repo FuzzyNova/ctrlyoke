@@ -20,6 +20,8 @@ import {
   HARNESS_IDS,
   INHERIT_DEFAULT_OPTION,
   PICKER_SHORTCUT_TARGETS,
+  QUICK_PICKER_TARGETS,
+  QUICK_PICKER_TARGET_KEYS,
 } from "@root/types/DashboardConstants";
 
 describe("ModelQuickPicker — Alt+Shift+M", () => {
@@ -27,6 +29,13 @@ describe("ModelQuickPicker — Alt+Shift+M", () => {
     useEditorStore.getState().resetEditor();
     useSettingsStore.getState().resetSettings();
     useUiStore.getState().resetUi();
+    // These cases cover the prompt's own model; the Workflow target has its
+    // own coverage in QuickPickerTargets.test.tsx.
+    useUiStore.setState({
+      quickPickerTargets: {
+        [QUICK_PICKER_TARGET_KEYS.HARNESS_MODEL]: QUICK_PICKER_TARGETS.PROMPT,
+      },
+    });
     useSettingsStore
       .getState()
       .updateGlobalSetting("harness", HARNESS_IDS.CLAUDE_CLI);
