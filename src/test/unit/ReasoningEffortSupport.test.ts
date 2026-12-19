@@ -4,6 +4,7 @@ import type { ModelReasoningEffortLookup } from "../../types/CapabilitiesTypes";
 import { HARNESS_IDS } from "../../types/DashboardConstants";
 import {
   acceptedReasoningEfforts,
+  additionalArgsSetReasoningEffort,
   modelDefaultReasoningEffort,
   splitOpenCodeModel,
   withOpenCodeVariantSuffix,
@@ -101,6 +102,35 @@ suite("ReasoningEffortSupport per-model levels", () => {
 });
 
 suite("OpenCode model variants", () => {
+  test("detects effort supplied through OpenCode additionalArgs", () => {
+    for (const additionalArgs of [
+      "--variant high",
+      "--variant=high",
+      "-m opencode/x#high",
+      "--model opencode/x#high",
+    ]) {
+      assert.strictEqual(
+        additionalArgsSetReasoningEffort(
+          HARNESS_IDS.OPENCODE_CLI,
+          additionalArgs
+        ),
+        true,
+        additionalArgs
+      );
+    }
+    assert.strictEqual(
+      additionalArgsSetReasoningEffort(
+        HARNESS_IDS.OPENCODE_CLI,
+        "-m opencode/x"
+      ),
+      false
+    );
+    assert.strictEqual(
+      additionalArgsSetReasoningEffort(HARNESS_IDS.QWEN_CLI, "--variant high"),
+      false
+    );
+  });
+
   test("splits a model ID at its variant", () => {
     assert.deepStrictEqual(splitOpenCodeModel("opencode/gpt-6-luna"), {
       base: "opencode/gpt-6-luna",

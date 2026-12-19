@@ -1261,6 +1261,21 @@ suite("ExecutionPlanBuilder", () => {
       });
     }
 
+    test("OpenCode 1 headless: additionalArgs variant suppresses ctrlyoke effort", async () => {
+      const plan = await planFor(new OpenCodeHarnessAdapter(), "headless", {
+        reasoningEffort: "low",
+        additionalArgs: "--variant high",
+      });
+      assert.deepStrictEqual(modelValues(plan.cliArgs), [MODEL]);
+      assert.ok(
+        plan.diagnostics.some(
+          (item) =>
+            item.code ===
+            COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT
+        )
+      );
+    });
+
     test("OpenCode 2 headless: -m carries the variant", async () => {
       const restoreV2 = setOpenCodeVersionProbe(async () => "opencode v2.6.3");
       try {

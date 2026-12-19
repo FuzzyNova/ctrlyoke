@@ -172,6 +172,8 @@ export function modelDefaultReasoningEffort(
 
 /** Codex's legacy `-c` key for the effort (interactive TUI). */
 const CODEX_EFFORT_CONFIG_KEY = "model_reasoning_effort";
+const OPENCODE_VARIANT_FLAGS = ["--variant"] as const;
+const OPENCODE_MODEL_FLAGS = ["-m", "--model"] as const;
 
 /** Whether `additionalArgs` already sets this harness's effort. */
 export function additionalArgsSetReasoningEffort(
@@ -189,9 +191,15 @@ export function additionalArgsSetReasoningEffort(
       return getCliFlagValues(additionalArgs, ["-c", "--config"]).some(
         (value) => value.trim().startsWith(`${CODEX_EFFORT_CONFIG_KEY}=`)
       );
+    case HARNESS_IDS.OPENCODE_CLI:
+      return (
+        hasCliFlag(additionalArgs, OPENCODE_VARIANT_FLAGS) ||
+        getCliFlagValues(additionalArgs, OPENCODE_MODEL_FLAGS).some((model) =>
+          model.includes(OPENCODE_VARIANT_SEPARATOR)
+        )
+      );
     default:
-      // OpenCode sets effort through the model's `#variant`, Qwen through a
-      // settings key: neither has an `additionalArgs` flag.
+      // Qwen sets effort through a settings key, not an `additionalArgs` flag.
       return false;
   }
 }
