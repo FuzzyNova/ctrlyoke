@@ -60,7 +60,10 @@ import { InteractiveTurnStartWatchdog } from "./InteractiveTurnStartWatchdog";
 import type { HookArtifact } from "../../notifications/NotificationEventFactory";
 import { buildSessionResumeWarning } from "./SessionResumeWarning";
 import { CliTransportError } from "./CliTransportError";
-import type { ExecutionPlanBuilder } from "./ExecutionPlanBuilder";
+import type {
+  ExecutionPlan,
+  ExecutionPlanBuilder,
+} from "./ExecutionPlanBuilder";
 
 interface CliInteractiveStartupCoordinatorLike {
   resolveSession(params: {
@@ -481,6 +484,25 @@ export class CliExecutionRunner {
     }
   }
 
+  async executePlan(
+    session: CliExecutionSession,
+    plan: Pick<
+      ExecutionPlan,
+      "cliArgs" | "resolvedCommand" | "reasoningEffort"
+    >,
+    isInteractive: boolean
+  ): Promise<boolean> {
+    await this.persistSentReasoningEffort(session, plan.reasoningEffort?.level);
+    return isInteractive
+      ? this.executeInteractive(session, plan.cliArgs, plan.resolvedCommand)
+      : this.executeHeadless(
+          session,
+          plan.cliArgs,
+          plan.resolvedCommand,
+          plan.reasoningEffort?.application.turnParams
+        );
+  }
+
   async executeHeadless(
     session: CliExecutionSession,
     baseArgs: string[],
@@ -654,6 +676,10 @@ export class CliExecutionRunner {
           for (const tempFilePath of retryPlan.deferredHookEnvironmentFilePaths) {
             session.addDeferredHookEnvironmentFilePath(tempFilePath);
           }
+          await this.persistSentReasoningEffort(
+            session,
+            retryPlan.reasoningEffort?.level
+          );
 
           const retryCallback = this.buildHeadlessResponseCallback(
             session,
@@ -1425,6 +1451,23 @@ export class CliExecutionRunner {
 
   private async delay(ms: number): Promise<void> {
     await new Promise<void>((resolve) => setTimeout(resolve, ms));
+  }
+
+  /** Persist the plan's decision before the harness can report an effective level. */
+  private async persistSentReasoningEffort(
+    session: CliExecutionSession,
+    level: string | undefined
+  ): Promise<void> {
+    const context = session.workflowContext;
+    if (!context?.runtimeTarget) return;
+    await context.workingFilePersistence
+      ?.persistSentReasoningEffort?.(context.runtimeTarget, level)
+      .catch((error) =>
+        Log.warn(
+          "[CliExecutionRunner] Failed to persist sent reasoning effort:",
+          error
+        )
+      );
   }
 
   /** Record the effort the harness reported it will run at (best effort). */

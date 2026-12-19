@@ -2062,6 +2062,24 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     await this.updateWorkingFile();
   }
 
+  /** Record what this launch sends and clear any report from a rejected launch. */
+  async persistSentReasoningEffort(
+    target: RuntimeStepTarget,
+    level: string | undefined
+  ): Promise<void> {
+    const step = this.getRuntimeStepByTarget(target);
+    if (!step || step.type === STEP_TYPES.WORKFLOW) {
+      return;
+    }
+    step._runtime = {
+      ...step._runtime,
+      reasoningEffortPlanRecorded: true,
+      sentReasoningEffort: level,
+      effectiveReasoningEffort: undefined,
+    };
+    await this.updateWorkingFile();
+  }
+
   /** Record the effort a harness reported it runs at, in the step's `_runtime`. */
   async persistEffectiveReasoningEffort(
     target: RuntimeStepTarget,

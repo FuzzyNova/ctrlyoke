@@ -832,7 +832,7 @@ suite("CLI history inspection command handlers", () => {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
-  test("history steps JSON reports requested and effective reasoning effort only when known", async () => {
+  test("history steps JSON reports resolved, sent and effective reasoning effort only when known", async () => {
     const root = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-history-effort-")
     );
@@ -846,7 +846,8 @@ suite("CLI history inspection command handlers", () => {
             _runtime: {
               stepId: "e1",
               reasoningEffort: "high",
-              effectiveReasoningEffort: "high",
+              sentReasoningEffort: "high",
+              effectiveReasoningEffort: "low",
             },
           },
           {
@@ -858,10 +859,22 @@ suite("CLI history inspection command handlers", () => {
             },
           },
           { prompt: "unknown", _runtime: { stepId: "e3" } },
+          {
+            prompt: "withheld",
+            _runtime: {
+              stepId: "e5",
+              reasoningEffort: "high",
+              reasoningEffortPlanRecorded: true,
+            },
+          },
         ],
         finalStep: {
           prompt: "final",
-          _runtime: { stepId: "e4", reasoningEffort: "max" },
+          _runtime: {
+            stepId: "e4",
+            reasoningEffort: "max",
+            sentReasoningEffort: "max",
+          },
         },
       });
       const io = new TestIo();
@@ -879,13 +892,32 @@ suite("CLI history inspection command handlers", () => {
       const value = JSON.parse(io.output[0]);
       const effort = (row: Record<string, unknown>) => [
         row.reasoningEffort,
+        row.sentReasoningEffort,
         row.effectiveReasoningEffort,
       ];
-      assert.deepStrictEqual(effort(value.steps[0]), ["high", "high"]);
-      assert.deepStrictEqual(effort(value.steps[1]), [undefined, "low"]);
-      assert.deepStrictEqual(effort(value.steps[2]), [undefined, undefined]);
-      assert.deepStrictEqual(effort(value.finalStep), ["max", undefined]);
+      assert.deepStrictEqual(effort(value.steps[0]), ["high", "high", "low"]);
+      assert.deepStrictEqual(effort(value.steps[1]), [
+        undefined,
+        undefined,
+        "low",
+      ]);
+      assert.deepStrictEqual(effort(value.steps[2]), [
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      assert.deepStrictEqual(effort(value.steps[3]), [
+        "high",
+        undefined,
+        undefined,
+      ]);
+      assert.deepStrictEqual(effort(value.finalStep), [
+        "max",
+        "max",
+        undefined,
+      ]);
       assert.strictEqual("reasoningEffort" in value.steps[2], false);
+      assert.strictEqual("sentReasoningEffort" in value.steps[3], false);
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }

@@ -110,6 +110,11 @@ export interface WorkflowWorkingFilePersistence {
     target: RuntimeStepTarget,
     sessionId: string
   ): Promise<void>;
+  /** Record a launch plan's effort decision, including when it sends no level. */
+  persistSentReasoningEffort?(
+    target: RuntimeStepTarget,
+    level: string | undefined
+  ): Promise<void>;
   /** Persist the reasoning effort a harness reported it runs at. */
   persistEffectiveReasoningEffort?(
     target: RuntimeStepTarget,

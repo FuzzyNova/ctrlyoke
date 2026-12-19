@@ -53,6 +53,7 @@ import {
 import { CliTerminalFormatter } from "./CliTerminalFormatter";
 import type {
   ChildRunRecord,
+  ReasoningEffortRuntime,
   RunRef,
   ScriptRuntimeOutput,
   WorkflowKey,
@@ -1900,15 +1901,19 @@ function withoutScriptStreams(
   return copy;
 }
 
-/** The requested and reported effort of a step, each present only when known. */
+/** The resolved, sent and reported effort of a step, each present only when known. */
 function historyReasoningEffortFields(
-  runtime:
-    | { reasoningEffort?: string | null; effectiveReasoningEffort?: string }
-    | undefined
-): Pick<HistoryStepRow, "reasoningEffort" | "effectiveReasoningEffort"> {
+  runtime: ReasoningEffortRuntime | undefined
+): Pick<
+  HistoryStepRow,
+  "reasoningEffort" | "sentReasoningEffort" | "effectiveReasoningEffort"
+> {
   return {
     ...(runtime?.reasoningEffort
       ? { reasoningEffort: runtime.reasoningEffort }
+      : {}),
+    ...(runtime?.sentReasoningEffort
+      ? { sentReasoningEffort: runtime.sentReasoningEffort }
       : {}),
     ...(runtime?.effectiveReasoningEffort
       ? { effectiveReasoningEffort: runtime.effectiveReasoningEffort }
@@ -1927,6 +1932,7 @@ interface HistoryStepRow {
   model: string | null;
   /** The reasoning effort level requested; absent for None (harness default). */
   reasoningEffort?: string;
+  sentReasoningEffort?: string;
   /** The effort the harness reported it ran at, where it reports one. */
   effectiveReasoningEffort?: string;
   elapsedSeconds: number | null;
@@ -1965,6 +1971,7 @@ interface HistoryFinalStepRow {
   harness: string | null;
   model: string | null;
   reasoningEffort?: string;
+  sentReasoningEffort?: string;
   effectiveReasoningEffort?: string;
   elapsedSeconds: number | null;
   totalTokens?: number;
@@ -3017,12 +3024,10 @@ interface RunWorkingDefinition {
     name?: string;
     prompt?: string;
     script?: string;
-    _runtime?: {
+    _runtime?: ReasoningEffortRuntime & {
       stepId?: string;
       harness?: string;
       model?: string;
-      reasoningEffort?: string | null;
-      effectiveReasoningEffort?: string;
       startedAt?: number;
       completedAt?: number;
       elapsed?: number;

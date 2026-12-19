@@ -293,6 +293,28 @@ suite("PromptQueue State Machine Tests", () => {
       );
     });
 
+    test("records and replaces the launch plan's effort decision by step target", async () => {
+      queue.loadPrompts(createPromptFile([{ prompt: "pending" }]));
+      const stepId = queue.getState().steps[0]._runtime?.stepId;
+      assert.ok(stepId);
+      const target = { kind: FINAL_STEP_PHASES.QUEUE, stepId } as const;
+
+      await queue.persistRuntimeMetadata(0, { reasoningEffort: "high" });
+      await queue.persistSentReasoningEffort(target, "high");
+      await queue.persistEffectiveReasoningEffort(target, "low");
+      const firstLaunch = executionRuntime(queue.getState().steps[0]);
+      assert.strictEqual(firstLaunch?.sentReasoningEffort, "high");
+      assert.strictEqual(firstLaunch?.reasoningEffortPlanRecorded, true);
+      assert.strictEqual(firstLaunch?.effectiveReasoningEffort, "low");
+
+      await queue.persistSentReasoningEffort(target, undefined);
+      const retry = executionRuntime(queue.getState().steps[0]);
+      assert.strictEqual(retry?.reasoningEffort, "high");
+      assert.strictEqual(retry?.reasoningEffortPlanRecorded, true);
+      assert.strictEqual(retry?.sentReasoningEffort, undefined);
+      assert.strictEqual(retry?.effectiveReasoningEffort, undefined);
+    });
+
     test("records the effort a harness reports, by step target, and not for a sub-workflow step", async () => {
       queue.loadPrompts(createPromptFile([{ prompt: "pending" }]));
       const stepId = queue.getState().steps[0]._runtime?.stepId as string;

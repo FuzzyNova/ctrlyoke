@@ -2668,6 +2668,10 @@ export const REASONING_EFFORT_UI_LABELS = {
   /** Marks a stored level the resolved model doesn't offer; it still displays and saves. */
   NOT_OFFERED: "not offered by this model",
 } as const;
+export const STEP_REASONING_EFFORT_LABELS = {
+  ASKED: "asked",
+  NOT_SENT: "not sent",
+} as const;
 export const REASONING_EFFORT_LABELS: Record<ReasoningEffortLevel, string> = {
   none: REASONING_EFFORT_UI_LABELS.NO_REASONING,
   minimal: "Minimal",

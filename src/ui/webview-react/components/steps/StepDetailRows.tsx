@@ -9,6 +9,7 @@ import { CopyButton } from "../shared/CopyButton";
 import { formatRetryDenominator } from "../../../../utils/LimitUtils";
 import { formatClockDuration } from "../../utils/time";
 import { stepReasoningEffortLabel } from "../../utils/stepReasoningEffortLabel";
+import type { ReasoningEffortRuntime } from "@root/types/CtrlYokeTypes";
 
 /**
  * A single prompt-level property override to display in the overrides row.
@@ -33,13 +34,9 @@ interface StepDetailRowsProps {
   latestOutput?: CliOutput | null;
   details?: StepDetails;
   isSelected?: boolean;
-  runtimeMeta?: {
+  runtimeMeta?: ReasoningEffortRuntime & {
     sessionId?: string;
     elapsed?: number;
-    /** The effort level requested; null or absent means the harness default. */
-    reasoningEffort?: string | null;
-    /** The effort the harness reported it ran at, where it reports one. */
-    effectiveReasoningEffort?: string;
   };
   /** Prompt-level property overrides to display as compact chips */
   overrides?: StepOverrideChip[];
@@ -112,10 +109,7 @@ export const StepDetailRows: React.FC<StepDetailRowsProps> = ({
     details?.duration ?? latestOutput?.elapsed ?? runtimeMeta?.elapsed;
   const sessionId =
     latestOutput?.structured?.metadata?.sessionId ?? runtimeMeta?.sessionId;
-  const effortLabel = stepReasoningEffortLabel(
-    runtimeMeta?.reasoningEffort,
-    runtimeMeta?.effectiveReasoningEffort
-  );
+  const effortLabel = stepReasoningEffortLabel(runtimeMeta);
 
   return (
     <>

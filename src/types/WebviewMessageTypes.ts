@@ -93,6 +93,7 @@ import {
 } from "./DashboardConstants";
 import type {
   InlineCopyProvenance,
+  ReasoningEffortRuntime,
   ScriptRuntimeOutput,
   SubWorkflowOutput,
   SubWorkflowRuntimeMetadata,
@@ -537,30 +538,23 @@ export interface PromptStep extends StepDisplayProperties {
   errorBehavior?: ErrorBehavior | null;
   _runtime?: Pick<
     ExecutionProperties,
-    | "harness"
-    | "model"
-    | "reasoningEffort"
-    | "executionMode"
-    | "agent"
-    | "skills"
-    | "secrets"
-  > & {
-    /** The effort the harness reported it ran at (Codex headless only). */
-    effectiveReasoningEffort?: string;
-    /** Step identity — present on every persisted step, executed or not. */
-    stepId?: string;
-    sessionId?: string;
-    startedAt?: number;
-    completedAt?: number;
-    retryCount?: number;
-    isRetry?: boolean;
-    responseText?: string;
-    elapsed?: number;
-    contextWindowUsed?: number;
-    contextWindowSize?: number;
-    failureMessage?: string;
-    failureSource?: import("./DashboardConstants").FailureSource;
-  };
+    "harness" | "model" | "executionMode" | "agent" | "skills" | "secrets"
+  > &
+    ReasoningEffortRuntime & {
+      /** Step identity — present on every persisted step, executed or not. */
+      stepId?: string;
+      sessionId?: string;
+      startedAt?: number;
+      completedAt?: number;
+      retryCount?: number;
+      isRetry?: boolean;
+      responseText?: string;
+      elapsed?: number;
+      contextWindowUsed?: number;
+      contextWindowSize?: number;
+      failureMessage?: string;
+      failureSource?: import("./DashboardConstants").FailureSource;
+    };
   // Status for UI display
   status?: StepStatus;
 }

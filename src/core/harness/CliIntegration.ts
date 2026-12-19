@@ -1400,20 +1400,11 @@ export class CliIntegration extends HarnessIntegration {
 
     let success: boolean;
     try {
-      success = isInteractive
-        ? await this.executionRunner.executeInteractive(
-            session,
-            executionPlan.cliArgs,
-            executionPlan.resolvedCommand
-          )
-        : await (() => {
-            return this.executionRunner.executeHeadless(
-              session,
-              executionPlan.cliArgs,
-              executionPlan.resolvedCommand,
-              executionPlan.reasoningEffort?.application.turnParams
-            );
-          })();
+      success = await this.executionRunner.executePlan(
+        session,
+        executionPlan,
+        isInteractive
+      );
     } finally {
       this.finishProviderExecutionSidecar(executionSidecar, isInteractive);
     }

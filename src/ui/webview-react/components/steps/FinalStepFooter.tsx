@@ -309,6 +309,10 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
                   isPromptStep(finalStep)
                     ? {
                         reasoningEffort: finalStep._runtime?.reasoningEffort,
+                        sentReasoningEffort:
+                          finalStep._runtime?.sentReasoningEffort,
+                        reasoningEffortPlanRecorded:
+                          finalStep._runtime?.reasoningEffortPlanRecorded,
                         effectiveReasoningEffort:
                           finalStep._runtime?.effectiveReasoningEffort,
                       }

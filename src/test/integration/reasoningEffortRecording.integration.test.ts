@@ -49,9 +49,11 @@ suite("Reasoning effort recording (load -> run)", function () {
     return matches;
   }
 
-  async function runAndRead(definition: Record<string, unknown>): Promise<{
-    runtimeEffort: unknown;
-    hasRuntimeEffort: boolean;
+  async function runAndRead(
+    definition: Record<string, unknown>,
+    onSend?: ExecutionHarness["integration"]["onSend"]
+  ): Promise<{
+    runtime: Record<string, unknown>;
     attemptEfforts: unknown[];
   }> {
     const filePath = path.join(workspace, "wf.ctrlyoke.json");
@@ -60,6 +62,7 @@ suite("Reasoning effort recording (load -> run)", function () {
       JSON.stringify({ steps: [{ prompt: "step 1" }], ...definition })
     );
     harness = createExecutionHarness(workspace);
+    harness.integration.onSend = onSend;
     await harness.instance.loadPromptFile(filePath);
     await harness.instance.executeLoadedPromptFile();
 
@@ -82,31 +85,58 @@ suite("Reasoning effort recording (load -> run)", function () {
           event.payload.kind === "ai"
       )
       .map((event) => event.payload.reasoningEffort);
-    return {
-      runtimeEffort: runtime.reasoningEffort,
-      hasRuntimeEffort: "reasoningEffort" in runtime,
-      attemptEfforts,
-    };
+    return { runtime, attemptEfforts };
   }
 
   test("records the resolved level on _runtime and attemptStarted", async () => {
     const recorded = await runAndRead({ reasoningEffort: "high" });
 
-    assert.strictEqual(recorded.runtimeEffort, "high");
+    assert.strictEqual(recorded.runtime.reasoningEffort, "high");
     assert.deepStrictEqual(recorded.attemptEfforts, ["high"]);
   });
 
   test("records no level on attemptStarted when None is set", async () => {
     const recorded = await runAndRead({ reasoningEffort: null });
 
-    assert.strictEqual(recorded.runtimeEffort ?? null, null);
+    assert.strictEqual(recorded.runtime.reasoningEffort ?? null, null);
     assert.deepStrictEqual(recorded.attemptEfforts, [undefined]);
   });
 
   test("records no level when nothing sets one", async () => {
     const recorded = await runAndRead({});
 
-    assert.strictEqual(recorded.runtimeEffort ?? null, null);
+    assert.strictEqual(recorded.runtime.reasoningEffort ?? null, null);
     assert.deepStrictEqual(recorded.attemptEfforts, [undefined]);
   });
+
+  for (const [name, level] of [
+    ["sent", "high"],
+    ["withheld", undefined],
+  ] as const) {
+    test(`keeps the resolved level and records a ${name} launch decision on disk`, async () => {
+      const recorded = await runAndRead(
+        { reasoningEffort: "high" },
+        async (_prompt, context) => {
+          // The mock transport supplies the decision of a plan with or without a level.
+          const persistence = context?.workingFilePersistence;
+          assert.ok(context?.runtimeTarget);
+          assert.ok(persistence?.persistSentReasoningEffort);
+          await persistence.persistSentReasoningEffort(
+            context.runtimeTarget,
+            level
+          );
+          return { success: true, responseText: "ok" };
+        }
+      );
+
+      assert.strictEqual(recorded.runtime.reasoningEffort, "high");
+      assert.strictEqual(recorded.runtime.reasoningEffortPlanRecorded, true);
+      assert.strictEqual(recorded.runtime.sentReasoningEffort, level);
+      assert.strictEqual(
+        "sentReasoningEffort" in recorded.runtime,
+        level !== undefined
+      );
+      assert.deepStrictEqual(recorded.attemptEfforts, ["high"]);
+    });
+  }
 });

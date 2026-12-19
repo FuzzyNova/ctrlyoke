@@ -2297,12 +2297,25 @@ $defs:
             type: number
             description: Context window size in tokens, captured from the last completed output
             title: Context Window Size
+          sentReasoningEffort:
+            type: string
+            description: >-
+              The reasoning effort level ctrlyoke sent in the launch plan. Absent when the plan
+              sends no level or the launch decision was not recorded.
+            title: Sent Reasoning Effort
+          reasoningEffortPlanRecorded:
+            type: boolean
+            description: >-
+              True once ctrlyoke records the launch plan's reasoning effort decision. When true, an
+              absent `sentReasoningEffort` means the plan sent no level. An absent marker with no
+              sent level leaves the launch decision unknown.
+            title: Reasoning Effort Plan Recorded
           effectiveReasoningEffort:
             type: string
             description: >-
-              The reasoning effort the harness reported it ran at, which can differ from the
-              recorded `reasoningEffort` or exist when none was requested. Only Codex (headless)
-              reports it today; absent for other harnesses.
+              The reasoning effort the harness reported it ran at. It can differ from
+              `sentReasoningEffort` or exist when no level was sent. Only Codex (headless) reports
+              it today.
             title: Effective Reasoning Effort
     unevaluatedProperties: false
   runtimeMetadata:

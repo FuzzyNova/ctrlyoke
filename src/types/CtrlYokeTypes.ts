@@ -2311,20 +2311,29 @@ export interface StartedPresetLink {
   params?: Record<string, string>;
 }
 
+export interface ReasoningEffortRuntime extends Pick<
+  ExecutionProperties,
+  "reasoningEffort"
+> {
+  /** The level ctrlyoke applied to the launch plan, if any. */
+  sentReasoningEffort?: string;
+  /** Whether ctrlyoke recorded the launch plan's effort decision. */
+  reasoningEffortPlanRecorded?: boolean;
+  /**
+   * The reasoning effort the harness reported it ran at, which may differ from
+   * `sentReasoningEffort` or exist when none was sent. Only
+   * Codex headless reports it today; absent otherwise.
+   */
+  effectiveReasoningEffort?: string;
+}
+
 export interface PromptRuntimeMetadata
-  extends ExecutionProperties, StepLifecycleRuntime {
+  extends ExecutionProperties, StepLifecycleRuntime, ReasoningEffortRuntime {
   /** Retry count if applicable */
   retryCount?: number;
 
   /** Session ID associated with the completed prompt output. */
   sessionId?: string;
-
-  /**
-   * The reasoning effort the harness reported it ran at, which may differ from
-   * the requested `reasoningEffort` or exist when none was requested. Only
-   * Codex headless reports it today; absent otherwise.
-   */
-  effectiveReasoningEffort?: string;
 
   /** Context window usage captured from the last completed output. */
   contextWindowUsed?: number;

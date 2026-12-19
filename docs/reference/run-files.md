@@ -614,11 +614,23 @@ Context window tokens in use, captured from the last completed output
 
 Context window size in tokens, captured from the last completed output
 
+### `sentReasoningEffort` {#step-runtime-sentreasoningeffort}
+
+- **Type:** `string`
+
+The reasoning effort level ctrlyoke sent in the launch plan. Absent when the plan sends no level or the launch decision was not recorded.
+
+### `reasoningEffortPlanRecorded` {#step-runtime-reasoningeffortplanrecorded}
+
+- **Type:** `boolean`
+
+True once ctrlyoke records the launch plan's reasoning effort decision. When true, an absent `sentReasoningEffort` means the plan sent no level. An absent marker with no sent level leaves the launch decision unknown.
+
 ### `effectiveReasoningEffort` {#step-runtime-effectivereasoningeffort}
 
 - **Type:** `string`
 
-The reasoning effort the harness reported it ran at, which can differ from the recorded `reasoningEffort` or exist when none was requested. Only Codex (headless) reports it today; absent for other harnesses.
+The reasoning effort the harness reported it ran at. It can differ from `sentReasoningEffort` or exist when no level was sent. Only Codex (headless) reports it today.
 
 ### `childRun` {#step-runtime-childrun}
 
