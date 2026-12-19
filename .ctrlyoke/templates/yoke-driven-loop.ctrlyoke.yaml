@@ -49,7 +49,7 @@ finalStep:
   name: next-round
   harness: claude-cli
   model: opus
-  agent: workflow-orchestrator
+  agent: ctrlyoke-workflow-orchestrator
   mcpServers:
     - ctrlyoke
     - id: playwright

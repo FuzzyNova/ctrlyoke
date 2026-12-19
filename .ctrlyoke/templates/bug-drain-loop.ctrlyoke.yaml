@@ -43,7 +43,7 @@ finalStep:
   harness: "{orchestratorHarness}"
   model: "{orchestratorModel}"
   executionMode: headless
-  agent: workflow-orchestrator
+  agent: ctrlyoke-workflow-orchestrator
   mcpServers:
     - ctrlyoke
     - id: playwright

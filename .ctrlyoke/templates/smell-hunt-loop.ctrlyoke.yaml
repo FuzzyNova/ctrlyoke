@@ -43,7 +43,7 @@ finalStep:
   harness: "{orchestratorHarness}"
   model: "{orchestratorModel}"
   executionMode: headless
-  agent: workflow-orchestrator
+  agent: ctrlyoke-workflow-orchestrator
   mcpServers:
     - ctrlyoke
   # Each pass is a fresh session; the previous pass's output is attached so
