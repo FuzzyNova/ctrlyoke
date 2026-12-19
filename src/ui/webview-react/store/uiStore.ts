@@ -1657,9 +1657,13 @@ interface UiActions {
   clearWorktreePresetRevealRequest: () => void;
   /**
    * Open the workflow properties panel (the mobile overlay when `mobile`) on
-   * its Definitions page; the step drawer's Definitions page points here.
+   * `page`. The step drawer's Definitions link and the Inherit row's "Edit
+   * workflow value" pencil both point here.
    */
-  openWorkflowDefinitions: (options: { mobile: boolean }) => void;
+  openWorkflowPropertiesPage: (
+    page: DrawerPage,
+    options: { mobile: boolean }
+  ) => void;
   /**
    * Record a picker shortcut press. A workflow-level target also opens the
    * workflow properties panel (the mobile overlay when `mobile`), so its
@@ -3521,9 +3525,9 @@ export const useUiStore = create<UiState & UiActions>()(
       clearWorktreePresetRevealRequest: () =>
         set({ worktreePresetRevealRequest: null }),
 
-      openWorkflowDefinitions: ({ mobile }) =>
+      openWorkflowPropertiesPage: (page, { mobile }) =>
         set({
-          workflowPropertiesActivePage: DRAWER_PAGES.DEFINITIONS,
+          workflowPropertiesActivePage: page,
           ...(mobile
             ? { mobileWorkflowPropsOpen: true }
             : { settingsCollapsed: false }),

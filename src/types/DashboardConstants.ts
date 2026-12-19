@@ -7831,6 +7831,7 @@ export const KEYBOARD_KEYS = {
   END: "End",
   BACKSPACE: "Backspace",
   TAB: "Tab",
+  SPACE: " ",
 } as const;
 
 // ============================================================================

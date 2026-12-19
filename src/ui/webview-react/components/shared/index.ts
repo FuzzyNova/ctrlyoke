@@ -26,6 +26,11 @@ export {
 } from "./LabelActionLink";
 export { ExecutionStateBadge } from "./ExecutionStateBadge";
 export { CustomSelect, type SelectOption } from "./CustomSelect";
+export {
+  InheritEditButton,
+  EDIT_WORKFLOW_VALUE_TITLE,
+  SHOW_WORKFLOW_VALUE_TITLE,
+} from "./InheritEditButton";
 export { permissionModeAllowsAllowedTools } from "./permissionUtils";
 export {
   getAgentDisplayName,

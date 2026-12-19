@@ -5,6 +5,7 @@ import { useHideableOptions } from "@hooks/useHideableOptions";
 import { usePickerListbox } from "@hooks/usePickerListbox";
 import { LISTBOX_OPTION_VALUE_ATTRIBUTE } from "@hooks/useListboxKeyboardNavigation";
 import {
+  INHERIT_DEFAULT_OPTION,
   KEYBOARD_KEYS,
   type PickerShortcutTarget,
 } from "@root/types/DashboardConstants";
@@ -24,6 +25,10 @@ import {
   type ValidationSeverity,
 } from "@utils/dropdownValidation";
 import { Icon } from "./Icon";
+import {
+  EDIT_WORKFLOW_VALUE_TITLE,
+  InheritEditButton,
+} from "./InheritEditButton";
 import { useSettingRowInheritance } from "./SettingRowInheritanceContext";
 import type { SelectOption as SharedSelectOption } from "@root/types/SelectOption";
 import {
@@ -103,6 +108,13 @@ interface CustomSelectProps extends HideableProps {
   triggerRef?: React.Ref<HTMLButtonElement>;
   /** Id of a caller-rendered message that describes the trigger. */
   ariaDescribedBy?: string;
+  /**
+   * Shows a pencil on the Inherit row that closes the list and calls this,
+   * to lead the user to the workflow's own value. Omit for no pencil.
+   */
+  onEditInherited?: () => void;
+  /** Tooltip for that pencil. Defaults to "Edit workflow value". */
+  editInheritedTitle?: string;
 }
 
 const DEFAULT_NON_HIDEABLE = ["default", ""];
@@ -147,6 +159,8 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   triggerIcon,
   triggerRef,
   ariaDescribedBy,
+  onEditInherited,
+  editInheritedTitle = EDIT_WORKFLOW_VALUE_TITLE,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const reactId = useId();
@@ -295,6 +309,17 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
             </span>
           </span>
         </button>
+        {/* Pencil to the workflow's value: the Inherit row's slot for the hide button */}
+        {onEditInherited && option.value === INHERIT_DEFAULT_OPTION && (
+          <InheritEditButton
+            title={editInheritedTitle}
+            onClick={() => {
+              closeDropdown();
+              if (inline) onRequestClose?.();
+              onEditInherited();
+            }}
+          />
+        )}
         {/* Eye-closed hide button — hover-only, excluded on selected/non-hideable/disabled */}
         {canHide(option) && (
           <button

@@ -1385,7 +1385,9 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
               onClick={() =>
                 useUiStore
                   .getState()
-                  .openWorkflowDefinitions({ mobile: isMobile })
+                  .openWorkflowPropertiesPage(DRAWER_PAGES.DEFINITIONS, {
+                    mobile: isMobile,
+                  })
               }
             >
               Open workflow definitions

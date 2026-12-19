@@ -90,20 +90,26 @@ describe("revealWorkflowVariable", () => {
   });
 });
 
-describe("openWorkflowDefinitions", () => {
-  it("opens the desktop panel on the Definitions page", () => {
+describe("openWorkflowPropertiesPage", () => {
+  it("opens the desktop panel on the requested page", () => {
     useUiStore.setState({
       settingsCollapsed: true,
+      mobileWorkflowPropsOpen: false,
       workflowPropertiesActivePage: "harness",
     });
-    store().openWorkflowDefinitions({ mobile: false });
-    expect(store().workflowPropertiesActivePage).toBe("definitions");
+    store().openWorkflowPropertiesPage("permissions", { mobile: false });
+    expect(store().workflowPropertiesActivePage).toBe("permissions");
     expect(store().settingsCollapsed).toBe(false);
+    expect(store().mobileWorkflowPropsOpen).toBe(false);
   });
 
   it("opens the mobile overlay instead on mobile", () => {
-    useUiStore.setState({ settingsCollapsed: true });
-    store().openWorkflowDefinitions({ mobile: true });
+    useUiStore.setState({
+      settingsCollapsed: true,
+      mobileWorkflowPropsOpen: false,
+      workflowPropertiesActivePage: "harness",
+    });
+    store().openWorkflowPropertiesPage("definitions", { mobile: true });
     expect(store().workflowPropertiesActivePage).toBe("definitions");
     expect(store().mobileWorkflowPropsOpen).toBe(true);
     expect(store().settingsCollapsed).toBe(true);

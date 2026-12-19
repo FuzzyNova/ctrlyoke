@@ -34,6 +34,10 @@ import {
 } from "@utils/harnessUsageDisplay";
 import { Icon } from "./Icon";
 import {
+  EDIT_WORKFLOW_VALUE_TITLE,
+  InheritEditButton,
+} from "./InheritEditButton";
+import {
   schemaAriaLabel,
   schemaOptionTitle,
   schemaTitle,
@@ -254,6 +258,14 @@ export interface HarnessDropdownProps {
   shortcutTarget?: PickerShortcutTarget;
   /** Inline mode: close the host popup (Escape/Tab from the keyboard). */
   onRequestClose?: () => void;
+  /**
+   * Shows a pencil on the "Default"/"Inherit" row that closes the list and
+   * calls this, to lead the user to the workflow's own value. Needs
+   * `showDefault`. Omit for no pencil.
+   */
+  onEditInherited?: () => void;
+  /** Tooltip for that pencil. Defaults to "Edit workflow value". */
+  editInheritedTitle?: string;
 }
 
 export const HarnessDropdown: React.FC<HarnessDropdownProps> = ({
@@ -278,6 +290,8 @@ export const HarnessDropdown: React.FC<HarnessDropdownProps> = ({
   disabled = false,
   shortcutTarget,
   onRequestClose,
+  onEditInherited,
+  editInheritedTitle = EDIT_WORKFLOW_VALUE_TITLE,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const reactId = useId();
@@ -467,6 +481,16 @@ export const HarnessDropdown: React.FC<HarnessDropdownProps> = ({
           >
             {defaultSentinelContent}
           </button>
+          {onEditInherited && (
+            <InheritEditButton
+              title={editInheritedTitle}
+              onClick={() => {
+                closeDropdown();
+                if (inline) onRequestClose?.();
+                onEditInherited();
+              }}
+            />
+          )}
         </div>
       )}
 

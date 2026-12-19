@@ -20,6 +20,10 @@ import {
 import type { HideableProps } from "./CustomSelect";
 import { Icon } from "./Icon";
 import {
+  EDIT_WORKFLOW_VALUE_TITLE,
+  InheritEditButton,
+} from "./InheritEditButton";
+import {
   schemaAriaLabel,
   schemaOptionTitle,
   schemaTitle,
@@ -56,6 +60,15 @@ interface SkillsSelectProps extends HideableProps {
   disabledReason?: string;
   mixed?: boolean;
   onSelectMixed?: () => void;
+  /**
+   * Shows a pencil on the Inherit row that closes the list and calls this,
+   * to lead the user to the workflow's own value. Omit for no pencil.
+   */
+  onEditInherited?: () => void;
+  /** Tooltip for that pencil. Defaults to "Edit workflow value". */
+  editInheritedTitle?: string;
+  /** Inline mode: close the host popup. */
+  onRequestClose?: () => void;
 }
 
 /**
@@ -90,6 +103,9 @@ export const SkillsSelect: React.FC<SkillsSelectProps> = ({
   warning,
   triggerAriaLabel = "Skills",
   schemaPath = "skills",
+  onEditInherited,
+  editInheritedTitle = EDIT_WORKFLOW_VALUE_TITLE,
+  onRequestClose,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const reactId = useId();
@@ -211,38 +227,53 @@ export const SkillsSelect: React.FC<SkillsSelectProps> = ({
               : option.label;
           const schemaValue = option.pseudo ?? keyword;
           return (
-            <button
+            <div
               key={keyword}
-              type="button"
-              disabled={disabled}
-              onClick={() => handleKeywordSelect(keyword)}
-              aria-label={schemaAriaLabel(label, schemaPath, schemaValue)}
-              title={schemaOptionTitle(
-                label,
-                undefined,
-                schemaPath,
-                schemaValue
-              )}
-              className={`w-full ${DROPDOWN_OPTION_CONTENT_CLASS} flex items-center gap-2 focus:outline-hidden border-none ${dropdownOptionRowClass(
+              className={`group w-full flex items-center ${dropdownOptionRowClass(
                 { selected: isSelected }
               )}`}
             >
-              <Icon
-                name="check"
-                className={`text-xxs shrink-0 ${
-                  isSelected ? "visible" : "invisible"
-                }`}
-              />
-              <span
-                data-testid={
-                  keyword === INHERIT_DEFAULT_OPTION
-                    ? "inherited-skills-label"
-                    : undefined
-                }
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => handleKeywordSelect(keyword)}
+                aria-label={schemaAriaLabel(label, schemaPath, schemaValue)}
+                title={schemaOptionTitle(
+                  label,
+                  undefined,
+                  schemaPath,
+                  schemaValue
+                )}
+                className={`flex-1 min-w-0 ${DROPDOWN_OPTION_CONTENT_CLASS} flex items-center gap-2 focus:outline-hidden border-none bg-transparent cursor-pointer`}
               >
-                {label}
-              </span>
-            </button>
+                <Icon
+                  name="check"
+                  className={`text-xxs shrink-0 ${
+                    isSelected ? "visible" : "invisible"
+                  }`}
+                />
+                <span
+                  data-testid={
+                    keyword === INHERIT_DEFAULT_OPTION
+                      ? "inherited-skills-label"
+                      : undefined
+                  }
+                >
+                  {label}
+                </span>
+              </button>
+              {onEditInherited && keyword === INHERIT_DEFAULT_OPTION && (
+                <InheritEditButton
+                  title={editInheritedTitle}
+                  onClick={() => {
+                    setIsOpen(false);
+                    setShowHidden(false);
+                    if (inline) onRequestClose?.();
+                    onEditInherited();
+                  }}
+                />
+              )}
+            </div>
           );
         }
       )}
