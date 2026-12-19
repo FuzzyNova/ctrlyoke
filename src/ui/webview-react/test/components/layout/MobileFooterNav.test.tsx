@@ -36,6 +36,24 @@ function mockMatchMedia(coarsePointer: boolean) {
   }));
 }
 
+/** A pull tab's own content, not the invisible copy of the other tab's. */
+function faceOf(tab: HTMLElement): HTMLElement {
+  const face = tab.querySelector<HTMLElement>(
+    tab.querySelector("[data-pull-tab-mirror]")
+      ? ":scope > span > span:not([data-pull-tab-mirror]) > span"
+      : ":scope > span"
+  );
+  if (!face) throw new Error("pull tab has no face");
+  return face;
+}
+
+/** The invisible copy of the Steps tab's content that sizes the other tab. */
+function mirrorOf(tab: HTMLElement): HTMLElement {
+  const mirror = tab.querySelector<HTMLElement>("[data-pull-tab-mirror]");
+  if (!mirror) throw new Error("pull tab has no mirror");
+  return mirror;
+}
+
 function renderFooter() {
   const onToggleMobileSteps = vi.fn();
   const onToggleMobileWorkflowProps = vi.fn();
@@ -169,14 +187,14 @@ describe("MobileFooterNav", () => {
     it("shows the total after the steps icon while idle", () => {
       renderFooter();
 
-      const tab = stepsTab();
-      expect(within(tab).getByTestId("step-progress-count")).toHaveTextContent(
+      const face = faceOf(stepsTab());
+      expect(within(face).getByTestId("step-progress-count")).toHaveTextContent(
         /^1$/
       );
-      expect(tab.firstElementChild).toHaveClass("codicon-list-ordered");
+      expect(face.firstElementChild).toHaveClass("codicon-list-ordered");
     });
 
-    it("stacks completed over total and bumps when a prompt is queued mid-run", () => {
+    it("shows completed over total and bumps when a prompt is queued mid-run", () => {
       useWorkflowStore.getState().loadWorkflow({
         fileName: "workflow.ctrlyoke.json",
         workflowName: "Footer",
@@ -198,13 +216,44 @@ describe("MobileFooterNav", () => {
           ])
       );
 
-      const count = within(stepsTab()).getByTestId("step-progress-count");
-      expect(Array.from(count.children).map((el) => el.textContent)).toEqual([
-        "1",
-        "",
-        "3",
-      ]);
+      const count = within(faceOf(stepsTab())).getByTestId(
+        "step-progress-count"
+      );
+      expect(count).toHaveTextContent(/^1\/3$/);
       expect(count).toHaveClass("animate-count-bump");
+    });
+
+    it("grows both tabs together so they stay symmetrical", () => {
+      renderFooter();
+      const propertiesTab = screen.getByRole("button", {
+        name: /^Workflow Properties: /,
+      });
+
+      // jsdom measures 0px, so the footer reads as narrow: the 54px tabs. The
+      // width is a minimum, so a long count can grow them.
+      for (const tab of [stepsTab(), propertiesTab]) {
+        expect(tab).toHaveStyle({ minWidth: "54px" });
+        expect(tab.style.width).toBe("");
+      }
+      // The Properties tab holds an invisible copy of the Steps tab's content,
+      // so it grows with the count. Its own icons always fit the minimum, so
+      // the Steps tab needs no copy of them.
+      expect(stepsTab().querySelector("[data-pull-tab-mirror]")).toBeNull();
+      expect(mirrorOf(propertiesTab)).toHaveClass("invisible");
+      expect(mirrorOf(propertiesTab)).toHaveAttribute("aria-hidden", "true");
+      expect(
+        within(mirrorOf(propertiesTab)).getByTestId("step-progress-count")
+      ).toHaveTextContent(/^1$/);
+    });
+
+    it("lets the run controls shrink to make room for wide tabs", () => {
+      renderFooter();
+
+      const group = screen.getByRole("group", {
+        name: "Workflow execution controls",
+      });
+      expect(group).toHaveClass("shrink", "min-w-0");
+      expect(group.parentElement).not.toHaveClass("shrink-0");
     });
   });
 
@@ -226,8 +275,8 @@ describe("MobileFooterNav", () => {
       renderFooter();
 
       const tab = propertiesTab();
-      expect(tab.firstElementChild).toHaveClass("codicon-settings");
-      expect(tab.lastElementChild).toHaveAttribute(
+      expect(faceOf(tab).firstElementChild).toHaveClass("codicon-settings");
+      expect(faceOf(tab).lastElementChild).toHaveAttribute(
         "src",
         harnessIconSrc(HARNESS_IDS.ANTIGRAVITY_CLI)
       );
@@ -248,7 +297,7 @@ describe("MobileFooterNav", () => {
       expect(propertiesTab()).toHaveAccessibleName(
         "Workflow Properties: Codex"
       );
-      expect(propertiesTab().lastElementChild).toHaveAttribute(
+      expect(faceOf(propertiesTab()).lastElementChild).toHaveAttribute(
         "src",
         harnessIconSrc(HARNESS_IDS.CODEX_CLI)
       );
@@ -266,7 +315,7 @@ describe("MobileFooterNav", () => {
       expect(propertiesTab()).toHaveAccessibleName(
         "Workflow Properties: Claude Code"
       );
-      expect(propertiesTab().lastElementChild).toHaveAttribute(
+      expect(faceOf(propertiesTab()).lastElementChild).toHaveAttribute(
         "src",
         harnessIconSrc(HARNESS_IDS.CLAUDE_CLI)
       );

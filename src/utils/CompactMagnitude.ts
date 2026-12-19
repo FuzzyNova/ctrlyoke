@@ -9,6 +9,34 @@ export interface CompactTokenMagnitudeOptions {
   decimalPlaces?: number;
   trimTrailingZero?: boolean;
   uppercaseSuffix?: boolean;
+  /**
+   * `down` truncates instead of rounding, so a progress count never reads
+   * further along than it is (9,999 is `9.9k`, never `10k`).
+   */
+  rounding?: "nearest" | "down";
+  /**
+   * Keep the decimals only while the scaled value is under 10, so the result
+   * stays three digits or fewer (`1.5k`, `12k`, `123k`).
+   */
+  decimalsBelowTenOnly?: boolean;
+}
+
+function scaleToUnit(
+  value: number,
+  divisor: number,
+  options: CompactTokenMagnitudeOptions
+): string {
+  const scaled = value / divisor;
+  const decimalPlaces =
+    options.decimalsBelowTenOnly && scaled >= 10
+      ? 0
+      : (options.decimalPlaces ?? 1);
+  if (options.rounding !== "down") return scaled.toFixed(decimalPlaces);
+  // Scale the integer before dividing, so 2.3 doesn't floor to 2.2999.
+  const factor = 10 ** decimalPlaces;
+  return (Math.floor((value * factor) / divisor) / factor).toFixed(
+    decimalPlaces
+  );
 }
 
 /**
@@ -20,7 +48,6 @@ export function formatCompactTokenMagnitude(
   value: number,
   options: CompactTokenMagnitudeOptions = {}
 ): string {
-  const decimalPlaces = options.decimalPlaces ?? 1;
   if (value < TOKEN_COUNT_UNIT_LADDER[0].threshold) return String(value);
   let unitIndex = 0;
   for (let index = 1; index < TOKEN_COUNT_UNIT_LADDER.length; index += 1) {
@@ -31,13 +58,13 @@ export function formatCompactTokenMagnitude(
 
   while (unitIndex < TOKEN_COUNT_UNIT_LADDER.length - 1) {
     const unit = TOKEN_COUNT_UNIT_LADDER[unitIndex];
-    const rounded = Number((value / unit.divisor).toFixed(decimalPlaces));
+    const rounded = Number(scaleToUnit(value, unit.divisor, options));
     if (rounded < 1_000) break;
     unitIndex += 1;
   }
 
   const unit = TOKEN_COUNT_UNIT_LADDER[unitIndex];
-  let formatted = (value / unit.divisor).toFixed(decimalPlaces);
+  let formatted = scaleToUnit(value, unit.divisor, options);
   if (options.trimTrailingZero) {
     formatted = formatted.replace(/\.0+$/, "");
   }

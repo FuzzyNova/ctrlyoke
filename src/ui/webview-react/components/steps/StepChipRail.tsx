@@ -685,7 +685,7 @@ export const StepChipRail: React.FC<StepChipRailProps> = ({
         />
         <StepProgressCount
           progress={stepProgress}
-          size="xxs"
+          layout="stacked"
           tone="muted"
           className="mt-1"
         />

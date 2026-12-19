@@ -2320,7 +2320,8 @@ button .cy-lucide-icon {
     @apply relative inline-flex rounded-button border border-btn-border overflow-hidden shrink-0;
   }
   .cy-button-group-divider {
-    @apply w-px self-stretch bg-btn-separator opacity-40;
+    /* shrink-0: a shrinking group narrows its buttons, never the 1px rules. */
+    @apply w-px shrink-0 self-stretch bg-btn-separator opacity-40;
   }
 
   /* Editor footer controls are touch targets on a touchscreen. Height only, so

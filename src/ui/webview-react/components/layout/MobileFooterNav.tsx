@@ -31,6 +31,10 @@ const btnSize = HEADER_BUTTON_SIZES.footerNav;
  * Run is its 40px main button between 1px borders, and with the chevron
  * (shown at `EDITOR_FOOTER_SMALL_WIDTH` and wider) also a 1px divider and the
  * 28px menu button. Re-measure if the Run button's padding or icon changes.
+ * These are minimums: a step count too wide for the Steps tab (anything past
+ * `3/4` at 54px) grows it into the footer's side column, and `PullTabFace`
+ * grows the other tab with it. When the tabs leave too little room on the
+ * smallest phones, the Run / Pause / Stop buttons shrink instead.
  */
 const PULL_TAB_WIDTH = {
   withoutMenu: 54,
@@ -39,7 +43,7 @@ const PULL_TAB_WIDTH = {
 
 /** Edge-anchored drawer pull: flat against the screen edge, rounded inward. */
 const pullClass = (open: boolean, edge: "left" | "right"): string =>
-  `control-button flex items-center justify-center ${btnSize.mobileToggleButton} ${
+  `control-button flex items-center justify-center px-1.5 ${btnSize.mobileToggleButton} ${
     edge === "left"
       ? "rounded-r-button border-y border-r"
       : "rounded-l-button border-y border-l"
@@ -48,6 +52,28 @@ const pullClass = (open: boolean, edge: "left" | "right"): string =>
       ? "cy-contrast-active bg-btn-bg text-btn-fg"
       : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
   }`;
+
+/**
+ * The Workflow Properties tab's content, laid over an invisible copy of the
+ * Steps tab's content in one grid cell, so it grows with the step count and
+ * the pair stays symmetrical without measuring anything. Only this side needs
+ * it: its own icons always fit within the tabs' minimum width.
+ */
+const PullTabFace: React.FC<{
+  face: React.ReactNode;
+  mirror: React.ReactNode;
+}> = ({ face, mirror }) => (
+  <span className="grid place-items-center">
+    <span className="col-start-1 row-start-1 flex items-center">{face}</span>
+    <span
+      aria-hidden="true"
+      data-pull-tab-mirror
+      className="invisible col-start-1 row-start-1 flex items-center"
+    >
+      {mirror}
+    </span>
+  </span>
+);
 
 /**
  * The narrow layout's bottom bar: the Steps drawer pull on the left, the
@@ -80,14 +106,28 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
   const [footerRef, hasNoMenuRoom] = useElementNarrow(
     EDITOR_FOOTER_SMALL_WIDTH
   );
-  const pullWidth = {
-    width: hasNoMenuRoom ? PULL_TAB_WIDTH.withoutMenu : PULL_TAB_WIDTH.withMenu,
+  const pullTabWidth = {
+    minWidth: hasNoMenuRoom
+      ? PULL_TAB_WIDTH.withoutMenu
+      : PULL_TAB_WIDTH.withMenu,
   };
+  const stepsFace = (
+    <span className="flex items-center gap-1">
+      <Icon name="list-ordered" className={btnSize.icon} />
+      <StepProgressCount progress={stepProgress} layout="inline" />
+    </span>
+  );
+  const workflowPropsFace = (
+    <span className="flex items-center">
+      <Icon name="settings" className={btnSize.icon} />
+      <HarnessIcon harnessId={effectiveHarness} size={16} />
+    </span>
+  );
 
   return (
     <footer
       ref={footerRef}
-      className={`mobile-footer-nav cy-no-select grid shrink-0 grid-cols-[1fr_auto_1fr] items-end border-t-2 border-panel-border bg-app-bar-bg pt-3 ${
+      className={`mobile-footer-nav cy-no-select grid shrink-0 grid-cols-[1fr_minmax(0,auto)_1fr] items-end border-t-2 border-panel-border bg-app-bar-bg pt-3 ${
         keyboardOpen ? "hidden" : ""
       }`}
       aria-label="Workflow controls"
@@ -95,8 +135,8 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
       <div className="flex items-center justify-start">
         <button
           type="button"
-          className={`${pullClass(mobileStepsOpen, "left")} gap-1`}
-          style={pullWidth}
+          className={pullClass(mobileStepsOpen, "left")}
+          style={pullTabWidth}
           onClick={onToggleMobileSteps}
           title={withPanelShortcutHint(
             withStepProgressLabel("Steps", stepProgress),
@@ -105,8 +145,7 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
           aria-label={withStepProgressLabel("Toggle steps panel", stepProgress)}
           aria-pressed={mobileStepsOpen}
         >
-          <Icon name="list-ordered" className={btnSize.icon} />
-          <StepProgressCount progress={stepProgress} size="xs" />
+          {stepsFace}
         </button>
       </div>
 
@@ -114,13 +153,14 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
         model={executionControls}
         btnSize={btnSize}
         buttonClassName="w-13"
+        shrinkable
       />
 
       <div className="flex items-center justify-end">
         <button
           type="button"
           className={pullClass(mobileWorkflowPropsOpen, "right")}
-          style={pullWidth}
+          style={pullTabWidth}
           onClick={onToggleMobileWorkflowProps}
           title={withPanelShortcutHint(
             workflowPropsLabel,
@@ -129,8 +169,7 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
           aria-label={workflowPropsLabel}
           aria-pressed={mobileWorkflowPropsOpen}
         >
-          <Icon name="settings" className={btnSize.icon} />
-          <HarnessIcon harnessId={effectiveHarness} size={16} />
+          <PullTabFace face={workflowPropsFace} mirror={stepsFace} />
         </button>
       </div>
     </footer>

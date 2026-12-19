@@ -13,6 +13,11 @@ interface WorkflowExecutionControlsProps {
   btnSize: HeaderButtonSizes;
   /** Extra classes for every slot button (e.g. a wider minimum in the footer). */
   buttonClassName?: string;
+  /**
+   * Let the buttons shrink below their width (to the touch-target minimum)
+   * when the surrounding layout runs out of room, instead of overflowing it.
+   */
+  shrinkable?: boolean;
 }
 
 const SLOT_ENABLED_CLASSES = [
@@ -36,13 +41,15 @@ const SLOT_DISABLED_CLASS =
  */
 export const WorkflowExecutionControls: React.FC<
   WorkflowExecutionControlsProps
-> = ({ model, btnSize, buttonClassName = "" }) => {
+> = ({ model, btnSize, buttonClassName = "", shrinkable = false }) => {
   const workflowName = useWorkflowStore((s) => s.workflowName);
 
   return (
-    <div className="header-run-controls flex items-center shrink-0">
+    <div
+      className={`header-run-controls flex items-center ${shrinkable ? "min-w-0" : "shrink-0"}`}
+    >
       <div
-        className={`cy-button-group ${btnSize.groupContainer}`}
+        className={`cy-button-group ${btnSize.groupContainer} ${shrinkable ? "min-w-0 shrink" : ""}`}
         role="group"
         aria-label="Workflow execution controls"
       >

@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   describeStepProgress,
   formatStepProgressCount,
-  STEP_PROGRESS_COUNT_MAX,
   StepProgressCount,
   withStepProgressLabel,
 } from "@components/steps/StepProgressCount";
@@ -13,11 +12,11 @@ import { useWorkflowStore, type WorkflowStep } from "@store/workflowStore";
 import { EXECUTION_STATES, STEP_STATUS } from "@/types/messages";
 import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
 
-function Harness() {
+function Harness({ layout = "inline" }: { layout?: "inline" | "stacked" }) {
   const progress = useStepProgress();
   return (
     <button type="button" aria-label={withStepProgressLabel("Steps", progress)}>
-      <StepProgressCount progress={progress} size="xs" />
+      <StepProgressCount progress={progress} layout={layout} />
     </button>
   );
 }
@@ -39,7 +38,12 @@ function count(): HTMLElement {
   return screen.getByTestId("step-progress-count");
 }
 
-/** The counter's lines top to bottom; the rule between them reads "". */
+/** The inline counter's text. */
+function text(): string | null {
+  return count().textContent;
+}
+
+/** The stacked counter's lines top to bottom; the rule between them reads "". */
 function lines(): Array<string | null> {
   return Array.from(count().children).map((el) => el.textContent);
 }
@@ -61,7 +65,7 @@ describe("StepProgressCount", () => {
     });
     render(<Harness />);
 
-    expect(lines()).toEqual(["4"]);
+    expect(text()).toBe("4");
     expect(screen.getByRole("button")).toHaveAccessibleName("Steps, 4 steps");
   });
 
@@ -72,7 +76,7 @@ describe("StepProgressCount", () => {
     expect(screen.getByRole("button")).toHaveAccessibleName("Steps");
   });
 
-  it("stacks the completed count over the total while a run is active", () => {
+  it("shows completed over total while a run is active", () => {
     useWorkflowStore.getState().loadWorkflow({
       fileName: "a.ctrlyoke.json",
       steps: steps(4),
@@ -81,31 +85,52 @@ describe("StepProgressCount", () => {
     });
     render(<Harness />);
 
-    expect(lines()).toEqual(["3", "", "4"]);
+    expect(text()).toBe("3/4");
     expect(screen.getByRole("button")).toHaveAccessibleName(
       "Steps, 3 of 4 done"
     );
   });
 
-  it("caps each line at 999+ and keeps the exact counts in the label", () => {
+  it("stacks the completed count over the total in the stacked layout", () => {
     useWorkflowStore.getState().loadWorkflow({
       fileName: "a.ctrlyoke.json",
-      steps: steps(1000),
+      steps: steps(4),
+      executionState: EXECUTION_STATES.RUNNING,
+      currentStep: 3,
+    });
+    const { rerender } = render(<Harness layout="stacked" />);
+    expect(lines()).toEqual(["3", "", "4"]);
+
+    act(() =>
+      useWorkflowStore.setState({ executionState: EXECUTION_STATES.IDLE })
+    );
+    rerender(<Harness layout="stacked" />);
+    expect(lines()).toEqual(["4"]);
+  });
+
+  it("shortens large counts in both layouts and still bumps", () => {
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "a.ctrlyoke.json",
+      steps: steps(2000),
       executionState: EXECUTION_STATES.PAUSED,
-      currentStep: 999,
-      results: Array.from({ length: 999 }, () => ({
+      currentStep: 1500,
+      results: Array.from({ length: 1500 }, () => ({
         status: STEP_STATUS.COMPLETED,
       })),
     });
-    render(<Harness />);
-    expect(lines()).toEqual(["999", "", "999+"]);
+    const { unmount } = render(<Harness />);
+    expect(text()).toBe("1.5K/2K");
+    unmount();
+
+    render(<Harness layout="stacked" />);
+    expect(lines()).toEqual(["1.5K", "", "2K"]);
     expect(screen.getByRole("button")).toHaveAccessibleName(
-      "Steps, 999 of 1000 done"
+      "Steps, 1500 of 2000 done"
     );
 
-    // Past the cap the number stops changing, but an added step still bumps.
-    act(() => useWorkflowStore.getState().setPrompts(steps(1001)));
-    expect(lines()).toEqual(["999", "", "999+"]);
+    // The shortened total doesn't change, but an added step still bumps.
+    act(() => useWorkflowStore.getState().setPrompts(steps(2001)));
+    expect(lines()).toEqual(["1.5K", "", "2K"]);
     expect(count()).toHaveClass("animate-count-bump");
   });
 
@@ -137,7 +162,7 @@ describe("StepProgressCount", () => {
     expect(count()).not.toHaveClass("animate-count-bump");
 
     act(() => useWorkflowStore.getState().setPrompts(steps(5)));
-    expect(lines()).toEqual(["3", "", "5"]);
+    expect(text()).toBe("3/5");
     expect(count()).toHaveClass("animate-count-bump");
     const firstBump = count();
 
@@ -157,7 +182,7 @@ describe("StepProgressCount", () => {
 
     act(() => useWorkflowStore.getState().setPrompts(steps(3)));
 
-    expect(lines()).toEqual(["3"]);
+    expect(text()).toBe("3");
     expect(count()).not.toHaveClass("animate-count-bump");
   });
 
@@ -177,7 +202,7 @@ describe("StepProgressCount", () => {
         executionState: EXECUTION_STATES.IDLE,
       });
     });
-    expect(lines()).toEqual(["9"]);
+    expect(text()).toBe("9");
     expect(count()).not.toHaveClass("animate-count-bump");
 
     // The new view is the baseline: a step added to it bumps as usual.
@@ -187,11 +212,21 @@ describe("StepProgressCount", () => {
 });
 
 describe("formatStepProgressCount", () => {
-  it("spells out counts up to the cap and caps the rest", () => {
-    expect(formatStepProgressCount(0)).toBe("0");
-    expect(formatStepProgressCount(STEP_PROGRESS_COUNT_MAX)).toBe("999");
-    expect(formatStepProgressCount(STEP_PROGRESS_COUNT_MAX + 1)).toBe("999+");
-    expect(formatStepProgressCount(10_000_000)).toBe("999+");
+  it.each([
+    [0, "0"],
+    [128, "128"],
+    [999, "999"],
+    [1_000, "1K"],
+    [1_500, "1.5K"],
+    [9_999, "9.9K"],
+    [12_345, "12K"],
+    [999_999, "999K"],
+    [1_000_000, "1M"],
+    [9_999_999, "9.9M"],
+    [10_000_000, "10M"],
+    [2_300_000_000, "2.3B"],
+  ])("formats %s as %s, never rounding up", (value, expected) => {
+    expect(formatStepProgressCount(value)).toBe(expected);
   });
 });
 
