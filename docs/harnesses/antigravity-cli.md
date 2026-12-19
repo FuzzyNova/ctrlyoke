@@ -70,12 +70,14 @@ to use categorized temporary files and references instead.
 
 ## Model selection {#model-selection}
 
-The **Model** picker lists the models that `agy models` reports, with agy's own labels, such as
-"Gemini 4 Hydrogen (Low)". ctrlyoke reads that list when it starts, so reload the window after agy
-adds a model. If the command fails, ctrlyoke uses its built-in list instead.
+The **Model** picker lists one entry per model family from the list `agy models` reports, such as
+`gemini-4-hydrogen`. The **Effort** picker chooses the tier. ctrlyoke reads that list when it starts,
+so reload the window after agy adds a model. If the command fails, ctrlyoke uses its built-in list
+instead.
 
-Workflow files and settings use the ID `agy models` prints, such as `gemini-4-hydrogen-low` or
-`claude-sonnet-5-5-medium`, not the label. The effort tier is part of the ID (`-low`, `-medium`, `-high`).
+Workflow files and settings use the family ID, such as `gemini-4-hydrogen`, not the label. A suffixed
+ID that `agy models` prints, such as `gemini-4-hydrogen-low`, still works. See
+[Reasoning effort](#reasoning-effort).
 Set `model` on the workflow or on a step. Without one, ctrlyoke uses
 [`defaults.models["antigravity-cli"]`](/reference/settings#defaults-models), which is `none` out
 of the box: no `--model` flag is passed, so agy uses its own default model. agy's default can be a
@@ -86,6 +88,21 @@ its default, so the step fails.
 
 `model: none` passes no `--model` flag, so agy uses its own default model. See
 [How step properties inherit](/workflows/yaml-format#property-inheritance).
+
+## Reasoning effort {#reasoning-effort}
+
+ctrlyoke passes the level as agy's `--effort` flag. The levels depend on the
+model: the **Effort** picker offers the tiers in the model's ID, which are
+`low`, `medium`, `high`, and `xhigh`. A model whose ID has no tier, such as
+`gemini-pro-orchestrator`, takes no level at all.
+
+A level the model doesn't offer fails the step before agy starts. With
+**Harness default**, the model runs at agy's own default.
+
+A stored suffixed ID, such as `gemini-4-neon-high`, still works. When you set a
+level, it replaces the suffix: ctrlyoke launches the base ID, `gemini-4-neon`,
+with `--effort`, and shows an info note when the two levels differ. With
+**Harness default**, the suffixed ID goes to agy unchanged.
 
 ## Notes
 

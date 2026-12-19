@@ -173,20 +173,25 @@ suite("HarnessVersion", () => {
  * every entry marks support at the minimum as unverified; any runtime gate is
  * declared separately by the harness adapter.
  */
+// `reasoning.effort` was probed only at each CLI's current version (2026-12-18,
+// dev/implemented/REASONING_EFFORT_PROPERTY_PLAN.md); older CLIs are unverified.
 const FEATURES_UNVERIFIED_AT_MINIMUM: Partial<Record<HarnessId, string[]>> = {
   [HARNESS_IDS.COPILOT_CLI]: [
     "sandbox.terminal",
     "permissions.autoMode",
     HEADLESS_CONTROL_CAPABILITY_PATHS.STEERING,
+    "reasoning.effort",
   ],
   [HARNESS_IDS.OPENCODE_CLI]: [
     "sandbox.terminal",
     HEADLESS_CONTROL_CAPABILITY_PATHS.STEERING,
+    "reasoning.effort",
   ],
   [HARNESS_IDS.QWEN_CLI]: [
     "sandbox.terminal",
     "permissions.autoMode",
     HEADLESS_CONTROL_CAPABILITY_PATHS.STEERING,
+    "reasoning.effort",
   ],
   // Sandbox terminal evidence exists only at these verified CLI versions,
   // which are newer than the currently declared harness minimums. Claude's
@@ -196,11 +201,13 @@ const FEATURES_UNVERIFIED_AT_MINIMUM: Partial<Record<HarnessId, string[]>> = {
     "sandbox.terminal",
     "permissions.autoMode",
     HEADLESS_CONTROL_CAPABILITY_PATHS.STEERING,
+    "reasoning.effort",
   ],
   [HARNESS_IDS.CODEX_CLI]: [
     "sandbox.terminal",
     "permissions.autoMode",
     HEADLESS_CONTROL_CAPABILITY_PATHS.STEERING,
+    "reasoning.effort",
   ],
   // Only 1.4.4 has been tested; the agy changelog implies the agent could
   // view PNG/JPEG by about 1.2.15. Test at the minimum, then remove this.
@@ -209,6 +216,7 @@ const FEATURES_UNVERIFIED_AT_MINIMUM: Partial<Record<HarnessId, string[]>> = {
     "sandbox.terminal",
     "permissions.autoMode",
     HEADLESS_CONTROL_CAPABILITY_PATHS.STEERING,
+    "reasoning.effort",
   ],
 };
 

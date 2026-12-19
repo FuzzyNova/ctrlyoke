@@ -117,6 +117,7 @@ import {
 } from "./cli/CliJsonResultBuilder";
 import { resolveCliSubWorkflowLevels } from "./cli/CliSubWorkflowLevels";
 import { Log } from "./utils/Log";
+import { getWorkspaceModelReasoningEfforts } from "./utils/WorkspaceModelReasoningEfforts";
 import { setRuntimeMode } from "./utils/RuntimeMode";
 import {
   ensureCtrlyokeShimsExecutable,
@@ -2227,6 +2228,8 @@ async function dryRunCommand(
     const service = new ExecutionPreviewService({
       defaults,
       capabilities,
+      modelReasoningEfforts:
+        await getWorkspaceModelReasoningEfforts(workingDir),
       getHarness: (harnessId, executionWorkspace) => {
         let integration = integrations.get(harnessId);
         if (!integration) {
@@ -2968,6 +2971,8 @@ async function validateCommand(
         {
           allInstalled:
             target!.kind === CLI_VALIDATE_TARGET_KINDS.ALL_INSTALLED_HARNESSES,
+          modelReasoningEfforts:
+            await getWorkspaceModelReasoningEfforts(workingDir),
         }
       );
       const failed = hasCliValidationFailures(

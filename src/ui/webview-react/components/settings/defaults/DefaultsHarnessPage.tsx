@@ -1,5 +1,8 @@
 import {
   PRIOR_CONTEXT_KEYWORDS,
+  reasoningEffortSelectionFromValue,
+  reasoningEffortSelectOptions,
+  reasoningEffortValueFromSelection,
   WORKTREE_KEEP_HELP_TEXT,
   WORKTREE_MODES,
 } from "@root/types/DashboardConstants";
@@ -85,6 +88,28 @@ export function DefaultsHarnessPage({
             options={toSelectOptions(
               EXECUTION_MODE_OPTIONS_META,
               "defaults.executionMode"
+            )}
+          />
+        </SettingInputRow>
+        <SettingInputRow
+          settingKey="defaults.reasoningEffort"
+          id="defaults-reasoning-effort"
+          {...rowProps}
+        >
+          <CustomSelect
+            id="defaults-reasoning-effort"
+            value={reasoningEffortSelectionFromValue(wf.reasoningEffort)}
+            onChange={(v) =>
+              onUpdate(
+                "defaults.reasoningEffort",
+                // A default always has a value: Harness default is null.
+                reasoningEffortValueFromSelection(v) ?? null
+              )
+            }
+            schemaPath="defaults.reasoningEffort"
+            options={reasoningEffortSelectOptions(
+              undefined,
+              wf.reasoningEffort
             )}
           />
         </SettingInputRow>

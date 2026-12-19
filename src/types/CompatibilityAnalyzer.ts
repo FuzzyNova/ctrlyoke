@@ -44,6 +44,8 @@ import {
 } from "./CompatibilityTypes";
 import type { CompatibilityCaveatCode } from "./CompatibilityTypes";
 import { isShippedDefaultToolList } from "./CtrlYokeSettings";
+import { reasoningEffortDiagnostics } from "./ReasoningEffortDiagnostics";
+import type { ModelReasoningEffortLookup } from "./CapabilitiesTypes";
 import { versionSatisfies } from "../utils/HarnessVersion";
 
 export interface CompatibilityExecutionTarget {
@@ -62,6 +64,7 @@ export interface CompatibilityAnalyzerInput {
   workflow: PromptFile;
   executionTargets: readonly CompatibilityExecutionTarget[];
   capabilities: HarnessCapabilityRegistrySnapshot;
+  modelReasoningEfforts?: ModelReasoningEffortLookup;
   workspace?: CompatibilityWorkspaceState;
 }
 
@@ -131,6 +134,7 @@ export function analyzeCompatibility({
   workflow,
   executionTargets,
   capabilities,
+  modelReasoningEfforts,
   workspace,
 }: CompatibilityAnalyzerInput): CompatibilityDiagnostic[] {
   void workflow;
@@ -179,6 +183,14 @@ export function analyzeCompatibility({
 
     if (capabilities.enabledDomains.includes(CAPABILITY_DOMAINS.SANDBOX)) {
       analyzeSandbox(target, installed, diagnostics);
+    }
+    if (capabilities.enabledDomains.includes(CAPABILITY_DOMAINS.REASONING)) {
+      analyzeReasoningEffort(
+        target,
+        installed,
+        diagnostics,
+        modelReasoningEfforts
+      );
     }
     if (capabilities.enabledDomains.includes(CAPABILITY_DOMAINS.MCP)) {
       analyzeConfiguredMcpFilters(target, installed, diagnostics);
@@ -418,10 +430,46 @@ function analyzeSandbox(
   });
 }
 
+function analyzeReasoningEffort(
+  target: CompatibilityExecutionTarget,
+  installed: NonNullable<
+    CompatibilityAnalyzerInput["capabilities"]["harnesses"][HarnessId]
+  >,
+  diagnostics: CompatibilityDiagnostic[],
+  modelReasoningEfforts?: ModelReasoningEffortLookup
+): void {
+  const { properties, sources } = target.resolved;
+  const sourceTier = sources.reasoningEffort;
+  const propertyPointer = executionPropertyPointer(
+    target,
+    PROMPT_PROPERTIES.REASONING_EFFORT
+  );
+  for (const diagnostic of reasoningEffortDiagnostics({
+    harnessId: properties.harness,
+    level: properties.reasoningEffort,
+    model: properties.model,
+    modelReasoningEfforts,
+    additionalArgs: properties.additionalArgs,
+    fromDefaults: sourceTier === COMPATIBILITY_SOURCE_TIERS.DEFAULTS,
+    declaration: installed.descriptor.reasoning?.effort,
+    state: installed.effective?.reasoning?.effort,
+  })) {
+    diagnostics.push({
+      ...diagnostic,
+      consumer: target.consumer,
+      ...(sourceTier ? { sourceTier } : {}),
+      ...(propertyPointer ? { propertyPointer } : {}),
+    });
+  }
+}
+
 /** Pointer to an authored execution property; none when it comes from settings. */
 function executionPropertyPointer(
   target: CompatibilityExecutionTarget,
-  key: typeof PROMPT_PROPERTIES.SANDBOX | typeof PROMPT_PROPERTIES.SANDBOX_MODE
+  key:
+    | typeof PROMPT_PROPERTIES.SANDBOX
+    | typeof PROMPT_PROPERTIES.SANDBOX_MODE
+    | typeof PROMPT_PROPERTIES.REASONING_EFFORT
 ): string | undefined {
   const sourceTier = target.resolved.sources[key];
   if (!sourceTier || sourceTier === COMPATIBILITY_SOURCE_TIERS.DEFAULTS) {

@@ -74,6 +74,55 @@ suite("CLI property overrides", () => {
       );
     }
   });
+  test("applies reasoning effort and rejects conflicting flags", () => {
+    const workflow: PromptFile = { steps: [{ prompt: "p" }] };
+    applyCliPropertyOverrides(
+      workflow,
+      buildCliPropertyOverrides({
+        allowTool: [],
+        denyTool: [],
+        reasoningEffort: "high",
+      })
+    );
+    assert.strictEqual(workflow.reasoningEffort, "high");
+    assert.throws(
+      () =>
+        buildCliPropertyOverrides({
+          allowTool: [],
+          denyTool: [],
+          reasoningEffort: "high",
+          reasoningEffortNone: true,
+        }),
+      /--reasoning-effort-none cannot be combined/u
+    );
+    const cleared = buildCliPropertyOverrides({
+      allowTool: [],
+      denyTool: [],
+      reasoningEffortNone: true,
+    });
+    assert.strictEqual(cleared.workflow.reasoningEffort, null);
+  });
+  test("--force reasoning-effort applies only to prompt steps", () => {
+    const workflow: PromptFile = {
+      steps: [{ prompt: "prompt" }, { type: "script", script: "true" }],
+    };
+    const overrides = buildCliPropertyOverrides({
+      allowTool: [],
+      denyTool: [],
+      reasoningEffort: "high",
+      force: [ForceableFlag.REASONING_EFFORT],
+    });
+    applyCliPropertyOverrides(workflow, overrides);
+    assert.strictEqual(
+      (workflow.steps![0] as PromptStep).reasoningEffort,
+      "high"
+    );
+    assert.strictEqual(
+      (workflow.steps![1] as unknown as Record<string, unknown>)
+        .reasoningEffort,
+      undefined
+    );
+  });
   test("--force all applies each passed forceable flag to prompts and scripts", () => {
     const workflow: PromptFile = {
       steps: [
@@ -104,6 +153,7 @@ suite("CLI property overrides", () => {
       scriptTimeout: 17,
       sandbox: true,
       sandboxMode: SANDBOX_MODES.READ_ONLY,
+      reasoningEffort: "high",
       force: [FORCE_ALL_KEYWORD],
     });
 
@@ -114,7 +164,8 @@ suite("CLI property overrides", () => {
         Object.values(ForceableFlag).filter(
           (flag) =>
             flag !== ForceableFlag.INTERACTIVE &&
-            flag !== ForceableFlag.SANDBOX_NONE
+            flag !== ForceableFlag.SANDBOX_NONE &&
+            flag !== ForceableFlag.REASONING_EFFORT_NONE
         )
       )
     );
@@ -122,6 +173,7 @@ suite("CLI property overrides", () => {
     const first = workflow.steps![0] as PromptStep;
     assert.strictEqual(first.harness, HARNESS_IDS.COPILOT_CLI);
     assert.strictEqual(first.model, "gpt-test");
+    assert.strictEqual(first.reasoningEffort, "high");
     assert.strictEqual(first.executionMode, "headless");
     assert.strictEqual(first.resumeSession, true);
     assert.strictEqual(first.sessionId, "forced-session");
@@ -141,6 +193,11 @@ suite("CLI property overrides", () => {
     assert.strictEqual(
       asScriptStep(workflow.steps![1]).executionMode,
       "headless"
+    );
+    assert.strictEqual(
+      (workflow.steps![1] as unknown as Record<string, unknown>)
+        .reasoningEffort,
+      undefined
     );
     assert.strictEqual((workflow.steps![1] as ScriptStep).timeoutSec, 17);
     assert.strictEqual(

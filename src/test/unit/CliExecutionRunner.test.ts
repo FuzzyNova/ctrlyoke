@@ -8,6 +8,7 @@ import {
   CTRLYOKE_ENV_VARS,
   FAILURE_KINDS,
   HARNESS_IDS,
+  HEADLESS_SOURCE_MODES,
   INTERACTIVE_TERMINAL_MODES,
   STATUS_MESSAGE_SEVERITY,
   type InteractiveTerminalMode,
@@ -21,10 +22,18 @@ import {
 } from "../../core/harness/shared/CliExecutionRunner";
 import { CliFailureTracker } from "../../core/harness/shared/CliFailureTracker";
 import { CliTransportError } from "../../core/harness/shared/CliTransportError";
+import type { CliResolvedCommand } from "../../core/harness/shared/CliLauncherResolver";
 import { CliInteractiveStartupCoordinator } from "../../core/harness/shared/CliInteractiveStartupCoordinator";
 import type { IHarnessAdapter } from "../../core/harness/shared/interfaces/IHarnessAdapter";
 import type { InteractiveExitResult } from "../../utils/CliProcessManager";
 import { getTranscriptText } from "../../utils/StepOutputText";
+
+const resolvedCommand: CliResolvedCommand = {
+  command: "test",
+  args: [],
+  displayCommand: "test",
+  launcherKind: "direct",
+};
 
 function createProvider(options?: {
   supportsSessionStart?: boolean;
@@ -35,8 +44,17 @@ function createProvider(options?: {
   recoverableSessionError?: boolean;
   wrapTerminalPromptForPaste?: (promptText: string) => string;
   setRunId?: (runId: string, notifyDir: string | undefined) => void;
+  onEffortListener?: (listener: ((level: string) => void) | undefined) => void;
+  /** Makes the provider stdout-sourced and gives its parser a session-log effort reader. */
+  stdoutEffortReader?: (sessionId: string) => Promise<string | undefined>;
 }): IHarnessAdapter {
   return {
+    ...(options?.stdoutEffortReader
+      ? {
+          headlessSource: HEADLESS_SOURCE_MODES.STDOUT,
+          parseHeadlessStdout: () => [],
+        }
+      : {}),
     config: {
       name: "test",
       displayName: "Test CLI",
@@ -82,6 +100,14 @@ function createProvider(options?: {
       },
       extractSessionId: () => null,
       extractStructuredEventsFromEvent: () => [],
+      setEffectiveReasoningEffortListener: (
+        listener: ((level: string) => void) | undefined
+      ) => {
+        options?.onEffortListener?.(listener);
+      },
+      ...(options?.stdoutEffortReader
+        ? { readEffectiveReasoningEffort: options.stdoutEffortReader }
+        : {}),
       extractContentFromEvent: () => undefined,
       formatStatistics: () => "",
       getFinalEventsOnCompletion: async () => [],
@@ -133,6 +159,7 @@ function createRunner(options?: {
     sessionId?: string;
   };
   headlessError?: Error;
+  stdoutEffortReader?: (sessionId: string) => Promise<string | undefined>;
   cleanupTempFiles?: (paths: string[]) => Promise<void>;
   recoverableSessionError?: boolean;
   wrapTerminalPromptForPaste?: (promptText: string) => string;
@@ -152,12 +179,21 @@ function createRunner(options?: {
   const failureTracker = new CliFailureTracker();
   let failureReason: string | undefined;
   let observedHeadlessEnv: Record<string, string> | undefined;
+  let observedControlContext:
+    | import("../../core/harness/shared/IHeadlessControlChannel").HeadlessControlChannelContext
+    | undefined;
   let observedStandaloneEnv: Record<string, string> | undefined;
   let standaloneTerminations = 0;
   let embeddedPtyStarts = 0;
   let inheritedStdioStarts = 0;
   let headlessAttempt = 0;
-  const provider = createProvider(options);
+  let effortListener: ((level: string) => void) | undefined;
+  const provider = createProvider({
+    ...options,
+    onEffortListener: (listener) => {
+      effortListener = listener;
+    },
+  });
 
   const runner = new CliExecutionRunner({
     provider,
@@ -210,9 +246,13 @@ function createRunner(options?: {
         _source,
         _resolvedCommand,
         _secretNames,
-        keepTempFiles
+        keepTempFiles,
+        _controlTarget,
+        _approvalContext,
+        controlContext
       ) => {
         observedHeadlessEnv = env;
+        observedControlContext = controlContext;
         const attempt = headlessAttempt++;
         try {
           await options?.onHeadlessAttempt?.(args, keepTempFiles ?? false);
@@ -287,6 +327,8 @@ function createRunner(options?: {
     failureTracker,
     getFailureReason: () => failureReason,
     getHeadlessEnv: () => observedHeadlessEnv,
+    getControlContext: () => observedControlContext,
+    getEffortListener: () => effortListener,
     getStandaloneEnv: () => observedStandaloneEnv,
     getStandaloneTerminations: () => standaloneTerminations,
     getEmbeddedPtyStarts: () => embeddedPtyStarts,
@@ -295,6 +337,52 @@ function createRunner(options?: {
 }
 
 suite("CliExecutionRunner", () => {
+  for (const [name, level] of [
+    ["sent", "high"],
+    ["withheld", undefined],
+  ] as const) {
+    test(`records the ${name} effort from the first launch plan before spawning`, async () => {
+      const runtimeTarget = { kind: "queue", stepId: "effort-step" } as const;
+      const decisions: Array<{ target: unknown; level: string | undefined }> =
+        [];
+      const { runner } = createRunner({
+        onHeadlessAttempt: async () => {
+          assert.deepStrictEqual(decisions, [{ target: runtimeTarget, level }]);
+        },
+      });
+      const session = new CliExecutionSession({
+        prompt: { prompt: "think", reasoningEffort: "high" },
+        workflowContext: {
+          promptIndex: 0,
+          allPrompts: [],
+          runtimeTarget,
+          workingFilePersistence: {
+            updateWorkingFile: async () => {},
+            persistSentReasoningEffort: async (target, sentLevel) => {
+              decisions.push({ target, level: sentLevel });
+            },
+          },
+        },
+      });
+
+      assert.strictEqual(
+        await runner.executePlan(
+          session,
+          {
+            cliArgs: [],
+            resolvedCommand,
+            reasoningEffort: level
+              ? { level, application: { cliArgs: [], diagnostics: [] } }
+              : undefined,
+          },
+          false
+        ),
+        true
+      );
+      assert.deepStrictEqual(decisions, [{ target: runtimeTarget, level }]);
+    });
+  }
+
   test("does not schedule an interactive turn-start watchdog for headless runs", async () => {
     const originalSetTimeout = globalThis.setTimeout;
     const delays: number[] = [];
@@ -396,6 +484,7 @@ suite("CliExecutionRunner", () => {
     let cleanupCalls = 0;
     let attempt = 0;
     const attempts: string[][] = [];
+    const sentEfforts: Array<string | undefined> = [];
     const counters = createRunner({
       recoverableSessionError: true,
       headlessResponses: [
@@ -413,6 +502,7 @@ suite("CliExecutionRunner", () => {
         assert.strictEqual(keepTempFiles, true);
         if (attempt === 2) {
           assert.strictEqual(args.includes("-r"), false);
+          assert.deepStrictEqual(sentEfforts, ["high", undefined]);
           await fs.access(tempPath);
         }
       },
@@ -446,6 +536,13 @@ suite("CliExecutionRunner", () => {
       workflowContext: {
         promptIndex: 2,
         allPrompts: [],
+        runtimeTarget: { kind: "queue", stepId: "retry-step" },
+        workingFilePersistence: {
+          updateWorkingFile: async () => {},
+          persistSentReasoningEffort: async (_target, level) => {
+            sentEfforts.push(level);
+          },
+        },
         reportStatusMessage: (message, severity) =>
           statusMessages.push({ message, severity }),
       },
@@ -454,19 +551,30 @@ suite("CliExecutionRunner", () => {
 
     try {
       assert.strictEqual(
-        await counters.runner.executeHeadless(session, [
-          "--permission-mode",
-          "default",
-          "--allowedTools",
-          "Read",
-          "--disallowedTools",
-          "Write",
-          "--settings",
-          "hooks.json",
-          "-r",
-          "x",
-          "prompt",
-        ]),
+        await counters.runner.executePlan(
+          session,
+          {
+            resolvedCommand,
+            reasoningEffort: {
+              level: "high",
+              application: { cliArgs: [], diagnostics: [] },
+            },
+            cliArgs: [
+              "--permission-mode",
+              "default",
+              "--allowedTools",
+              "Read",
+              "--disallowedTools",
+              "Write",
+              "--settings",
+              "hooks.json",
+              "-r",
+              "x",
+              "prompt",
+            ],
+          },
+          false
+        ),
         true
       );
       assert.strictEqual(attempt, 2);
@@ -977,6 +1085,157 @@ suite("CliExecutionRunner", () => {
         sessionId: "session-live-123",
       },
     ]);
+  });
+
+  test("persists the effort a harness reports through the working-file seam", async () => {
+    const { runner, getControlContext } = createRunner();
+    const persisted: Array<{ target: unknown; level: string }> = [];
+    const session = new CliExecutionSession({
+      prompt: { prompt: "just say hi" },
+      workflowContext: {
+        promptIndex: 0,
+        runtimeTarget: { kind: "queue", stepId: "step-1" },
+        allPrompts: [{ prompt: "just say hi" }],
+        workingFilePersistence: {
+          updateWorkingFile: async () => {},
+          persistEffectiveReasoningEffort: async (target, level) => {
+            persisted.push({ target, level });
+          },
+        },
+      },
+    });
+
+    assert.strictEqual(await runner.executeHeadless(session, []), true);
+    getControlContext()?.onEffectiveReasoningEffort?.("low");
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.deepStrictEqual(persisted, [
+      { target: { kind: "queue", stepId: "step-1" }, level: "low" },
+    ]);
+  });
+
+  test("persists the effort the parser reads from the rollout while a headless run is live, then unbinds it", async () => {
+    const persisted: string[] = [];
+    let handle: { getEffortListener: () => unknown } | undefined;
+    const created = createRunner({
+      onHeadlessAttempt: async () => {
+        (
+          handle?.getEffortListener() as ((level: string) => void) | undefined
+        )?.("low");
+        await new Promise((resolve) => setImmediate(resolve));
+      },
+    });
+    handle = created;
+    const session = new CliExecutionSession({
+      prompt: { prompt: "exec fallback" },
+      workflowContext: {
+        promptIndex: 0,
+        runtimeTarget: { kind: "queue", stepId: "step-1" },
+        allPrompts: [{ prompt: "exec fallback" }],
+        workingFilePersistence: {
+          updateWorkingFile: async () => {},
+          persistEffectiveReasoningEffort: async (_target, level) => {
+            persisted.push(level);
+          },
+        },
+      },
+    });
+
+    assert.strictEqual(await created.runner.executeHeadless(session, []), true);
+    assert.deepStrictEqual(persisted, ["low"]);
+    assert.strictEqual(created.getEffortListener(), undefined);
+  });
+
+  suite("effort read from the session log after a stdout-sourced run", () => {
+    const sessionWith = (persisted: string[]) =>
+      new CliExecutionSession({
+        prompt: { prompt: "hi" },
+        workflowContext: {
+          promptIndex: 0,
+          runtimeTarget: { kind: "queue", stepId: "step-1" },
+          allPrompts: [{ prompt: "hi" }],
+          workingFilePersistence: {
+            updateWorkingFile: async () => {},
+            persistEffectiveReasoningEffort: async (_target, level) => {
+              persisted.push(level);
+            },
+          },
+        },
+      });
+
+    test("reads it once when nothing was reported, and persists it", async () => {
+      const readSessions: string[] = [];
+      const { runner } = createRunner({
+        collectedHeadlessResponse: { success: true, sessionId: "sess-1" },
+        stdoutEffortReader: async (sessionId) => {
+          readSessions.push(sessionId);
+          return "high";
+        },
+      });
+      const persisted: string[] = [];
+      assert.strictEqual(
+        await runner.executeHeadless(sessionWith(persisted), []),
+        true
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepStrictEqual(readSessions, ["sess-1"]);
+      assert.deepStrictEqual(persisted, ["high"]);
+    });
+
+    test("does not read it when the run already reported one", async () => {
+      let reads = 0;
+      let handle: { getEffortListener: () => unknown } | undefined;
+      const created = createRunner({
+        collectedHeadlessResponse: { success: true, sessionId: "sess-1" },
+        stdoutEffortReader: async () => {
+          reads++;
+          return "high";
+        },
+        onHeadlessAttempt: async () => {
+          (
+            handle?.getEffortListener() as ((level: string) => void) | undefined
+          )?.("low");
+        },
+      });
+      handle = created;
+      const persisted: string[] = [];
+      assert.strictEqual(
+        await created.runner.executeHeadless(sessionWith(persisted), []),
+        true
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.strictEqual(reads, 0);
+      assert.deepStrictEqual(persisted, ["low"]);
+    });
+
+    test("reads nothing without a resolved session ID", async () => {
+      let reads = 0;
+      const { runner } = createRunner({
+        stdoutEffortReader: async () => {
+          reads++;
+          return "high";
+        },
+      });
+      const persisted: string[] = [];
+      await runner.executeHeadless(sessionWith(persisted), []);
+      assert.strictEqual(reads, 0);
+      assert.deepStrictEqual(persisted, []);
+    });
+
+    test("a failing reader never fails the step", async () => {
+      const { runner } = createRunner({
+        collectedHeadlessResponse: { success: true, sessionId: "sess-1" },
+        stdoutEffortReader: async () => {
+          throw new Error("unreadable");
+        },
+      });
+      const persisted: string[] = [];
+      assert.strictEqual(
+        await runner.executeHeadless(sessionWith(persisted), []),
+        true
+      );
+      assert.deepStrictEqual(persisted, []);
+    });
   });
 
   test("exports the parallel group identity on a spawned step", async () => {

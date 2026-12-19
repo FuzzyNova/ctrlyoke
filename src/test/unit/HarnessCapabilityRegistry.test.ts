@@ -196,6 +196,7 @@ function allDomainFacts(harnessId: HarnessId): HarnessCapabilityFacts {
         "translated-cli"
       ),
     },
+    reasoning: { effort: declaration("exact", "translated-cli") },
   };
 }
 
@@ -241,6 +242,7 @@ suite("HarnessCapabilityRegistry", () => {
     assert.deepStrictEqual(snapshot.enabledDomains, [
       CAPABILITY_DOMAINS.PERMISSIONS,
       CAPABILITY_DOMAINS.SANDBOX,
+      CAPABILITY_DOMAINS.REASONING,
       CAPABILITY_DOMAINS.PROMPT_INPUTS,
       CAPABILITY_DOMAINS.HEADLESS_CONTROL,
       CAPABILITY_DOMAINS.HOOKS,
@@ -420,6 +422,36 @@ suite("HarnessCapabilityRegistry", () => {
       assert.ok(filtering);
       assert.ok(filtering.verification);
       assert.ok(filtering.mechanism);
+    }
+  });
+
+  test("every harness declares reasoning effort, with OpenCode limited by its need for a model", async () => {
+    const registry = new HarnessCapabilityRegistry({
+      enabledDomains: [CAPABILITY_DOMAINS.REASONING],
+      sourceFactory: (harnessId) => {
+        const provider = IntegrationFactory.createCapabilityProvider(harnessId);
+        return {
+          provider: {
+            config: provider.config,
+            capabilities: provider.capabilities,
+            checkAvailability: async () => true,
+            getVersion: async () => "1.0.0",
+          },
+        };
+      },
+    });
+    const snapshot = await registry.getSnapshot();
+
+    for (const harnessId of HARNESS_ID_LIST) {
+      const effort = snapshot.harnesses[harnessId].descriptor.reasoning?.effort;
+      assert.ok(effort, harnessId);
+      assert.ok(effort.verification, harnessId);
+      assert.ok(effort.caveatCode, harnessId);
+      assert.strictEqual(
+        effort.fidelity,
+        harnessId === HARNESS_IDS.OPENCODE_CLI ? "partial" : "exact",
+        harnessId
+      );
     }
   });
 

@@ -6,6 +6,7 @@ import type {
   ToolPermissionConfig,
 } from "./IToolPermissionMapper";
 import type { ISandboxMapper } from "./ISandboxMapper";
+import type { IReasoningEffortMapper } from "./IReasoningEffortMapper";
 import type { HarnessAdapterPreparation } from "./PreparedMutation";
 import type {
   HeadlessControlChannelOptions,
@@ -35,6 +36,7 @@ import type { CliEvent } from "../../../../types/CliOutputTypes";
 import type { HarnessQuotaSnapshot } from "../../../../types/UsageTypes";
 import type { StatuslineInstallResult } from "../StatuslineManager";
 import type { SessionProbeResult } from "../../../../types/DashboardConstants";
+import type { ReasoningEffortApplication } from "./IReasoningEffortMapper";
 
 /** Timeout for CLI version/help-check subprocesses. */
 export const CLI_VERSION_CHECK_TIMEOUT_MS = 30_000;
@@ -182,6 +184,18 @@ export interface IHarnessAdapter {
    * provider without one is treated as unable to sandbox.
    */
   readonly sandboxMapper?: ISandboxMapper;
+  /**
+   * Maps the step's `reasoningEffort` level. A provider without one passes no
+   * effort, and `reasoning.effort` is declared `unsupported` for it.
+   */
+  readonly reasoningEffortMapper?: IReasoningEffortMapper;
+  /**
+   * The model the launch really uses for `resolvedModel`, when the adapter can
+   * substitute one (OpenCode falls back to the configured default). The effort
+   * is validated against this model, so the level checked is the model it is
+   * sent to. Undefined when no model reaches the launch.
+   */
+  reasoningEffortModel?(resolvedModel: string | undefined): string | undefined;
 
   /** Log parser component (for log file monitoring in interactive mode) */
   readonly logParser?: ILogParser;
@@ -323,6 +337,8 @@ export interface IHarnessAdapter {
       resolvedProperties?: ResolvedProperties;
       workingFilePath?: string;
       stateRoot?: string;
+      /** What the step's reasoning effort asks of this launch; absent when nothing is sent. */
+      reasoningEffort?: ReasoningEffortApplication;
       workflowFile?: Pick<PromptFile, "trustedExternalRoots">;
     },
     workspaceRoots?: readonly string[],
@@ -576,7 +592,9 @@ export interface IHarnessAdapter {
     workingFilePath: string | undefined,
     userHooks: UserHookConfig[] | undefined,
     enabledNotificationHookEvents: HookEvent[],
-    sandboxSettings?: Record<string, unknown>
+    sandboxSettings?: Record<string, unknown>,
+    /** The reasoning effort's `systemSettings` (Qwen), when one is sent. */
+    reasoningSettings?: Record<string, unknown>
   ): Promise<HarnessAdapterPreparation>;
 
   /**
@@ -602,7 +620,9 @@ export interface IHarnessAdapter {
     workingFilePath: string | undefined,
     userHooks: UserHookConfig[] | undefined,
     enabledNotificationHookEvents: HookEvent[],
-    sandboxSettings?: Record<string, unknown>
+    sandboxSettings?: Record<string, unknown>,
+    /** The reasoning effort's `systemSettings` (Qwen), when one is sent. */
+    reasoningSettings?: Record<string, unknown>
   ): Promise<HarnessAdapterPreparation>;
 
   /**

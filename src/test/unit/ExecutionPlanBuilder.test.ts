@@ -1,12 +1,17 @@
 import * as assert from "assert";
 import * as os from "os";
 import * as path from "path";
-import { suite, test } from "mocha";
+import { setup, suite, teardown, test } from "mocha";
 import { AntigravityHarnessAdapter } from "../../core/harness/antigravity/AntigravityHarnessAdapter";
 import { ClaudeHarnessAdapter } from "../../core/harness/claude/ClaudeHarnessAdapter";
 import { PosixClaudeHarnessAdapter } from "../helpers/posixClaudeHarnessAdapter";
 import { CodexHarnessAdapter } from "../../core/harness/codex/CodexHarnessAdapter";
 import { CopilotHarnessAdapter } from "../../core/harness/copilot/CopilotHarnessAdapter";
+import type { ModelReasoningEffortLookup } from "../../types/CapabilitiesTypes";
+import { ClaudeReasoningEffortMapper } from "../../core/harness/claude/ClaudeReasoningEffortMapper";
+import { CopilotReasoningEffortMapper } from "../../core/harness/copilot/CopilotReasoningEffortMapper";
+import { setOpenCodeVersionProbe } from "../../core/harness/opencode/OpenCodeVersion";
+import { OPENCODE_RESUME_PROMPT_ENV } from "../../core/harness/opencode/OpenCodeProtocolConstants";
 import { OpenCodeHarnessAdapter } from "../../core/harness/opencode/OpenCodeHarnessAdapter";
 import { QwenHarnessAdapter } from "../../core/harness/qwen/QwenHarnessAdapter";
 import { CliExecutionSession } from "../../core/harness/shared/CliExecutionSession";
@@ -19,6 +24,9 @@ import {
   HARNESS_IDS,
 } from "../../types/DashboardConstants";
 import type { ResolvedProperties } from "../../utils/SettingsPropertyResolver";
+import type { PreparedMutation } from "../../core/harness/shared/interfaces/PreparedMutation";
+import { removeTempDir } from "../helpers/tempWorkspace";
+import { useFakeUserHome } from "../helpers/fakeUserHome";
 import type { PromptFile } from "../../types/CtrlYokeTypes";
 import { COMPATIBILITY_DIAGNOSTIC_CODES } from "../../types/CompatibilityTypes";
 
@@ -48,6 +56,31 @@ type MutableFsPromises = Pick<
   "writeFile" | "mkdir" | "copyFile"
 >;
 const mutableFsPromises = fsPromises as unknown as MutableFsPromises;
+
+/** Records each level its mapper is asked to prepare. */
+class SpyClaudeEffortMapper extends ClaudeReasoningEffortMapper {
+  readonly levels: string[] = [];
+  override prepare(level: string) {
+    this.levels.push(level);
+    return super.prepare(level);
+  }
+}
+
+class SpyClaudeAdapter extends ClaudeHarnessAdapter {
+  override readonly reasoningEffortMapper = new SpyClaudeEffortMapper();
+}
+
+class SpyCopilotEffortMapper extends CopilotReasoningEffortMapper {
+  readonly levels: string[] = [];
+  override prepare(level: string) {
+    this.levels.push(level);
+    return super.prepare(level);
+  }
+}
+
+class SpyCopilotAdapter extends CopilotHarnessAdapter {
+  override readonly reasoningEffortMapper = new SpyCopilotEffortMapper();
+}
 
 function createSession(
   executionMode: "interactive" | "headless",
@@ -87,6 +120,21 @@ function createBuilder(
 }
 
 suite("ExecutionPlanBuilder", () => {
+  let fakeHome: string;
+  let restoreHome: () => void;
+
+  setup(async () => {
+    fakeHome = await fsPromises.mkdtemp(
+      path.join(os.tmpdir(), "cy-plan-home-")
+    );
+    restoreHome = useFakeUserHome(fakeHome);
+  });
+
+  teardown(async () => {
+    restoreHome();
+    await removeTempDir(fakeHome);
+  });
+
   test("merges Claude sandbox settings into its single hook settings file in both modes", async () => {
     const provider = new PosixClaudeHarnessAdapter();
     provider.getVersion = async () => "2.1.316";
@@ -196,6 +244,105 @@ suite("ExecutionPlanBuilder", () => {
       assert.strictEqual(
         inherited.effectiveSandbox?.kind,
         EFFECTIVE_SANDBOX_KINDS.HARNESS,
+        harnessId
+      );
+    }
+  });
+
+  test("applies the model's own reported effort levels", async () => {
+    const modelReasoningEfforts: ModelReasoningEffortLookup = {
+      [HARNESS_IDS.OPENCODE_CLI]: [
+        {
+          value: "opencode/deepseek-v4-pro",
+          reasoningEfforts: ["high", "max"],
+        },
+      ],
+      [HARNESS_IDS.CODEX_CLI]: [
+        { value: "gpt-old", reasoningEfforts: ["low", "high"] },
+      ],
+    };
+    await assert.rejects(
+      createBuilder(new OpenCodeHarnessAdapter()).plan(
+        createSession("headless", {
+          ...resolvedProperties,
+          harness: HARNESS_IDS.OPENCODE_CLI,
+          model: "opencode/deepseek-v4-pro",
+          reasoningEffort: "low",
+        }),
+        { modelReasoningEfforts }
+      ),
+      /doesn't accept the reasoning effort/
+    );
+    const plan = await createBuilder(new CodexHarnessAdapter()).plan(
+      createSession("headless", {
+        ...resolvedProperties,
+        harness: HARNESS_IDS.CODEX_CLI,
+        model: "gpt-old",
+        reasoningEffort: "ultra",
+      }),
+      { modelReasoningEfforts }
+    );
+    assert.ok(
+      plan.diagnostics.some(
+        (item) =>
+          item.code ===
+          COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
+      )
+    );
+    assert.strictEqual(plan.reasoningEffort, undefined);
+  });
+
+  test("refuses an authored effort Antigravity and OpenCode don't list, but only warns for defaults.reasoningEffort", async () => {
+    for (const [harnessId, create] of providers) {
+      const refuses =
+        harnessId === HARNESS_IDS.ANTIGRAVITY_CLI ||
+        harnessId === HARNESS_IDS.OPENCODE_CLI;
+      const properties: ResolvedProperties = {
+        ...resolvedProperties,
+        harness: harnessId,
+        reasoningEffort: "bogus",
+      };
+      // No workflow file: the level is treated as authored (fail closed).
+      const authored = createBuilder(create()).plan(
+        createSession("headless", properties)
+      );
+      if (refuses) {
+        await assert.rejects(authored, /doesn't accept the reasoning effort/);
+        // Dry Run reports the problem instead of throwing.
+        const preview = await createBuilder(create()).plan(
+          createSession("headless", properties),
+          { allowUnsupportedSandboxPreview: true }
+        );
+        assert.ok(
+          preview.diagnostics.some(
+            (item) =>
+              item.code ===
+              COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
+          ),
+          harnessId
+        );
+      } else {
+        const plan = await authored;
+        assert.ok(
+          plan.diagnostics.some(
+            (item) =>
+              item.code ===
+              COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
+          ),
+          harnessId
+        );
+      }
+
+      // Neither the step nor the workflow wrote it: defaults did.
+      const inherited = await createBuilder(create()).plan(
+        createSession("headless", properties, { steps: [] })
+      );
+      assert.ok(
+        inherited.diagnostics.some(
+          (item) =>
+            item.code ===
+            COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_DEFAULT_SKIPPED
+        ),
         harnessId
       );
     }
@@ -654,5 +801,685 @@ suite("ExecutionPlanBuilder", () => {
     } finally {
       await fsPromises.rm(workspaceRoot, { recursive: true, force: true });
     }
+  });
+  suite("reasoning effort", () => {
+    const EFFORT_FLAGS = {
+      [HARNESS_IDS.CLAUDE_CLI]: "--effort",
+      [HARNESS_IDS.COPILOT_CLI]: "--reasoning-effort",
+    } as const;
+    const spied = [
+      [HARNESS_IDS.CLAUDE_CLI, () => new SpyClaudeAdapter()],
+      [HARNESS_IDS.COPILOT_CLI, () => new SpyCopilotAdapter()],
+    ] as const;
+
+    function effortArgs(args: string[], flag: string): string[] {
+      return args.flatMap((arg, index) =>
+        arg === flag ? [args[index + 1]] : []
+      );
+    }
+
+    for (const [harnessId, create] of spied) {
+      const flag = EFFORT_FLAGS[harnessId];
+      const props = (
+        extra: Partial<ResolvedProperties>
+      ): ResolvedProperties => ({
+        ...resolvedProperties,
+        harness: harnessId,
+        ...extra,
+      });
+
+      for (const mode of ["interactive", "headless"] as const) {
+        test(`${harnessId} ${mode}: sends the level once, before additionalArgs`, async () => {
+          const provider = create();
+          const plan = await createBuilder(provider).plan(
+            createSession(
+              mode,
+              props({
+                reasoningEffort: "high",
+                additionalArgs: "--max-turns 5",
+              })
+            )
+          );
+          assert.deepStrictEqual(effortArgs(plan.cliArgs, flag), ["high"]);
+          assert.ok(
+            plan.cliArgs.indexOf(flag) < plan.cliArgs.indexOf("--max-turns"),
+            plan.cliArgs.join(" ")
+          );
+          assert.strictEqual(plan.reasoningEffort?.level, "high");
+          assert.deepStrictEqual(provider.reasoningEffortMapper.levels, [
+            "high",
+          ]);
+        });
+      }
+
+      for (const level of [undefined, null, ""] as const) {
+        test(`${harnessId}: ${JSON.stringify(level)} sends nothing and never calls the mapper`, async () => {
+          const provider = create();
+          const plan = await createBuilder(provider).plan(
+            createSession(
+              "headless",
+              props({ reasoningEffort: level, additionalArgs: "--max-turns 5" })
+            )
+          );
+          assert.ok(!plan.cliArgs.includes(flag), plan.cliArgs.join(" "));
+          assert.strictEqual(plan.reasoningEffort, undefined);
+          assert.deepStrictEqual(provider.reasoningEffortMapper.levels, []);
+        });
+      }
+
+      test(`${harnessId}: a level the harness doesn't list warns and sends nothing`, async () => {
+        const provider = create();
+        const plan = await createBuilder(provider).plan(
+          createSession("headless", props({ reasoningEffort: "bogus" }))
+        );
+        assert.ok(!plan.cliArgs.includes(flag));
+        assert.deepStrictEqual(provider.reasoningEffortMapper.levels, []);
+        assert.ok(
+          plan.diagnostics.some(
+            (item) =>
+              item.code ===
+              COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
+          )
+        );
+      });
+
+      test(`${harnessId}: an inherited unsupported default is skipped without throwing`, async () => {
+        const provider = create();
+        const plan = await createBuilder(provider).plan(
+          createSession("headless", props({ reasoningEffort: "bogus" }), {
+            steps: [],
+          })
+        );
+        assert.ok(!plan.cliArgs.includes(flag));
+        assert.deepStrictEqual(provider.reasoningEffortMapper.levels, []);
+      });
+
+      test(`${harnessId}: an additionalArgs effort wins and ctrlyoke sends none`, async () => {
+        const provider = create();
+        const plan = await createBuilder(provider).plan(
+          createSession(
+            "headless",
+            props({
+              reasoningEffort: "high",
+              additionalArgs: `${flag} low`,
+            })
+          )
+        );
+        assert.deepStrictEqual(effortArgs(plan.cliArgs, flag), ["low"]);
+        assert.deepStrictEqual(provider.reasoningEffortMapper.levels, []);
+        assert.ok(
+          plan.diagnostics.some(
+            (item) =>
+              item.code ===
+              COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT
+          )
+        );
+      });
+    }
+  });
+
+  suite("reasoning effort on Antigravity", () => {
+    const props = (extra: Partial<ResolvedProperties>): ResolvedProperties => ({
+      ...resolvedProperties,
+      harness: HARNESS_IDS.ANTIGRAVITY_CLI,
+      ...extra,
+    });
+    const plan = (extra: Partial<ResolvedProperties>) =>
+      createBuilder(new AntigravityHarnessAdapter()).plan(
+        createSession("headless", props(extra))
+      );
+    const valuesOf = (args: string[], flag: string) =>
+      args.flatMap((arg, index) => (arg === flag ? [args[index + 1]] : []));
+    const suffixOverridden = (diagnostics: { code: string }[]) =>
+      diagnostics.some(
+        (item) =>
+          item.code ===
+          COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_MODEL_SUFFIX_OVERRIDDEN
+      );
+
+    test("a suffixed model with a set effort launches under its base ID", async () => {
+      const result = await plan({
+        model: "gemini-4-neon-high",
+        reasoningEffort: "low",
+      });
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--model"), [
+        "gemini-4-neon",
+      ]);
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--effort"), ["low"]);
+      assert.ok(suffixOverridden(result.diagnostics));
+    });
+
+    test("a matching suffix still launches under the base ID, without a note", async () => {
+      const result = await plan({
+        model: "gemini-4-neon-high",
+        reasoningEffort: "high",
+      });
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--model"), [
+        "gemini-4-neon",
+      ]);
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--effort"), ["high"]);
+      assert.ok(!suffixOverridden(result.diagnostics));
+    });
+
+    for (const level of [undefined, null] as const) {
+      test(`${JSON.stringify(level)} keeps the suffixed ID and sends no --effort`, async () => {
+        const result = await plan({
+          model: "gemini-4-neon-high",
+          reasoningEffort: level,
+        });
+        assert.deepStrictEqual(valuesOf(result.cliArgs, "--model"), [
+          "gemini-4-neon-high",
+        ]);
+        assert.ok(!result.cliArgs.includes("--effort"));
+        assert.strictEqual(result.reasoningEffort, undefined);
+      });
+    }
+
+    // What buildHarnessModelOptions carries: families, and no levels for an unsuffixed model.
+    const familyLookup: ModelReasoningEffortLookup = {
+      [HARNESS_IDS.ANTIGRAVITY_CLI]: [
+        {
+          value: "gemini-4-neon",
+          reasoningEfforts: ["low", "medium", "high", "xhigh"],
+        },
+        { value: "gemini-pro-orchestrator", reasoningEfforts: [] },
+      ],
+    };
+    const planWithFamilies = (extra: Partial<ResolvedProperties>) =>
+      createBuilder(new AntigravityHarnessAdapter()).plan(
+        createSession("headless", props(extra)),
+        { modelReasoningEfforts: familyLookup }
+      );
+
+    test("a model with no suffix refuses every level before launch", async () => {
+      await assert.rejects(
+        planWithFamilies({
+          model: "gemini-pro-orchestrator",
+          reasoningEffort: "low",
+        }),
+        /doesn't accept the reasoning effort/
+      );
+      const none = await planWithFamilies({
+        model: "gemini-pro-orchestrator",
+        reasoningEffort: null,
+      });
+      assert.ok(!none.cliArgs.includes("--effort"));
+    });
+
+    test("without discovery, a model with no levels refuses before launch", async () => {
+      await assert.rejects(
+        createBuilder(new AntigravityHarnessAdapter()).plan(
+          createSession(
+            "headless",
+            props({
+              model: "gemini-pro-orchestrator",
+              reasoningEffort: "low",
+            })
+          )
+        ),
+        /doesn't accept the reasoning effort/
+      );
+    });
+
+    test("a family's base ID launches with --effort", async () => {
+      const result = await planWithFamilies({
+        model: "gemini-4-neon",
+        reasoningEffort: "low",
+      });
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--model"), [
+        "gemini-4-neon",
+      ]);
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--effort"), ["low"]);
+    });
+
+    test("a stored suffixed ID is validated against its family", async () => {
+      const result = await planWithFamilies({
+        model: "gemini-4-neon-high",
+        reasoningEffort: "xhigh",
+      });
+      assert.deepStrictEqual(valuesOf(result.cliArgs, "--model"), [
+        "gemini-4-neon",
+      ]);
+      await assert.rejects(
+        planWithFamilies({
+          model: "gemini-4-neon-high",
+          reasoningEffort: "max",
+        }),
+        /doesn't accept the reasoning effort/
+      );
+    });
+
+    test("an unlisted level written on the step fails before launch", async () => {
+      await assert.rejects(
+        plan({ model: "gemini-4-neon-high", reasoningEffort: "bogus" }),
+        /doesn't accept the reasoning effort/
+      );
+    });
+  });
+  suite("reasoning effort on Codex", () => {
+    const props = (extra: Partial<ResolvedProperties>): ResolvedProperties => ({
+      ...resolvedProperties,
+      harness: HARNESS_IDS.CODEX_CLI,
+      ...extra,
+    });
+    const overrides = (args: readonly string[]) =>
+      args.filter((arg) => arg.startsWith("model_reasoning_effort="));
+
+    test("interactive sends one -c override and no turn params", async () => {
+      const plan = await createBuilder(new CodexHarnessAdapter()).plan(
+        createSession("interactive", props({ reasoningEffort: "low" }))
+      );
+      assert.deepStrictEqual(overrides(plan.cliArgs), [
+        'model_reasoning_effort="low"',
+      ]);
+      assert.strictEqual(
+        plan.reasoningEffort?.application.turnParams,
+        undefined
+      );
+    });
+
+    test("headless carries the level as turn params and adds no argument", async () => {
+      const plan = await createBuilder(new CodexHarnessAdapter()).plan(
+        createSession("headless", props({ reasoningEffort: "high" }))
+      );
+      assert.deepStrictEqual(overrides(plan.cliArgs), []);
+      assert.deepStrictEqual(plan.reasoningEffort?.application.turnParams, {
+        effort: "high",
+      });
+    });
+
+    for (const mode of ["interactive", "headless"] as const) {
+      test(`${mode}: None sends nothing`, async () => {
+        const plan = await createBuilder(new CodexHarnessAdapter()).plan(
+          createSession(mode, props({ reasoningEffort: null }))
+        );
+        assert.deepStrictEqual(overrides(plan.cliArgs), []);
+        assert.strictEqual(plan.reasoningEffort, undefined);
+      });
+    }
+
+    for (const mode of ["interactive", "headless"] as const) {
+      test(`${mode}: a level outside the harness list warns and sends no override or turn params`, async () => {
+        const plan = await createBuilder(new CodexHarnessAdapter()).plan(
+          createSession(mode, props({ reasoningEffort: "bogus-level" }))
+        );
+        assert.deepStrictEqual(overrides(plan.cliArgs), []);
+        assert.strictEqual(plan.reasoningEffort, undefined);
+        const warning = plan.diagnostics.find(
+          (item) =>
+            item.code ===
+            COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
+        );
+        assert.strictEqual(warning?.severity, "warning");
+      });
+    }
+  });
+  suite("reasoning effort on Qwen", () => {
+    let workspaceRoot: string;
+    let basePath: string;
+    setup(async () => {
+      workspaceRoot = await fsPromises.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-plan-qwen-effort-")
+      );
+      basePath = path.join(workspaceRoot, "system", "settings.json");
+    });
+    teardown(async () => {
+      await removeTempDir(workspaceRoot);
+    });
+
+    const props = (extra: Partial<ResolvedProperties>): ResolvedProperties => ({
+      ...resolvedProperties,
+      harness: HARNESS_IDS.QWEN_CLI,
+      ...extra,
+    });
+    const settingsMutation = (plan: { mutations: PreparedMutation[] }) =>
+      plan.mutations.find(
+        (mutation) =>
+          mutation.description?.startsWith("Write Qwen") &&
+          mutation.description.endsWith("hook settings")
+      );
+    const contentOf = (plan: { mutations: PreparedMutation[] }) => {
+      const mutation = settingsMutation(plan);
+      return mutation?.intendedContent
+        ? (JSON.parse(mutation.intendedContent) as Record<string, any>)
+        : undefined;
+    };
+    const planFor = (
+      mode: "interactive" | "headless",
+      extra: Partial<ResolvedProperties>,
+      provider = new QwenHarnessAdapter(basePath)
+    ) =>
+      createBuilder(provider, workspaceRoot).plan(
+        createSession(mode, props(extra))
+      );
+
+    for (const mode of ["interactive", "headless"] as const) {
+      test(`${mode}: a level goes in the settings file, and a headless step with no hooks still gets one`, async () => {
+        const provider = new QwenHarnessAdapter(basePath);
+        const plan = await planFor(
+          mode,
+          { reasoningEffort: "high", hooks: null },
+          provider
+        );
+        assert.strictEqual(contentOf(plan)?.model?.reasoningEffort, "high");
+        const mutation = settingsMutation(plan)!;
+        await mutation.apply();
+        assert.ok(
+          provider.getHeadlessSpawnEnv().QWEN_CODE_SYSTEM_SETTINGS_PATH,
+          "the file is passed to Qwen"
+        );
+        await provider.cleanupWorkspaceArtifacts(workspaceRoot);
+      });
+    }
+
+    test("keeps the hooks beside the level", async () => {
+      const plan = await planFor("headless", {
+        reasoningEffort: "low",
+        hooks: [{ event: "stop", command: "echo done" }],
+      });
+      const content = contentOf(plan);
+      assert.strictEqual(content?.model?.reasoningEffort, "low");
+      assert.ok(content?.hooks?.Stop?.length > 0);
+    });
+
+    test("merges into the model object of the real system settings", async () => {
+      await fsPromises.mkdir(path.dirname(basePath), { recursive: true });
+      await fsPromises.writeFile(
+        basePath,
+        JSON.stringify({ model: { name: "qwen3.7-flash" }, other: 1 })
+      );
+      const plan = await planFor("headless", {
+        reasoningEffort: "medium",
+        hooks: null,
+      });
+      const content = contentOf(plan);
+      assert.deepStrictEqual(content?.model, {
+        name: "qwen3.7-flash",
+        reasoningEffort: "medium",
+      });
+      assert.strictEqual(content?.other, 1);
+    });
+
+    for (const mode of ["interactive", "headless"] as const) {
+      test(`${mode}: with no workspace folder the effort is not sent, and the plan warns`, async () => {
+        const plan = await createBuilder(new QwenHarnessAdapter(basePath)).plan(
+          createSession(mode, props({ reasoningEffort: "high", hooks: null }))
+        );
+        assert.strictEqual(plan.reasoningEffort, undefined);
+        assert.strictEqual(settingsMutation(plan), undefined);
+        const warning = plan.diagnostics.find(
+          (item) =>
+            item.code ===
+            COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_WORKSPACE
+        );
+        assert.strictEqual(warning?.severity, "warning");
+      });
+    }
+
+    for (const mode of ["interactive", "headless"] as const) {
+      test(`${mode}: a level outside the harness list warns and writes no model.reasoningEffort`, async () => {
+        const plan = await planFor(mode, {
+          reasoningEffort: "bogus-level",
+          hooks: [{ event: "stop", command: "echo done" }],
+        });
+        assert.strictEqual(plan.reasoningEffort, undefined);
+        const content = contentOf(plan);
+        assert.ok(content?.hooks, "the hook settings are still written");
+        assert.strictEqual(content?.model?.reasoningEffort, undefined);
+        const warning = plan.diagnostics.find(
+          (item) =>
+            item.code ===
+            COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
+        );
+        assert.strictEqual(warning?.severity, "warning");
+      });
+    }
+
+    for (const level of [undefined, null] as const) {
+      test(`${JSON.stringify(level)}: headless writes no file without hooks`, async () => {
+        const plan = await planFor("headless", {
+          reasoningEffort: level,
+          hooks: null,
+        });
+        assert.strictEqual(settingsMutation(plan), undefined);
+        assert.strictEqual(plan.reasoningEffort, undefined);
+      });
+
+      test(`${JSON.stringify(level)}: the settings file has no model key of its own`, async () => {
+        const plan = await planFor("interactive", {
+          reasoningEffort: level,
+        });
+        const content = contentOf(plan);
+        assert.ok(content?.hooks);
+        assert.ok(!("model" in content), JSON.stringify(content));
+      });
+    }
+
+    test("None leaves an existing model object byte-identical", async () => {
+      await fsPromises.mkdir(path.dirname(basePath), { recursive: true });
+      await fsPromises.writeFile(
+        basePath,
+        JSON.stringify({ model: { name: "x" } })
+      );
+      const plan = await planFor("interactive", {});
+      assert.deepStrictEqual(contentOf(plan)?.model, { name: "x" });
+    });
+  });
+
+  suite("reasoning effort on OpenCode", () => {
+    const MODEL = "opencode/gpt-6-luna";
+    let restore: () => void;
+    setup(() => {
+      restore = setOpenCodeVersionProbe(async () => "opencode v1.3.16");
+    });
+    teardown(() => restore());
+
+    const props = (extra: Partial<ResolvedProperties>): ResolvedProperties => ({
+      ...resolvedProperties,
+      harness: HARNESS_IDS.OPENCODE_CLI,
+      model: MODEL,
+      ...extra,
+    });
+    const modelValues = (args: readonly string[]) =>
+      args.flatMap((arg, index) => (arg === "-m" ? [args[index + 1]] : []));
+    const planFor = (
+      provider: OpenCodeHarnessAdapter,
+      mode: "interactive" | "headless",
+      extra: Partial<ResolvedProperties>
+    ) => createBuilder(provider).plan(createSession(mode, props(extra)));
+    const applyInlineState = async (plan: { mutations: PreparedMutation[] }) =>
+      plan.mutations
+        .find(
+          (mutation) =>
+            mutation.description === "Prepare OpenCode inline execution state"
+        )!
+        .apply();
+
+    for (const mode of ["interactive", "headless"] as const) {
+      test(`OpenCode 1 ${mode}: -m carries the variant`, async () => {
+        const plan = await planFor(new OpenCodeHarnessAdapter(), mode, {
+          reasoningEffort: "low",
+        });
+        assert.deepStrictEqual(modelValues(plan.cliArgs), [`${MODEL}#low`]);
+      });
+
+      test(`OpenCode 1 ${mode}: None leaves -m bare`, async () => {
+        const plan = await planFor(new OpenCodeHarnessAdapter(), mode, {
+          reasoningEffort: null,
+        });
+        assert.deepStrictEqual(modelValues(plan.cliArgs), [MODEL]);
+      });
+    }
+
+    test("OpenCode 1 headless: additionalArgs variant suppresses ctrlyoke effort", async () => {
+      const plan = await planFor(new OpenCodeHarnessAdapter(), "headless", {
+        reasoningEffort: "low",
+        additionalArgs: "--variant high",
+      });
+      assert.deepStrictEqual(modelValues(plan.cliArgs), [MODEL]);
+      assert.ok(
+        plan.diagnostics.some(
+          (item) =>
+            item.code ===
+            COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT
+        )
+      );
+    });
+
+    test("OpenCode 2 headless: -m carries the variant", async () => {
+      const restoreV2 = setOpenCodeVersionProbe(async () => "opencode v2.6.3");
+      try {
+        const plan = await planFor(new OpenCodeHarnessAdapter(), "headless", {
+          reasoningEffort: "low",
+        });
+        assert.deepStrictEqual(modelValues(plan.cliArgs), [`${MODEL}#low`]);
+      } finally {
+        restoreV2();
+      }
+    });
+
+    test("OpenCode 2 interactive: the inline config model carries the variant and no -m is added", async () => {
+      const restoreV2 = setOpenCodeVersionProbe(async () => "opencode v2.6.3");
+      try {
+        for (const [reasoningEffort, expected] of [
+          ["max", `${MODEL}#max`],
+          [null, MODEL],
+        ] as const) {
+          const provider = new OpenCodeHarnessAdapter();
+          const plan = await planFor(provider, "interactive", {
+            reasoningEffort,
+            additionalArgs: "--auto",
+          });
+          assert.deepStrictEqual(modelValues(plan.cliArgs), []);
+          await applyInlineState(plan);
+          const config = JSON.parse(
+            provider.getInteractiveSpawnEnv().OPENCODE_CONFIG_CONTENT!
+          );
+          assert.strictEqual(config.model, expected);
+        }
+      } finally {
+        restoreV2();
+      }
+    });
+
+    test("OpenCode 2 interactive: a -m in additionalArgs is left alone", async () => {
+      const restoreV2 = setOpenCodeVersionProbe(async () => "opencode v2.6.3");
+      try {
+        const plan = await planFor(
+          new OpenCodeHarnessAdapter(),
+          "interactive",
+          {
+            reasoningEffort: "low",
+            additionalArgs: "-m other/model",
+          }
+        );
+        assert.deepStrictEqual(modelValues(plan.cliArgs), ["other/model"]);
+      } finally {
+        restoreV2();
+      }
+    });
+
+    test("a variant already on the model is replaced by the effort, never stacked", async () => {
+      const plan = await planFor(new OpenCodeHarnessAdapter(), "headless", {
+        model: `${MODEL}#high`,
+        reasoningEffort: "low",
+      });
+      assert.deepStrictEqual(modelValues(plan.cliArgs), [`${MODEL}#low`]);
+      assert.strictEqual(plan.reasoningEffort?.level, "low");
+    });
+
+    test("a variant already on the model stays when no effort is asked for", async () => {
+      const plan = await planFor(new OpenCodeHarnessAdapter(), "headless", {
+        model: `${MODEL}#high`,
+        reasoningEffort: null,
+      });
+      assert.deepStrictEqual(modelValues(plan.cliArgs), [`${MODEL}#high`]);
+    });
+
+    test("the effort is validated against the bare model, not the model with its variant", async () => {
+      const modelReasoningEfforts: ModelReasoningEffortLookup = {
+        [HARNESS_IDS.OPENCODE_CLI]: [
+          { value: MODEL, reasoningEfforts: ["high", "max"] },
+        ],
+      };
+      const planWith = (reasoningEffort: string) =>
+        createBuilder(new OpenCodeHarnessAdapter()).plan(
+          createSession(
+            "headless",
+            props({ model: `${MODEL}#high`, reasoningEffort })
+          ),
+          { modelReasoningEfforts }
+        );
+      assert.deepStrictEqual(modelValues((await planWith("max")).cliArgs), [
+        `${MODEL}#max`,
+      ]);
+      await assert.rejects(
+        planWith("low"),
+        /doesn't accept the reasoning effort/
+      );
+    });
+
+    test("with no model at the launch nothing is sent and the plan says why", async () => {
+      for (const model of ["none", "no-provider-slash"]) {
+        const plan = await planFor(new OpenCodeHarnessAdapter(), "headless", {
+          model,
+          reasoningEffort: "low",
+        });
+        assert.deepStrictEqual(modelValues(plan.cliArgs), [], model);
+        assert.strictEqual(plan.reasoningEffort, undefined, model);
+        assert.ok(
+          plan.diagnostics.some(
+            (item) =>
+              item.code ===
+              COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_MODEL
+          ),
+          model
+        );
+      }
+    });
+
+    test("the model the launch uses is the one validated and suffixed", async () => {
+      class DefaultedOpenCode extends OpenCodeHarnessAdapter {
+        // The model getModel() settles on when the resolved one is unusable.
+        override reasoningEffortModel(): string | undefined {
+          return "configured/default-model";
+        }
+      }
+      const modelReasoningEfforts: ModelReasoningEffortLookup = {
+        [HARNESS_IDS.OPENCODE_CLI]: [
+          { value: "configured/default-model", reasoningEfforts: ["max"] },
+        ],
+      };
+      // "low" is fine for the resolved model, but not for the one that launches.
+      await assert.rejects(
+        createBuilder(new DefaultedOpenCode()).plan(
+          createSession(
+            "headless",
+            props({ model: "bad-format", reasoningEffort: "low" })
+          ),
+          { modelReasoningEfforts }
+        ),
+        /doesn't accept the reasoning effort/
+      );
+    });
+
+    test("readbacks see the bare model ID", async () => {
+      const provider = new OpenCodeHarnessAdapter();
+      const plan = await planFor(provider, "headless", {
+        reasoningEffort: "low",
+      });
+      await applyInlineState(plan);
+      assert.strictEqual((provider as any).resolvedCurrentModel, MODEL);
+
+      // The resumed-prompt plugin gets the bare ID from the suffixed flag.
+      provider.buildInteractiveArgs(
+        ["-m", `${MODEL}#low`, "-s", "ses_resumed"],
+        "next"
+      );
+      assert.strictEqual(
+        provider.getInteractiveSpawnEnv()[OPENCODE_RESUME_PROMPT_ENV.MODEL],
+        MODEL
+      );
+    });
   });
 });

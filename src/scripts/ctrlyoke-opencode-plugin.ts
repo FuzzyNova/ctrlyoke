@@ -23,6 +23,7 @@
 //   CTRLYOKE_OPENCODE_RESUME_PROMPT   — prompt to submit to the resumed session
 //   CTRLYOKE_OPENCODE_RESUME_SESSION  — the resumed session's ID
 //   CTRLYOKE_OPENCODE_RESUME_MODEL    — optional provider/model for the prompt
+//   CTRLYOKE_OPENCODE_RESUME_VARIANT  — optional model variant for the prompt
 // OpenCode's TUI ignores --prompt when --session is also given
 // (anomalyco/opencode#21829), so ctrlyoke omits --prompt and the plugin submits
 // the prompt through OpenCode's server once the plugin has loaded.
@@ -197,9 +198,11 @@ let hookArtifactCounter = 0;
 const RESUME_PROMPT = process.env.CTRLYOKE_OPENCODE_RESUME_PROMPT;
 const RESUME_SESSION = process.env.CTRLYOKE_OPENCODE_RESUME_SESSION;
 const RESUME_MODEL = process.env.CTRLYOKE_OPENCODE_RESUME_MODEL;
+const RESUME_VARIANT = process.env.CTRLYOKE_OPENCODE_RESUME_VARIANT;
 delete process.env.CTRLYOKE_OPENCODE_RESUME_PROMPT;
 delete process.env.CTRLYOKE_OPENCODE_RESUME_SESSION;
 delete process.env.CTRLYOKE_OPENCODE_RESUME_MODEL;
+delete process.env.CTRLYOKE_OPENCODE_RESUME_VARIANT;
 let resumePromptSubmitted = false;
 
 /** The slice of OpenCode's plugin input this plugin uses. */
@@ -211,6 +214,7 @@ interface OpenCodePluginInput {
         body: {
           parts: Array<{ type: "text"; text: string }>;
           model?: { providerID: string; modelID: string };
+          variant?: string;
         };
       }) => Promise<{ error?: unknown }>;
     };
@@ -482,12 +486,14 @@ export const CtrlYokeHook = async (hookContext: OpenCodePluginInput) => {
       return;
     }
     try {
+      // OpenCode's /session/{id}/prompt_async endpoint accepts body.variant.
       const model = _parseModel(RESUME_MODEL);
       const result = await promptAsync.call(hookContext.client!.session, {
         path: { id: sessionId },
         body: {
           parts: [{ type: "text", text }],
           ...(model ? { model } : {}),
+          ...(RESUME_VARIANT ? { variant: RESUME_VARIANT } : {}),
         },
       });
       if (result?.error) {

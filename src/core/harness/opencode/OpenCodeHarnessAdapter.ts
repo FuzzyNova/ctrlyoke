@@ -1,3 +1,10 @@
+import type { ReasoningEffortApplication } from "../shared/interfaces/IReasoningEffortMapper";
+import {
+  splitOpenCodeModel,
+  withOpenCodeVariantSuffix,
+} from "../../../utils/ReasoningEffortSupport";
+import { reasoningEffortCapabilities } from "../shared/ReasoningCapabilities";
+import { OpenCodeReasoningEffortMapper } from "./OpenCodeReasoningEffortMapper";
 import { SANDBOX_CAVEAT_CODE } from "../../../types/CompatibilityTypes";
 import {
   UnsupportedSandboxMapper,
@@ -109,6 +116,7 @@ function resumedPromptDelivery(
 interface OpenCodeResumePrompt {
   sessionId: string;
   model: string | undefined;
+  variant: string | undefined;
   text: string;
 }
 
@@ -184,6 +192,7 @@ const OPENCODE_HEADLESS_STEERING_CAPABILITY = {
  * ```
  */
 export class OpenCodeHarnessAdapter implements IHarnessAdapter {
+  readonly reasoningEffortMapper = new OpenCodeReasoningEffortMapper();
   canSendPromptToRunningTerminal(promptText: string): boolean {
     return !promptText.includes(HARNESS_SHELL_ESCAPE_PREFIX);
   }
@@ -251,6 +260,7 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
     return {
       permissions: this.toolPermissionMapper.capabilities,
       sandbox: this.sandboxMapper.capabilities,
+      reasoning: reasoningEffortCapabilities("opencode-cli"),
       hooks: OpenCodeNotificationMonitor.CAPABILITIES,
       mcp: {
         perServerToolFiltering: OPENCODE_MCP_FILTERING_CAPABILITY,
@@ -417,6 +427,15 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
   }
 
   /**
+   * The model the launch uses for `resolvedModel` (see `getModel`), without any
+   * `#variant`. The effort is validated against, and appended to, this one model.
+   */
+  reasoningEffortModel(resolvedModel: string | undefined): string | undefined {
+    const model = this.getModel(resolvedModel);
+    return model ? splitOpenCodeModel(model).base : undefined;
+  }
+
+  /**
    * Build complete CLI arguments array for OpenCode CLI execution
    *
    * Handles all OpenCode-specific arguments including:
@@ -476,6 +495,7 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
       workingFilePath?: string;
       stateRoot?: string;
       secretEnvironment?: Readonly<Record<string, string>>;
+      reasoningEffort?: ReasoningEffortApplication;
     },
     _workspaceRoots?: readonly string[],
     _approvedExternalRoots?: readonly string[]
@@ -546,11 +566,21 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
     // Model selection — use resolved property if available. The OpenCode 2
     // TUI has no -m flag, so an interactive V2 launch carries it as config.
     const model = this.getModel(resolvedModel);
+    // The effort rides on the model as `#variant`, in the flag and in config
+    // alike (OpenCode 2.6 splits `provider/model#variant` in `model` itself).
+    // `model` stays bare for lookups.
+    // A variant already written on the model is replaced, never stacked, and a
+    // model with no effort asked for goes through as written.
+    const effortSuffix = workflowContext?.reasoningEffort?.modelSuffix;
+    const launchModel =
+      model && effortSuffix
+        ? withOpenCodeVariantSuffix(model, effortSuffix)
+        : model;
     const modelAsConfig = openCodeV2 && isInteractive;
-    if (model && !modelAsConfig) {
-      args.push(OPENCODE_CLI_FLAGS.MODEL, model);
+    if (launchModel && !modelAsConfig) {
+      args.push(OPENCODE_CLI_FLAGS.MODEL, launchModel);
     }
-    const inlineModel = model && modelAsConfig ? model : undefined;
+    const inlineModel = launchModel && modelAsConfig ? launchModel : undefined;
 
     // Session management — resume with explicit session ID only
     // NOTE: We do NOT use -c (continue last session) because:
@@ -597,7 +627,9 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
             this.setAttachedMcpServerIds([]);
             this.pendingUserHooksEnv = this.serializeUserHooks(userHooks);
             // No model flag means OpenCode picks; its window is then unknown.
-            this.resolvedCurrentModel = model ?? "";
+            this.resolvedCurrentModel = model
+              ? splitOpenCodeModel(model).base
+              : "";
           },
         },
         ...(workspaceRoot
@@ -652,6 +684,7 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
    */
   buildInteractiveArgs(baseArgs: string[], promptText: string): string[] {
     const sessionId = flagValue(baseArgs, OPENCODE_CLI_FLAGS.SESSION);
+    const resumeModel = flagValue(baseArgs, OPENCODE_CLI_FLAGS.MODEL);
     this.pendingResumePrompt =
       sessionId &&
       promptText &&
@@ -659,7 +692,12 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
         OPENCODE_RESUMED_PROMPT_DELIVERIES.PLUGIN
         ? {
             sessionId,
-            model: flagValue(baseArgs, OPENCODE_CLI_FLAGS.MODEL),
+            model: resumeModel
+              ? splitOpenCodeModel(resumeModel).base
+              : undefined,
+            variant: resumeModel
+              ? splitOpenCodeModel(resumeModel).variant
+              : undefined,
             text: promptText,
           }
         : undefined;
@@ -1041,6 +1079,9 @@ export class OpenCodeHarnessAdapter implements IHarnessAdapter {
       [OPENCODE_RESUME_PROMPT_ENV.SESSION]: resume.sessionId,
       ...(resume.model
         ? { [OPENCODE_RESUME_PROMPT_ENV.MODEL]: resume.model }
+        : {}),
+      ...(resume.variant
+        ? { [OPENCODE_RESUME_PROMPT_ENV.VARIANT]: resume.variant }
         : {}),
     };
   }

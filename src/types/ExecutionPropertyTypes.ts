@@ -69,5 +69,7 @@ export interface ResolvedProperties {
    * `workspace-write`.
    */
   sandboxMode?: SandboxMode;
+  /** Requested reasoning level; null passes nothing to the harness. */
+  reasoningEffort?: string | null;
   errorBehavior?: ErrorBehavior;
 }

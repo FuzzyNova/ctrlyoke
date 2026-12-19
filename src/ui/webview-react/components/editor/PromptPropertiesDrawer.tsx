@@ -40,6 +40,9 @@ import {
   SANDBOX_UI_LABELS,
   resolveSandboxRequest,
   sandboxModeApplies,
+  REASONING_EFFORT_UI_LABELS,
+  reasoningEffortSelectionFromValue,
+  reasoningEffortValueFromSelection,
   sandboxModeSelectOptions,
   sandboxModeSelectionFromValue,
   sandboxModeValueFromSelection,
@@ -114,6 +117,7 @@ import {
   diagnosticsForPermissions,
   firstCompatibilityProperty,
   formatCompatibilitySource,
+  reasoningEffortDiagnostics,
   sandboxSupportDiagnostic,
   toFieldDiagnostic,
 } from "@utils/compatibilityDiagnostics";
@@ -128,6 +132,7 @@ import {
 import { useExecutionPreviewStore } from "@store/executionPreviewStore";
 import { getExecutionPreviewEditorSnapshot } from "@utils/executionPreview";
 import { parseSecretReferences } from "@root/utils/SecretReferenceParser";
+import { reasoningEffortPickerOptions } from "@utils/reasoningEffortPicker";
 import { Icon } from "../shared/Icon";
 import {
   getBulkDisplayValue,
@@ -180,9 +185,8 @@ interface PromptPropertiesDrawerProps {
  * PromptPropertiesDrawer - Slide-up panel for prompt properties
  *
  * Layout (two-column grid throughout, matching WorkflowPropertiesPanel ordering):
- * - Row 1: Harness + Model
- * - Row 2: Agent + Skills
- * - Row 3: Additional Args + Prior Context
+ * - Harness + Model, then Execution Mode, Agent + Skills, and Additional Args
+ * - Step Color follows Additional Args when enabled
  * - Row 4: Allow Dynamic Extension + Resume Session (with paired Session ID)
  * - End Condition section (full width)
  */
@@ -487,6 +491,9 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
   const hookDiagnostics = diagnosticsForHookEvents(compatibility.diagnostics);
   const mcpDiagnostics = diagnosticsForMcpFiltering(compatibility.diagnostics);
   const sandboxSupport = sandboxSupportDiagnostic(compatibility.diagnostics);
+  const reasoningEffortNotes = reasoningEffortDiagnostics(
+    compatibility.diagnostics
+  );
   const inheritedSandbox = resolveSandboxRequest(
     workflowProperties.sandbox,
     globalSettings.sandbox
@@ -926,6 +933,105 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
               </div>
             </DrawerRow>
 
+            {/* Effort + Execution Mode */}
+            <DrawerRow narrow={isNarrow}>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="prop-reasoning-effort"
+                  title={schemaFieldTitle(
+                    REASONING_EFFORT_UI_LABELS.FIELD,
+                    "reasoningEffort"
+                  )}
+                  className="text-xs font-semibold uppercase text-description-fg cursor-help"
+                >
+                  {REASONING_EFFORT_UI_LABELS.FIELD}
+                </label>
+                <CustomSelect
+                  id="prop-reasoning-effort"
+                  schemaPath="reasoningEffort"
+                  triggerAriaLabel={REASONING_EFFORT_UI_LABELS.FIELD}
+                  value={reasoningEffortSelectionFromValue(
+                    displayedProperties.reasoningEffort
+                  )}
+                  onChange={(v) =>
+                    setProperty(
+                      PROMPT_PROPERTIES.REASONING_EFFORT,
+                      reasoningEffortValueFromSelection(v)
+                    )
+                  }
+                  options={reasoningEffortPickerOptions({
+                    harness: currentHarness,
+                    model:
+                      typeof displayedProperties.model === "string" &&
+                      (displayedProperties.model as unknown) !== MIXED_VALUE
+                        ? displayedProperties.model
+                        : resolvedModelValue,
+                    models,
+                    inherited:
+                      workflowProperties.reasoningEffort ??
+                      globalSettings.reasoningEffort,
+                    current: displayedProperties.reasoningEffort,
+                  })}
+                  disabled={fieldDisabled(PROMPT_PROPERTIES.REASONING_EFFORT)}
+                  triggerTitle={bulkEditDisabledReason}
+                />
+                {reasoningEffortNotes.length > 0 && (
+                  <FieldDiagnostic
+                    id="prop-reasoning-effort-diagnostic"
+                    diagnostics={reasoningEffortNotes}
+                    className="mt-1"
+                  />
+                )}
+              </div>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="prop-execution-mode"
+                  className="text-xs font-semibold uppercase text-description-fg"
+                  title={EXECUTION_MODE_HELP_TEXT}
+                >
+                  Execution Mode
+                </label>
+                <WorkflowVariableValue
+                  value={displayedProperties.executionMode}
+                  label="Execution Mode"
+                  onClear={() =>
+                    setProperty(PROMPT_PROPERTIES.EXECUTION_MODE, undefined)
+                  }
+                >
+                  <CustomSelect
+                    id="prop-execution-mode"
+                    schemaPath="executionMode"
+                    triggerAriaLabel="Execution Mode"
+                    value={
+                      displayedProperties.executionMode ??
+                      INHERIT_DEFAULT_OPTION
+                    }
+                    onChange={(v) =>
+                      setProperty(
+                        PROMPT_PROPERTIES.EXECUTION_MODE,
+                        v === INHERIT_DEFAULT_OPTION
+                          ? undefined
+                          : (v as ExecutionMode)
+                      )
+                    }
+                    options={[
+                      {
+                        value: INHERIT_DEFAULT_OPTION,
+                        label: defaultExecutionModeLabel,
+                        pseudo: { omit: true },
+                      },
+                      ...toSelectOptions(
+                        EXECUTION_MODE_OPTIONS_META,
+                        "executionMode"
+                      ),
+                    ]}
+                    disabled={fieldDisabled(PROMPT_PROPERTIES.EXECUTION_MODE)}
+                    triggerTitle={bulkEditDisabledReason}
+                  />
+                </WorkflowVariableValue>
+              </div>
+            </DrawerRow>
+
             {/* Row 2: Agent + Skills */}
             <DrawerRow narrow={isNarrow}>
               {/* Agent — single flat dropdown: Default / None / each agent */}
@@ -1143,59 +1249,12 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
               )}
             </DrawerRow>
 
-            {/* Execution Mode */}
-            <DrawerRow narrow={isNarrow}>
-              <div className="flex flex-col gap-1">
-                <label
-                  htmlFor="prop-execution-mode"
-                  className="text-xs font-semibold uppercase text-description-fg"
-                  title={EXECUTION_MODE_HELP_TEXT}
-                >
-                  Execution Mode
-                </label>
-                <WorkflowVariableValue
-                  value={displayedProperties.executionMode}
-                  label="Execution Mode"
-                  onClear={() =>
-                    setProperty(PROMPT_PROPERTIES.EXECUTION_MODE, undefined)
-                  }
-                >
-                  <CustomSelect
-                    id="prop-execution-mode"
-                    schemaPath="executionMode"
-                    triggerAriaLabel="Execution Mode"
-                    value={
-                      displayedProperties.executionMode ??
-                      INHERIT_DEFAULT_OPTION
-                    }
-                    onChange={(v) =>
-                      setProperty(
-                        PROMPT_PROPERTIES.EXECUTION_MODE,
-                        v === INHERIT_DEFAULT_OPTION
-                          ? undefined
-                          : (v as ExecutionMode)
-                      )
-                    }
-                    options={[
-                      {
-                        value: INHERIT_DEFAULT_OPTION,
-                        label: defaultExecutionModeLabel,
-                        pseudo: { omit: true },
-                      },
-                      ...toSelectOptions(
-                        EXECUTION_MODE_OPTIONS_META,
-                        "executionMode"
-                      ),
-                    ]}
-                    disabled={fieldDisabled(PROMPT_PROPERTIES.EXECUTION_MODE)}
-                    triggerTitle={bulkEditDisabledReason}
-                  />
-                </WorkflowVariableValue>
-              </div>
-              {globalSettings.stepColorMode !== STEP_COLOR_MODES.NONE && (
+            {globalSettings.stepColorMode !== STEP_COLOR_MODES.NONE && (
+              <DrawerRow narrow={isNarrow}>
                 <StepColorField idPrefix="prop-step" />
-              )}
-            </DrawerRow>
+                {!isNarrow && <div />}
+              </DrawerRow>
+            )}
 
             {/* Session group: resume, session id and prior context */}
             <h3 className="pt-1 text-xs font-semibold uppercase tracking-wide text-description-fg">

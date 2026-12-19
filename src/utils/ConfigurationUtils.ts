@@ -198,6 +198,7 @@ export const CONFIG_KEYS = {
   DEFAULTS_TOOL_PERMISSIONS: "defaults.toolPermissions",
   DEFAULTS_SANDBOX: SETTING_PATHS.DEFAULTS_SANDBOX,
   DEFAULTS_SANDBOX_MODE: SETTING_PATHS.DEFAULTS_SANDBOX_MODE,
+  DEFAULTS_REASONING_EFFORT: SETTING_PATHS.DEFAULTS_REASONING_EFFORT,
   DEFAULTS_TOOL_PERMISSIONS_MODE: "defaults.toolPermissions.mode",
   DEFAULTS_TOOL_PERMISSIONS_ALLOWED: "defaults.toolPermissions.allowedTools",
   DEFAULTS_TOOL_PERMISSIONS_DENIED: "defaults.toolPermissions.deniedTools",
@@ -705,6 +706,11 @@ export const ConfigurationUtils = {
   },
 
   /** Get how strict `sandbox: true` is for workflows and steps that omit `sandboxMode`. */
+  getDefaultReasoningEffort(): string | null {
+    const value = configService.get(CONFIG_KEYS.DEFAULTS).reasoningEffort;
+    return typeof value === "string" || value === null ? value : null;
+  },
+
   getDefaultSandboxMode(): SandboxMode {
     const value = configService.get(CONFIG_KEYS.DEFAULTS).sandboxMode;
     return isSandboxMode(value) ? value : DEFAULT_SANDBOX_MODE;

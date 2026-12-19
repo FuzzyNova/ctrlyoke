@@ -95,6 +95,17 @@ config` sometimes lags behind the models Copilot accepts; to use one it doesn't 
 `model: none` and pass `--model <id>` in `additionalArgs`. See
 [How step properties inherit](/workflows/yaml-format#property-inheritance).
 
+## Reasoning effort {#reasoning-effort}
+
+ctrlyoke passes the level as Copilot's `--reasoning-effort` flag. Copilot takes
+`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. With **Harness
+default**, ctrlyoke passes no flag.
+
+Copilot's help doesn't say which levels each model takes, so ctrlyoke checks a
+level only against Copilot's full list. A level outside that list shows a
+warning, and ctrlyoke passes nothing. What Copilot does when the selected model
+rejects a level on its list hasn't been checked yet.
+
 ## Permissions {#permissions}
 
 Copilot does not support ctrlyoke's `sandbox` property. An explicit

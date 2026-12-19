@@ -1,6 +1,10 @@
 import * as assert from "assert";
 import { suite, test } from "mocha";
-import { formatArgString, parseArgString } from "../../utils/CliArgParser";
+import {
+  formatArgString,
+  insertBeforeAdditionalArgs,
+  parseArgString,
+} from "../../utils/CliArgParser";
 
 suite("CliArgParser", () => {
   suite("parseArgString", () => {
@@ -106,6 +110,39 @@ suite("CliArgParser", () => {
 
     test("round-trips an empty argument list", () => {
       assert.deepStrictEqual(parseArgString(formatArgString([])), []);
+    });
+  });
+
+  suite("insertBeforeAdditionalArgs", () => {
+    test("inserts before the additionalArgs run", () => {
+      assert.deepStrictEqual(
+        insertBeforeAdditionalArgs(
+          ["--model", "m", "--max-turns", "5", "--add-dir", "d"],
+          "--max-turns 5",
+          ["--effort", "high"]
+        ),
+        [
+          "--model",
+          "m",
+          "--effort",
+          "high",
+          "--max-turns",
+          "5",
+          "--add-dir",
+          "d",
+        ]
+      );
+    });
+
+    test("appends when there are no additionalArgs or they aren't found", () => {
+      assert.deepStrictEqual(
+        insertBeforeAdditionalArgs(["a"], undefined, ["--effort", "low"]),
+        ["a", "--effort", "low"]
+      );
+      assert.deepStrictEqual(
+        insertBeforeAdditionalArgs(["a"], "--gone", ["--effort", "low"]),
+        ["a", "--effort", "low"]
+      );
     });
   });
 });

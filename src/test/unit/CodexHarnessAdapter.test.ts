@@ -95,6 +95,30 @@ suite("CodexHarnessAdapter", () => {
     assert.ok(legacyArgs.includes("--json"));
   });
 
+  test("passes headless effort to exec fallback but not app-server args", async () => {
+    const buildArgs = (version: string, effort?: string) =>
+      new CodexHarnessAdapter(undefined, {
+        getVersion: async () => version,
+      }).buildCliArgs({} as any, false, "/extension", undefined, undefined, {
+        promptIndex: 0,
+        allPrompts: [],
+        reasoningEffort: effort ? { turnParams: { effort } } : undefined,
+      } as any);
+
+    const execArgs = await buildArgs("0.145.9", "low");
+    assert.strictEqual(
+      execArgs.filter(
+        (arg, index) =>
+          arg === "-c" && execArgs[index + 1] === 'model_reasoning_effort="low"'
+      ).length,
+      1
+    );
+    const execWithoutEffort = await buildArgs("0.145.9");
+    assert.ok(!execWithoutEffort.includes('model_reasoning_effort="low"'));
+    const appServerArgs = await buildArgs("0.146.0", "low");
+    assert.ok(!appServerArgs.includes('model_reasoning_effort="low"'));
+  });
+
   test("declares in-turn headless steering for app-server Codex", () => {
     const steering = new CodexHarnessAdapter().capabilities.headlessControl
       ?.steering;
@@ -103,6 +127,22 @@ suite("CodexHarnessAdapter", () => {
     assert.deepStrictEqual(steering?.verification?.verifiedVersions, [
       ">=0.146.0",
     ]);
+  });
+
+  test("hands plan turn params to the app-server control channel", async () => {
+    const provider = new CodexHarnessAdapter(undefined, {
+      getVersion: async () => "0.146.0",
+    });
+    const channel = await provider.createHeadlessControlChannel("prompt", {
+      approvalPolicy: "never" as any,
+      approvalTimeoutMs: 1,
+      useApprovalControl: false,
+      context: { turnParams: { effort: "low" } },
+    });
+    assert.ok(channel);
+    assert.deepStrictEqual((channel as any).options.turnParams, {
+      effort: "low",
+    });
   });
 
   test("headless Ask uses app-server on-request approvals", async () => {

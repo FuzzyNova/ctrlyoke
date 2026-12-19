@@ -10,6 +10,53 @@ import {
 } from "../../types/DashboardConstants";
 
 suite("CopilotLogParser", () => {
+  test("reports reasoning effort from session.start", () => {
+    const parser = new CopilotLogParser();
+    const levels: string[] = [];
+    parser.setEffectiveReasoningEffortListener((level) => levels.push(level));
+
+    parser.extractStructuredEventsFromEvent({
+      type: "session.start",
+      data: { reasoningEffort: "high" },
+    });
+
+    assert.deepStrictEqual(levels, ["high"]);
+  });
+
+  test("does not report missing or empty reasoning effort", () => {
+    const parser = new CopilotLogParser();
+    const levels: string[] = [];
+    parser.setEffectiveReasoningEffortListener((level) => levels.push(level));
+
+    parser.extractStructuredEventsFromEvent({
+      type: "session.start",
+      data: {},
+    });
+    parser.extractStructuredEventsFromEvent({
+      type: "session.start",
+      data: { reasoningEffort: "" },
+    });
+    parser.extractStructuredEventsFromEvent({
+      type: "session.start",
+      data: { reasoningEffort: 42 },
+    });
+
+    assert.deepStrictEqual(levels, []);
+  });
+
+  test("does not report reasoning effort when the listener is unbound", () => {
+    const parser = new CopilotLogParser();
+    parser.setEffectiveReasoningEffortListener(() => assert.fail("unbound"));
+    parser.setEffectiveReasoningEffortListener(undefined);
+
+    assert.doesNotThrow(() =>
+      parser.extractStructuredEventsFromEvent({
+        type: "session.start",
+        data: { reasoningEffort: "high" },
+      })
+    );
+  });
+
   test("classifies an echoed inline prompt as the dispatched prompt", () => {
     const root = INLINE_GENERATED_PROMPT_ROOT_TAG;
     const user = INLINE_GENERATED_PROMPT_USER_SECTION_TAG;

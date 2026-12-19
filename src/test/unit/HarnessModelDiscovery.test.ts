@@ -101,6 +101,42 @@ suite("Harness model discovery", () => {
       });
     });
 
+    test("reads supported and default reasoning efforts", () => {
+      const page = normalizeCodexModelListPage({
+        data: [
+          {
+            model: "gpt-6.3-astra",
+            hidden: false,
+            supportedReasoningEfforts: [
+              { reasoningEffort: "low", description: "Fast" },
+              { reasoningEffort: "high", description: "Deep" },
+              { reasoningEffort: "ultra", description: "Delegates" },
+              { reasoningEffort: "low", description: "duplicate" },
+            ],
+            defaultReasoningEffort: "low",
+          },
+          { model: "strings", supportedReasoningEfforts: ["medium", "max"] },
+          { model: "empty", supportedReasoningEfforts: [] },
+          { model: "absent" },
+        ],
+      });
+      assert.deepStrictEqual(page.models, [
+        {
+          value: "gpt-6.3-astra",
+          label: "gpt-6.3-astra",
+          reasoningEfforts: ["low", "high", "ultra"],
+          defaultReasoningEffort: "low",
+        },
+        {
+          value: "strings",
+          label: "strings",
+          reasoningEfforts: ["medium", "max"],
+        },
+        { value: "empty", label: "empty" },
+        { value: "absent", label: "absent" },
+      ]);
+    });
+
     test("treats a malformed response as no models", () => {
       assert.deepStrictEqual(normalizeCodexModelListPage(null), { models: [] });
       assert.deepStrictEqual(normalizeCodexModelListPage({ data: "x" }), {

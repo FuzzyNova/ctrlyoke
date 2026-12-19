@@ -107,6 +107,7 @@ export interface PropertyValues {
   toolPermissions?: ToolPermissionsOverride | null; // undefined = inherit workflow, null = none (omit flags), object = override
   sandbox?: SandboxRequest; // undefined = inherit, null = none (no sandbox flags)
   sandboxMode?: SandboxMode;
+  reasoningEffort?: string | null; // undefined = inherit, null = Harness default (pass nothing), string = level
 }
 
 /** Returned by bulk display selectors when selected steps have unlike values. */
@@ -229,6 +230,7 @@ export const PROPERTY_DEFAULTS: PropertyValues = {
   toolPermissions: undefined,
   sandbox: undefined,
   sandboxMode: undefined,
+  reasoningEffort: undefined,
   // Every key must be listed: the drawer's "Reset all to inherit" iterates
   // these keys, so an omitted property would survive a reset.
 } satisfies Record<keyof PropertyValues, unknown>;
@@ -957,6 +959,7 @@ function loadStepFields(step: WorkflowStep): LoadedStepFields {
           toolPermissions: prompt.toolPermissions,
           sandbox: prompt.sandbox,
           sandboxMode: prompt.sandboxMode,
+          reasoningEffort: prompt.reasoningEffort,
         },
       };
     }
@@ -2369,6 +2372,8 @@ export const useEditorStore = create<
     if (properties.sandbox !== undefined) result.sandbox = properties.sandbox;
     if (properties.sandboxMode !== undefined)
       result.sandboxMode = properties.sandboxMode;
+    if (properties.reasoningEffort !== undefined)
+      result.reasoningEffort = properties.reasoningEffort;
 
     return result;
   },

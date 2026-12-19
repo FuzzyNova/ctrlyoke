@@ -9,6 +9,8 @@ import {
   SETTING_PATHS,
   isPermissionMode,
   isSandboxMode,
+  isReasoningEffortValue,
+  REASONING_EFFORT_LEVELS,
   SANDBOX_MODES,
   type SandboxMode,
   type PermissionMode,
@@ -51,6 +53,9 @@ export interface CliExecutionOptions {
   /** `--sandbox-none`: `sandbox: null`, no sandbox flags. */
   sandboxNone?: boolean;
   sandboxMode?: SandboxMode;
+  reasoningEffort?: string;
+  /** `--reasoning-effort-none`: pass no reasoning effort to the harness. */
+  reasoningEffortNone?: boolean;
   allowTool: string[];
   denyTool: string[];
   permissionMode?: PermissionMode;
@@ -328,6 +333,21 @@ function addExecutionOptions(command: Command, allowForce = false): Command {
       parseSandboxMode
     )
     .option(
+      "--reasoning-effort <level>",
+      workflowPropertyDescription(
+        "Request a reasoning effort level",
+        allowForce
+      ),
+      parseReasoningEffort
+    )
+    .option(
+      "--reasoning-effort-none",
+      workflowPropertyDescription(
+        "Pass no reasoning effort so each harness decides",
+        allowForce
+      )
+    )
+    .option(
       "--allow-tool <pattern>",
       workflowPropertyDescription(
         "Allow specific tool pattern (repeatable)",
@@ -368,6 +388,15 @@ function parseSandboxMode(value: string): SandboxMode {
   if (!isSandboxMode(value)) {
     throw new InvalidArgumentError(
       `--sandbox-mode must be one of: ${Object.values(SANDBOX_MODES).join(", ")}`
+    );
+  }
+  return value;
+}
+
+function parseReasoningEffort(value: string): string {
+  if (!isReasoningEffortValue(value)) {
+    throw new InvalidArgumentError(
+      `--reasoning-effort must be a lowercase token (examples: ${REASONING_EFFORT_LEVELS.join(", ")})`
     );
   }
   return value;

@@ -919,7 +919,7 @@
               "type": "null"
             }
           ],
-          "description": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\""
+          "description": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--max-turns 10\". To set the reasoning effort, use `reasoningEffort` instead"
         },
         "toolPermissions": {
           "description": "Tool permission overrides for this prompt/workflow. Resolves prompt \u2192 workflow \u2192 the `defaults.toolPermissions` setting. Set mode to 'none' to pass no permission flags and rely entirely on the harness's own local configuration; null behaves the same as mode 'none'. Not substituted: Permission posture must match the reviewed value.",
@@ -940,6 +940,26 @@
           "type": "string",
           "enum": ["workspace-write", "read-only"],
           "description": "How strict `sandbox: true` is. `workspace-write` (the default) lets terminal commands write the workspace roots, approved external roots, temp directories and the harness's own caches. `read-only` lets them write none of the workspace: Codex runs `-s read-only` (which also covers its file edits), and Claude Code denies Bash writes to the workspace roots, while its built-in Write and Edit tools still follow tool permissions. Has no effect unless `sandbox` resolves to `true`. Resolves step \u2192 workflow \u2192 the `defaults.sandboxMode` setting. Not substituted: Permission posture must match the reviewed value."
+        },
+        "reasoningEffort": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*$",
+              "examples": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "ultra"
+              ]
+            }
+          ],
+          "description": "Reasoning effort requested from the harness. When absent, inherits step → workflow → `defaults.reasoningEffort`. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted."
         },
         "errorBehavior": {
           "description": "Internal-error policy for every step phase: pre-conditions, prompts/harnesses, end-conditions, and script steps. Resolves prompt \u2192 workflow \u2192 the `defaults.errorBehavior` setting. Worktree setup is outside this policy: setup runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run is the recovery gesture. Use null to explicitly disable an inherited policy.",
@@ -1961,6 +1981,18 @@
             "contextWindowSize": {
               "type": "number",
               "description": "Context window size in tokens, captured from the last completed output"
+            },
+            "sentReasoningEffort": {
+              "type": "string",
+              "description": "The reasoning effort level ctrlyoke sent in the launch plan. Absent when the plan sends no level or the launch decision was not recorded."
+            },
+            "reasoningEffortPlanRecorded": {
+              "type": "boolean",
+              "description": "True once ctrlyoke records the launch plan's reasoning effort decision. When true, an absent `sentReasoningEffort` means the plan sent no level. An absent marker with no sent level leaves the launch decision unknown."
+            },
+            "effectiveReasoningEffort": {
+              "type": "string",
+              "description": "The reasoning effort the harness reported it ran at. It can differ from `sentReasoningEffort` or exist when no level was sent. Codex CLI, Claude Code, and Copilot CLI report it."
             }
           }
         }

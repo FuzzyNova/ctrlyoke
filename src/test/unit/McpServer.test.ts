@@ -46,6 +46,11 @@ import {
   inlineWrapperStep,
 } from "../helpers/childRunTree";
 import { removeTempDir } from "../helpers/tempWorkspace";
+import { useFakeUserHome } from "../helpers/fakeUserHome";
+import {
+  DEEPSEEK_V4_PRO,
+  writeReasoningEffortCapabilitiesFixture,
+} from "../helpers/reasoningEffortCapabilitiesFixture";
 import {
   MCP_APPEND_STEP_TOOL_NAME,
   type McpAppendStepArguments,
@@ -142,11 +147,13 @@ async function invokeAppendHandler(
 
 suite("CtrlYokeMCPServer run-addressed contracts", () => {
   let mcpStateRoot: string;
+  let restoreHome: () => void;
 
   suiteSetup(async () => {
     mcpStateRoot = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-mcp-test-state-")
     );
+    restoreHome = useFakeUserHome(mcpStateRoot);
     await ensureMcpStorageInitialized(mcpStateRoot);
     if (!isRunHistoryLocationInitialized()) {
       initializeRunHistoryLocation(RUN_HISTORY_LOCATIONS.USER);
@@ -154,6 +161,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
   });
 
   suiteTeardown(async () => {
+    restoreHome?.();
     if (mcpStateRoot) {
       await fs.rm(mcpStateRoot, { recursive: true, force: true });
     }
@@ -7225,6 +7233,98 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       }),
       /Invalid harness 'codex-cli'.*Available harnesses: claude-cli/
     );
+  });
+
+  test("accepts a suffixed Antigravity model ID whose family is listed", async () => {
+    const server = await setup();
+    const run = await createRun(
+      "antigravity-family",
+      "2026-01-01T00-00-00-000Z",
+      { executionState: EXECUTION_STATES.RUNNING }
+    );
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+    const workingFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    workingFile.harness = "antigravity-cli";
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
+    const capabilitiesDirectory = path.join(workspaceRoot, ".ctrlyoke");
+    await fs.mkdir(capabilitiesDirectory, { recursive: true });
+    await fs.writeFile(
+      path.join(capabilitiesDirectory, "capabilities.json"),
+      JSON.stringify({
+        generatedAt: 1,
+        harnesses: [
+          {
+            id: "antigravity-cli",
+            displayName: "Antigravity CLI",
+            available: true,
+            models: [
+              {
+                value: "gemini-4-neon",
+                label: "Gemini 4 Neon",
+                reasoningEfforts: ["low", "high"],
+              },
+            ],
+          },
+        ],
+      }),
+      "utf8"
+    );
+
+    await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+      position: "end",
+      steps: [{ prompt: "stored tier", model: "gemini-4-neon-high" }],
+    });
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "other family", model: "gemini-9-low" }],
+      }),
+      /Invalid model 'gemini-9-low' for harness 'antigravity-cli'/
+    );
+  });
+
+  test("validates inherited model effort on append and edit using capabilities.json", async () => {
+    const server = await setup();
+    const run = await createRun(
+      "model-effort-capabilities",
+      "2026-01-01T00-00-00-000Z",
+      { executionState: EXECUTION_STATES.RUNNING, stepCount: 2 }
+    );
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+    const workflow = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    workflow.harness = HARNESS_IDS.OPENCODE_CLI;
+    workflow.reasoningEffort = "low";
+    await writeJoinedRunFileFixture(run.runFilePath, workflow);
+    await writeReasoningEffortCapabilitiesFixture(workspaceRoot);
+
+    const before = await fs.readFile(run.runFilePath, "utf8");
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "Check effort", model: DEEPSEEK_V4_PRO }],
+      }),
+      /doesn't accept the reasoning effort/
+    );
+    await assert.rejects(
+      server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+        index: 1,
+        updates: { model: DEEPSEEK_V4_PRO },
+      }),
+      /doesn't accept the reasoning effort/
+    );
+    assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+
+    workflow.reasoningEffort = "high";
+    await writeJoinedRunFileFixture(run.runFilePath, workflow);
+    const accepted = await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+      position: "end",
+      steps: [{ prompt: "Use supported effort", model: DEEPSEEK_V4_PRO }],
+    });
+    assert.strictEqual(responseJson(accepted).success, true);
   });
 
   test("reports malformed capabilities separately from a missing file", async () => {

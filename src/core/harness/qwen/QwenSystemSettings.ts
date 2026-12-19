@@ -126,14 +126,28 @@ function mergeHooks(
  */
 export async function buildQwenSystemSettings(
   hooks: HooksSection,
-  basePath: string = defaultQwenSystemSettingsPath()
+  basePath: string = defaultQwenSystemSettingsPath(),
+  extraSettings: Record<string, unknown> = {}
 ): Promise<string> {
   const base = await readBaseSettings(basePath);
-  return JSON.stringify(
-    { ...base, hooks: mergeHooks(base.hooks, hooks) },
-    null,
-    2
-  );
+  const merged: Record<string, unknown> = {
+    ...base,
+    hooks: mergeHooks(base.hooks, hooks),
+  };
+  for (const [key, value] of Object.entries(extraSettings)) {
+    merged[key] = mergeSettingValue(base[key], value);
+  }
+  return JSON.stringify(merged, null, 2);
+}
+
+/** `extra` over `base`, merging nested objects so sibling keys of `base` survive. */
+function mergeSettingValue(base: unknown, extra: unknown): unknown {
+  if (!isRecord(base) || !isRecord(extra)) return extra;
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(extra)) {
+    merged[key] = mergeSettingValue(base[key], value);
+  }
+  return merged;
 }
 
 /**

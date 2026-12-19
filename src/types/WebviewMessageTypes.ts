@@ -93,6 +93,7 @@ import {
 } from "./DashboardConstants";
 import type {
   InlineCopyProvenance,
+  ReasoningEffortRuntime,
   ScriptRuntimeOutput,
   SubWorkflowOutput,
   SubWorkflowRuntimeMetadata,
@@ -533,25 +534,27 @@ export interface PromptStep extends StepDisplayProperties {
   toolPermissions?: ToolPermissionsOverride | null;
   sandbox?: SandboxRequest;
   sandboxMode?: SandboxMode;
+  reasoningEffort?: string | null;
   errorBehavior?: ErrorBehavior | null;
   _runtime?: Pick<
     ExecutionProperties,
     "harness" | "model" | "executionMode" | "agent" | "skills" | "secrets"
-  > & {
-    /** Step identity — present on every persisted step, executed or not. */
-    stepId?: string;
-    sessionId?: string;
-    startedAt?: number;
-    completedAt?: number;
-    retryCount?: number;
-    isRetry?: boolean;
-    responseText?: string;
-    elapsed?: number;
-    contextWindowUsed?: number;
-    contextWindowSize?: number;
-    failureMessage?: string;
-    failureSource?: import("./DashboardConstants").FailureSource;
-  };
+  > &
+    ReasoningEffortRuntime & {
+      /** Step identity — present on every persisted step, executed or not. */
+      stepId?: string;
+      sessionId?: string;
+      startedAt?: number;
+      completedAt?: number;
+      retryCount?: number;
+      isRetry?: boolean;
+      responseText?: string;
+      elapsed?: number;
+      contextWindowUsed?: number;
+      contextWindowSize?: number;
+      failureMessage?: string;
+      failureSource?: import("./DashboardConstants").FailureSource;
+    };
   // Status for UI display
   status?: StepStatus;
 }

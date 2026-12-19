@@ -504,6 +504,7 @@ describe("PromptPropertiesDrawer reset all to inherit", () => {
     toolPermissions: { mode: PERMISSION_MODES.CUSTOM },
     sandbox: true,
     sandboxMode: "read-only",
+    reasoningEffort: "high",
   };
 
   it("returns every step property to its inherit default", () => {

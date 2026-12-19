@@ -95,6 +95,21 @@ and an older release resolves `sonnet`, `opus` and `haiku` to older models. If a
 missing, or a step fails because the selected model may not exist or you may not have access to it,
 run `claude update` and restart ctrlyoke.
 
+## Reasoning effort {#reasoning-effort}
+
+ctrlyoke passes the step's [`reasoningEffort`](/workflows/yaml-format#reasoningeffort)
+as Claude Code's `--effort` flag. Claude Code takes `low`, `medium`, `high`,
+`xhigh`, and `max`. With **Harness default**, ctrlyoke passes no flag, so Claude
+Code's own setting applies.
+
+Claude Code has no `none` or `minimal` level. A step that asks for one shows a
+warning, passes no flag, and runs at Claude Code's default. If **Additional
+Args** already sets `--effort`, ctrlyoke passes nothing and shows a warning, so
+your flag decides.
+
+After a step, Details show the level Claude Code actually ran at, read from its
+session log, such as `effort high (harness default)` when you didn't set one.
+
 ## Headless prompts {#headless-prompts}
 
 Claude headless steps send the first prompt as a stream-json message on stdin. Generated sections,

@@ -118,6 +118,8 @@ export interface TimelineAttemptStartContext {
   startReason: TimelineAttemptStartReason;
   prompt: string;
   phase?: ExecutionPhase;
+  /** The resolved reasoning effort level; absent for None (harness default). */
+  reasoningEffort?: string;
 }
 
 export type OutputActivityHandler = (entry: OutputActivityEntry) => void;
@@ -1088,6 +1090,45 @@ export class OutputHistoryManager {
     } catch (error) {
       Log.warn(
         "[OutputHistoryManager] Failed to append awaiting-input change to history:",
+        error
+      );
+    }
+  }
+
+  /**
+   * Record what a launch sent (and later, what the harness reported) for one
+   * attempt's reasoning effort. Called from the plan/report seam, after
+   * `attemptStarted`, so each attempt and retry gets its own record.
+   */
+  async appendReasoningEffortRecord(
+    historyFilePath: string,
+    target: OutputExecutionTarget,
+    runIndex: number,
+    attemptIndex: number,
+    payload: {
+      sentReasoningEffort?: string;
+      effectiveReasoningEffort?: string;
+    },
+    phase?: ExecutionPhase
+  ): Promise<void> {
+    if (!historyFilePath) {
+      return;
+    }
+    try {
+      await this.timelineRecorder.appendEvents(historyFilePath, [
+        {
+          eventType: TIMELINE_EVENT_TYPES.REASONING_EFFORT_RECORDED,
+          timestampMs: Date.now(),
+          target,
+          runIndex,
+          attemptIndex,
+          phase,
+          payload,
+        },
+      ]);
+    } catch (error) {
+      Log.warn(
+        "[OutputHistoryManager] Failed to append reasoning effort record to history:",
         error
       );
     }

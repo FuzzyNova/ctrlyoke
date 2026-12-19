@@ -29,7 +29,10 @@ import {
   STEP_TYPES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
 } from "@root/types/DashboardConstants";
-import { assertNever } from "@root/types/CtrlYokeTypes";
+import {
+  assertNever,
+  type ReasoningEffortRuntime,
+} from "@root/types/CtrlYokeTypes";
 import type { StepType } from "@root/types/DashboardConstants";
 import { SubWorkflowOpenButton } from "./SubWorkflowOpenButton";
 import type { StepChildRunsMenuInput } from "@utils/stepChildRuns";
@@ -169,7 +172,7 @@ interface WorkflowStepProps {
   /** Live context window usage (updated during running step; falls back to latestOutput for completed) */
   liveContextWindow?: { used: number; size: number };
   /** Cached runtime metadata used to restore completed-step display after undo/redo */
-  runtimeMeta?: {
+  runtimeMeta?: ReasoningEffortRuntime & {
     sessionId?: string;
     elapsed?: number;
     contextWindowUsed?: number;

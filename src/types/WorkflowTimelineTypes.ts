@@ -64,6 +64,7 @@ export const TIMELINE_EVENT_TYPES = {
   STATUS_MESSAGE_RECORDED: "statusMessageRecorded",
   MCP_MUTATION_REFUSED: "mcpMutationRefused",
   AWAITING_INPUT_CHANGED: "awaitingInputChanged",
+  REASONING_EFFORT_RECORDED: "reasoningEffortRecorded",
   DEFINITION_REVISION_COMMITTED: "definitionRevisionCommitted",
   // Legacy aggregate event retained for read compatibility only.
   STATUS_MESSAGES_UPDATED: "statusMessagesUpdated",
@@ -417,6 +418,8 @@ export interface AttemptStartedEventDraft extends TargetedTimelineEventDraftBase
     kind: TimelineAttemptKind;
     startReason: TimelineAttemptStartReason;
     prompt: string;
+    /** The resolved reasoning effort level; absent for None (harness default). */
+    reasoningEffort?: string;
   };
 }
 
@@ -543,6 +546,25 @@ export interface AwaitingInputChangedEventDraft extends TargetedTimelineEventDra
   };
 }
 
+/**
+ * What a launch did about reasoning effort, learned after `attemptStarted`
+ * because the execution plan is built later. `sentReasoningEffort` is the level
+ * ctrlyoke passed to the harness; a record with neither field means the plan
+ * withheld the resolved level. `effectiveReasoningEffort` is what the harness
+ * reported it runs at. One attempt can have several records (the plan, then the
+ * report); readers take the latest value of each field.
+ */
+export interface ReasoningEffortRecordedEventDraft extends TargetedTimelineEventDraftBase {
+  eventType: typeof TIMELINE_EVENT_TYPES.REASONING_EFFORT_RECORDED;
+  runIndex: number;
+  attemptIndex: number;
+  phase?: ExecutionPhase;
+  payload: {
+    sentReasoningEffort?: string;
+    effectiveReasoningEffort?: string;
+  };
+}
+
 export interface StatusMessagesUpdatedEventDraft extends TargetedTimelineEventDraftBase {
   eventType: typeof TIMELINE_EVENT_TYPES.STATUS_MESSAGES_UPDATED;
   payload: {
@@ -602,6 +624,7 @@ export type WorkflowTimelineEventDraft =
   | StatusMessageRecordedEventDraft
   | McpMutationRefusedEventDraft
   | AwaitingInputChangedEventDraft
+  | ReasoningEffortRecordedEventDraft
   | StatusMessagesUpdatedEventDraft
   | WorkspaceSnapshotCapturedEventDraft
   | WorkspaceSnapshotUpdatedEventDraft
@@ -750,6 +773,14 @@ export interface AwaitingInputChangedEvent extends TargetedTimelineEventBase {
   };
 }
 
+export interface ReasoningEffortRecordedEvent extends TargetedTimelineEventBase {
+  eventType: typeof TIMELINE_EVENT_TYPES.REASONING_EFFORT_RECORDED;
+  runIndex: number;
+  attemptIndex: number;
+  phase?: ExecutionPhase;
+  payload: ReasoningEffortRecordedEventDraft["payload"];
+}
+
 export interface StatusMessagesUpdatedEvent extends TargetedTimelineEventBase {
   eventType: typeof TIMELINE_EVENT_TYPES.STATUS_MESSAGES_UPDATED;
   payload: {
@@ -823,6 +854,7 @@ export type WorkflowTimelineEvent =
   | StatusMessageRecordedEvent
   | McpMutationRefusedEvent
   | AwaitingInputChangedEvent
+  | ReasoningEffortRecordedEvent
   | StatusMessagesUpdatedEvent
   | WorkspaceSnapshotCapturedEvent
   | WorkspaceSnapshotUpdatedEvent

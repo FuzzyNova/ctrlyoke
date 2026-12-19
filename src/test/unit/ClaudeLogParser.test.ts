@@ -6,6 +6,7 @@ import { ClaudeLogParser } from "../../core/harness/claude/ClaudeLogParser";
 import { claudeContextWindows } from "../../core/harness/claude/ClaudeContextWindowRegistry";
 import { BaseCliEvent } from "../../core/harness/shared/interfaces/ILogParser";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { useFakeUserHome } from "../helpers/fakeUserHome";
 
 suite("ClaudeLogParser", () => {
   const originalHome = process.env.HOME;
@@ -22,6 +23,117 @@ suite("ClaudeLogParser", () => {
       removeTempDir(testHome);
       testHome = undefined;
     }
+  });
+
+  suite("effective reasoning effort", () => {
+    const assistant = (extra: Record<string, unknown>): BaseCliEvent => ({
+      type: "assistant",
+      message: { content: [{ type: "text", text: "hi" }] },
+      ...extra,
+    });
+
+    test("reports a record's perTurnEffort to the bound listener", () => {
+      const parser = new ClaudeLogParser();
+      const levels: string[] = [];
+      parser.setEffectiveReasoningEffortListener((level) => levels.push(level));
+      parser.extractStructuredEventsFromEvent(
+        assistant({ perTurnEffort: "low" })
+      );
+      assert.deepStrictEqual(levels, ["low"]);
+    });
+
+    test("ignores a missing, null, empty or non-string perTurnEffort", () => {
+      const parser = new ClaudeLogParser();
+      const levels: string[] = [];
+      parser.setEffectiveReasoningEffortListener((level) => levels.push(level));
+      for (const extra of [
+        {},
+        { perTurnEffort: null },
+        { perTurnEffort: "" },
+        { perTurnEffort: 3 },
+      ]) {
+        parser.extractStructuredEventsFromEvent(assistant(extra));
+      }
+      assert.deepStrictEqual(levels, []);
+    });
+
+    suite("readEffectiveReasoningEffort", () => {
+      const sessionId = "11111111-2222-3333-4444-555555555555";
+      let home: string;
+      let restoreHome: () => void;
+
+      setup(() => {
+        home = makeTempDir("claude-effort-home-");
+        restoreHome = useFakeUserHome(home);
+      });
+      teardown(() => {
+        restoreHome();
+        removeTempDir(home);
+      });
+
+      const writeSession = (records: unknown[], rawSuffix = ""): void => {
+        const dir = path.join(home, ".claude", "projects", "-some-workspace");
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(
+          path.join(dir, `${sessionId}.jsonl`),
+          records.map((record) => JSON.stringify(record)).join("\n") +
+            "\n" +
+            rawSuffix
+        );
+      };
+
+      test("returns the last assistant record's perTurnEffort", async () => {
+        writeSession([
+          assistant({ perTurnEffort: "low" }),
+          { type: "user", message: { content: "next" } },
+          assistant({ perTurnEffort: "high" }),
+          { type: "user", message: { content: "tool result" } },
+        ]);
+        assert.strictEqual(
+          await new ClaudeLogParser().readEffectiveReasoningEffort(sessionId),
+          "high"
+        );
+      });
+
+      test("lets the last assistant record decide, even when it names none", async () => {
+        writeSession([
+          assistant({ perTurnEffort: "high" }),
+          assistant({ perTurnEffort: null }),
+        ]);
+        assert.strictEqual(
+          await new ClaudeLogParser().readEffectiveReasoningEffort(sessionId),
+          undefined
+        );
+      });
+
+      test("ignores a missing, empty or non-string perTurnEffort and a torn last line", async () => {
+        for (const extra of [{}, { perTurnEffort: "" }, { perTurnEffort: 3 }]) {
+          writeSession([assistant(extra)], '{"type":"assis');
+          assert.strictEqual(
+            await new ClaudeLogParser().readEffectiveReasoningEffort(sessionId),
+            undefined
+          );
+        }
+      });
+
+      test("returns undefined when the session file does not exist", async () => {
+        assert.strictEqual(
+          await new ClaudeLogParser().readEffectiveReasoningEffort(sessionId),
+          undefined
+        );
+      });
+    });
+
+    test("reports nothing once the listener is unbound", () => {
+      const parser = new ClaudeLogParser();
+      const levels: string[] = [];
+      parser.setEffectiveReasoningEffortListener((level) => levels.push(level));
+      parser.setEffectiveReasoningEffortListener(undefined);
+      parser.extractStructuredEventsFromEvent(
+        assistant({ perTurnEffort: "high" })
+      );
+      assert.deepStrictEqual(levels, []);
+    });
   });
 
   test("ignores synthetic assistant usage when computing step context", () => {

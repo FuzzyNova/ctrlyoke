@@ -9,6 +9,7 @@ import {
   COMPATIBILITY_SOURCE_TIERS,
   HOOK_EVENT_ORDER,
   MCP_CAPABILITY_KEYS,
+  REASONING_CAPABILITY_KEYS,
   type HookEvent,
   type HarnessId,
 } from "@root/types/DashboardConstants";
@@ -73,6 +74,15 @@ export function sandboxSupportDiagnostic(
     (diagnostic) =>
       diagnostic.code === COMPATIBILITY_DIAGNOSTIC_CODES.SANDBOX_UNSUPPORTED ||
       diagnostic.code === COMPATIBILITY_DIAGNOSTIC_CODES.SANDBOX_DEFAULT_SKIPPED
+  );
+}
+
+/** Every reasoning-effort note (level, model, Additional Args) shown under the Effort control. */
+export function reasoningEffortDiagnostics(
+  diagnostics: readonly CompatibilityDiagnostic[]
+): CompatibilityDiagnostic[] {
+  return diagnostics.filter(
+    (diagnostic) => diagnostic.capability === REASONING_CAPABILITY_KEYS.EFFORT
   );
 }
 

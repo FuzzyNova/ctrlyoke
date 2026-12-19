@@ -161,6 +161,7 @@ export interface GlobalSettings {
   };
   sandbox: SandboxRequest;
   sandboxMode: SandboxMode;
+  reasoningEffort: string | null;
   respectGitignore: boolean;
   autoExpandEditorWhenTyping: boolean;
   atomicContextReferences: boolean;
@@ -259,6 +260,7 @@ export interface WorkflowProperties {
   } | null;
   sandbox?: SandboxRequest;
   sandboxMode?: SandboxMode;
+  reasoningEffort?: string | null;
   worktree?: WorktreeConfig;
   worktreePresets?: WorktreePresets;
   /** The workflow's own step presets (written through `SET_WORKFLOW_STEP_PRESET`, not the generic editors; see `WORKFLOW_READ_ONLY_PROPERTY_KEYS`). */
@@ -597,6 +599,7 @@ const initialGlobalSettings: GlobalSettings = {
   },
   sandbox: CTRLYOKE_SETTINGS_DEFAULTS.defaults.sandbox,
   sandboxMode: CTRLYOKE_SETTINGS_DEFAULTS.defaults.sandboxMode,
+  reasoningEffort: CTRLYOKE_SETTINGS_DEFAULTS.defaults.reasoningEffort,
   respectGitignore: true,
   autoExpandEditorWhenTyping: true,
   atomicContextReferences: false,

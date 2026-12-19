@@ -12,6 +12,7 @@ import {
   ANTIGRAVITY_CLI_MODELS as MC_ANTIGRAVITY_CLI_MODELS,
   ANTIGRAVITY_CLI_MODEL_LABELS,
 } from "../utils/ModelConstants";
+import { antigravityFamilyModelOptions } from "../utils/AntigravityModelFamilies";
 import type { DashboardHostActions } from "../core/HostPorts";
 
 /** Node.js filesystem and process error codes used for flow control. */
@@ -2468,6 +2469,7 @@ export const CAPABILITY_DOMAINS = {
   HOOKS: "hooks",
   MCP: "mcp",
   SANDBOX: "sandbox",
+  REASONING: "reasoning",
 } as const;
 
 export const EFFECTIVE_SANDBOX_KINDS = {
@@ -2641,6 +2643,139 @@ export const SANDBOX_MODES = {
   WORKSPACE_WRITE: "workspace-write",
   READ_ONLY: "read-only",
 } as const;
+/** Known reasoning effort suggestions; adapters may support additional lowercase levels. */
+export const REASONING_EFFORT_LEVELS = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "ultra",
+] as const;
+export type ReasoningEffortLevel = (typeof REASONING_EFFORT_LEVELS)[number];
+
+/**
+ * Labels for the Effort controls. `none` (a level: the model does not reason)
+ * and None/null (ctrlyoke passes nothing, the harness decides) must never
+ * read alike, hence "No reasoning" versus "Harness default".
+ */
+export const REASONING_EFFORT_UI_LABELS = {
+  FIELD: "Effort",
+  INHERIT: "Inherit",
+  HARNESS_DEFAULT: "Harness default",
+  NO_REASONING: "No reasoning",
+  /** Marks a stored level the resolved model doesn't offer; it still displays and saves. */
+  NOT_OFFERED: "not offered by this model",
+} as const;
+export const STEP_REASONING_EFFORT_LABELS = {
+  ASKED: "asked",
+  NOT_SENT: "not sent",
+} as const;
+export const REASONING_EFFORT_LABELS: Record<ReasoningEffortLevel, string> = {
+  none: REASONING_EFFORT_UI_LABELS.NO_REASONING,
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra high",
+  max: "Max",
+  ultra: "Ultra",
+};
+/**
+ * Select values for the two choices that are not a level. They contain
+ * underscores, which the schema's lowercase-token pattern excludes, so they
+ * cannot collide with an authored level.
+ */
+export const REASONING_EFFORT_SELECTIONS = {
+  INHERIT: "__inherit__",
+  HARNESS_DEFAULT: "__harness_default__",
+} as const;
+
+/** Whether a value is an authored `reasoningEffort` (a lowercase token, or null for Harness default). */
+export function isReasoningEffortValue(value: unknown): value is string | null {
+  return (
+    value === null ||
+    (typeof value === "string" && /^[a-z][a-z0-9-]*$/.test(value))
+  );
+}
+
+/** Label for a level: the known label, else the token itself. */
+export function reasoningEffortLabel(level: string): string {
+  return (
+    (REASONING_EFFORT_LABELS as Record<string, string | undefined>)[level] ??
+    level
+  );
+}
+
+/**
+ * Select options for an Effort control: Inherit (when `inherited` is given,
+ * naming what it resolves to), Harness default, then each known level. A
+ * stored level outside the list is appended so it displays and survives.
+ */
+export function reasoningEffortSelectOptions(
+  inherited: string | null | undefined,
+  current?: string | null,
+  offeredLevels: readonly string[] = REASONING_EFFORT_LEVELS,
+  defaultLevel?: string,
+  markNotOffered = false
+): { value: string; label: string }[] {
+  const levels: string[] = [...offeredLevels];
+  const notOffered =
+    typeof current === "string" && !levels.includes(current) ? current : null;
+  if (notOffered !== null) levels.push(notOffered);
+  return [
+    ...(inherited === undefined
+      ? []
+      : [
+          {
+            value: REASONING_EFFORT_SELECTIONS.INHERIT,
+            label: `${REASONING_EFFORT_UI_LABELS.INHERIT} (${
+              inherited === null
+                ? REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT
+                : reasoningEffortLabel(inherited)
+            })`,
+          },
+        ]),
+    {
+      value: REASONING_EFFORT_SELECTIONS.HARNESS_DEFAULT,
+      label: defaultLevel
+        ? `${REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT} (${reasoningEffortLabel(defaultLevel)})`
+        : REASONING_EFFORT_UI_LABELS.HARNESS_DEFAULT,
+    },
+    ...levels.map((level) => ({
+      value: level,
+      label:
+        markNotOffered && level === notOffered
+          ? `${reasoningEffortLabel(level)} (${REASONING_EFFORT_UI_LABELS.NOT_OFFERED})`
+          : reasoningEffortLabel(level),
+    })),
+  ];
+}
+
+/** Select value for an authored `reasoningEffort` (undefined inherits, null is Harness default). */
+export function reasoningEffortSelectionFromValue(
+  value: string | null | undefined
+): string {
+  return value === undefined
+    ? REASONING_EFFORT_SELECTIONS.INHERIT
+    : value === null
+      ? REASONING_EFFORT_SELECTIONS.HARNESS_DEFAULT
+      : value;
+}
+
+/** Authored `reasoningEffort` for a select value; Inherit clears it. */
+export function reasoningEffortValueFromSelection(
+  selection: string
+): string | null | undefined {
+  return selection === REASONING_EFFORT_SELECTIONS.INHERIT
+    ? undefined
+    : selection === REASONING_EFFORT_SELECTIONS.HARNESS_DEFAULT
+      ? null
+      : selection;
+}
+
 export type SandboxMode = (typeof SANDBOX_MODES)[keyof typeof SANDBOX_MODES];
 export const DEFAULT_SANDBOX_MODE: SandboxMode = SANDBOX_MODES.WORKSPACE_WRITE;
 /** Narrowest first, for the workspace-settings approval gate. */
@@ -2707,6 +2842,10 @@ export function effectiveSandboxLabel(
 
 export const SANDBOX_CAPABILITY_KEYS = {
   TERMINAL: "terminal",
+} as const;
+
+export const REASONING_CAPABILITY_KEYS = {
+  EFFORT: "effort",
 } as const;
 
 export const PERMISSION_CAPABILITY_KEYS = {
@@ -2971,6 +3110,7 @@ export const SETTING_PATHS = {
     "defaults.toolPermissions.headlessApprovalTimeoutSec",
   DEFAULTS_SANDBOX: "defaults.sandbox",
   DEFAULTS_SANDBOX_MODE: "defaults.sandboxMode",
+  DEFAULTS_REASONING_EFFORT: "defaults.reasoningEffort",
   DEFAULTS_WORKTREE: "defaults.worktree",
 } as const;
 
@@ -4811,10 +4951,10 @@ export const CODEX_CLI_MODELS = [
 
 export const ANTIGRAVITY_CLI_MODELS = [
   MODEL_NONE_OPTION,
-  ...MC_ANTIGRAVITY_CLI_MODELS.map((id) => ({
-    value: id,
-    label: ANTIGRAVITY_CLI_MODEL_LABELS[id] ?? id,
-  })),
+  ...antigravityFamilyModelOptions(
+    MC_ANTIGRAVITY_CLI_MODELS,
+    (id) => ANTIGRAVITY_CLI_MODEL_LABELS[id] ?? id
+  ),
 ];
 
 // ============================================================================
@@ -6436,6 +6576,7 @@ export const PROMPT_PROPERTIES = {
   TOOL_PERMISSIONS: "toolPermissions",
   SANDBOX: "sandbox",
   SANDBOX_MODE: "sandboxMode",
+  REASONING_EFFORT: "reasoningEffort",
   ERROR_BEHAVIOR: "errorBehavior",
 
   // Template metadata (removed when a template is instantiated)
@@ -6613,6 +6754,7 @@ export const WORKFLOW_PROPERTY_KEYS = [
   PROMPT_PROPERTIES.TOOL_PERMISSIONS,
   PROMPT_PROPERTIES.SANDBOX,
   PROMPT_PROPERTIES.SANDBOX_MODE,
+  PROMPT_PROPERTIES.REASONING_EFFORT,
   PROMPT_PROPERTIES.WORKTREE,
   PROMPT_PROPERTIES.WORKTREE_PRESETS,
   PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,

@@ -455,7 +455,7 @@ export interface ExecutionProperties {
   /** Extra CLI flags appended to ctrlyoke's standard argument set.
    * ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally.
    * Tokens are injected before the tool permission args. Applies only to CLI harnesses.
-   * Example: "--effort high --max-turns 10"
+   * Example: "--max-turns 10"
    *
    * - string: Use these additional args (overrides workflow and settings)
    * - null: Explicitly disable additional args (even if workflow/settings define some)
@@ -482,6 +482,15 @@ export interface ExecutionProperties {
 
   /** How strict `sandbox: true` is. Undefined inherits from workflow/settings. */
   sandboxMode?: SandboxMode;
+
+  /**
+   * Reasoning effort requested from the harness.
+   * - undefined: inherit from step → workflow → `defaults.reasoningEffort`
+   * - null (None): pass nothing so the harness decides
+   * - string: request that reasoning level; `none` means no reasoning and is
+   *   distinct from null
+   */
+  reasoningEffort?: string | null;
 
   /**
    * Internal-error policy for every phase of the step: pre-condition,
@@ -525,6 +534,7 @@ export const EXECUTION_PROPERTY_KEYS = [
   "toolPermissions",
   "sandbox",
   "sandboxMode",
+  "reasoningEffort",
   "errorBehavior",
   "hooks",
 ] as const satisfies readonly (keyof ExecutionProperties)[];
@@ -2301,8 +2311,24 @@ export interface StartedPresetLink {
   params?: Record<string, string>;
 }
 
+export interface ReasoningEffortRuntime extends Pick<
+  ExecutionProperties,
+  "reasoningEffort"
+> {
+  /** The level ctrlyoke applied to the launch plan, if any. */
+  sentReasoningEffort?: string;
+  /** Whether ctrlyoke recorded the launch plan's effort decision. */
+  reasoningEffortPlanRecorded?: boolean;
+  /**
+   * The reasoning effort the harness reported it ran at, which may differ from
+   * `sentReasoningEffort` or exist when none was sent. Only
+   * Codex headless reports it today; absent otherwise.
+   */
+  effectiveReasoningEffort?: string;
+}
+
 export interface PromptRuntimeMetadata
-  extends ExecutionProperties, StepLifecycleRuntime {
+  extends ExecutionProperties, StepLifecycleRuntime, ReasoningEffortRuntime {
   /** Retry count if applicable */
   retryCount?: number;
 

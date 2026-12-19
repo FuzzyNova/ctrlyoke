@@ -12,6 +12,7 @@ import {
   MCP_CAPABILITY_KEYS,
   PERMISSION_CAPABILITY_KEYS,
   PROMPT_INPUT_CAPABILITY_KEYS,
+  REASONING_CAPABILITY_KEYS,
   HEADLESS_CONTROL_CAPABILITY_KEYS,
   SANDBOX_CAPABILITY_KEYS,
   type HarnessId,
@@ -59,6 +60,25 @@ export const COMPATIBILITY_DIAGNOSTIC_CODES = {
   SANDBOX_MODE_UNUSED: "compatibility.sandbox.mode.unused",
   SANDBOX_SETTINGS_OVERRIDDEN:
     "compatibility.sandbox.terminal.settingsOverridden",
+  /** The harness has no reasoning-effort setting; the value is ignored. */
+  REASONING_EFFORT_UNSUPPORTED: "compatibility.reasoning.effort.unsupported",
+  /** The level isn't one the harness (or its model) accepts. */
+  REASONING_EFFORT_LEVEL_UNSUPPORTED:
+    "compatibility.reasoning.effort.levelUnsupported",
+  /** The effort is set through the model, and no model is set. */
+  REASONING_EFFORT_NEEDS_MODEL: "compatibility.reasoning.effort.needsModel",
+  /** `additionalArgs` also sets the effort `reasoningEffort` asks for. */
+  REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT:
+    "compatibility.reasoning.effort.additionalArgsConflict",
+  /** Antigravity: the effort replaced the one in the model ID's suffix. */
+  REASONING_EFFORT_MODEL_SUFFIX_OVERRIDDEN:
+    "compatibility.reasoning.effort.modelSuffixOverridden",
+  /** The effort travels in a settings file ctrlyoke writes, and there is no workspace folder. */
+  REASONING_EFFORT_NEEDS_WORKSPACE:
+    "compatibility.reasoning.effort.needsWorkspace",
+  /** `defaults.reasoningEffort` the harness can't take: skipped, not refused. */
+  REASONING_EFFORT_DEFAULT_SKIPPED:
+    "compatibility.reasoning.effort.defaultSkipped",
   PERMISSION_TRANSLATION_LOSSY: "compatibility.permissions.translation.lossy",
   ANTIGRAVITY_SETTINGS_COLLISION:
     "compatibility.permissions.antigravitySettingsCollision",
@@ -178,6 +198,9 @@ export interface CapabilityDomainDescriptorMap {
     perServerToolFiltering: CapabilityDeclaration;
   };
   sandbox: { terminal: CapabilityDeclaration };
+  [CAPABILITY_DOMAINS.REASONING]: {
+    [REASONING_CAPABILITY_KEYS.EFFORT]: CapabilityDeclaration;
+  };
 }
 
 export const SANDBOX_CAVEAT_CODE = {
@@ -192,6 +215,14 @@ export const SANDBOX_CAVEAT_CODE = {
 } as const;
 export type SandboxCaveatCode =
   (typeof SANDBOX_CAVEAT_CODE)[keyof typeof SANDBOX_CAVEAT_CODE];
+
+export const REASONING_CAVEAT_CODE = {
+  UNKNOWN_LEVEL_USES_DEFAULT: "reasoning.unknownLevelUsesDefault",
+  UNSUPPORTED_LEVEL_FAILS_LAUNCH: "reasoning.unsupportedLevelFailsLaunch",
+  NEEDS_MODEL: "reasoning.needsModel",
+} as const;
+export type ReasoningCaveatCode =
+  (typeof REASONING_CAVEAT_CODE)[keyof typeof REASONING_CAVEAT_CODE];
 
 export type CapabilityDomainState<T> = {
   [K in keyof T]: NonNullable<T[K]> extends CapabilityDeclaration
@@ -270,6 +301,10 @@ export interface CompatibilityDiagnosticMessageContext {
   caveatCode?: CompatibilityCaveatCode;
   /** The installed CLI's version assessment, for version diagnostics. */
   version?: HarnessVersionAssessment;
+  /** The requested reasoning effort, for reasoning-effort diagnostics. */
+  reasoningEffort?: string;
+  /** The step's resolved model, for reasoning-effort diagnostics. */
+  model?: string;
 }
 
 /**
@@ -327,6 +362,7 @@ export type CompatibilityCaveatCode =
   | McpCaveatCode
   | HookCaveatCode
   | SandboxCaveatCode
+  | ReasoningCaveatCode
   | (typeof HEADLESS_CONTROL_CAVEAT_CODES)[keyof typeof HEADLESS_CONTROL_CAVEAT_CODES];
 
 /**
@@ -398,6 +434,12 @@ export function getCompatibilityCaveatMessage(
       return "because Qwen's sandbox re-launches the CLI and disables MCP servers and executable hooks";
     case SANDBOX_CAVEAT_CODE.OPENCODE_UNUSABLE:
       return "because OpenCode has no supported per-run terminal sandbox mechanism";
+    case REASONING_CAVEAT_CODE.UNKNOWN_LEVEL_USES_DEFAULT:
+      return "because this harness ignores a level it doesn't recognize and runs at its own default";
+    case REASONING_CAVEAT_CODE.UNSUPPORTED_LEVEL_FAILS_LAUNCH:
+      return "because this harness refuses to start with a level it doesn't accept";
+    case REASONING_CAVEAT_CODE.NEEDS_MODEL:
+      return "because this harness sets the effort through the model's variant, so it needs an explicit model";
     default:
       return undefined;
   }
@@ -417,7 +459,13 @@ export function getCompatibilityDiagnosticMessage(
           ? "Per-server MCP tool filters"
           : context.capability === PROMPT_INPUT_CAPABILITY_KEYS.IMAGES
             ? "Image prompt inputs"
-            : hookEventLabel(context.capability);
+            : context.capability === REASONING_CAPABILITY_KEYS.EFFORT
+              ? "Reasoning effort"
+              : hookEventLabel(context.capability);
+  const effortSuffix = context.reasoningEffort
+    ? ` "${context.reasoningEffort}"`
+    : "";
+  const modelSuffix = context.model ? ` for ${context.model}` : "";
   // Render the display name here so no consumer has to rewrite the prose.
   const harness = getHarnessDisplayName(context.harnessId);
   const caveat = getCompatibilityCaveatMessage(context.caveatCode);
@@ -496,6 +544,24 @@ export function getCompatibilityDiagnosticMessage(
       return `${harness} can't sandbox commands, so the default Sandbox On is skipped for this step and ${harness}'s own sandbox settings apply.`;
     case COMPATIBILITY_DIAGNOSTIC_CODES.SANDBOX_MODE_UNUSED:
       return "Sandbox mode has no effect because Sandbox is not On for this step.";
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_UNSUPPORTED:
+      return `${harness} has no reasoning effort setting, so the requested effort${effortSuffix} is ignored.`;
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED:
+      return withCaveat(
+        `${harness} doesn't accept the reasoning effort${effortSuffix}${modelSuffix}`
+      );
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_MODEL:
+      return withCaveat(
+        `The reasoning effort${effortSuffix} is ignored because no model is set for ${harness}`
+      );
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_WORKSPACE:
+      return `The reasoning effort${effortSuffix} is ignored because ${harness} takes it from a settings file ctrlyoke writes in the workspace folder, and there is none.`;
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT:
+      return `Additional Args already set the reasoning effort for ${harness}, which conflicts with the Effort setting${effortSuffix}.`;
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_MODEL_SUFFIX_OVERRIDDEN:
+      return `The Effort setting${effortSuffix} replaces the effort named in the ${harness} model ID${context.model ? ` "${context.model}"` : ""}.`;
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_DEFAULT_SKIPPED:
+      return `The default reasoning effort${effortSuffix} is not one ${harness}${modelSuffix} can take, so it is skipped for this step and ${harness}'s own default applies.`;
     case COMPATIBILITY_DIAGNOSTIC_CODES.PERMISSION_TRANSLATION_LOSSY:
       return `${capabilityLabel} include rules that are only partially represented by the ${harness} harness.`;
     case COMPATIBILITY_DIAGNOSTIC_CODES.MCP_SERVER_ID_SANITIZED:
@@ -559,6 +625,18 @@ export function getCompatibilityDiagnosticRemediation(
       return "Run the step on Codex or Claude Code, or set Sandbox to Off or None on the workflow or step.";
     case COMPATIBILITY_DIAGNOSTIC_CODES.SANDBOX_MODE_UNUSED:
       return "Turn Sandbox on, or remove the Sandbox mode override.";
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_UNSUPPORTED:
+      return "Set Effort to Harness default, or select a harness with a reasoning effort setting.";
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED:
+      return "Choose a level this harness and model list, or set Effort to Harness default.";
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_MODEL:
+      return "Set a model on the step or workflow, or set Effort to Harness default.";
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_WORKSPACE:
+      return "Open a workspace folder, or set Effort to Harness default.";
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_ADDITIONAL_ARGS_CONFLICT:
+      return "Remove the effort flag from Additional Args, or set Effort to Harness default.";
+    case COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_DEFAULT_SKIPPED:
+      return "Set Effort to Harness default on the workflow or step, or run it on a harness that accepts the level.";
     case COMPATIBILITY_DIAGNOSTIC_CODES.IMAGE_INPUT_UNSUPPORTED:
       return "Remove the image reference or select a harness with verified native image-input support.";
     case COMPATIBILITY_DIAGNOSTIC_CODES.IMAGE_INPUT_PARTIAL:
@@ -694,6 +772,12 @@ function getDeclarationDiagnosticCode(
       return fidelity === CAPABILITY_FIDELITIES.PARTIAL
         ? COMPATIBILITY_DIAGNOSTIC_CODES.HOOK_EVENT_PARTIAL
         : COMPATIBILITY_DIAGNOSTIC_CODES.HOOK_EVENT_UNSUPPORTED;
+    case CAPABILITY_DOMAINS.REASONING:
+      // Partial reasoning support has no per-step diagnostic of its own; the
+      // analyzer reports the specific problem (level, model, Additional Args).
+      return fidelity === CAPABILITY_FIDELITIES.PARTIAL
+        ? undefined
+        : COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_UNSUPPORTED;
     case CAPABILITY_DOMAINS.SANDBOX:
       // Partial sandbox support has no per-step diagnostic; see analyzeSandbox.
       return fidelity === CAPABILITY_FIDELITIES.PARTIAL

@@ -40,6 +40,7 @@ import { CodexAppServerClient } from "../core/harness/codex/CodexAppServerClient
 import { ClaudeModelCatalogClient } from "../core/harness/claude/ClaudeModelCatalogClient";
 import { collectQwenModelProviderIds } from "../core/harness/qwen/QwenModelProviders";
 import { Log } from "./Log";
+import { isRecord } from "./JsonTypeGuards";
 import { getQwenHomeDir } from "./HarnessHome";
 import { TypedEmitter } from "./TypedEmitter";
 import { retryWithBackoff, stopRetrying } from "./RetryUtils";
@@ -92,6 +93,8 @@ let cachedQwenModelIds: string[] = [];
 let cachedAntigravityModelIds: string[] = [];
 /** Context window size (tokens) keyed by fully-qualified OpenCode model ID */
 const cachedOpenCodeContextWindows = new Map<string, number>();
+/** Variant IDs (reasoning-effort levels) keyed by fully-qualified OpenCode model ID */
+const cachedOpenCodeReasoningEfforts = new Map<string, string[]>();
 /** Display label keyed by Antigravity model ID, sourced live from `agy models` */
 const cachedAntigravityModelLabels = new Map<string, string>();
 let isInitialized = false;
@@ -321,6 +324,7 @@ async function queryCodexModels(): Promise<void> {
  * Populates both `cachedOpenCodeModelIds` and `cachedOpenCodeContextWindows`.
  */
 async function queryOpenCodeModels(): Promise<void> {
+  cachedOpenCodeReasoningEfforts.clear();
   try {
     // Check availability before querying models to avoid a noisy error when OpenCode is not installed
     let versionOutput: string;
@@ -472,7 +476,7 @@ function isRecoverableNonZeroExit(error: unknown): boolean {
  * each model's `limit.context`. Anything that is not that shape (an HTTP error
  * printed by `opencode api`, for instance) yields no IDs.
  */
-function parseOpenCodeModelListResponse(stdout: string): string[] {
+export function parseOpenCodeModelListResponse(stdout: string): string[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -488,6 +492,7 @@ function parseOpenCodeModelListResponse(stdout: string): string[] {
     id?: unknown;
     providerID?: unknown;
     limit?: { context?: unknown };
+    variants?: unknown;
   }>) {
     if (typeof entry?.id !== "string" || typeof entry.providerID !== "string") {
       continue;
@@ -501,8 +506,37 @@ function parseOpenCodeModelListResponse(stdout: string): string[] {
     if (typeof contextSize === "number" && contextSize > 0) {
       cachedOpenCodeContextWindows.set(modelId, contextSize);
     }
+    recordOpenCodeVariants(modelId, entry.variants);
   }
   return modelIds.sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Remember the variants a model offers; each is a reasoning-effort level.
+ * OpenCode 2 lists `[{ id, settings }]`, OpenCode 1 an object keyed by name.
+ * A model with none keeps no entry: its levels are unknown, not empty.
+ */
+function recordOpenCodeVariants(modelId: string, variants: unknown): void {
+  const ids: string[] = [];
+  if (Array.isArray(variants)) {
+    for (const variant of variants) {
+      if (isRecord(variant) && typeof variant.id === "string" && variant.id) {
+        ids.push(variant.id);
+      }
+    }
+  } else if (isRecord(variants)) {
+    for (const [name, variant] of Object.entries(variants)) {
+      if (!(isRecord(variant) && variant.disabled === true)) ids.push(name);
+    }
+  }
+  if (ids.length > 0) cachedOpenCodeReasoningEfforts.set(modelId, ids);
+}
+
+/** Variant IDs OpenCode reported for a fully-qualified model ID, if any. */
+export function getOpenCodeReasoningEfforts(
+  modelId: string
+): readonly string[] | undefined {
+  return cachedOpenCodeReasoningEfforts.get(modelId);
 }
 
 /**
@@ -519,7 +553,7 @@ const OPENCODE_MODEL_ID_PATTERN = /^[^\s/]+\/\S+$/;
  * each followed on OpenCode 1's `--verbose` by a multi-line JSON block
  * containing `limit.context`.
  */
-function parseOpenCodeModelsOutput(stdout: string): string[] {
+export function parseOpenCodeModelsOutput(stdout: string): string[] {
   const modelIds: string[] = [];
   const lines = stdout.split("\n");
   let currentModelId: string | undefined;
@@ -555,7 +589,9 @@ function parseOpenCodeModelsOutput(stdout: string): string[] {
           try {
             const parsed = JSON.parse(jsonBuffer.trim()) as {
               limit?: { context?: number };
+              variants?: unknown;
             };
+            recordOpenCodeVariants(currentModelId, parsed?.variants);
             const contextSize = parsed?.limit?.context;
             if (typeof contextSize === "number") {
               cachedOpenCodeContextWindows.set(currentModelId, contextSize);

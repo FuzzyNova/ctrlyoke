@@ -178,7 +178,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           "string",
           "null"
         ],
-        "description": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\""
+        "description": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--max-turns 10\". To set the reasoning effort, use `reasoningEffort` instead"
       },
       "toolPermissions": {
         "valueKind": "oneOf",
@@ -203,6 +203,14 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           "read-only"
         ],
         "description": "How strict `sandbox: true` is. `workspace-write` (the default) lets terminal commands write the workspace roots, approved external roots, temp directories and the harness's own caches. `read-only` lets them write none of the workspace: Codex runs `-s read-only` (which also covers its file edits), and Claude Code denies Bash writes to the workspace roots, while its built-in Write and Edit tools still follow tool permissions. Has no effect unless `sandbox` resolves to `true`. Resolves step → workflow → the `defaults.sandboxMode` setting. Not substituted: Permission posture must match the reviewed value."
+      },
+      "reasoningEffort": {
+        "valueKind": "oneOf",
+        "alternatives": [
+          "null",
+          "string"
+        ],
+        "description": "Reasoning effort requested from the harness. When absent, inherits step → workflow → `defaults.reasoningEffort`. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted."
       },
       "errorBehavior": {
         "valueKind": "oneOf",
@@ -527,7 +535,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           "string",
           "null"
         ],
-        "description": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\""
+        "description": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--max-turns 10\". To set the reasoning effort, use `reasoningEffort` instead"
       },
       "toolPermissions": {
         "valueKind": "oneOf",
@@ -552,6 +560,14 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           "read-only"
         ],
         "description": "How strict `sandbox: true` is. `workspace-write` (the default) lets terminal commands write the workspace roots, approved external roots, temp directories and the harness's own caches. `read-only` lets them write none of the workspace: Codex runs `-s read-only` (which also covers its file edits), and Claude Code denies Bash writes to the workspace roots, while its built-in Write and Edit tools still follow tool permissions. Has no effect unless `sandbox` resolves to `true`. Resolves step → workflow → the `defaults.sandboxMode` setting. Not substituted: Permission posture must match the reviewed value."
+      },
+      "reasoningEffort": {
+        "valueKind": "oneOf",
+        "alternatives": [
+          "null",
+          "string"
+        ],
+        "description": "Reasoning effort requested from the harness. When absent, inherits step → workflow → `defaults.reasoningEffort`. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted."
       },
       "errorBehavior": {
         "valueKind": "oneOf",
@@ -923,7 +939,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           "string",
           "null"
         ],
-        "description": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\""
+        "description": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--max-turns 10\". To set the reasoning effort, use `reasoningEffort` instead"
       },
       "toolPermissions": {
         "valueKind": "oneOf",
@@ -948,6 +964,14 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           "read-only"
         ],
         "description": "How strict `sandbox: true` is. `workspace-write` (the default) lets terminal commands write the workspace roots, approved external roots, temp directories and the harness's own caches. `read-only` lets them write none of the workspace: Codex runs `-s read-only` (which also covers its file edits), and Claude Code denies Bash writes to the workspace roots, while its built-in Write and Edit tools still follow tool permissions. Has no effect unless `sandbox` resolves to `true`. Resolves step → workflow → the `defaults.sandboxMode` setting. Not substituted: Permission posture must match the reviewed value."
+      },
+      "reasoningEffort": {
+        "valueKind": "oneOf",
+        "alternatives": [
+          "null",
+          "string"
+        ],
+        "description": "Reasoning effort requested from the harness. When absent, inherits step → workflow → `defaults.reasoningEffort`. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted."
       },
       "errorBehavior": {
         "valueKind": "oneOf",

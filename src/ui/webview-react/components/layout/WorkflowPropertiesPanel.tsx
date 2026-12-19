@@ -11,6 +11,7 @@ import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
 import { WorktreePresetsEditor } from "../shared/WorktreePresetsEditor";
 import { StepPresetsEditor } from "../shared/StepPresetsEditor";
 import { openPresetInEditor } from "@utils/presetEditor";
+import { reasoningEffortPickerOptions } from "@utils/reasoningEffortPicker";
 import {
   replaceWorkflowStepPresets,
   saveWorkflowStepPreset,
@@ -185,6 +186,9 @@ import {
   SANDBOX_UI_LABELS,
   resolveSandboxRequest,
   workflowSandboxModeVisible,
+  REASONING_EFFORT_UI_LABELS,
+  reasoningEffortSelectionFromValue,
+  reasoningEffortValueFromSelection,
   sandboxModeSelectOptions,
   sandboxModeSelectionFromValue,
   sandboxModeValueFromSelection,
@@ -234,6 +238,7 @@ import {
   diagnosticsForPermissions,
   firstCompatibilityProperty,
   formatCompatibilitySource,
+  reasoningEffortDiagnostics,
   sandboxSupportDiagnostic,
   toFieldDiagnostic,
   workflowPermissionDiagnostic,
@@ -610,6 +615,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
   const hookDiagnostics = diagnosticsForHookEvents(compatibility.diagnostics);
   const mcpDiagnostics = diagnosticsForMcpFiltering(compatibility.diagnostics);
   const sandboxSupport = sandboxSupportDiagnostic(compatibility.diagnostics);
+  const reasoningEffortNotes = reasoningEffortDiagnostics(
+    compatibility.diagnostics
+  );
   const steps = useWorkflowStore((s) => s.steps);
   const finalStep = useWorkflowStore((s) => s.finalStep);
   const [presetsExpanded, setPresetsExpanded] = useState(false);
@@ -1721,6 +1729,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
         globalSettings.defaultPreCondition as WorkflowProperties["preCondition"],
       sandbox: undefined,
       sandboxMode: undefined,
+      reasoningEffort: undefined,
       worktree: globalSettings.worktree,
       trustedExternalRoots: undefined,
       conditions,
@@ -2120,6 +2129,83 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 </FormField>
               </DrawerRow>
 
+              <DrawerRow narrow={isNarrow}>
+                <FormField
+                  label={REASONING_EFFORT_UI_LABELS.FIELD}
+                  schemaPath="reasoningEffort"
+                  htmlFor="settings-reasoning-effort"
+                >
+                  <CustomSelect
+                    id="settings-reasoning-effort"
+                    schemaPath="reasoningEffort"
+                    triggerAriaLabel={REASONING_EFFORT_UI_LABELS.FIELD}
+                    value={reasoningEffortSelectionFromValue(
+                      workflowProperties.reasoningEffort
+                    )}
+                    onChange={(value) =>
+                      postWorkflowPropertiesUpdate({
+                        reasoningEffort:
+                          reasoningEffortValueFromSelection(value),
+                      })
+                    }
+                    options={reasoningEffortPickerOptions({
+                      harness: effectiveHarness,
+                      model: effectiveModel,
+                      models: currentHarnessModels,
+                      inherited: globalSettings.reasoningEffort,
+                      current: workflowProperties.reasoningEffort,
+                    })}
+                  />
+                  {reasoningEffortNotes.length > 0 && (
+                    <FieldDiagnostic
+                      id="settings-reasoning-effort-diagnostic"
+                      diagnostics={reasoningEffortNotes}
+                      className="mt-1"
+                    />
+                  )}
+                </FormField>
+                <FormField
+                  label="Execution Mode"
+                  schemaPath="executionMode"
+                  htmlFor="settings-execution-mode"
+                  description={EXECUTION_MODE_HELP_TEXT}
+                  setAsDefaultButton={
+                    <SetAsDefaultButton
+                      property={PROMPT_PROPERTIES.EXECUTION_MODE}
+                      show={isDifferentFromGlobal(
+                        PROMPT_PROPERTIES.EXECUTION_MODE
+                      )}
+                      onSetDefault={() =>
+                        handleSetAsDefault(
+                          PROMPT_PROPERTIES.EXECUTION_MODE,
+                          workflowProperties.executionMode
+                        )
+                      }
+                    />
+                  }
+                >
+                  <WorkflowVariableValue
+                    value={workflowProperties.executionMode}
+                    vars={workflowVars}
+                    onClear={() =>
+                      postWorkflowPropertiesUpdate({ executionMode: undefined })
+                    }
+                  >
+                    <CustomSelect
+                      id="settings-execution-mode"
+                      schemaPath="executionMode"
+                      triggerAriaLabel="Execution Mode"
+                      value={effectiveExecutionMode}
+                      onChange={handleExecutionModeChange}
+                      options={toSelectOptions(
+                        EXECUTION_MODE_OPTIONS_META,
+                        "executionMode"
+                      )}
+                    />
+                  </WorkflowVariableValue>
+                </FormField>
+              </DrawerRow>
+
               {/* Row 2: Agent + Skills */}
               <DrawerRow narrow={isNarrow}>
                 <FormField
@@ -2254,48 +2340,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   onBlur={() => handleAdditionalArgsChange(additionalArgsInput)}
                   className="w-full text-xs bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border font-mono"
                 />
-              </FormField>
-
-              {/* Row 4: Execution Mode */}
-              <FormField
-                label="Execution Mode"
-                schemaPath="executionMode"
-                htmlFor="settings-execution-mode"
-                description={EXECUTION_MODE_HELP_TEXT}
-                setAsDefaultButton={
-                  <SetAsDefaultButton
-                    property={PROMPT_PROPERTIES.EXECUTION_MODE}
-                    show={isDifferentFromGlobal(
-                      PROMPT_PROPERTIES.EXECUTION_MODE
-                    )}
-                    onSetDefault={() =>
-                      handleSetAsDefault(
-                        PROMPT_PROPERTIES.EXECUTION_MODE,
-                        workflowProperties.executionMode
-                      )
-                    }
-                  />
-                }
-              >
-                <WorkflowVariableValue
-                  value={workflowProperties.executionMode}
-                  vars={workflowVars}
-                  onClear={() =>
-                    postWorkflowPropertiesUpdate({ executionMode: undefined })
-                  }
-                >
-                  <CustomSelect
-                    id="settings-execution-mode"
-                    schemaPath="executionMode"
-                    triggerAriaLabel="Execution Mode"
-                    value={effectiveExecutionMode}
-                    onChange={handleExecutionModeChange}
-                    options={toSelectOptions(
-                      EXECUTION_MODE_OPTIONS_META,
-                      "executionMode"
-                    )}
-                  />
-                </WorkflowVariableValue>
               </FormField>
 
               {/* Session group: resume, session id and prior context */}

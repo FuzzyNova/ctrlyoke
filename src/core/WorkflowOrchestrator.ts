@@ -384,6 +384,7 @@ import {
 import { TypedEmitter } from "../utils/TypedEmitter";
 import { refreshProcessSearchPath } from "../utils/SearchPathRefresh";
 import { refreshModelRegistry } from "../utils/ModelRegistry";
+import { getWorkspaceModelReasoningEfforts } from "../utils/WorkspaceModelReasoningEfforts";
 
 const PANEL_READY_GRACE_PERIOD_MS = 1_000;
 /**
@@ -3697,6 +3698,8 @@ export class WorkflowOrchestrator
     const service = new ExecutionPreviewService({
       defaults: this.previewDefaults(),
       capabilities: await this.compatibilityRegistry.getSnapshot(),
+      modelReasoningEfforts:
+        await getWorkspaceModelReasoningEfforts(workspaceRoot),
       getHarness: (harnessId, executionWorkspace) =>
         this.getExecutionPreviewHarness(harnessId, executionWorkspace),
       workspaceRoot,

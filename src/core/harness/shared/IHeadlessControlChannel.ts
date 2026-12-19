@@ -54,8 +54,18 @@ export interface HeadlessControlChannelContext {
   sessionId?: string;
   imageFilePaths?: readonly string[];
   launchArgs?: readonly string[];
+  /**
+   * Params a channel adds to every turn it starts (Codex `effort`), from
+   * `ExecutionPlan.reasoningEffort.application.turnParams`. Absent for None.
+   */
+  turnParams?: { readonly effort: string };
   workspaceRoot?: string;
   onSessionId?: (sessionId: string) => void;
+  /**
+   * Called when the harness reports the reasoning effort the thread will run
+   * at (Codex's `thread/start` response), whether or not ctrlyoke sent one.
+   */
+  onEffectiveReasoningEffort?: (level: string) => void;
 }
 
 export interface HeadlessApprovalExecutionContext extends HeadlessControlChannelOptions {

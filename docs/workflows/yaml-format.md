@@ -214,6 +214,30 @@ two exceptions: pre-conditions and end conditions always run headless, and
 `ctrlyoke run` without a terminal runs every step headless. See
 [Interactive and headless](/guide/terminal#interactive-and-headless).
 
+### `reasoningEffort`
+
+`reasoningEffort` asks the harness for a reasoning level such as `low`, `medium`,
+or `high`. It resolves step, then workflow, then the
+[`defaults.reasoningEffort`](/reference/settings#defaults-reasoningeffort)
+setting. Leave it out to inherit. Set it to `null` (**Harness default** in the
+dashboard) to pass nothing, so the harness keeps its own setting. The level
+`none` is different: it asks the model not to reason. Each
+[harness page](/harnesses/) has a **Reasoning effort** section that lists the
+levels it takes and what happens to a level it can't take.
+
+When the harness reports levels for a model, ctrlyoke checks your request
+against those levels. The CLI and MCP server use the workspace's
+`.ctrlyoke/capabilities.json` snapshot, which the dashboard publishes. When
+model levels are unavailable, validation uses the harness's known levels.
+
+```yaml
+reasoningEffort: high
+steps:
+  - prompt: Plan the change.
+  - prompt: Apply the plan.
+    reasoningEffort: null
+```
+
 ### `resumeSession`
 
 `resumeSession` defaults to `true` through
@@ -225,8 +249,10 @@ See [Session management](/workflows/session-management).
 ### `additionalArgs`
 
 `additionalArgs` is a string of extra flags for the harness command, such as
-`--effort high`. ctrlyoke still manages the model, permission, folder and
-session flags; your flags go in before the permission flags. Set it to `null`
+`--max-turns 10`. ctrlyoke still manages the model, permission, folder and
+session flags; your flags go in before the permission flags. To choose how hard
+the model reasons, set [`reasoningEffort`](#reasoningeffort) instead of passing
+an effort flag. Set it to `null`
 on a step to drop arguments inherited from the workflow or settings.
 
 Changing `additionalArgs` from one step to the next means the harness has to

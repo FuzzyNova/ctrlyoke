@@ -27,6 +27,8 @@ async function loadPlugin(
     awaitingInputRule?: string;
     fetcher?: typeof fetch;
     prompts?: unknown[];
+    resumeVariant?: string;
+    resumePromptBody?: Record<string, unknown>;
     /** Load the OpenCode 2 directory entry instead of the V1 factory. */
     v2?: boolean;
   } = {}
@@ -101,6 +103,17 @@ async function loadPlugin(
         ? { CTRLYOKE_NOTIFY_DIR: pluginOptions.notifyDir }
         : {}),
       ...(pluginOptions.runId ? { CTRLYOKE_RUN_ID: pluginOptions.runId } : {}),
+      ...(pluginOptions.resumePromptBody
+        ? {
+            CTRLYOKE_OPENCODE_RESUME_PROMPT: "resume",
+            CTRLYOKE_OPENCODE_RESUME_SESSION: "session-resume",
+            ...(pluginOptions.resumeVariant
+              ? {
+                  CTRLYOKE_OPENCODE_RESUME_VARIANT: pluginOptions.resumeVariant,
+                }
+              : {}),
+          }
+        : {}),
       ...(pluginOptions.enabledEvents !== undefined
         ? { CTRLYOKE_NOTIFY_HOOK_EVENTS: pluginOptions.enabledEvents }
         : {}),
@@ -161,7 +174,17 @@ async function loadPlugin(
     );
     return { plugin: {}, spawnCalls, v2 };
   }
-  const plugin = await factory({});
+  const plugin = await factory({
+    client: {
+      session: {
+        async promptAsync(options: { body: Record<string, unknown> }) {
+          pluginOptions.resumePromptBody &&
+            Object.assign(pluginOptions.resumePromptBody, options.body);
+          return {};
+        },
+      },
+    },
+  });
   return { plugin, spawnCalls };
 }
 
@@ -260,6 +283,19 @@ async function startV2Plugin(
 }
 
 suite("OpenCode plugin user hooks", () => {
+  test("sends resumed prompt variant only when its environment variable is set", async () => {
+    for (const variant of ["low", undefined]) {
+      const resumePromptBody: Record<string, unknown> = {};
+      await loadPlugin([], { resumeVariant: variant, resumePromptBody });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.strictEqual(resumePromptBody.variant, variant);
+      const parts = resumePromptBody.parts as Array<Record<string, unknown>>;
+      assert.strictEqual(parts.length, 1);
+      assert.strictEqual(parts[0].type, "text");
+      assert.strictEqual(parts[0].text, "resume");
+    }
+  });
+
   test("keeps polling after 204, delivers steer, and stops on 410", async () => {
     const responses = [200, 204, 200, 410];
     const prompts: unknown[] = [];

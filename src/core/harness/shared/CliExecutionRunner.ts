@@ -49,7 +49,10 @@ import type {
   HeadlessControlTargetContext,
   StandaloneInteractiveProcess,
 } from "./CliTransportCoordinator";
-import type { HeadlessApprovalExecutionContext } from "./IHeadlessControlChannel";
+import type {
+  HeadlessApprovalExecutionContext,
+  HeadlessControlChannelContext,
+} from "./IHeadlessControlChannel";
 import type { InteractiveExitResult } from "../../../utils/CliProcessManager";
 import type { CliResolvedCommand } from "./CliLauncherResolver";
 import { AsyncMutex } from "./AsyncMutex";
@@ -57,7 +60,10 @@ import { InteractiveTurnStartWatchdog } from "./InteractiveTurnStartWatchdog";
 import type { HookArtifact } from "../../notifications/NotificationEventFactory";
 import { buildSessionResumeWarning } from "./SessionResumeWarning";
 import { CliTransportError } from "./CliTransportError";
-import type { ExecutionPlanBuilder } from "./ExecutionPlanBuilder";
+import type {
+  ExecutionPlan,
+  ExecutionPlanBuilder,
+} from "./ExecutionPlanBuilder";
 
 interface CliInteractiveStartupCoordinatorLike {
   resolveSession(params: {
@@ -478,10 +484,30 @@ export class CliExecutionRunner {
     }
   }
 
+  async executePlan(
+    session: CliExecutionSession,
+    plan: Pick<
+      ExecutionPlan,
+      "cliArgs" | "resolvedCommand" | "reasoningEffort"
+    >,
+    isInteractive: boolean
+  ): Promise<boolean> {
+    await this.persistSentReasoningEffort(session, plan.reasoningEffort?.level);
+    return isInteractive
+      ? this.executeInteractive(session, plan.cliArgs, plan.resolvedCommand)
+      : this.executeHeadless(
+          session,
+          plan.cliArgs,
+          plan.resolvedCommand,
+          plan.reasoningEffort?.application.turnParams
+        );
+  }
+
   async executeHeadless(
     session: CliExecutionSession,
     baseArgs: string[],
-    resolvedCommand?: CliResolvedCommand
+    resolvedCommand?: CliResolvedCommand,
+    turnParams?: HeadlessControlChannelContext["turnParams"]
   ): Promise<boolean> {
     const source = await this.createHeadlessStreamingSource(session);
     const responseCallback = this.buildHeadlessResponseCallback(
@@ -566,6 +592,12 @@ export class CliExecutionRunner {
         );
       },
     };
+    // Whether anything reported an effective effort during this execution.
+    let effortReported = false;
+    const reportEffort = (level: string): void => {
+      effortReported = true;
+      this.persistEffectiveReasoningEffort(session, level);
+    };
     const executeWithRecovery = async (
       args: string[],
       activeSource: HeadlessStreamingSource | undefined,
@@ -599,6 +631,8 @@ export class CliExecutionRunner {
               : undefined,
             imageFilePaths: session.imageFileRefs,
             workspaceRoot: this.deps.runtimeState.getWorkspaceRoot(),
+            turnParams,
+            onEffectiveReasoningEffort: reportEffort,
           }
         );
       } catch (error) {
@@ -647,6 +681,10 @@ export class CliExecutionRunner {
           for (const tempFilePath of retryPlan.deferredHookEnvironmentFilePaths) {
             session.addDeferredHookEnvironmentFilePath(tempFilePath);
           }
+          await this.persistSentReasoningEffort(
+            session,
+            retryPlan.reasoningEffort?.level
+          );
 
           const retryCallback = this.buildHeadlessResponseCallback(
             session,
@@ -669,6 +707,8 @@ export class CliExecutionRunner {
             approvalContext,
             {
               imageFilePaths: session.imageFileRefs,
+              turnParams: retryPlan.reasoningEffort?.application.turnParams,
+              onEffectiveReasoningEffort: reportEffort,
             }
           );
         }
@@ -677,6 +717,10 @@ export class CliExecutionRunner {
       }
     };
 
+    const unbindEffort = this.bindEffectiveReasoningEffort(
+      session,
+      reportEffort
+    );
     try {
       const success = await executeWithRecovery(
         baseArgs,
@@ -684,6 +728,12 @@ export class CliExecutionRunner {
         responseCallback,
         resolvedCommand
       );
+      if (!effortReported && source?.mode === HEADLESS_SOURCE_MODES.STDOUT) {
+        await this.readEffectiveReasoningEffortFromSessionLog(
+          session,
+          reportEffort
+        );
+      }
       hookMonitor?.stop();
       if (!success && this.deps.runtimeState.isCancelling()) {
         this.deps.runtimeState.setFailureReason("Stopped by user");
@@ -715,6 +765,7 @@ export class CliExecutionRunner {
       this.deps.runtimeState.setFailureReason(getErrorMessage(error));
       return false;
     } finally {
+      unbindEffort();
       if (deferTempFileCleanup) {
         await this.deps.factories.cleanupTempFiles(session.tempFilePaths);
       }
@@ -1149,13 +1200,19 @@ export class CliExecutionRunner {
       hostCallbacks: this.deps.hostCallbacks,
     });
 
-    const result = await monitor.monitor(
-      logPath,
-      params.sessionId,
-      params.startTime,
-      session.resolvedProperties?.model ?? "",
-      session.promptArgument
-    );
+    const unbindEffort = this.bindEffectiveReasoningEffort(session);
+    let result: Awaited<ReturnType<CliLogMonitor["monitor"]>>;
+    try {
+      result = await monitor.monitor(
+        logPath,
+        params.sessionId,
+        params.startTime,
+        session.resolvedProperties?.model ?? "",
+        session.promptArgument
+      );
+    } finally {
+      unbindEffort();
+    }
 
     if (result.parsedOutput) {
       session.updateParsedOutput(result.parsedOutput);
@@ -1415,6 +1472,85 @@ export class CliExecutionRunner {
 
   private async delay(ms: number): Promise<void> {
     await new Promise<void>((resolve) => setTimeout(resolve, ms));
+  }
+
+  /** Persist the plan's decision before the harness can report an effective level. */
+  private async persistSentReasoningEffort(
+    session: CliExecutionSession,
+    level: string | undefined
+  ): Promise<void> {
+    const context = session.workflowContext;
+    if (!context?.runtimeTarget) return;
+    await context.workingFilePersistence
+      ?.persistSentReasoningEffort?.(context.runtimeTarget, level)
+      .catch((error) =>
+        Log.warn(
+          "[CliExecutionRunner] Failed to persist sent reasoning effort:",
+          error
+        )
+      );
+  }
+
+  /**
+   * Route the effort a harness's own log reports (Codex's rollout
+   * `configuration_update`, the only source for interactive and `codex exec`
+   * runs) to the same persistence as the app-server's `thread/start` reply.
+   * Returns the unbind function.
+   */
+  private bindEffectiveReasoningEffort(
+    session: CliExecutionSession,
+    report: (level: string) => void = (level) =>
+      this.persistEffectiveReasoningEffort(session, level)
+  ): () => void {
+    const parser = this.deps.provider.logParser;
+    parser?.setEffectiveReasoningEffortListener?.(report);
+    return () => parser?.setEffectiveReasoningEffortListener?.(undefined);
+  }
+
+  /**
+   * A stdout-sourced headless run whose stdout names no effort (Claude's does
+   * not) is read once from the harness's session log instead. Best effort:
+   * nothing here may fail the step.
+   */
+  private async readEffectiveReasoningEffortFromSessionLog(
+    session: CliExecutionSession,
+    report: (level: string) => void
+  ): Promise<void> {
+    const parser = this.deps.provider.logParser;
+    const sessionId = session.effectiveSessionId;
+    if (!parser?.readEffectiveReasoningEffort || !sessionId) return;
+    try {
+      const level = await parser.readEffectiveReasoningEffort(sessionId);
+      if (level) report(level);
+    } catch (error) {
+      Log.warn(
+        "[CliExecutionRunner] Failed to read the effective reasoning effort from the session log:",
+        error
+      );
+    }
+  }
+
+  /** Record the effort the harness reported it will run at (best effort). */
+  private persistEffectiveReasoningEffort(
+    session: CliExecutionSession,
+    level: string
+  ): void {
+    const context = session.workflowContext;
+    const persistence = context?.workingFilePersistence;
+    if (
+      !context?.runtimeTarget ||
+      !persistence?.persistEffectiveReasoningEffort
+    ) {
+      return;
+    }
+    persistence
+      .persistEffectiveReasoningEffort(context.runtimeTarget, level)
+      .catch((error) =>
+        Log.warn(
+          `[CliExecutionRunner] Failed to persist effective reasoning effort ${level}:`,
+          error
+        )
+      );
   }
 
   private async persistResolvedSessionId(

@@ -412,6 +412,55 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     ]);
   });
 
+  test("records the requested reasoning effort on ATTEMPT_STARTED only when one was set", async () => {
+    const { filePath } = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-attempt-effort"
+    );
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
+    const output = (attemptIndex: number) => ({
+      elapsed: 0,
+      isStreaming: true,
+      timestampMs: 100 + attemptIndex,
+      runIndex: 0,
+      attemptIndex,
+      structured: { events: [], metadata: {} },
+    });
+
+    await manager.startStreamingExecutionOutput(
+      filePath,
+      target,
+      output(0),
+      undefined,
+      {
+        kind: "ai",
+        startReason: "initial",
+        prompt: "sent",
+        reasoningEffort: "high",
+      }
+    );
+    await manager.startStreamingExecutionOutput(
+      filePath,
+      target,
+      output(1),
+      undefined,
+      { kind: "ai", startReason: "retry", prompt: "not sent" }
+    );
+
+    const started = (await recorder.readEvents(filePath)).filter(
+      (event) => event.eventType === TIMELINE_EVENT_TYPES.ATTEMPT_STARTED
+    );
+    assert.deepStrictEqual(
+      started.map((event) =>
+        "payload" in event
+          ? (event.payload as { reasoningEffort?: string }).reasoningEffort
+          : undefined
+      ),
+      ["high", undefined]
+    );
+  });
+
   test("persists replacement snapshots, preserves same-run history across reopen, and finalizes both copies", async () => {
     const { workflowKey, runRef, filePath } = await initTestRun(
       manager,
@@ -1810,6 +1859,46 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     assert.deepStrictEqual(await manager.findRunWarnings(historyFilePath), []);
     // No path, no write, no throw.
     await manager.appendAwaitingInputChange("", target, true);
+  });
+
+  test("records reasoning effort per attempt in the timeline without adding output", async () => {
+    const historyInit = await initTestRun(manager, tempWorkspace, "wf-effort");
+    const historyFilePath = historyInit.filePath;
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
+    const before = await manager.loadHistory(historyFilePath);
+
+    await manager.appendReasoningEffortRecord(historyFilePath, target, 0, 0, {
+      sentReasoningEffort: "high",
+    });
+    await manager.appendReasoningEffortRecord(historyFilePath, target, 0, 0, {
+      effectiveReasoningEffort: "low",
+    });
+    // A retry's launch withheld its level: an empty record, on its own attempt.
+    await manager.appendReasoningEffortRecord(
+      historyFilePath,
+      target,
+      0,
+      1,
+      {}
+    );
+
+    const recorded = (await recorder.readEvents(historyFilePath)).filter(
+      (event) =>
+        event.eventType === TIMELINE_EVENT_TYPES.REASONING_EFFORT_RECORDED
+    );
+    assert.deepStrictEqual(
+      recorded.map((event) => [event.attemptIndex, event.payload]),
+      [
+        [0, { sentReasoningEffort: "high" }],
+        [0, { effectiveReasoningEffort: "low" }],
+        [1, {}],
+      ]
+    );
+    // Not output: history reads as it did before any record existed.
+    const after = await manager.loadHistory(historyFilePath);
+    assert.deepStrictEqual(after.orderedEntries, before.orderedEntries);
+    // No path, no write, no throw.
+    await manager.appendReasoningEffortRecord("", target, 0, 0, {});
   });
 
   test("records authoritative workflow runtime transitions without affecting history projection", async () => {

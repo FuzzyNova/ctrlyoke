@@ -1120,7 +1120,7 @@ suite("OpenCodeHarnessAdapter", () => {
     const provider = new OpenCodeHarnessAdapter();
     const baseArgs = [
       OPENCODE_CLI_FLAGS.MODEL,
-      "opencode/big-pickle",
+      "opencode/big-pickle#high",
       OPENCODE_CLI_FLAGS.SESSION,
       "ses_resumed",
     ];
@@ -1135,6 +1135,25 @@ suite("OpenCodeHarnessAdapter", () => {
     assert.strictEqual(
       env[OPENCODE_RESUME_PROMPT_ENV.MODEL],
       "opencode/big-pickle"
+    );
+    assert.strictEqual(env[OPENCODE_RESUME_PROMPT_ENV.VARIANT], "high");
+  });
+
+  test("omits the resumed prompt variant when no effort is sent", () => {
+    const provider = new OpenCodeHarnessAdapter();
+    provider.buildInteractiveArgs(
+      [
+        OPENCODE_CLI_FLAGS.MODEL,
+        "opencode/big-pickle",
+        OPENCODE_CLI_FLAGS.SESSION,
+        "ses_resumed",
+      ],
+      "second step"
+    );
+
+    assert.strictEqual(
+      provider.getInteractiveSpawnEnv()[OPENCODE_RESUME_PROMPT_ENV.VARIANT],
+      undefined
     );
   });
 

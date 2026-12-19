@@ -41,6 +41,7 @@ export function toCorePromptStep(
     toolPermissions: step.toolPermissions,
     sandbox: step.sandbox,
     sandboxMode: step.sandboxMode,
+    reasoningEffort: step.reasoningEffort,
     errorBehavior: step.errorBehavior,
   };
 }
@@ -86,6 +87,7 @@ export function toCoreWorkflow(
     toolPermissions: properties.toolPermissions,
     sandbox: properties.sandbox,
     sandboxMode: properties.sandboxMode,
+    reasoningEffort: properties.reasoningEffort,
     errorBehavior: properties.errorBehavior,
     conditions: properties.conditions,
     steps: steps.map(toCoreStep),
@@ -111,6 +113,7 @@ export function createDefaults(globalSettings: GlobalSettings) {
       globalSettings.toolPermissions as PromptFile["toolPermissions"],
     sandbox: globalSettings.sandbox,
     sandboxMode: globalSettings.sandboxMode,
+    reasoningEffort: globalSettings.reasoningEffort,
     endCondition: globalSettings.defaultEndCondition,
     preCondition: globalSettings.defaultPreCondition,
     errorBehavior: globalSettings.defaultErrorBehavior,

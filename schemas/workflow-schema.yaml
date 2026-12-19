@@ -1082,8 +1082,8 @@ $defs:
           workflow-level additionalArgs apply only to steps that run on the workflow's harness; a
           step on another harness that omits additionalArgs uses that harness's
           defaults.additionalArgs setting. On a step, null (None in the step properties) disables
-          additional args even if the workflow or settings define some. Example: "--effort high
-          --max-turns 10"
+          additional args even if the workflow or settings define some. Example: "--max-turns 10".
+          To set the reasoning effort, use `reasoningEffort` instead
         title: Additional Args
       toolPermissions:
         description: >-
@@ -1129,6 +1129,26 @@ $defs:
           `defaults.sandboxMode` setting. Not substituted: Permission posture must match the
           reviewed value.
         title: Sandbox Mode
+      reasoningEffort:
+        oneOf:
+          - type: 'null'
+          - type: string
+            pattern: ^[a-z][a-z0-9-]*$
+            examples:
+              - none
+              - minimal
+              - low
+              - medium
+              - high
+              - xhigh
+              - max
+              - ultra
+        description: >-
+          Reasoning effort requested from the harness. When absent, inherits step → workflow →
+          `defaults.reasoningEffort`. `null` (None) passes nothing so the harness decides; a string
+          requests that level. The level `none` means no reasoning and differs from null (None).
+          Known levels are suggestions; other lowercase tokens are accepted.
+        title: Reasoning Effort
       errorBehavior:
         description: >-
           Internal-error policy for every step phase: pre-conditions, prompts/harnesses,
@@ -2277,6 +2297,26 @@ $defs:
             type: number
             description: Context window size in tokens, captured from the last completed output
             title: Context Window Size
+          sentReasoningEffort:
+            type: string
+            description: >-
+              The reasoning effort level ctrlyoke sent in the launch plan. Absent when the plan
+              sends no level or the launch decision was not recorded.
+            title: Sent Reasoning Effort
+          reasoningEffortPlanRecorded:
+            type: boolean
+            description: >-
+              True once ctrlyoke records the launch plan's reasoning effort decision. When true, an
+              absent `sentReasoningEffort` means the plan sent no level. An absent marker with no
+              sent level leaves the launch decision unknown.
+            title: Reasoning Effort Plan Recorded
+          effectiveReasoningEffort:
+            type: string
+            description: >-
+              The reasoning effort the harness reported it ran at. It can differ from
+              `sentReasoningEffort` or exist when no level was sent. Codex CLI, Claude Code, and
+              Copilot CLI report it.
+            title: Effective Reasoning Effort
     unevaluatedProperties: false
   runtimeMetadata:
     type: object

@@ -4,6 +4,13 @@ import * as os from "os";
 import * as path from "path";
 import { suite, teardown, test } from "mocha";
 import { runCli } from "./helpers/cliProcess";
+import { fakeUserHomeEnv } from "../helpers/fakeUserHome";
+import {
+  DEEPSEEK_V4_PRO,
+  writeReasoningEffortCapabilitiesFixture,
+} from "../helpers/reasoningEffortCapabilitiesFixture";
+import { COMPATIBILITY_DIAGNOSTIC_CODES } from "../../types/CompatibilityTypes";
+import { HARNESS_IDS } from "../../types/DashboardConstants";
 
 const temporaryRoots: string[] = [];
 
@@ -294,6 +301,84 @@ suite("ctrlyoke validate compatibility command", () => {
     };
     assert.strictEqual(allResult.target.kind, "allInstalledHarnesses");
     assert.ok(allResult.target.harnesses.every((harness) => harness.available));
+  });
+
+  test("uses persisted model effort levels in validate, dry run, and launch", async function () {
+    this.timeout(120000);
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-effort-"));
+    temporaryRoots.push(root);
+    const bin = path.join(root, "bin");
+    await fs.mkdir(bin);
+    await writeReasoningEffortCapabilitiesFixture(root);
+    const marker = path.join(root, "spawned");
+    const env = {
+      ...fakeUserHomeEnv(path.join(root, "home")),
+      CTRLYOKE_HOME: path.join(root, "state"),
+      CTRLYOKE_FAKE_HARNESS_LOG: marker,
+      PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+    };
+    if (process.platform === "win32") {
+      await fs.writeFile(
+        path.join(bin, "opencode.cmd"),
+        '@echo off\r\nif /i "%~1"=="--version" (echo 1.15.0&exit /b 0)\r\necho spawned>>"%CTRLYOKE_FAKE_HARNESS_LOG%"\r\nexit /b 1\r\n'
+      );
+    } else {
+      await fs.writeFile(
+        path.join(bin, "opencode"),
+        '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1.15.0; exit 0; fi\necho spawned >> "$CTRLYOKE_FAKE_HARNESS_LOG"\nexit 1\n',
+        { mode: 0o755 }
+      );
+    }
+    const workflow = path.join(root, "effort.ctrlyoke.json");
+    const harness = HARNESS_IDS.OPENCODE_CLI;
+    await fs.writeFile(
+      workflow,
+      JSON.stringify({
+        harness,
+        model: DEEPSEEK_V4_PRO,
+        steps: [{ prompt: "Check effort", reasoningEffort: "low" }],
+      })
+    );
+    const diagnostic =
+      COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED;
+    for (const target of [
+      ["--harness", harness],
+      ["--all-installed-harnesses"],
+    ]) {
+      const validation = await runCli(
+        ["validate", workflow, ...target, "--json"],
+        root,
+        env
+      );
+      assert.strictEqual(
+        validation.code,
+        1,
+        validation.stdout + validation.stderr
+      );
+      assert.ok(validation.stdout.includes(diagnostic), validation.stdout);
+    }
+
+    const preview = await runCli(
+      ["run", workflow, "--headless", "--dry-run", "--json", "--cwd", root],
+      root,
+      env
+    );
+    assert.ok(
+      preview.stdout.includes(diagnostic),
+      preview.stdout + preview.stderr
+    );
+
+    const run = await runCli(
+      ["run", workflow, "--headless", "--cwd", root],
+      root,
+      env
+    );
+    assert.notStrictEqual(run.code, 0);
+    assert.match(
+      run.stdout + run.stderr,
+      /doesn't accept the reasoning effort/
+    );
+    await assert.rejects(fs.access(marker), { code: "ENOENT" });
   });
 
   test("rejects conflicting targets and invalid strict values as usage errors", async function () {

@@ -109,13 +109,13 @@ function applyPromptProperties(
     toolPermissions: properties.toolPermissions,
     sandbox: properties.sandbox,
     sandboxMode: properties.sandboxMode,
+    reasoningEffort: properties.reasoningEffort,
   };
 }
 
 /**
  * Resolve and analyze the current authoring state synchronously during render.
- * The backend snapshot is the only capability input; no harness implementation
- * or version probe is reachable from this hook.
+ * Capability and model data come from the dashboard stores.
  */
 export function useCompatibilityDiagnostics(
   options: UseCompatibilityDiagnosticsOptions = {}
@@ -123,6 +123,7 @@ export function useCompatibilityDiagnostics(
   const steps = useWorkflowStore((state) => state.steps);
   const finalStep = useWorkflowStore((state) => state.finalStep);
   const globalSettings = useSettingsStore((state) => state.globalSettings);
+  const modelOptions = useSettingsStore((state) => state.modelOptions);
   const workflowProperties = useSettingsStore(
     (state) => state.workflowProperties
   );
@@ -204,6 +205,7 @@ export function useCompatibilityDiagnostics(
       workflow,
       executionTargets,
       capabilities: capabilitySnapshot,
+      modelReasoningEfforts: modelOptions,
       workspace: { workspaceRoot: globalSettings.workspaceRoot },
     });
     return {
@@ -217,6 +219,7 @@ export function useCompatibilityDiagnostics(
         ? buildPortabilityReport({
             workflow,
             capabilities: capabilitySnapshot,
+            modelReasoningEfforts: modelOptions,
             resolveTarget,
             imageFileRefs: imageFileRefsForTarget,
             workspace: { workspaceRoot: globalSettings.workspaceRoot },
@@ -227,6 +230,7 @@ export function useCompatibilityDiagnostics(
     capabilitySnapshot,
     finalStep,
     globalSettings,
+    modelOptions,
     snapshotStatus,
     steps,
     promptProperties,

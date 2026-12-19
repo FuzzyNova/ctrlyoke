@@ -53,6 +53,7 @@ import {
 import { CliTerminalFormatter } from "./CliTerminalFormatter";
 import type {
   ChildRunRecord,
+  ReasoningEffortRuntime,
   RunRef,
   ScriptRuntimeOutput,
   WorkflowKey,
@@ -1900,6 +1901,26 @@ function withoutScriptStreams(
   return copy;
 }
 
+/** The resolved, sent and reported effort of a step, each present only when known. */
+function historyReasoningEffortFields(
+  runtime: ReasoningEffortRuntime | undefined
+): Pick<
+  HistoryStepRow,
+  "reasoningEffort" | "sentReasoningEffort" | "effectiveReasoningEffort"
+> {
+  return {
+    ...(runtime?.reasoningEffort
+      ? { reasoningEffort: runtime.reasoningEffort }
+      : {}),
+    ...(runtime?.sentReasoningEffort
+      ? { sentReasoningEffort: runtime.sentReasoningEffort }
+      : {}),
+    ...(runtime?.effectiveReasoningEffort
+      ? { effectiveReasoningEffort: runtime.effectiveReasoningEffort }
+      : {}),
+  };
+}
+
 interface HistoryStepRow {
   selector: string;
   index: number;
@@ -1909,6 +1930,11 @@ interface HistoryStepRow {
   state: string;
   harness: string | null;
   model: string | null;
+  /** The reasoning effort level requested; absent for None (harness default). */
+  reasoningEffort?: string;
+  sentReasoningEffort?: string;
+  /** The effort the harness reported it ran at, where it reports one. */
+  effectiveReasoningEffort?: string;
   elapsedSeconds: number | null;
   attempts: number;
   /**
@@ -1944,6 +1970,9 @@ interface HistoryFinalStepRow {
   state: string;
   harness: string | null;
   model: string | null;
+  reasoningEffort?: string;
+  sentReasoningEffort?: string;
+  effectiveReasoningEffort?: string;
   elapsedSeconds: number | null;
   totalTokens?: number;
   passes: HistoryFinalPassRow[];
@@ -2034,6 +2063,7 @@ export async function stepsHistoryCommand(
       // its latest child attempt's rollup instead.
       harness: child?.harness ?? step._runtime?.harness ?? null,
       model: child?.model ?? step._runtime?.model ?? null,
+      ...historyReasoningEffortFields(child ? undefined : step._runtime),
       elapsedSeconds:
         child?.elapsedSeconds ?? historyElapsedSeconds(step._runtime?.elapsed),
       attempts:
@@ -2069,6 +2099,9 @@ export async function stepsHistoryCommand(
           finalChildProgress?.model ??
           definition.finalStep._runtime?.model ??
           null,
+        ...historyReasoningEffortFields(
+          finalChildProgress ? undefined : definition.finalStep._runtime
+        ),
         elapsedSeconds: historyFinishedPassElapsedSeconds(passes),
         ...(finalChildProgress?.tokens !== undefined
           ? { totalTokens: finalChildProgress.tokens }
@@ -2991,7 +3024,7 @@ interface RunWorkingDefinition {
     name?: string;
     prompt?: string;
     script?: string;
-    _runtime?: {
+    _runtime?: ReasoningEffortRuntime & {
       stepId?: string;
       harness?: string;
       model?: string;

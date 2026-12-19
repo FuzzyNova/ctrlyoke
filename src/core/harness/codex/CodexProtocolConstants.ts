@@ -77,6 +77,12 @@ export const CODEX_EVENT_TYPES = {
   TOKEN_USAGE_RECORD: "token_usage_record",
 } as const;
 
+/** Keys of a `configuration_update` rollout payload. */
+export const CODEX_CONFIGURATION_UPDATE_KEYS = {
+  REASONING: "reasoning",
+  EFFORT: "effort",
+} as const;
+
 export const CODEX_PAYLOAD_TYPES = {
   TASK_STARTED: "task_started",
   TASK_COMPLETE: "task_complete",
@@ -84,6 +90,11 @@ export const CODEX_PAYLOAD_TYPES = {
   PATCH_APPLY_END: "patch_apply_end",
   ITEM_COMPLETED: "item_completed",
   TURN_COMPLETED: "turn.completed",
+  /**
+   * Written to the rollout after every user message with the effort the turn
+   * runs at, even when nothing asked for one (the model catalog's default).
+   */
+  CONFIGURATION_UPDATE: "configuration_update",
   USER_MESSAGE: "user_message",
   AGENT_MESSAGE: "agent_message",
   TODO_LIST: "todo_list",
@@ -179,3 +190,10 @@ export const CODEX_HOOK_EVENTS = {
 export const CODEX_HOOK_HANDLER_TYPES = {
   COMMAND: "command",
 } as const;
+
+/**
+ * Codex config key for the reasoning effort. It is on Codex's frozen legacy `-c`
+ * list, so the interactive TUI (which has no turn API) may still send it; the
+ * app-server takes `effort` on `turn/start` instead.
+ */
+export const CODEX_REASONING_EFFORT_CONFIG_KEY = "model_reasoning_effort";

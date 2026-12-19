@@ -9,6 +9,7 @@ import {
   UI_PLATFORM_LABELS,
   type UiPlatform,
 } from "@root/types/DashboardConstants";
+import { isListedHarnessModel } from "@root/utils/ReasoningEffortSupport";
 import { isShellAvailableOnPlatform } from "@root/utils/ShellCatalog";
 import { isWorkflowVariablePlaceholder } from "./wholeValueVariables";
 
@@ -33,7 +34,11 @@ export function modelWarning(
     !model ||
     isWorkflowVariablePlaceholder(model) ||
     modelOptions.length === 0 ||
-    modelOptions.some((option) => option.value === model)
+    isListedHarnessModel(
+      harness,
+      model,
+      modelOptions.map((option) => option.value)
+    )
   ) {
     return null;
   }

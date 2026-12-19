@@ -1,3 +1,4 @@
+import { reasoningEffortCapabilities } from "../shared/ReasoningCapabilities";
 import * as path from "path";
 import { pathsEqual } from "../../../utils/PathCasing";
 import {
@@ -26,6 +27,11 @@ import {
   CodexToolPermissionMapper,
 } from "./CodexToolPermissionMapper";
 import { CodexSandboxMapper, codexSandboxFlag } from "./CodexSandboxMapper";
+import {
+  CodexReasoningEffortMapper,
+  buildCodexReasoningEffortArgs,
+} from "./CodexReasoningEffortMapper";
+import type { ReasoningEffortApplication } from "../shared/interfaces/IReasoningEffortMapper";
 import { gitWritableAdminDirs } from "../../../utils/GitUtils";
 import { CODEX_SANDBOX_MODES } from "../../../types/DashboardConstants";
 import { foldMcpToolDenialsIntoServers } from "../../../utils/ToolPermissionUtils";
@@ -345,10 +351,12 @@ export class CodexHarnessAdapter implements IHarnessAdapter {
   readonly toolPermissionMapper: IToolPermissionMapper =
     new CodexToolPermissionMapper();
   readonly sandboxMapper = new CodexSandboxMapper();
+  readonly reasoningEffortMapper = new CodexReasoningEffortMapper();
   get capabilities(): HarnessCapabilityFacts {
     return {
       permissions: this.toolPermissionMapper.capabilities,
       sandbox: this.sandboxMapper.capabilities,
+      reasoning: reasoningEffortCapabilities("codex-cli"),
       hooks: CodexNotificationMonitor.CAPABILITIES,
       mcp: {
         perServerToolFiltering: CODEX_MCP_FILTERING_CAPABILITY,
@@ -465,6 +473,7 @@ export class CodexHarnessAdapter implements IHarnessAdapter {
       allPrompts: WorkflowStep[];
       filePath?: string;
       resolvedProperties?: ResolvedProperties;
+      reasoningEffort?: ReasoningEffortApplication;
       workingFilePath?: string;
       stateRoot?: string;
       secretEnvironment?: Readonly<Record<string, string>>;
@@ -498,6 +507,7 @@ export class CodexHarnessAdapter implements IHarnessAdapter {
       allPrompts: WorkflowStep[];
       filePath?: string;
       resolvedProperties?: ResolvedProperties;
+      reasoningEffort?: ReasoningEffortApplication;
       workingFilePath?: string;
       stateRoot?: string;
       secretEnvironment?: Readonly<Record<string, string>>;
@@ -552,6 +562,8 @@ export class CodexHarnessAdapter implements IHarnessAdapter {
         args.push(...CODEX_APP_SERVER_ARGS);
       } else {
         args.push("exec");
+        const effort = workflowContext?.reasoningEffort?.turnParams?.effort;
+        if (effort) args.push(...buildCodexReasoningEffortArgs(effort));
         args.push("--json");
         args.push("--skip-git-repo-check"); // Allow headless/CI use outside git repos
       }
@@ -669,6 +681,7 @@ export class CodexHarnessAdapter implements IHarnessAdapter {
       ),
       isRecoverableSessionError: (message) =>
         this.isRecoverableSessionError(message),
+      turnParams: options.context?.turnParams,
     });
   }
 

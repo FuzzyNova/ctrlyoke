@@ -32,6 +32,7 @@ import { assertContextResolutionDiagnosticsAllowed } from "../../utils/ContextRe
 import { CliProcessManager } from "../../utils/CliProcessManager";
 import { TempFileManager } from "../../utils/TempFileManager";
 import { Log } from "../../utils/Log";
+import { getWorkspaceModelReasoningEfforts } from "../../utils/WorkspaceModelReasoningEfforts";
 import { SessionAttachmentLedger } from "../../utils/SessionAttachmentLedger";
 import { reportCliNotFound } from "../../utils/TelemetryEvents";
 import {
@@ -1106,6 +1107,8 @@ export class CliIntegration extends HarnessIntegration {
 
     const executionPlanBuilder = new ExecutionPlanBuilder({
       provider: this.provider,
+      getModelReasoningEfforts: () =>
+        getWorkspaceModelReasoningEfforts(this.getStateRoot()),
       getWorkspaceRoot: () => this.getExecutionRoot(),
       getWorkspaceRoots: () => this.getExecutionWorkspaceRoots(),
       getApprovedExternalRoots: (workflowContext) =>
@@ -1397,19 +1400,11 @@ export class CliIntegration extends HarnessIntegration {
 
     let success: boolean;
     try {
-      success = isInteractive
-        ? await this.executionRunner.executeInteractive(
-            session,
-            executionPlan.cliArgs,
-            executionPlan.resolvedCommand
-          )
-        : await (() => {
-            return this.executionRunner.executeHeadless(
-              session,
-              executionPlan.cliArgs,
-              executionPlan.resolvedCommand
-            );
-          })();
+      success = await this.executionRunner.executePlan(
+        session,
+        executionPlan,
+        isInteractive
+      );
     } finally {
       this.finishProviderExecutionSidecar(executionSidecar, isInteractive);
     }

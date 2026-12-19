@@ -103,6 +103,7 @@ import {
   WorkflowContext,
   type ExecutionWorkspace,
   type RuntimeStepTarget,
+  type WorkflowWorkingFilePersistence,
 } from "../types/WorkflowContextTypes";
 import {
   TIMELINE_ATTEMPT_START_REASONS,
@@ -3601,6 +3602,12 @@ export class WorkflowExecutor {
       await this.promptQueue.persistRuntimeMetadata(runtimeStepIndex, {
         harness: resolvedProperties.harness,
         model: resolvedProperties.model,
+        // Record the resolved value, then clear the previous attempt's launch
+        // decision and harness report.
+        reasoningEffort: resolvedProperties.reasoningEffort,
+        reasoningEffortPlanRecorded: undefined,
+        sentReasoningEffort: undefined,
+        effectiveReasoningEffort: undefined,
         executionMode: resolvedProperties.executionMode,
         agent: resolvedProperties.agent,
         skills: resolvedProperties.skills,
@@ -6443,6 +6450,56 @@ export class WorkflowExecutor {
   }
 
   /**
+   * Make the harness runner's effort recording durable per attempt. The queue
+   * keeps the latest launch in `_runtime`; the timeline keeps one record per
+   * attempt, which this knows the identity of and the harness runner does not.
+   */
+  private withReasoningEffortTimeline(
+    persistence: WorkflowWorkingFilePersistence | undefined,
+    context: WorkflowExecutionContext,
+    target: ExecutionTarget,
+    runIndex: number,
+    attemptIndex: number
+  ): WorkflowWorkingFilePersistence | undefined {
+    if (
+      !persistence ||
+      !context.historyFilePath ||
+      !context.outputHistoryManager
+    ) {
+      return persistence;
+    }
+    const historyFilePath = context.historyFilePath;
+    const manager = context.outputHistoryManager;
+    const record = (payload: {
+      sentReasoningEffort?: string;
+      effectiveReasoningEffort?: string;
+    }) =>
+      manager.appendReasoningEffortRecord(
+        historyFilePath,
+        this.toOutputExecutionTarget(target),
+        runIndex,
+        attemptIndex,
+        payload
+      );
+    return {
+      updateWorkingFile: (skipMerge) =>
+        persistence.updateWorkingFile(skipMerge),
+      persistSessionId: persistence.persistSessionId?.bind(persistence),
+      persistSentReasoningEffort: async (runtimeTarget, level) => {
+        await persistence.persistSentReasoningEffort?.(runtimeTarget, level);
+        await record(level ? { sentReasoningEffort: level } : {});
+      },
+      persistEffectiveReasoningEffort: async (runtimeTarget, level) => {
+        await persistence.persistEffectiveReasoningEffort?.(
+          runtimeTarget,
+          level
+        );
+        await record({ effectiveReasoningEffort: level });
+      },
+    };
+  }
+
+  /**
    * Sends a prompt and manages the full streaming lifecycle: dashboard init,
    * listener setup and teardown, and response-completion waiting.
    *
@@ -6506,6 +6563,11 @@ export class WorkflowExecutor {
           kind: "ai",
           startReason: attemptStartReason,
           prompt: promptStep.prompt,
+          ...(sendOptions.resolvedProperties?.reasoningEffort
+            ? {
+                reasoningEffort: sendOptions.resolvedProperties.reasoningEffort,
+              }
+            : {}),
         }
       );
     }
@@ -6685,6 +6747,13 @@ export class WorkflowExecutor {
     context.beginSessionActivityTargetCapture?.(integration, target);
     const success = await integration.sendPrompt(promptStep, true, {
       ...sendOptions,
+      workingFilePersistence: this.withReasoningEffortTimeline(
+        sendOptions.workingFilePersistence,
+        context,
+        target,
+        runIndex,
+        attemptIndex
+      ),
       promptStartedAt: initTimestampMs,
     });
     if (!success) {

@@ -77,4 +77,43 @@ describe("buildStepMetadataClipboardText prior context", () => {
     expect(text).toContain("sandbox: None");
     expect(text).not.toContain("sandbox: (none) — explicitly disabled");
   });
+
+  it("shows resolved reasoning effort and formats null as harness default", () => {
+    const state = useSettingsStore.getState();
+    useSettingsStore.setState({
+      workflowProperties: {
+        ...state.workflowProperties,
+        reasoningEffort: "high",
+      },
+    } as never);
+    expect(
+      buildStepMetadataClipboardText({
+        step: { prompt: "prompt" } as WorkflowStep,
+        slotNumber: 1,
+      })
+    ).toContain("reasoningEffort: High (inherited)");
+    expect(
+      buildStepMetadataClipboardText({
+        step: { prompt: "prompt", reasoningEffort: null } as WorkflowStep,
+        slotNumber: 1,
+      })
+    ).toContain("reasoningEffort: Harness default");
+  });
+
+  it("preserves workflow-level Harness default instead of falling through to settings", () => {
+    const state = useSettingsStore.getState();
+    useSettingsStore.setState({
+      workflowProperties: {
+        ...state.workflowProperties,
+        reasoningEffort: null,
+      },
+      globalSettings: { ...state.globalSettings, reasoningEffort: "high" },
+    } as never);
+    expect(
+      buildStepMetadataClipboardText({
+        step: { prompt: "prompt" } as WorkflowStep,
+        slotNumber: 1,
+      })
+    ).toContain("reasoningEffort: Harness default (inherited)");
+  });
 });

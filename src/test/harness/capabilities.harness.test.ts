@@ -23,6 +23,7 @@
  */
 
 import * as assert from "assert";
+import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -51,6 +52,11 @@ import {
   type ExecutionMode,
   type HookEvent,
 } from "../../types/DashboardConstants";
+import {
+  getClaudeConfigDir,
+  getCodexHomeDir,
+  getCopilotHomeDir,
+} from "../../utils/HarnessHome";
 import { MODEL_NONE } from "../../utils/ModelConstants";
 import { removeTempDir } from "../helpers/tempWorkspace";
 import {
@@ -130,6 +136,7 @@ const CASES = {
     "permissions: Codex starts with a read-only custom sandbox",
   codexUntrustedApproval:
     "permissions: Codex accepts the deprecated untrusted approval setting",
+  reasoningEffort: "reasoning: the requested effort reaches the harness",
 } as const;
 
 type CaseId = keyof typeof CASES;
@@ -155,6 +162,8 @@ const CASE_CLAIMS: Record<CaseId, readonly CapabilityPath[]> = {
   unknownModel: [hookPath(HOOK_EVENT_NAMES.ERROR)],
   codexReadOnlySandbox: [],
   codexUntrustedApproval: [],
+  // Every harness is proven below.
+  reasoningEffort: ["reasoning.effort"],
 };
 
 /** Cases every harness runs, whatever it declares. */
@@ -176,6 +185,138 @@ function caseApplies(
     (claim) => caseId === "turnHooks" || claim !== "permissions.mode"
   );
   return ownClaims.some((claim) => claims.has(claim));
+}
+
+/** Not the default of either model below, so the log can only show it if it was sent. */
+const REASONING_EFFORT_LEVEL = "low";
+
+/**
+ * How a case sees the effort a harness actually ran at: its own session log
+ * records it. A harness without an entry doesn't pass the effort yet.
+ */
+const REASONING_EFFORT_PROOFS: Record<
+  HarnessId,
+  {
+    /** Replaces the cheapest model where that one doesn't take an effort. */
+    model?: string;
+    /** Extra `additionalArgs` the case needs to make the harness record it. */
+    additionalArgs?: (workspaceDir: string) => string;
+    /** The session log file the harness writes, if it keeps one. */
+    sessionLog?: (sessionId: string) => string | undefined;
+    /** Or the run's record as text, where no single file holds it. */
+    sessionRecord?: (
+      sessionId: string,
+      workspaceDir: string
+    ) => string | undefined;
+    recordsEffort?: (level: string) => RegExp;
+  }
+> = {
+  // Session JSONL records `"perTurnEffort":"<level>"` and the request's
+  // `output_config.effort`. Haiku takes no effort, so the case runs Sonnet.
+  "claude-cli": {
+    model: "sonnet",
+    sessionLog: (sessionId) =>
+      findFile(
+        path.join(getClaudeConfigDir(), "projects"),
+        `${sessionId}.jsonl`
+      ),
+    recordsEffort: (level) => new RegExp(`"perTurnEffort":"${level}"`),
+  },
+  // `events.jsonl` records `"reasoningEffort":"<level>"` on `session.start`.
+  "copilot-cli": {
+    sessionLog: (sessionId) => {
+      const file = path.join(
+        getCopilotHomeDir(),
+        "session-state",
+        sessionId,
+        "events.jsonl"
+      );
+      return fs.existsSync(file) ? file : undefined;
+    },
+    recordsEffort: (level) => new RegExp(`"reasoningEffort":"${level}"`),
+  },
+  // The rollout's `configuration_update` and `turn_context` records carry
+  // `"effort":"<level>"`; gpt-6-luna's default is medium, so `low` shows it was sent.
+  "codex-cli": {
+    sessionLog: (sessionId) => findRolloutFile(getCodexHomeDir(), sessionId),
+    recordsEffort: (level) => new RegExp(`"effort":\\s*"${level}"`),
+  },
+  // Qwen sends `enable_thinking: true` for `low` and nothing at all without an
+  // effort, so the request log shows it was sent.
+  "qwen-cli": {
+    additionalArgs: (dir) =>
+      `--openai-logging --openai-logging-dir ${JSON.stringify(path.join(dir, "qwen-api-logs"))}`,
+    sessionRecord: (_sessionId, dir) => {
+      const logDir = path.join(dir, "qwen-api-logs");
+      if (!fs.existsSync(logDir)) return undefined;
+      return fs
+        .readdirSync(logDir)
+        .filter(
+          (name) => name.startsWith("openai-") && !name.includes("subagent")
+        )
+        .map((name) => fs.readFileSync(path.join(logDir, name), "utf8"))
+        .join("\n");
+    },
+    recordsEffort: () => /"enable_thinking":\s*true/,
+  },
+  // `session export` records the model's `"variant"`; an unavailable one would
+  // have failed the launch.
+  "opencode-cli": {
+    sessionRecord: (sessionId, dir) => {
+      for (const args of [
+        ["session", "export", sessionId],
+        ["export", sessionId],
+      ]) {
+        try {
+          return execFileSync("opencode", args, {
+            cwd: dir,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+          });
+        } catch {
+          // OpenCode 1 has no `session export`.
+        }
+      }
+      return undefined;
+    },
+    recordsEffort: (level) => new RegExp(`"variant":\\s*"${level}"`),
+  },
+  // agy records no effort in its logs. The workflow's model carries a different
+  // effort suffix (`gemini-4-hydrogen-medium`), which agy refuses beside
+  // `--effort low` (`conflicts with --effort`), so the step finishing proves
+  // ctrlyoke launched with the base ID and the flag.
+  "antigravity-cli": {},
+};
+
+/** The Codex rollout `rollout-<time>-<sessionId>.jsonl` under `<home>/sessions`. */
+function findRolloutFile(
+  codexHome: string,
+  sessionId: string
+): string | undefined {
+  const walk = (dir: string): string | undefined => {
+    if (!fs.existsSync(dir)) return undefined;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        const found = walk(full);
+        if (found) return found;
+      } else if (entry.name.endsWith(`-${sessionId}.jsonl`)) {
+        return full;
+      }
+    }
+    return undefined;
+  };
+  return walk(path.join(codexHome, "sessions"));
+}
+
+/** The file named `name` one folder below `root`, if any. */
+function findFile(root: string, name: string): string | undefined {
+  if (!fs.existsSync(root)) return undefined;
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    const candidate = path.join(root, entry.name, name);
+    if (entry.isDirectory() && fs.existsSync(candidate)) return candidate;
+  }
+  return undefined;
 }
 
 /**
@@ -800,6 +941,44 @@ suite("Harness capability tests", function () {
           second._runtime?.sessionId,
           first._runtime.sessionId,
           `${harness}: step 2 did not resume step 1's session`
+        );
+      });
+
+      test(`${harness}: ${CASES.reasoningEffort}`, async function () {
+        if (!applies("reasoningEffort")) this.skip();
+        const proof = REASONING_EFFORT_PROOFS[harness];
+        const result = await runInMode(
+          workflowFor(
+            harness,
+            {
+              reasoningEffort: REASONING_EFFORT_LEVEL,
+              ...(proof.model ? { model: proof.model } : {}),
+              ...(proof.additionalArgs
+                ? { additionalArgs: proof.additionalArgs(workspace.dir) }
+                : {}),
+            },
+            [{ name: "effort", prompt: "Reply with exactly: OK" }]
+          ),
+          workspace,
+          `${harness}-reasoning-effort`
+        );
+        if (logAndMaybeSkip(harness, result)) return;
+        assertSucceeded(harness, result);
+        if (!proof.recordsEffort) return;
+        const sessionId = readRunSteps(workspace)[0]?._runtime?.sessionId;
+        assert.ok(sessionId, `${harness}: the step has no session`);
+        const sessionLog = proof.sessionLog?.(sessionId);
+        const record = proof.sessionRecord
+          ? proof.sessionRecord(sessionId, workspace.dir)
+          : sessionLog
+            ? fs.readFileSync(sessionLog, "utf8")
+            : undefined;
+        assert.ok(record, `${harness}: no session record for ${sessionId}`);
+        console.log(`  ↳ session record: ${sessionLog ?? "(exported)"}`);
+        assert.match(
+          record,
+          proof.recordsEffort(REASONING_EFFORT_LEVEL),
+          `${harness}: the session record doesn't show effort ${REASONING_EFFORT_LEVEL}`
         );
       });
 

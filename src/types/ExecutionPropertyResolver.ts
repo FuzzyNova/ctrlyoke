@@ -80,6 +80,7 @@ export interface ExecutionPropertyDefaults {
   toolPermissions?: ToolPermissionsOverride | null;
   sandbox?: SandboxRequest;
   sandboxMode?: SandboxMode;
+  reasoningEffort?: string | null;
   errorBehavior?: ErrorBehavior | null;
 }
 
@@ -755,6 +756,11 @@ export function resolveExecutionProperties(
     workflow.sandboxMode,
     defaults.sandboxMode ?? DEFAULT_SANDBOX_MODE
   );
+  const reasoningEffort = selectExecutionProperty(
+    prompt.reasoningEffort,
+    workflow.reasoningEffort,
+    defaults.reasoningEffort ?? null
+  );
 
   const resolvedExecutionMode = context.hostCanProvidePty
     ? executionMode.value
@@ -788,6 +794,7 @@ export function resolveExecutionProperties(
     errorBehavior: errorBehavior.value,
     sandbox: sandbox.value,
     sandboxMode: sandboxMode.value,
+    reasoningEffort: reasoningEffort.value,
   };
   if (ctrlyokeMcpModeIsSkill) {
     properties.ctrlyokeMcpMode = defaults.ctrlyokeMcpMode;
@@ -816,6 +823,7 @@ export function resolveExecutionProperties(
       errorBehavior: errorBehavior.source,
       sandbox: sandbox.source,
       sandboxMode: sandboxMode.source,
+      reasoningEffort: reasoningEffort.source,
     },
   };
 }

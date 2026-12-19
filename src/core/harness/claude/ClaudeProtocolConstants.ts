@@ -12,6 +12,12 @@ export const CLAUDE_EVENT_TYPES = {
   RATE_LIMIT_EVENT: "rate_limit_event",
 } as const;
 
+/**
+ * Top-level field of a session-log `assistant` record naming the reasoning
+ * effort the turn ran at (`null` when the model takes none).
+ */
+export const CLAUDE_PER_TURN_EFFORT_KEY = "perTurnEffort";
+
 /** Stream-json control protocol values used by Claude's headless channel. */
 export const CLAUDE_CONTROL = {
   REQUEST_TYPE: STREAM_JSON_CONTROL.REQUEST_TYPE,
@@ -48,6 +54,9 @@ export const CLAUDE_QUEUED_COMMAND_MODES = {
 export const CLAUDE_QUEUED_COMMAND_ORIGINS = {
   HUMAN: "human",
 } as const;
+
+/** Claude CLI flag for the reasoning effort. */
+export const CLAUDE_EFFORT_FLAG = "--effort";
 
 export const CLAUDE_MODEL_SENTINELS = {
   SYNTHETIC: "<synthetic>",

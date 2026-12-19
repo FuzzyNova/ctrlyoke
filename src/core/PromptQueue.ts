@@ -2062,6 +2062,46 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     await this.updateWorkingFile();
   }
 
+  /** Record what this launch sends and clear any report from a rejected launch. */
+  async persistSentReasoningEffort(
+    target: RuntimeStepTarget,
+    level: string | undefined
+  ): Promise<void> {
+    const step = this.getRuntimeStepByTarget(target);
+    if (!step || step.type === STEP_TYPES.WORKFLOW) {
+      return;
+    }
+    // Update in place: the prompt object the harness integration holds shares
+    // this `_runtime`, and writes the session ID into it when the turn ends.
+    // Replacing the object here would detach that write from the queue.
+    step._runtime = Object.assign(step._runtime ?? {}, {
+      reasoningEffortPlanRecorded: true,
+      sentReasoningEffort: level,
+      effectiveReasoningEffort: undefined,
+    });
+    await this.updateWorkingFile();
+  }
+
+  /** Record the effort a harness reported it runs at, in the step's `_runtime`. */
+  async persistEffectiveReasoningEffort(
+    target: RuntimeStepTarget,
+    level: string
+  ): Promise<void> {
+    const step = this.getRuntimeStepByTarget(target);
+    if (
+      !step ||
+      step.type === STEP_TYPES.WORKFLOW ||
+      getExecutionRuntime(step)?.effectiveReasoningEffort === level
+    ) {
+      return;
+    }
+    // In place, for the same reason as persistSentReasoningEffort.
+    step._runtime = Object.assign(step._runtime ?? {}, {
+      effectiveReasoningEffort: level,
+    });
+    await this.updateWorkingFile();
+  }
+
   /**
    * The harness session ID recorded for a target, read from the same runtime
    * object {@link persistSessionId} writes, so it is current while the

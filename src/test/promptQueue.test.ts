@@ -293,6 +293,62 @@ suite("PromptQueue State Machine Tests", () => {
       );
     });
 
+    test("records and replaces the launch plan's effort decision by step target", async () => {
+      queue.loadPrompts(createPromptFile([{ prompt: "pending" }]));
+      const stepId = queue.getState().steps[0]._runtime?.stepId;
+      assert.ok(stepId);
+      const target = { kind: FINAL_STEP_PHASES.QUEUE, stepId } as const;
+
+      await queue.persistRuntimeMetadata(0, { reasoningEffort: "high" });
+      await queue.persistSentReasoningEffort(target, "high");
+      await queue.persistEffectiveReasoningEffort(target, "low");
+      const firstLaunch = executionRuntime(queue.getState().steps[0]);
+      assert.strictEqual(firstLaunch?.sentReasoningEffort, "high");
+      assert.strictEqual(firstLaunch?.reasoningEffortPlanRecorded, true);
+      assert.strictEqual(firstLaunch?.effectiveReasoningEffort, "low");
+
+      await queue.persistSentReasoningEffort(target, undefined);
+      const retry = executionRuntime(queue.getState().steps[0]);
+      assert.strictEqual(retry?.reasoningEffort, "high");
+      assert.strictEqual(retry?.reasoningEffortPlanRecorded, true);
+      assert.strictEqual(retry?.sentReasoningEffort, undefined);
+      assert.strictEqual(retry?.effectiveReasoningEffort, undefined);
+    });
+
+    test("effort persistence keeps the _runtime object the integration's prompt shares", async () => {
+      queue.loadPrompts(createPromptFile([{ prompt: "pending" }]));
+      const step = queue.getState().steps[0];
+      const stepId = step._runtime?.stepId;
+      assert.ok(stepId);
+      const target = { kind: FINAL_STEP_PHASES.QUEUE, stepId } as const;
+      const shared = step._runtime;
+
+      await queue.persistSentReasoningEffort(target, "high");
+      await queue.persistEffectiveReasoningEffort(target, "low");
+
+      // CliPromptRuntimeCoordinator writes the session ID into this object.
+      assert.strictEqual(queue.getState().steps[0]._runtime, shared);
+    });
+
+    test("records the effort a harness reports, by step target, and not for a sub-workflow step", async () => {
+      queue.loadPrompts(createPromptFile([{ prompt: "pending" }]));
+      const stepId = queue.getState().steps[0]._runtime?.stepId as string;
+
+      await queue.persistEffectiveReasoningEffort(
+        { kind: "queue", stepId },
+        "low"
+      );
+
+      assert.strictEqual(
+        (
+          queue.getState().steps[0]._runtime as {
+            effectiveReasoningEffort?: string;
+          }
+        ).effectiveReasoningEffort,
+        "low"
+      );
+    });
+
     test("claims by ID without bumping the definition revision and refuses a second claim", async () => {
       const workspace = await fs.mkdtemp(
         path.join(os.tmpdir(), "ctrlyoke-prompt-queue-claim-")

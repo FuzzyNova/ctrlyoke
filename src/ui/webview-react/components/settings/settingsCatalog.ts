@@ -941,6 +941,16 @@ const STATIC_SETTINGS_CATALOG = {
     description:
       "Where steps run by default. Interactive spawns a live terminal you can steer; headless runs in the background. Workflows and steps can override this. Pre/end-condition scripts always run headless.",
   },
+  "defaults.reasoningEffort": {
+    id: "defaults.reasoningEffort",
+    path: "defaults.reasoningEffort",
+    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
+    page: "harness",
+    label: "Reasoning effort",
+    keywords: ["thinking", "effort level"],
+    description:
+      "How much reasoning to request when a workflow or step doesn't choose. Harness default passes nothing, so each harness keeps its own setting. No reasoning turns reasoning off.",
+  },
   "defaults.resumeSession": {
     id: "defaults.resumeSession",
     path: "defaults.resumeSession",
@@ -1362,6 +1372,7 @@ const workflowHarnessOrder = [
     `ui.harnessColors.byHarness.${harnessId}`,
   ]),
   "defaults.executionMode",
+  "defaults.reasoningEffort",
   "defaults.resumeSession",
   "defaults.priorContext",
   "defaults.worktree",

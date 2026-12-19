@@ -71,6 +71,7 @@ const globalSettings: GlobalSettings = {
   defaultUsageGuard: null,
   sandbox: false,
   sandboxMode: "workspace-write",
+  reasoningEffort: null,
   settingSources: {},
 };
 
@@ -124,6 +125,23 @@ describe("buildStepOverrideChips", () => {
       "sandbox mode: read-only"
     );
   });
+  it("shows an explicit effort override, with Harness default distinct from No reasoning", () => {
+    expect(labels({ prompt: "p", reasoningEffort: "high" })).toContain(
+      "effort: high"
+    );
+    expect(labels({ prompt: "p", reasoningEffort: "none" })).toContain(
+      "effort: no reasoning"
+    );
+    expect(
+      labels({ prompt: "p", reasoningEffort: null }, { reasoningEffort: "low" })
+    ).toContain("effort: harness default");
+    expect(
+      labels({ prompt: "p" }, { reasoningEffort: "low" }).some((label) =>
+        label.startsWith("effort")
+      )
+    ).toBe(false);
+  });
+
   it("collapses a reply to a session chip plus the values that really differ", () => {
     const chips = buildStepOverrideChips(replyStep, {}, globalSettings);
 

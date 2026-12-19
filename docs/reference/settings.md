@@ -344,6 +344,19 @@ Default terminal-command containment for workflows and steps that omit sandbox. 
 
 How strict `sandbox: true` is for workflows and steps that omit sandboxMode. Replaces `permissions.codexSandboxMode`. A workspace-scope `workspace-write` while your user value is `read-only` takes effect only after you approve it on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.
 
+### `defaults.reasoningEffort` {#defaults-reasoningeffort}
+
+- **Type:** `null` or `string`
+- **Default:** `null`
+- **Workflow field:** [`reasoningEffort`](/reference/workflow-schema#execution-properties-reasoningeffort) — a workflow or step value overrides this default
+
+Default reasoning effort for workflows and steps that omit reasoningEffort. `null` (None) passes nothing so the harness decides; the level `none` means no reasoning.
+
+Accepted forms:
+
+- `null`
+- `string` matching `^[a-z][a-z0-9-]*$`
+
 ### `defaults.toolPermissions` {#defaults-toolpermissions}
 
 - **Type:** `{ mode?, allowedTools?, deniedTools?, … }` or `null`

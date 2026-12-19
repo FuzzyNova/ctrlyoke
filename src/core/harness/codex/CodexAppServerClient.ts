@@ -71,6 +71,26 @@ interface JsonRpcMessage {
 }
 
 /**
+ * `supportedReasoningEfforts` entries are `{ reasoningEffort, description }`
+ * objects (0.178); bare strings are accepted too. Undefined when the model
+ * lists none, which means "unknown", not "no levels".
+ */
+function normalizeCodexReasoningEfforts(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const levels: string[] = [];
+  for (const item of value) {
+    const level =
+      typeof item === "string"
+        ? item
+        : isRecord(item) && typeof item.reasoningEffort === "string"
+          ? item.reasoningEffort
+          : "";
+    if (level && !levels.includes(level)) levels.push(level);
+  }
+  return levels.length > 0 ? levels : undefined;
+}
+
+/**
  * Normalize one `model/list` response page (`{ data: Model[], nextCursor }`).
  * `model` is the value `codex -m` takes (it equals `id` in every release seen
  * so far); `displayName` is Codex's own label and `hidden` marks a model Codex
@@ -96,9 +116,21 @@ export function normalizeCodexModelListPage(
       typeof entry.displayName === "string" && entry.displayName
         ? entry.displayName
         : value;
-    models.push(
-      entry.hidden === true ? { value, label, hidden: true } : { value, label }
+    const reasoningEfforts = normalizeCodexReasoningEfforts(
+      entry.supportedReasoningEfforts
     );
+    const defaultReasoningEffort =
+      typeof entry.defaultReasoningEffort === "string" &&
+      entry.defaultReasoningEffort
+        ? entry.defaultReasoningEffort
+        : undefined;
+    models.push({
+      value,
+      label,
+      ...(entry.hidden === true ? { hidden: true } : {}),
+      ...(reasoningEfforts ? { reasoningEfforts } : {}),
+      ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
+    });
   }
   const nextCursor =
     typeof result.nextCursor === "string" && result.nextCursor
