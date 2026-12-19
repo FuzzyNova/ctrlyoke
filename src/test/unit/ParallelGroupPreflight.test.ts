@@ -114,6 +114,26 @@ suite("ParallelGroupPreflight", () => {
     assert.strictEqual(runsInMainCheckout(undefined, stateRoot), false);
   });
 
+  test("resolves reasoning effort per parallel member: set, null, absent inheriting, and a file wrapper inheriting", async () => {
+    const result = await run({
+      steps: [
+        { prompt: "set", reasoningEffort: "high" },
+        { prompt: "none", reasoningEffort: null },
+        { prompt: "inherits" },
+        { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+      ],
+      parallelGroups: [{ ...group, startIndex: 0, endIndex: 3 }],
+      reasoningEffort: "medium",
+    });
+    const effortOf = (stepIndex: number) =>
+      result.members.find((member) => member.stepIndex === stepIndex)
+        ?.resolvedProperties.reasoningEffort;
+    assert.strictEqual(effortOf(0), "high");
+    assert.strictEqual(effortOf(1), null);
+    assert.strictEqual(effortOf(2), "medium");
+    assert.strictEqual(effortOf(3), "medium");
+  });
+
   test("prepares a sub-workflow member once and skips harness, session and interactive checks", async () => {
     const prepared: Array<{ stepIndex: number; workflow: unknown }> = [];
     const harnessChecks: HarnessId[] = [];

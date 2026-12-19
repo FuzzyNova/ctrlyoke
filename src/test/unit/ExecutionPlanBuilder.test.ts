@@ -1097,6 +1097,22 @@ suite("ExecutionPlanBuilder", () => {
         assert.strictEqual(plan.reasoningEffort, undefined);
       });
     }
+
+    for (const mode of ["interactive", "headless"] as const) {
+      test(`${mode}: a level outside the harness list warns and sends no override or turn params`, async () => {
+        const plan = await createBuilder(new CodexHarnessAdapter()).plan(
+          createSession(mode, props({ reasoningEffort: "bogus-level" }))
+        );
+        assert.deepStrictEqual(overrides(plan.cliArgs), []);
+        assert.strictEqual(plan.reasoningEffort, undefined);
+        const warning = plan.diagnostics.find(
+          (item) =>
+            item.code ===
+            COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
+        );
+        assert.strictEqual(warning?.severity, "warning");
+      });
+    }
   });
   suite("reasoning effort on Qwen", () => {
     let workspaceRoot: string;
@@ -1195,6 +1211,25 @@ suite("ExecutionPlanBuilder", () => {
           (item) =>
             item.code ===
             COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_NEEDS_WORKSPACE
+        );
+        assert.strictEqual(warning?.severity, "warning");
+      });
+    }
+
+    for (const mode of ["interactive", "headless"] as const) {
+      test(`${mode}: a level outside the harness list warns and writes no model.reasoningEffort`, async () => {
+        const plan = await planFor(mode, {
+          reasoningEffort: "bogus-level",
+          hooks: [{ event: "stop", command: "echo done" }],
+        });
+        assert.strictEqual(plan.reasoningEffort, undefined);
+        const content = contentOf(plan);
+        assert.ok(content?.hooks, "the hook settings are still written");
+        assert.strictEqual(content?.model?.reasoningEffort, undefined);
+        const warning = plan.diagnostics.find(
+          (item) =>
+            item.code ===
+            COMPATIBILITY_DIAGNOSTIC_CODES.REASONING_EFFORT_LEVEL_UNSUPPORTED
         );
         assert.strictEqual(warning?.severity, "warning");
       });

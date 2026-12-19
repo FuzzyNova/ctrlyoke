@@ -325,6 +325,53 @@ suite("SettingsPropertyResolver Tests", () => {
       assert.strictEqual(absent.properties.reasoningEffort, null);
       assert.strictEqual(absent.sources.reasoningEffort, "defaults");
     });
+    test("resolves reasoning effort on a finalStep: set, null, and absent inheriting the workflow", () => {
+      const context = SettingsPropertyResolver.createContext();
+      context.defaults.reasoningEffort = "low";
+      const workflow: PromptFile = { steps: [], reasoningEffort: "medium" };
+      const cases: Array<
+        [string | null | undefined, string | null, ResolutionSource]
+      > = [
+        ["high", "high", "prompt"],
+        [null, null, "prompt"],
+        [undefined, "medium", "workflow"],
+      ];
+      for (const [value, expected, source] of cases) {
+        const finalStep: PromptStep = {
+          prompt: "final pass",
+          ...(value !== undefined ? { reasoningEffort: value } : {}),
+        };
+        const result = resolveExecutionProperties(finalStep, workflow, context);
+        assert.strictEqual(result.properties.reasoningEffort, expected);
+        assert.strictEqual(result.sources.reasoningEffort, source);
+      }
+    });
+    test("resolves reasoning effort for a file sub-workflow only from its own file and defaults", () => {
+      // A file child runs as its own instance, so its steps resolve against
+      // its own file. The parent's workflow tier never reaches it.
+      const context = SettingsPropertyResolver.createContext();
+      context.defaults.reasoningEffort = "low";
+      const cases: Array<
+        [string | null | undefined, string | null, ResolutionSource]
+      > = [
+        ["high", "high", "workflow"],
+        [null, null, "workflow"],
+        [undefined, "low", "defaults"],
+      ];
+      for (const [tier, expected, source] of cases) {
+        const childFile: PromptFile = {
+          steps: [{ prompt: "child step" }],
+          ...(tier !== undefined ? { reasoningEffort: tier } : {}),
+        };
+        const result = resolveExecutionProperties(
+          { prompt: "child step" },
+          childFile,
+          context
+        );
+        assert.strictEqual(result.properties.reasoningEffort, expected);
+        assert.strictEqual(result.sources.reasoningEffort, source);
+      }
+    });
     test("resolves headless approval policy and timeout at each precedence tier", () => {
       const context = SettingsPropertyResolver.createContext();
       context.defaults.toolPermissions = {
