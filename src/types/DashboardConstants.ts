@@ -8270,44 +8270,6 @@ export const FOOTER_PICKERS = {
 
 export type FooterPicker = (typeof FOOTER_PICKERS)[keyof typeof FOOTER_PICKERS];
 
-/** The scope a footer quick picker writes to: the selected prompt or the workflow. */
-export const QUICK_PICKER_TARGETS = {
-  PROMPT: "prompt",
-  WORKFLOW: "workflow",
-} as const;
-
-export type QuickPickerTarget =
-  (typeof QUICK_PICKER_TARGETS)[keyof typeof QUICK_PICKER_TARGETS];
-
-export const QUICK_PICKER_TARGET_LABELS: Readonly<
-  Record<QuickPickerTarget, string>
-> = {
-  [QUICK_PICKER_TARGETS.PROMPT]: "Prompt",
-  [QUICK_PICKER_TARGETS.WORKFLOW]: "Workflow",
-};
-
-/**
- * The remembered-target keys of the footer pickers that support both targets.
- * Harness and Model share one key: flipping either flips both.
- */
-export const QUICK_PICKER_TARGET_KEYS = {
-  HARNESS_MODEL: "harnessModel",
-  AGENT: "agent",
-  SKILLS: "skills",
-} as const;
-
-export type QuickPickerTargetKey =
-  (typeof QUICK_PICKER_TARGET_KEYS)[keyof typeof QUICK_PICKER_TARGET_KEYS];
-
-/** The target each picker opens on until the user flips it. */
-export const QUICK_PICKER_STARTING_TARGETS: Readonly<
-  Record<QuickPickerTargetKey, QuickPickerTarget>
-> = {
-  [QUICK_PICKER_TARGET_KEYS.HARNESS_MODEL]: QUICK_PICKER_TARGETS.WORKFLOW,
-  [QUICK_PICKER_TARGET_KEYS.AGENT]: QUICK_PICKER_TARGETS.WORKFLOW,
-  [QUICK_PICKER_TARGET_KEYS.SKILLS]: QUICK_PICKER_TARGETS.WORKFLOW,
-};
-
 // ============================================================================
 // SPECIAL TARGET IDS - Non-harness targets in the harness file manager
 // ============================================================================

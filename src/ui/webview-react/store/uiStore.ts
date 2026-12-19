@@ -10,10 +10,6 @@ import type {
   SettingWriteScope,
 } from "../types/messages";
 import { EXECUTION_STATES, type FooterPicker } from "../types/messages";
-import type {
-  QuickPickerTarget,
-  QuickPickerTargetKey,
-} from "@root/types/DashboardConstants";
 import { DRAWER_PAGES, type DrawerPage } from "../types/drawerPages";
 import { isExecutionFinished } from "../utils/status";
 import type {
@@ -1185,14 +1181,6 @@ interface UiState {
 
   // Footer quick picker state (transient, not persisted)
   footerOpenPicker: FooterPicker | null;
-  /**
-   * The target each two-target footer picker was last set to (persisted). A
-   * missing key means the picker's starting target; read through
-   * `useQuickPickerTarget`, never directly.
-   */
-  quickPickerTargets: Partial<Record<QuickPickerTargetKey, QuickPickerTarget>>;
-  /** The Harness picker's one-time "this edits the workflow" hint was closed (persisted). */
-  harnessWorkflowTargetHintDismissed: boolean;
 
   // Mobile drawer/overlay state — persisted so user preference survives restarts
   mobileStepsOpen: boolean;
@@ -1640,11 +1628,6 @@ interface UiActions {
 
   // Footer quick picker
   setFooterOpenPicker: (picker: FooterPicker | null) => void;
-  setQuickPickerTarget: (
-    key: QuickPickerTargetKey,
-    target: QuickPickerTarget
-  ) => void;
-  dismissHarnessWorkflowTargetHint: () => void;
 
   // Mobile drawer actions
   toggleMobileSteps: () => void;
@@ -1861,8 +1844,6 @@ const initialState: UiState = {
   inlineEpochKey: null,
   viewingDeletedWorkflow: null,
   footerOpenPicker: null,
-  quickPickerTargets: {},
-  harnessWorkflowTargetHintDismissed: false,
   mobileStepsOpen: false,
   mobileStepsMode: "fullwidth",
   mobileWorkflowPropsOpen: false,
@@ -1921,8 +1902,6 @@ const persistedFields = [
   "lastSavedTemplateScope",
   "hiddenDropdownOptions",
   "shownDropdownOptions",
-  "quickPickerTargets",
-  "harnessWorkflowTargetHintDismissed",
   "lastDesktopSizes",
   "lastMobileSizes",
   "diffsCollapsed",
@@ -3483,14 +3462,6 @@ export const useUiStore = create<UiState & UiActions>()(
       // ============================================================================
 
       setFooterOpenPicker: (picker) => set({ footerOpenPicker: picker }),
-
-      setQuickPickerTarget: (key, target) =>
-        set((state) => ({
-          quickPickerTargets: { ...state.quickPickerTargets, [key]: target },
-        })),
-
-      dismissHarnessWorkflowTargetHint: () =>
-        set({ harnessWorkflowTargetHintDismissed: true }),
 
       // ============================================================================
       // MOBILE DRAWER

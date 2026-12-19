@@ -5,16 +5,7 @@ import {
   MIXED_VALUE,
 } from "../../store/editorStore";
 import { useWorkflowStore } from "../../store/workflowStore";
-import {
-  layeredWorkflowProperties,
-  useSettingsStore,
-} from "../../store/settingsStore";
-import { useQuickPickerTarget } from "../../hooks/useQuickPickerTarget";
-import { useWorkflowPropertyUpdater } from "../../hooks/useWorkflowPropertyUpdater";
-import {
-  QUICK_PICKER_TARGETS,
-  QUICK_PICKER_TARGET_KEYS,
-} from "@root/types/DashboardConstants";
+import { useSettingsStore } from "../../store/settingsStore";
 import { useUiStore } from "../../store/uiStore";
 import { DROPDOWN_NAMESPACES } from "../../types/dropdownNamespaces";
 import { FOOTER_PICKERS } from "../../types/messages";
@@ -41,12 +32,8 @@ export const SkillsQuickPicker: React.FC<SkillsQuickPickerProps> = ({
   const bulkPatch = useEditorStore((s) => s.bulkPatch);
   const clearBulkPatchField = useEditorStore((s) => s.clearBulkPatchField);
   const steps = useWorkflowStore((s) => s.steps);
-  // The workflow's skills, with an inline sub-workflow's inherited layer and
-  // the settings default behind it.
-  const layeredSkills = useSettingsStore(
-    (s) => layeredWorkflowProperties(s).skills
-  );
-  const globalSkills = useSettingsStore((s) => s.globalSettings.skills);
+  const globalSettings = useSettingsStore((s) => s.globalSettings);
+  const workflowProperties = useSettingsStore((s) => s.workflowProperties);
   const availableSkills = useSettingsStore((s) => s.availableSkills);
   const footerOpenPicker = useUiStore((s) => s.footerOpenPicker);
   const setFooterOpenPicker = useUiStore((s) => s.setFooterOpenPicker);
@@ -54,15 +41,12 @@ export const SkillsQuickPicker: React.FC<SkillsQuickPickerProps> = ({
   const hideDropdownOption = useUiStore((s) => s.hideDropdownOption);
   const unhideDropdownOption = useUiStore((s) => s.unhideDropdownOption);
 
-  const { target, canChooseTarget, setTarget } = useQuickPickerTarget(
-    QUICK_PICKER_TARGET_KEYS.SKILLS
-  );
-  const { updateWorkflowProperty } = useWorkflowPropertyUpdater();
-  const isWorkflowTarget = target === QUICK_PICKER_TARGETS.WORKFLOW;
   const isOpen = footerOpenPicker === FOOTER_PICKERS.SKILLS;
 
   const resolvedSkills =
-    layeredSkills === undefined ? (globalSkills ?? []) : (layeredSkills ?? []);
+    workflowProperties.skills === undefined
+      ? (globalSettings.skills ?? [])
+      : (workflowProperties.skills ?? []);
   const defaultSkillsLabel =
     resolvedSkills.length === 0
       ? "Inherit (None)"
@@ -100,54 +84,31 @@ export const SkillsQuickPicker: React.FC<SkillsQuickPickerProps> = ({
     valueLabel = `${skillsValue.slice(0, 1).join(", ")} +${skillsValue.length - 1}`;
   }
 
-  const isOverride = isMixed || skillsValue !== undefined;
-  const isWorkflowValue =
-    !isOverride && layeredSkills !== undefined && resolvedSkills.length > 0;
-
   return (
     <FooterQuickPicker
       isNarrow={isNarrow}
-      showLabel={showLabel && (isOverride || isWorkflowValue)}
+      showLabel={showLabel && (isMixed || skillsValue !== undefined)}
       icon={
         <Icon
           name="tools"
-          className={`codicon-sm transition-opacity ${isOverride ? "text-focus-border" : isWorkflowValue ? "" : "opacity-40"}`}
+          className={`codicon-sm transition-opacity ${isMixed || skillsValue !== undefined ? "text-focus-border" : "opacity-40"}`}
         />
       }
       valueLabel={valueLabel}
-      isOverride={isOverride}
-      isWorkflowValue={isWorkflowValue}
+      isOverride={isMixed || skillsValue !== undefined}
       isOpen={isOpen}
       onToggle={() => setFooterOpenPicker(isOpen ? null : "skills")}
       onClose={() => setFooterOpenPicker(null)}
-      title={
-        isWorkflowValue ? `Workflow skills: ${valueLabel}` : "Skills override"
-      }
+      title="Skills override"
       heading="Skills"
-      target={target}
-      onTargetChange={canChooseTarget ? setTarget : undefined}
-      popupMinWidth="260px"
-      popupMaxWidth="340px"
+      popupMinWidth="240px"
+      popupMaxWidth="320px"
       disabled={disabled}
       disabledReason={disabledReason}
     >
       <SkillsSelect
-        key={target}
-        value={
-          isWorkflowTarget
-            ? resolvedSkills.length === 0
-              ? null
-              : resolvedSkills
-            : skillsValue
-        }
-        // A workflow stores its explicit "None" as [], which clears a global
-        // default; it has no Inherit row to return undefined from.
-        onChange={(v) =>
-          isWorkflowTarget
-            ? updateWorkflowProperty("skills", v ?? [])
-            : setProperty("skills", v)
-        }
-        showInherit={!isWorkflowTarget}
+        value={skillsValue}
+        onChange={(v) => setProperty("skills", v)}
         availableSkills={availableSkills.map(toSkillSelectOption)}
         defaultLabel={defaultSkillsLabel}
         namespace={DROPDOWN_NAMESPACES.SKILLS}

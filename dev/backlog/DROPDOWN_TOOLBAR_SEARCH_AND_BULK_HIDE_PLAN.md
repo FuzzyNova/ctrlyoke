@@ -309,9 +309,8 @@ State per select: add `query` next to `showHidden` and reset both in the same cl
 - Undo for Hide all beyond Unhide all.
 - Adding search to selects that use neither the hide feature nor the shared components
   (`LimitSelect`, `PriorContextSelect`); revisit once the toolbar exists.
-- The Prompt/Workflow target scope in `QUICK_PICKER_IMPROVEMENTS_PLAN.md`. It also adds a
-  control row to the footer popup's title area; if both land, the target segmented
-  control belongs in the heading bar and this toolbar stays under it.
+- The Prompt/Workflow target scope in `dev/rejected/QUICK_PICKER_IMPROVEMENTS_PLAN.md`, which
+  was rejected. The footer popups keep only a heading in their title area.
 
 ## Open questions
 

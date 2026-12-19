@@ -4,44 +4,14 @@ import { useClickOutside } from "@hooks/useClickOutside";
 import { useAnchoredPopupPosition } from "@hooks/useAnchoredPopupPosition";
 import { usePickerShortcutRequest } from "@hooks/usePickerShortcutRequest";
 import { useUiStore } from "@store/uiStore";
-import {
-  QUICK_PICKER_TARGETS,
-  QUICK_PICKER_TARGET_LABELS,
-  type PickerShortcutTarget,
-  type QuickPickerTarget,
-} from "@root/types/DashboardConstants";
+import type { PickerShortcutTarget } from "@root/types/DashboardConstants";
 import { withPickerShortcutHint } from "@utils/platform";
-import { ScopeToggle, type ScopeToggleOption } from "../shared/ScopeToggle";
-import { Icon } from "../shared/Icon";
 
 /**
  * Marks a footer button whose icon grows on a touchscreen (globals.css):
  * the quick pickers, the Properties toggle, and the action buttons.
  */
 export const FOOTER_ICON_BUTTON_CLASS = "cy-footer-icon-btn";
-
-const TARGET_ICONS: Readonly<Record<QuickPickerTarget, string>> = {
-  [QUICK_PICKER_TARGETS.PROMPT]: "codicon-edit",
-  [QUICK_PICKER_TARGETS.WORKFLOW]: "codicon-list-tree",
-};
-
-const TARGET_OPTIONS: readonly [
-  ScopeToggleOption<QuickPickerTarget>,
-  ScopeToggleOption<QuickPickerTarget>,
-] = [
-  {
-    value: QUICK_PICKER_TARGETS.PROMPT,
-    label: QUICK_PICKER_TARGET_LABELS[QUICK_PICKER_TARGETS.PROMPT],
-    icon: TARGET_ICONS[QUICK_PICKER_TARGETS.PROMPT],
-    title: "Change this prompt only",
-  },
-  {
-    value: QUICK_PICKER_TARGETS.WORKFLOW,
-    label: QUICK_PICKER_TARGET_LABELS[QUICK_PICKER_TARGETS.WORKFLOW],
-    icon: TARGET_ICONS[QUICK_PICKER_TARGETS.WORKFLOW],
-    title: "Change the default for every prompt in this workflow",
-  },
-];
 
 interface FooterQuickPickerProps {
   /** Icon-only mode (narrow, < 380px) */
@@ -56,12 +26,6 @@ interface FooterQuickPickerProps {
   badgeLabel?: string;
   /** Whether the value is an override (not default) — used for active styling */
   isOverride: boolean;
-  /**
-   * Whether the value shown comes from the workflow (no prompt override, but a
-   * workflow value is set). Gets a subtler active style and a `W` badge, so
-   * inherited workflow configuration doesn't read as a prompt override.
-   */
-  isWorkflowValue?: boolean;
   /** Whether this picker's popup is currently open */
   isOpen: boolean;
   /** Toggle open/close */
@@ -74,18 +38,6 @@ interface FooterQuickPickerProps {
   title: string;
   /** Optional heading shown in the popup title bar */
   heading?: string;
-  /**
-   * The scope the popup edits, named in the title bar. With
-   * `onTargetChange` it is a Prompt/Workflow segmented control; without, a
-   * fixed label.
-   */
-  target?: QuickPickerTarget;
-  onTargetChange?: (target: QuickPickerTarget) => void;
-  /**
-   * Text shown between the title bar and the picker content (e.g. a one-time
-   * hint). It wraps at the popup's width instead of widening it.
-   */
-  notice?: React.ReactNode;
   /** Optional min-width for the popup panel (default: 200px) */
   popupMinWidth?: string;
   /** Optional max-width for the popup panel */
@@ -117,16 +69,12 @@ export const FooterQuickPicker: React.FC<FooterQuickPickerProps> = ({
   valueLabel,
   badgeLabel,
   isOverride,
-  isWorkflowValue = false,
   isOpen,
   onToggle,
   onClose,
   children,
   title,
   heading,
-  target,
-  onTargetChange,
-  notice,
   popupMinWidth = "200px",
   popupMaxWidth,
   disabled = false,
@@ -158,8 +106,6 @@ export const FooterQuickPicker: React.FC<FooterQuickPickerProps> = ({
 
   useClickOutside([buttonRef, popupRef], isOpen, onClose);
 
-  const showWorkflowBadge = !isOverride && isWorkflowValue;
-
   return (
     <>
       <button
@@ -175,26 +121,13 @@ export const FooterQuickPicker: React.FC<FooterQuickPickerProps> = ({
             : "hover:bg-list-hover-bg text-foreground cy-dropdown-row"
         }`}
       >
-        <span className="relative flex items-center">
-          {icon}
-          {showWorkflowBadge && (
-            <span
-              data-testid="footer-picker-workflow-badge"
-              aria-hidden="true"
-              className="absolute -right-1.5 -top-1 text-[8px] leading-none font-semibold text-focus-border"
-            >
-              W
-            </span>
-          )}
-        </span>
+        {icon}
         {!isNarrow && showLabel && (
           <span
             className={`max-w-[80px] truncate ${
               isOverride
                 ? "text-focus-border font-medium"
-                : showWorkflowBadge
-                  ? "text-foreground"
-                  : "text-description-fg"
+                : "text-description-fg"
             }`}
           >
             {valueLabel}
@@ -213,44 +146,10 @@ export const FooterQuickPicker: React.FC<FooterQuickPickerProps> = ({
         popupPos={popupPos}
       >
         {heading && (
-          <div className="flex items-center gap-2 px-3 py-2 border-b border-dropdown-border bg-editor-bg shrink-0">
+          <div className="flex items-center px-3 py-2 border-b border-dropdown-border bg-editor-bg shrink-0">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground">
               {heading}
             </h3>
-            {target && (
-              <div className="ml-auto flex items-center gap-1">
-                {target && onTargetChange && (
-                  <ScopeToggle
-                    value={target}
-                    onChange={onTargetChange}
-                    options={TARGET_OPTIONS}
-                    ariaLabel={`${heading} scope`}
-                  />
-                )}
-                {target && !onTargetChange && (
-                  <span
-                    className="flex items-center gap-1 text-xxs text-description-fg"
-                    title={
-                      TARGET_OPTIONS.find((o) => o.value === target)?.title
-                    }
-                  >
-                    <Icon name={TARGET_ICONS[target]} />
-                    {QUICK_PICKER_TARGET_LABELS[target]}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-        {notice && (
-          // The popup sizes to its content, so a long notice would stretch it
-          // to one line. Zero width plus a full min-width keeps the notice out
-          // of that measurement and wraps it at the width the list sets.
-          <div
-            role="note"
-            className="w-0 min-w-full px-3 py-2 text-xxs whitespace-normal text-description-fg border-b border-dropdown-border"
-          >
-            {notice}
           </div>
         )}
         {children}

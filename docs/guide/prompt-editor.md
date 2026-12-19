@@ -201,42 +201,22 @@ same find bar.
 
 ## The footer quick pickers {#quick-pickers}
 
-The footer under the editor holds quick pickers for the most-used
+The footer under the editor holds quick pickers for the step's most-used
 properties:
 
-| Picker             | Sets                                                                                                                                                                                                                        |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Harness**        | The harness. Its badge shows the harness's usage percentage (see [Usage and stats](/guide/usage-and-stats)), and its tooltip says whether the CLI is installed. Changing it also resets the model and additional arguments. |
-| **Model**          | A model from the harness's list.                                                                                                                                                                                            |
-| **Agent**          | An agent file to run the step as (see [Agents and skills](/workflows/agents-and-skills)).                                                                                                                                   |
-| **Skills**         | Skills to attach.                                                                                                                                                                                                           |
-| **Permissions**    | The tool permission mode.                                                                                                                                                                                                   |
-| **Resume Session** | Whether to resume a session, and which one: **Inherit**, **Resume** with an optional session ID or step number, **New Session**, or **Final Step Session**. See [Session management](/workflows/session-management).        |
+| Picker             | Sets                                                                                                                                                                                                                                      |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Harness**        | The step's harness. Its badge shows the harness's usage percentage (see [Usage and stats](/guide/usage-and-stats)), and its tooltip says whether the CLI is installed. Changing it also clears the step's model and additional arguments. |
+| **Model**          | A model from the harness's list.                                                                                                                                                                                                          |
+| **Agent**          | An agent file to run the step as (see [Agents and skills](/workflows/agents-and-skills)).                                                                                                                                                 |
+| **Skills**         | Skills to attach.                                                                                                                                                                                                                         |
+| **Permissions**    | The tool permission mode.                                                                                                                                                                                                                 |
+| **Resume Session** | Whether to resume a session, and which one: **Inherit**, **Resume** with an optional session ID or step number, **New Session**, or **Final Step Session**. See [Session management](/workflows/session-management).                      |
 
-### Prompt or Workflow {#quick-picker-scope}
-
-The title bar of each picker's popup names what it changes. The **Harness**,
-**Model**, **Agent** and **Skills** popups have a **Prompt** / **Workflow**
-switch there:
-
-- **Workflow** changes the workflow's default, which every step that doesn't
-  set its own value uses. This is where these pickers start, because a harness
-  or model change usually holds for several prompts in a row. There is no
-  **Inherit** row. To put the workflow back on your defaults, use the
-  [Workflow Properties panel](/workflows/properties-panel).
-- **Prompt** changes only the step you're writing or editing. The list starts
-  with **Inherit (…)**, naming the value the step gets from the workflow or
-  your defaults; pick it to remove the step's own value.
-
-Each picker remembers the scope you last chose, across sends, between writing
-a new step and editing a queued one, and after a reload. **Harness** and
-**Model** share one switch: flipping either flips both. **Permissions** and
-**Resume Session** always change the step, and so does every picker while you
-edit several steps at once or when the workflow's settings can't be edited.
-
-An icon is dimmed while the step inherits your defaults and highlighted once
-the step has its own value. A value that comes from the workflow is shown in
-full color with a small **W** beside the icon. On a narrow dashboard the pickers show only their icons, and on
+Each picker starts at **Inherit (…)**, naming the value the step gets from the
+workflow or your defaults. An icon is dimmed while the step inherits, and
+highlighted once the step has its own value. Pick **Inherit** again to remove
+the override. On a narrow dashboard the pickers show only their icons, and on
 the narrowest the **Agent** and **Skills** pickers are hidden; set those from
 the [properties drawer](#properties) instead.
 

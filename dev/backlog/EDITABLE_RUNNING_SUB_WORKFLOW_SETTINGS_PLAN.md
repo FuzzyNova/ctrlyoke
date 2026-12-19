@@ -15,8 +15,9 @@ the workflow, and every step that has not run yet gets it. That works for a top-
 but not inside a started sub-workflow (locked), and not across one (the child never sees the
 parent's change).
 
-Related: `dev/backlog/QUICK_PICKER_IMPROVEMENTS_PLAN.md` ("Sub-workflows") disables the quick
-pickers' `Workflow` target in a started sub-workflow only as a stopgap until this plan lands.
+The quick pickers' `Workflow` target that an earlier version of this plan coordinated with was
+rejected (`dev/rejected/QUICK_PICKER_IMPROVEMENTS_PLAN.md`); the footer pickers edit only the
+step.
 
 ## 1. Decisions
 
@@ -291,7 +292,6 @@ the definition is now expected to change.
   (`useIsEditableRunModeFrame`). Locked keys show as read-only with a reason.
 - The inherited-values panel for a run-mode frame shows the resolver's layers, which are now what
   the child runs with.
-- The quick picker plan's stopgap (a disabled `Workflow` target in a run-mode frame) is removed.
 
 ### 4.7 `finalStep` and parallel members
 
@@ -418,7 +418,7 @@ Each step keeps `npm test` green.
 4. **Editing.** The child arm of `updateWorkingFileProperties`, the `changedRootKeys` relaxation
    with locked keys, the router gate, properties undo, CLI and MCP.
 5. **Live adoption.** Descendant notification, root-key merge (top level and joined child).
-6. **Dashboard.** Panel enablement; drop the quick picker stopgap.
+6. **Dashboard.** Panel enablement.
 7. **Bundles, docs, changelog.**
 
 ## 9. Tests

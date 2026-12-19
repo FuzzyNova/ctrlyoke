@@ -13,7 +13,6 @@ import {
   INHERIT_DEFAULT_OPTION,
   PICKER_SHORTCUT_TARGETS,
   PROMPT_PROPERTIES,
-  QUICK_PICKER_TARGETS,
   RESUME_SESSION_SELECTIONS,
 } from "@root/types/DashboardConstants";
 import { RESUME_SESSION_OPTIONS_META } from "@root/types/SchemaUiMetadata";
@@ -136,7 +135,6 @@ export const ContextQuickPicker: React.FC<ContextQuickPickerProps> = ({
       onClose={() => setFooterOpenPicker(null)}
       title="Resume Session override"
       heading="Resume Session"
-      target={QUICK_PICKER_TARGETS.PROMPT}
       popupMinWidth="260px"
       disabled={disabled}
       disabledReason={disabledReason}
