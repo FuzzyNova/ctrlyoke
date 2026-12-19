@@ -1,4 +1,5 @@
 import { useEditedLinkedStep } from "@hooks/useEditedLinkedStep";
+import { useOpenWorkflowValue } from "@hooks/useOpenWorkflowValue";
 import { StepDefinitionUses } from "./StepDefinitionUses";
 import { buildEditorStep } from "@utils/editorStepBuilder";
 import { useConditionPresetPicker } from "@hooks/useConditionPresetPicker";
@@ -277,6 +278,19 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
   const { hiddenDropdownOptions, hideDropdownOption, unhideDropdownOption } =
     useUiStore();
   const isMobile = useIsMobile();
+  // The drawer is not a popup, so there is nothing to close before the pencil
+  // opens Workflow Properties.
+  const closeNothing = useCallback(() => undefined, []);
+  const harnessValueAction = useOpenWorkflowValue(
+    DRAWER_PAGES.HARNESS,
+    isMobile,
+    closeNothing
+  );
+  const permissionsValueAction = useOpenWorkflowValue(
+    DRAWER_PAGES.PERMISSIONS,
+    isMobile,
+    closeNothing
+  );
   // Driven by PROPERTY_DEFAULTS, which lists every PropertyValues key, so a
   // new drawer property is reset without touching this handler.
   const handleResetAllToInherit = useCallback(() => {
@@ -835,6 +849,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                   onClear={() => handleHarnessChange(INHERIT_DEFAULT_OPTION)}
                 >
                   <HarnessDropdown
+                    {...harnessValueAction}
                     id="prop-harness"
                     schemaPath="harness"
                     triggerAriaLabel="Harness"
@@ -881,6 +896,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                   Model
                 </label>
                 <CustomSelect
+                  {...harnessValueAction}
                   id="prop-model"
                   schemaPath="model"
                   triggerAriaLabel="Model"
@@ -999,6 +1015,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                   }
                 >
                   <CustomSelect
+                    {...harnessValueAction}
                     id="prop-execution-mode"
                     schemaPath="executionMode"
                     triggerAriaLabel="Execution Mode"
@@ -1044,6 +1061,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                   Agent
                 </label>
                 <CustomSelect
+                  {...harnessValueAction}
                   id="prop-agent"
                   schemaPath="agent"
                   triggerAriaLabel="Agent"
@@ -1113,6 +1131,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                   Skills
                 </label>
                 <SkillsSelect
+                  {...harnessValueAction}
                   id="prop-skills"
                   schemaPath="skills"
                   triggerAriaLabel="Skills"
@@ -1154,6 +1173,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                   Additional Args
                 </label>
                 <CustomSelect
+                  {...harnessValueAction}
                   id="prop-additional-args-mode"
                   schemaPath="additionalArgs"
                   triggerAriaLabel="Additional Args"
@@ -1277,6 +1297,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                   }
                 >
                   <CustomSelect
+                    {...harnessValueAction}
                     id="prop-resume-session"
                     schemaPath="resumeSession"
                     triggerAriaLabel="Resume Session"
@@ -1689,6 +1710,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                     Tool Permission Mode
                   </label>
                   <CustomSelect
+                    {...permissionsValueAction}
                     id="prop-permission-mode"
                     schemaPath="toolPermissions.mode"
                     triggerAriaLabel="Tool Permission Mode"
@@ -1754,6 +1776,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                     Headless Approval Requests
                   </label>
                   <CustomSelect
+                    {...permissionsValueAction}
                     id="prop-headless-approvals"
                     schemaPath="toolPermissions.headlessApprovals"
                     triggerAriaLabel="Headless Approval Requests"

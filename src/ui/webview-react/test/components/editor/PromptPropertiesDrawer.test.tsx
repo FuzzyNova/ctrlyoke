@@ -5,7 +5,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PromptPropertiesDrawer } from "@components/editor/PromptPropertiesDrawer";
 import {
   PROPERTY_DEFAULTS,
@@ -1050,5 +1050,131 @@ describe("PromptPropertiesDrawer Definitions page", () => {
     expect(
       screen.queryByRole("button", { name: /^Resume Session/ })
     ).toBeNull();
+  });
+});
+
+describe("PromptPropertiesDrawer Edit workflow value pencil", () => {
+  const originalMatchMedia = window.matchMedia;
+
+  beforeEach(() => {
+    resetStores();
+    useUiStore.setState({
+      settingsCollapsed: true,
+      mobileWorkflowPropsOpen: false,
+      workflowPropertiesActivePage: DRAWER_PAGES.DEFINITIONS,
+    });
+  });
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+    cleanup();
+  });
+
+  function useNarrowLayout(): void {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+      onchange: null,
+    })) as unknown as typeof window.matchMedia;
+  }
+
+  function clickPencilIn(triggerName: RegExp): void {
+    fireEvent.click(screen.getByRole("button", { name: triggerName }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit workflow value" })
+    );
+  }
+
+  const HARNESS_PAGE_SELECTS: [string, RegExp][] = [
+    ["Harness", /^Harness/],
+    ["Model", /^Model/],
+    ["Agent", /^Agent/],
+    ["Skills", /^Skills/],
+    ["Execution Mode", /^Execution Mode/],
+    ["Additional Args", /^Additional Args/],
+    ["Resume Session", /^Resume Session/],
+  ];
+
+  it.each(HARNESS_PAGE_SELECTS)(
+    "%s opens the Harness page of Workflow Properties",
+    (_label, trigger) => {
+      renderHarnessDrawer();
+
+      clickPencilIn(trigger);
+
+      const ui = useUiStore.getState();
+      expect(ui.workflowPropertiesActivePage).toBe(DRAWER_PAGES.HARNESS);
+      expect(ui.settingsCollapsed).toBe(false);
+      expect(ui.mobileWorkflowPropsOpen).toBe(false);
+    }
+  );
+
+  it.each([
+    ["Tool Permission Mode", /^Tool Permission Mode/],
+    ["Headless Approval Requests", /^Headless Approval Requests/],
+  ])("%s opens the Permissions page", (_label, trigger) => {
+    renderPermissionsDrawer();
+
+    clickPencilIn(trigger);
+
+    expect(useUiStore.getState().workflowPropertiesActivePage).toBe(
+      DRAWER_PAGES.PERMISSIONS
+    );
+    expect(useUiStore.getState().settingsCollapsed).toBe(false);
+  });
+
+  it("opens the mobile Workflow Properties overlay in the narrow layout", () => {
+    useNarrowLayout();
+    renderHarnessDrawer();
+
+    clickPencilIn(/^Model/);
+
+    const ui = useUiStore.getState();
+    expect(ui.workflowPropertiesActivePage).toBe(DRAWER_PAGES.HARNESS);
+    expect(ui.mobileWorkflowPropsOpen).toBe(true);
+    expect(ui.settingsCollapsed).toBe(true);
+  });
+
+  it("does not change the step's value", () => {
+    useEditorStore.getState().setProperty("model", "opus");
+    renderHarnessDrawer();
+    const before = { ...useEditorStore.getState().properties };
+
+    clickPencilIn(/^Model/);
+
+    expect(useEditorStore.getState().properties).toEqual(before);
+  });
+
+  it("works the same in bulk edit", () => {
+    useWorkflowStore
+      .getState()
+      .setPrompts([{ prompt: "one" } as never, { prompt: "two" } as never]);
+    useEditorStore.setState({
+      multiSelection: { indices: [0, 1], anchorIndex: 0 },
+    });
+    renderHarnessDrawer();
+    const before = { ...useEditorStore.getState().properties };
+
+    clickPencilIn(/^Execution Mode/);
+
+    expect(useUiStore.getState().workflowPropertiesActivePage).toBe(
+      DRAWER_PAGES.HARNESS
+    );
+    expect(useUiStore.getState().settingsCollapsed).toBe(false);
+    expect(useEditorStore.getState().properties).toEqual(before);
+  });
+
+  it("only appears on the Inherit row", () => {
+    renderHarnessDrawer();
+    fireEvent.click(screen.getByRole("button", { name: /^Execution Mode/ }));
+
+    expect(
+      screen.getAllByRole("button", { name: "Edit workflow value" })
+    ).toHaveLength(1);
   });
 });
