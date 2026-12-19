@@ -27,8 +27,11 @@ import {
   CodexToolPermissionMapper,
 } from "./CodexToolPermissionMapper";
 import { CodexSandboxMapper, codexSandboxFlag } from "./CodexSandboxMapper";
-import { CodexReasoningEffortMapper } from "./CodexReasoningEffortMapper";
-import { buildCodexReasoningEffortArgs } from "./CodexReasoningEffortMapper";
+import {
+  CodexReasoningEffortMapper,
+  buildCodexReasoningEffortArgs,
+} from "./CodexReasoningEffortMapper";
+import type { ReasoningEffortApplication } from "../shared/interfaces/IReasoningEffortMapper";
 import { gitWritableAdminDirs } from "../../../utils/GitUtils";
 import { CODEX_SANDBOX_MODES } from "../../../types/DashboardConstants";
 import { foldMcpToolDenialsIntoServers } from "../../../utils/ToolPermissionUtils";
@@ -470,7 +473,7 @@ export class CodexHarnessAdapter implements IHarnessAdapter {
       allPrompts: WorkflowStep[];
       filePath?: string;
       resolvedProperties?: ResolvedProperties;
-      reasoningEffort?: { turnParams?: { effort: string } };
+      reasoningEffort?: ReasoningEffortApplication;
       workingFilePath?: string;
       stateRoot?: string;
       secretEnvironment?: Readonly<Record<string, string>>;
@@ -504,7 +507,7 @@ export class CodexHarnessAdapter implements IHarnessAdapter {
       allPrompts: WorkflowStep[];
       filePath?: string;
       resolvedProperties?: ResolvedProperties;
-      reasoningEffort?: { turnParams?: { effort: string } };
+      reasoningEffort?: ReasoningEffortApplication;
       workingFilePath?: string;
       stateRoot?: string;
       secretEnvironment?: Readonly<Record<string, string>>;
