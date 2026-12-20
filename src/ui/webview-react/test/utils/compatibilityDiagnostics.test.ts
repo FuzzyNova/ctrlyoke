@@ -291,7 +291,7 @@ describe("workflowPermissionDiagnostic", () => {
     }
   });
 
-  it("reports Claude partial allowed tools as enforced with an informational caveat", () => {
+  it("notes that Claude Code's own settings can add to its allow list", () => {
     const targets = [
       target("custom", ["shell(npm test)"], [], HARNESS_IDS.CLAUDE_CLI),
       target("custom", ["write"], [], HARNESS_IDS.CLAUDE_CLI),
@@ -305,7 +305,7 @@ describe("workflowPermissionDiagnostic", () => {
     ).toEqual({
       severity: COMPATIBILITY_DIAGNOSTIC_SEVERITIES.INFO,
       message:
-        "Enforced for 2 Claude Code steps, but Claude's own settings allow rules can add to this list in headless mode.",
+        "Claude Code's own settings can add to this allow list in headless mode.",
     });
   });
 });

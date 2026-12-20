@@ -232,8 +232,6 @@ export abstract class ToolPermissionMapperBase implements IToolPermissionMapper 
       diagnostics.push({
         code,
         severity: getPermissionFidelityDiagnosticSeverity(
-          declaration.fidelity,
-          declaration.caveatCode,
           isShippedDefaultToolList(key, patterns)
         ),
         harnessId,

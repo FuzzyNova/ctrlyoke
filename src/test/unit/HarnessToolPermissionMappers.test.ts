@@ -2104,23 +2104,12 @@ suite("HarnessToolPermissionMappers", () => {
       );
     });
 
-    test("prepare reports Claude's advisory allow-list caveat with the analyzer's code and severity", async () => {
+    test("prepare raises no run-time diagnostic for Claude's advisory allow-list caveat", async () => {
       const claude = await new ClaudeToolPermissionMapper().prepare(
         cfg(PERMISSION_MODES.CUSTOM, ["shell(git:*)"], []),
         {}
       );
-      assert.deepStrictEqual(
-        claude.diagnostics.map(({ code, severity }) => ({ code, severity })),
-        [
-          {
-            code: COMPATIBILITY_DIAGNOSTIC_CODES.ALLOWED_TOOLS_ENFORCED_WITH_CAVEAT,
-            severity: COMPATIBILITY_DIAGNOSTIC_SEVERITIES.INFO,
-          },
-        ]
-      );
-      assert.ok(
-        !claude.diagnostics[0].message.includes("partially translated")
-      );
+      assert.deepStrictEqual(claude.diagnostics, []);
     });
   });
 });

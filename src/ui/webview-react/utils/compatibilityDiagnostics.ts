@@ -255,14 +255,16 @@ export function workflowPermissionDiagnostic(
         `Ignored by ${counts.affected} ${harnessLabel(harnessId)} step${counts.affected === 1 ? "" : "s"} ${reasonForHarness(harnessId, field, capabilities)}`
     );
 
+  // An advisory caveat is a standalone note: the list is enforced, so there
+  // is no step count or "enforced" preamble to report.
   const caveated = [...grouped.entries()]
     .filter(([, counts]) => counts.caveated > 0)
-    .map(([harnessId, counts]) => {
+    .flatMap(([harnessId]) => {
       const caveat = getCompatibilityCaveatMessage(
         capabilities.harnesses[harnessId]?.descriptor?.permissions?.[field]
           ?.caveatCode
       );
-      return `Enforced for ${counts.caveated} ${harnessLabel(harnessId)} step${counts.caveated === 1 ? "" : "s"}${caveat ? `, but ${caveat}` : ""}`;
+      return caveat ? [caveat] : [];
     });
 
   const partial = [...grouped.entries()]

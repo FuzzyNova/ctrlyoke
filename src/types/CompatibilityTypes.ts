@@ -36,14 +36,10 @@ export const COMPATIBILITY_DIAGNOSTIC_CODES = {
   ALLOWED_TOOLS_NOT_ENFORCED:
     "compatibility.permissions.allowedTools.notEnforced",
   ALLOWED_TOOLS_PARTIAL: "compatibility.permissions.allowedTools.partial",
-  ALLOWED_TOOLS_ENFORCED_WITH_CAVEAT:
-    "compatibility.permissions.allowedTools.enforcedWithCaveat",
   ALLOWED_TOOLS_UNVERIFIED: "compatibility.permissions.allowedTools.unverified",
   DENIED_TOOLS_NOT_ENFORCED:
     "compatibility.permissions.deniedTools.notEnforced",
   DENIED_TOOLS_PARTIAL: "compatibility.permissions.deniedTools.partial",
-  DENIED_TOOLS_ENFORCED_WITH_CAVEAT:
-    "compatibility.permissions.deniedTools.enforcedWithCaveat",
   DENIED_TOOLS_UNVERIFIED: "compatibility.permissions.deniedTools.unverified",
   MCP_FILTERING_UNSUPPORTED:
     "compatibility.mcp.perServerToolFiltering.unsupported",
@@ -366,9 +362,11 @@ export type CompatibilityCaveatCode =
   | (typeof HEADLESS_CONTROL_CAVEAT_CODES)[keyof typeof HEADLESS_CONTROL_CAVEAT_CODES];
 
 /**
- * Caveats that explain a risk alongside a capability that is enforced. Every
- * other caveat is a reason the capability is limited, and its message must be
- * a "because …" clause so it reads after any sentence it is appended to.
+ * Caveats that explain a risk alongside a capability that is enforced. They
+ * raise no diagnostic, and their message is a standalone sentence shown only
+ * where the list is edited. Every other caveat is a reason the capability is
+ * limited, and its message must be a "because …" clause so it reads after any
+ * sentence it is appended to.
  */
 const ADVISORY_CAVEAT_CODES = {
   CLAUDE_PREAPPROVED_SETTINGS:
@@ -395,7 +393,7 @@ export function getCompatibilityCaveatMessage(
     case PERMISSION_CAVEAT_CODES.ANTIGRAVITY_RULE_TRANSLATION:
       return "because Antigravity cannot translate web search or subagent tools, list/search denials, or allow a command chain piecemeal";
     case PERMISSION_CAVEAT_CODES.CLAUDE_PREAPPROVED_SETTINGS:
-      return "Claude's own settings allow rules can add to this list in headless mode";
+      return "Claude Code's own settings can add to this allow list in headless mode";
     case PERMISSION_CAVEAT_CODES.MCP_TOOL_DENIALS_ONLY:
       return "because this harness enforces only mcp__<server>__<tool> denials for MCP servers the workflow attaches, and uses sandbox/approval modes instead of other tool patterns";
     case PERMISSION_CAVEAT_CODES.COPILOT_AUTO_MODE_HEADLESS_ONLY:
@@ -475,7 +473,7 @@ export function getCompatibilityDiagnosticMessage(
   // sentence rather than a separate lookup.
   const withCaveat = (sentence: string): string =>
     caveat
-      ? `${sentence}${isAdvisoryCaveat(context.caveatCode) ? `; ${caveat}` : ` ${caveat}`}.`
+      ? `${sentence} ${caveat}.`
       : `${sentence}.`;
 
   switch (code) {
@@ -509,11 +507,6 @@ export function getCompatibilityDiagnosticMessage(
     case COMPATIBILITY_DIAGNOSTIC_CODES.DENIED_TOOLS_PARTIAL:
       return withCaveat(
         `${capabilityLabel} are only partially translated by the ${harness} harness`
-      );
-    case COMPATIBILITY_DIAGNOSTIC_CODES.ALLOWED_TOOLS_ENFORCED_WITH_CAVEAT:
-    case COMPATIBILITY_DIAGNOSTIC_CODES.DENIED_TOOLS_ENFORCED_WITH_CAVEAT:
-      return withCaveat(
-        `${capabilityLabel} are enforced by the ${harness} harness`
       );
     case COMPATIBILITY_DIAGNOSTIC_CODES.ALLOWED_TOOLS_UNVERIFIED:
     case COMPATIBILITY_DIAGNOSTIC_CODES.DENIED_TOOLS_UNVERIFIED:
@@ -606,9 +599,6 @@ export function getCompatibilityDiagnosticRemediation(
     case COMPATIBILITY_DIAGNOSTIC_CODES.ALLOWED_TOOLS_PARTIAL:
     case COMPATIBILITY_DIAGNOSTIC_CODES.DENIED_TOOLS_PARTIAL:
       return "Narrow the rule to the supported subset or select a harness with exact list support.";
-    case COMPATIBILITY_DIAGNOSTIC_CODES.ALLOWED_TOOLS_ENFORCED_WITH_CAVEAT:
-    case COMPATIBILITY_DIAGNOSTIC_CODES.DENIED_TOOLS_ENFORCED_WITH_CAVEAT:
-      return undefined;
     case COMPATIBILITY_DIAGNOSTIC_CODES.PERMISSION_MODE_UNVERIFIED:
     case COMPATIBILITY_DIAGNOSTIC_CODES.ALLOWED_TOOLS_UNVERIFIED:
     case COMPATIBILITY_DIAGNOSTIC_CODES.DENIED_TOOLS_UNVERIFIED:
@@ -688,7 +678,9 @@ export function getCompatibilityDeclarationRemediation(
  * Diagnostic code for a non-exact permission capability. Shared by the
  * author-time analyzer and the launch-time mappers so both report the same
  * fact with the same code and prose, which is what lets the run's status
- * reporter dedupe them into one message.
+ * reporter dedupe them into one message. An advisory caveat produces no
+ * diagnostic: the list is enforced, and the note is shown only where the list
+ * is edited (`workflowPermissionDiagnostic`) and in the compatibility docs.
  */
 export function getPermissionFidelityDiagnosticCode(
   capability: string,
@@ -699,7 +691,9 @@ export function getPermissionFidelityDiagnosticCode(
     return undefined;
   }
   const partial = fidelity === CAPABILITY_FIDELITIES.PARTIAL;
-  const advisory = partial && isAdvisoryCaveat(caveatCode);
+  if (partial && isAdvisoryCaveat(caveatCode)) {
+    return undefined;
+  }
   switch (capability) {
     case PERMISSION_CAPABILITY_KEYS.MODE:
       return partial
@@ -708,35 +702,28 @@ export function getPermissionFidelityDiagnosticCode(
     case PERMISSION_CAPABILITY_KEYS.AUTO_MODE:
       return COMPATIBILITY_DIAGNOSTIC_CODES.AUTO_PERMISSION_MODE_FALLBACK;
     case PERMISSION_CAPABILITY_KEYS.ALLOWED_TOOLS:
-      return advisory
-        ? COMPATIBILITY_DIAGNOSTIC_CODES.ALLOWED_TOOLS_ENFORCED_WITH_CAVEAT
-        : partial
-          ? COMPATIBILITY_DIAGNOSTIC_CODES.ALLOWED_TOOLS_PARTIAL
-          : COMPATIBILITY_DIAGNOSTIC_CODES.ALLOWED_TOOLS_NOT_ENFORCED;
+      return partial
+        ? COMPATIBILITY_DIAGNOSTIC_CODES.ALLOWED_TOOLS_PARTIAL
+        : COMPATIBILITY_DIAGNOSTIC_CODES.ALLOWED_TOOLS_NOT_ENFORCED;
     case PERMISSION_CAPABILITY_KEYS.DENIED_TOOLS:
-      return advisory
-        ? COMPATIBILITY_DIAGNOSTIC_CODES.DENIED_TOOLS_ENFORCED_WITH_CAVEAT
-        : partial
-          ? COMPATIBILITY_DIAGNOSTIC_CODES.DENIED_TOOLS_PARTIAL
-          : COMPATIBILITY_DIAGNOSTIC_CODES.DENIED_TOOLS_NOT_ENFORCED;
+      return partial
+        ? COMPATIBILITY_DIAGNOSTIC_CODES.DENIED_TOOLS_PARTIAL
+        : COMPATIBILITY_DIAGNOSTIC_CODES.DENIED_TOOLS_NOT_ENFORCED;
     default:
       return undefined;
   }
 }
 
 /**
- * Severity for a permission fidelity diagnostic. Informational for a partial
- * fidelity with an advisory caveat, and for a tool list that is still the
- * shipped default (see `isShippedDefaultToolList`): nobody chose that list, so
- * a harness that can't enforce it is not something to warn about.
+ * Severity for a permission fidelity diagnostic. Informational for a tool list
+ * that is still the shipped default (see `isShippedDefaultToolList`): nobody
+ * chose that list, so a harness that can't enforce it is not something to warn
+ * about.
  */
 export function getPermissionFidelityDiagnosticSeverity(
-  fidelity: CapabilityFidelity,
-  caveatCode?: CompatibilityCaveatCode,
   isShippedDefaultList = false
 ): CompatibilityDiagnosticSeverity {
-  return isShippedDefaultList ||
-    (fidelity === CAPABILITY_FIDELITIES.PARTIAL && isAdvisoryCaveat(caveatCode))
+  return isShippedDefaultList
     ? COMPATIBILITY_DIAGNOSTIC_SEVERITIES.INFO
     : COMPATIBILITY_DIAGNOSTIC_SEVERITIES.WARNING;
 }
