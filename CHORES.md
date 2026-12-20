@@ -89,7 +89,9 @@ npm install -g @qwen-code/qwen-code@latest
 **Note**: for an npm install, `qwen update` only _checks_ for an update and prints the npm
 install command above — it does not install the update itself (confirmed 2026-09-15). Run the
 `npm install -g` command directly. `qwen update` does install the update for a copy installed by
-Qwen's standalone installer.
+Qwen's standalone installer. Such a copy (`~/.local/bin/qwen`) can sit ahead of the npm one on
+`PATH`, so `npm install -g` alone leaves `qwen --version` unchanged (2026-12-19, macOS); check
+`which -a qwen`. `--task update-clis` runs both updaters.
 
 #### OpenCode CLI
 

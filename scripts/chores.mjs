@@ -247,15 +247,24 @@ async function updateClis() {
   console.log();
 
   // Qwen CLI - for an npm install, `qwen update` only checks and prints the
-  // npm command below rather than installing it, so install directly instead.
+  // npm command below rather than installing it, so install via npm first.
+  // A copy from Qwen's standalone installer (~/.local/bin/qwen) can shadow
+  // the npm one on PATH, and only `qwen update` updates that copy, so run it
+  // afterwards too: for an npm install it is a harmless check.
   const qwenInstalled = await checkCliInstalled("qwen", "Qwen CLI");
   if (qwenInstalled) {
     logInfo("Updating Qwen CLI via npm...");
     try {
       await runCommand("npm", ["install", "-g", "@qwen-code/qwen-code@latest"]);
-      logSuccess("Qwen CLI updated");
+      logSuccess("Qwen CLI (npm) updated");
     } catch {
-      logWarning("Qwen CLI update failed");
+      logWarning("Qwen CLI npm update failed");
+    }
+    logInfo("Updating Qwen CLI via its own updater (standalone installs)...");
+    try {
+      await runCommand("qwen", ["update"]);
+    } catch {
+      logWarning("qwen update failed");
     }
   }
 
