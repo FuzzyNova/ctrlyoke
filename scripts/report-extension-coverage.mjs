@@ -56,7 +56,17 @@ function run(command, args, options = {}) {
     ...options,
   });
   if (result.error) throw result.error;
-  return result.status ?? 0;
+  // A child killed by a signal (e.g. SIGABRT from a V8 heap OOM) has a null
+  // status. Treating that as success once let a crashed `c8 report` exit 0 with
+  // no summary written, which silently skipped the extension section of
+  // TESTING_GAPS.md.
+  if (result.status === null) {
+    console.error(
+      `${path.basename(args[0])} was killed by ${result.signal ?? "a signal"}`
+    );
+    return 1;
+  }
+  return result.status;
 }
 
 function normalizeDriveLetterCasing(dir) {
@@ -83,7 +93,11 @@ const testExitCode = run(process.execPath, ["./out/test/runTest.js"], {
 normalizeDriveLetterCasing(coverageTmpDir);
 
 const c8Bin = path.join(root, "node_modules", "c8", "bin", "c8.js");
+// The suite writes a few GB of raw V8 coverage (thousands of files, mostly from
+// spawned CLI processes), and c8 loads and merges all of it in one process; the
+// default ~4 GB heap runs out.
 const reportArgs = [
+  "--max-old-space-size=16384",
   c8Bin,
   "report",
   `--temp-directory=${coverageTmpDir}`,

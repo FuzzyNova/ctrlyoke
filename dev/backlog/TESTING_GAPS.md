@@ -6,82 +6,82 @@ Hand this file to a fresh agent to start closing coverage gaps without needing t
 
 ---
 
-## Extension host — 82.85% statements covered (as of 2026-10-06 13:59 UTC)
+## Extension host — 88.4% statements covered (as of 2026-12-20 20:31 UTC)
 
 Ranked by uncovered statement count (biggest win first). Full report: `coverage/extension/index.html`.
 
 | File                                                    | Coverage | Uncovered / Total |
 | ------------------------------------------------------- | -------: | ----------------: |
-| `src/core/WorkflowOrchestrator.ts`                      |   69.22% |       1595 / 5182 |
-| `src/core/WorkflowInstance.ts`                          |   71.24% |       1594 / 5544 |
-| `src/ui/CtrlYokeWebviewProvider.ts`                     |       0% |       1429 / 1429 |
-| `src/server/CtrlYokeHostedServer.ts`                    |   54.13% |       1291 / 2815 |
-| `src/ui/DashboardMessageRouter.ts`                      |   61.39% |       1076 / 2787 |
-| `src/ui/PromptEditorSupportService.ts`                  |   41.38% |        874 / 1491 |
-| `src/dev/DevCommands.ts`                                |       0% |         698 / 698 |
-| `src/scripts/ctrlyoke-opencode-plugin.ts`               |       0% |         649 / 649 |
-| `src/core/WorkflowExecutor.ts`                          |   90.59% |        522 / 5548 |
-| `src/ui/WorkflowLibraryHandlers.ts`                     |   73.43% |        455 / 1713 |
-| `src/core/orchestration/WorktreeManager.ts`             |   86.93% |        443 / 3392 |
-| `src/git/CommitMessageGenerator.ts`                     |   45.01% |         436 / 793 |
-| `src/core/harness/codex/CodexLogParser.ts`              |   75.53% |        427 / 1745 |
-| `src/core/harness/CliIntegration.ts`                    |   80.85% |        427 / 2230 |
-| `src/core/harness/copilot/CopilotLogParser.ts`          |   76.71% |        424 / 1821 |
-| `src/core/orchestration/ExternalRunWatchCoordinator.ts` |   63.49% |        418 / 1145 |
-| `src/server/HostedWorkspaceViewerService.ts`            |   87.03% |        412 / 3179 |
-| `src/cli/CliTerminalFormatter.ts`                       |   79.33% |        385 / 1863 |
-| `src/core/harness/copilot/CopilotHarnessAdapter.ts`     |   73.38% |        366 / 1375 |
-| `src/ui/DashboardBroadcastHub.ts`                       |   32.95% |         358 / 534 |
-| `src/ui/PostMessageDashboardSink.ts`                    |   31.08% |         357 / 518 |
-| `src/utils/ModelRegistry.ts`                            |   35.88% |         343 / 535 |
-| `src/ui/DashboardSettingsSync.ts`                       |    80.8% |        343 / 1787 |
-| `src/utils/WorkspaceSnapshotService.ts`                 |   76.45% |        324 / 1376 |
-| `src/core/harness/qwen/QwenLogParser.ts`                |   75.43% |        309 / 1258 |
-| `src/utils/McpDiscoveryUtils.ts`                        |   70.58% |        308 / 1047 |
-| `src/core/harness/opencode/OpenCodeLogParser.ts`        |   65.56% |         291 / 845 |
-| `src/ui/WorkflowStepHandlers.ts`                        |    62.9% |         283 / 763 |
-| `src/core/harness/shared/CliExecutionRunner.ts`         |   75.82% |        255 / 1055 |
-| `src/core/orchestration/WorkflowStartupPipeline.ts`     |   81.57% |        253 / 1373 |
+| `src/ui/DashboardMessageRouter.ts`                      |   74.04% |       1282 / 4940 |
+| `src/core/WorkflowOrchestrator.ts`                      |   87.01% |       1252 / 9644 |
+| `src/server/CtrlYokeHostedServer.ts`                    |   71.82% |       1095 / 3886 |
+| `src/core/WorkflowInstance.ts`                          |   88.07% |       1057 / 8861 |
+| `src/scripts/ctrlyoke-opencode-plugin.ts`               |       0% |         958 / 958 |
+| `src/dev/DevCommands.ts`                                |       0% |         707 / 707 |
+| `src/ui/CtrlYokeWebviewProvider.ts`                     |   47.91% |        699 / 1342 |
+| `src/scripts/ctrlyoke-opencode-plugin-v2/index.ts`      |       0% |         698 / 698 |
+| `src/ui/PromptEditorSupportService.ts`                  |   67.64% |        605 / 1870 |
+| `src/ui/WorkflowLibraryHandlers.ts`                     |   73.45% |        504 / 1899 |
+| `src/core/harness/copilot/CopilotLogParser.ts`          |   79.39% |        487 / 2364 |
+| `src/core/WorkflowExecutor.ts`                          |   94.75% |        423 / 8061 |
+| `src/core/orchestration/WorktreeManager.ts`             |   91.52% |        396 / 4673 |
+| `src/git/CommitMessageGenerator.ts`                     |   62.92% |        383 / 1033 |
+| `src/core/harness/CliIntegration.ts`                    |   85.27% |        372 / 2527 |
+| `src/cli/CliTerminalFormatter.ts`                       |    83.1% |        352 / 2083 |
+| `src/core/harness/codex/CodexLogParser.ts`              |   86.91% |        326 / 2492 |
+| `src/ui/DashboardSettingsSync.ts`                       |   84.38% |        313 / 2004 |
+| `src/core/orchestration/ExternalRunWatchCoordinator.ts` |   79.67% |        304 / 1496 |
+| `src/server/HostedWorkspaceViewerService.ts`            |   92.14% |        295 / 3757 |
+| `src/utils/WorkspaceSnapshotService.ts`                 |   84.91% |        286 / 1896 |
+| `src/core/harness/opencode/OpenCodeLogParser.ts`        |   82.39% |        284 / 1613 |
+| `src/core/WorkingFileManager.ts`                        |   94.17% |        268 / 4601 |
+| `src/core/harness/qwen/QwenLogParser.ts`                |   85.97% |        257 / 1832 |
+| `src/core/harness/shared/CliExecutionRunner.ts`         |   84.85% |        243 / 1604 |
+| `src/ui/WorkflowStepHandlers.ts`                        |   77.95% |        237 / 1075 |
+| `src/ui/DashboardBroadcastHub.ts`                       |    62.2% |         226 / 598 |
+| `src/core/PromptQueue.ts`                               |   95.14% |        217 / 4473 |
+| `src/utils/McpDiscoveryUtils.ts`                        |   83.15% |        210 / 1247 |
+| `src/core/harness/claude/ClaudeLogParser.ts`            |   91.05% |        209 / 2336 |
 
-_330 more file(s) below 100% not shown — see the HTML report._
+_508 more file(s) below 100% not shown — see the HTML report._
 
 ---
 
-## Webview dashboard (React) — 76.41% statements covered (as of 2026-10-06 14:03 UTC)
+## Webview dashboard (React) — 85.4% statements covered (as of 2026-12-20 20:36 UTC)
 
 Ranked by uncovered statement count (biggest win first). Full report: `src/ui/webview-react/coverage/index.html`.
 
 | File                                                                              | Coverage | Uncovered / Total |
 | --------------------------------------------------------------------------------- | -------: | ----------------: |
-| `src/ui/webview-react/components/editor/CodeMirrorEditor.tsx`                     |   59.65% |         376 / 932 |
-| `src/ui/webview-react/messaging/inboundMessageRouter.ts`                          |   68.22% |        333 / 1048 |
-| `src/ui/webview-react/components/output/TerminalInstance.tsx`                     |     1.3% |         303 / 307 |
-| `src/ui/webview-react/components/workspace-viewer/WorkspaceSourceControlPane.tsx` |    0.46% |         216 / 217 |
-| `src/ui/webview-react/components/settings/McpManagerSection.tsx`                  |   61.25% |         167 / 431 |
-| `src/ui/webview-react/hooks/useOutputVirtualization.ts`                           |   65.53% |         152 / 441 |
-| `src/ui/webview-react/components/settings/TerminalControlBarEditor.tsx`           |   49.12% |         146 / 287 |
-| `src/ui/webview-react/components/layout/OutputSection.tsx`                        |   71.45% |         145 / 508 |
-| `src/ui/webview-react/components/output/MarkdownText.tsx`                         |   71.72% |         123 / 435 |
-| `src/ui/webview-react/utils/browserNotifications.ts`                              |    0.81% |         122 / 123 |
-| `src/ui/webview-react/components/output/OutputRow.tsx`                            |   71.11% |         117 / 405 |
-| `src/ui/webview-react/hooks/useOutputScrollSeek.ts`                               |   33.33% |         116 / 174 |
-| `src/ui/webview-react/hooks/useDesktopLayout.ts`                                  |   54.85% |         107 / 237 |
-| `src/ui/webview-react/components/editor/StepEditor.tsx`                           |   75.35% |         105 / 426 |
-| `src/ui/webview-react/components/output/OutputMinimap.tsx`                        |   46.66% |          96 / 180 |
-| `src/ui/webview-react/components/output/TerminalView.tsx`                         |   49.45% |          92 / 182 |
-| `src/ui/webview-react/components/workflow/TemplateModal.tsx`                      |   55.82% |          91 / 206 |
-| `src/ui/webview-react/utils/outputRows.ts`                                        |   85.86% |          91 / 644 |
-| `src/ui/webview-react/hooks/useOutputRowsModel.ts`                                |   56.79% |          89 / 206 |
+| `src/ui/webview-react/components/output/TerminalInstance.tsx`                     |    1.26% |         312 / 316 |
+| `src/ui/webview-react/components/settings/McpManagerSection.tsx`                  |      63% |         155 / 419 |
+| `src/ui/webview-react/components/editor/CodeMirrorEditor.tsx`                     |   83.48% |         148 / 896 |
+| `src/ui/webview-react/components/layout/OutputSection.tsx`                        |   76.64% |         138 / 591 |
+| `src/ui/webview-react/hooks/useOutputVirtualization.ts`                           |    71.9% |         134 / 477 |
+| `src/ui/webview-react/utils/languageIntelligenceClient.ts`                        |   45.14% |         113 / 206 |
+| `src/ui/webview-react/utils/browserNotifications.ts`                              |   19.85% |         109 / 136 |
+| `src/ui/webview-react/components/output/MarkdownText.tsx`                         |   77.56% |         105 / 468 |
+| `src/ui/webview-react/components/output/OutputRow.tsx`                            |   76.76% |         102 / 439 |
+| `src/ui/webview-react/components/layout/WorkflowPropertiesPanel.tsx`              |   85.25% |          97 / 658 |
+| `src/ui/webview-react/hooks/useDesktopLayout.ts`                                  |   58.37% |          92 / 221 |
 | `src/ui/webview-react/hooks/useIosVisualViewportRootStyle.ts`                     |    7.36% |           88 / 95 |
-| `src/ui/webview-react/store/editorStore.ts`                                       |   79.76% |          87 / 430 |
-| `src/ui/webview-react/components/shared/UndoRedoControl.tsx`                      |   64.31% |          86 / 241 |
-| `src/ui/webview-react/components/workflow/WorkflowStatus.tsx`                     |   85.15% |          84 / 566 |
-| `src/ui/webview-react/store/workflowStore.ts`                                     |   79.45% |          83 / 404 |
-| `src/ui/webview-react/components/workspace-viewer/WorkspaceFileEditor.tsx`        |   66.66% |          82 / 246 |
-| `src/ui/webview-react/components/layout/WorkflowStepsPanel.tsx`                   |   85.79% |          78 / 549 |
-| `src/ui/webview-react/components/settings/ServerSection.tsx`                      |   60.93% |          75 / 192 |
-| `src/ui/webview-react/components/layout/WorkflowPropertiesPanel.tsx`              |   85.48% |          72 / 496 |
-| `src/ui/webview-react/utils/markdownExport.ts`                                    |   67.77% |          68 / 211 |
-| `src/ui/webview-react/components/editor/PropertiesDrawer.tsx`                     |   69.52% |          64 / 210 |
+| `src/ui/webview-react/hooks/useOutputRowsModel.ts`                                |   67.16% |          88 / 268 |
+| `src/ui/webview-react/components/workspace-viewer/WorkspaceSourceControlPane.tsx` |   60.81% |          87 / 222 |
+| `src/ui/webview-react/components/workspace-viewer/WorkspaceExplorerPane.tsx`      |   76.73% |          87 / 374 |
+| `src/ui/webview-react/store/workflowStore.ts`                                     |   82.82% |          85 / 495 |
+| `src/ui/webview-react/components/output/OutputMinimap.tsx`                        |   51.44% |          84 / 173 |
+| `src/ui/webview-react/components/shared/UndoRedoControl.tsx`                      |   65.98% |          83 / 244 |
+| `src/ui/webview-react/store/editorStore.ts`                                       |   84.93% |          83 / 551 |
+| `src/ui/webview-react/components/editor/PromptPropertiesDrawer.tsx`               |   69.17% |          82 / 266 |
+| `src/ui/webview-react/utils/outputRows.ts`                                        |   91.97% |         82 / 1022 |
+| `src/ui/webview-react/utils/hostedApi.ts`                                         |   51.28% |          76 / 156 |
+| `src/ui/webview-react/components/workspace-viewer/WorkspaceFileEditor.tsx`        |   77.39% |          73 / 323 |
+| `src/ui/webview-react/components/editor/StepEditor.tsx`                           |   86.12% |          72 / 519 |
+| `src/ui/webview-react/components/layout/WorkflowStepsPanel.tsx`                   |   87.57% |          66 / 531 |
+| `src/ui/webview-react/components/settings/ServerSection.tsx`                      |   72.72% |          63 / 231 |
+| `src/ui/webview-react/components/workflow/WorkflowSwitcher.tsx`                   |   89.66% |          62 / 600 |
+| `src/ui/webview-react/components/settings/WorktreesSection.tsx`                   |   76.74% |          60 / 258 |
+| `src/ui/webview-react/components/workflow/TemplateModal.tsx`                      |   84.93% |          50 / 332 |
+| `src/ui/webview-react/store/uiStore.ts`                                           |   90.67% |          50 / 536 |
 
-_209 more file(s) below 100% not shown — see the HTML report._
+_341 more file(s) below 100% not shown — see the HTML report._
