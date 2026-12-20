@@ -110,7 +110,7 @@ workflow author's control while letting an agent choose a gate per step.
 
 Settings can hold a `conditionPresets` library and a `defaults.conditions` list of built-in or library names. When a source workflow omits `conditions`, checked presets are copied into each new run or draft; an explicit map, including an empty one, takes precedence. Unknown names are skipped with a warning. The source file is not rewritten, so save the presets into the workflow for portability.
 
-The built-in end-condition preset `committed` checks for a clean Git working tree and retries twice with a prompt to finish, test, and commit the work. Use it for steps that may legitimately change nothing, such as reviews or planning. Use the end-condition preset `made-commits` for steps whose job is to change code: it requires a new commit since the step started and a clean working tree. If the step made no commit or left uncommitted changes, it retries twice and includes the reason in the retry prompt. There is no way for a step to pass by saying that no change was needed.
+The built-in end-condition preset `committed` checks for a clean Git working tree with `git status --porcelain` and retries twice with a prompt to finish, test, and commit the work. Despite its name, it passes a step that changed nothing, so use it for steps that may legitimately change nothing, such as reviews or planning. Use the end-condition preset `made-commits` for steps whose job is to change code: it requires a new commit since the step started and a clean working tree. If the step made no commit or left uncommitted changes, it retries twice and includes the reason in the retry prompt. There is no way for a step to pass by saying that no change was needed.
 
 The pre-condition presets `clean-tree` and `no-git-operation` check the repository before a step starts. `clean-tree` requires no uncommitted changes. `no-git-operation` requires that no merge, rebase, cherry-pick, revert, or `git am` operation is in progress. If either pre-condition fails, it stops the workflow before the prompt runs. The end-condition preset `no-conflict-markers` checks changes since the step started for unresolved Git conflict markers. If it finds any, it retries twice and includes the matching lines in the retry prompt. It ignores other whitespace errors reported by `git diff --check`.
 
@@ -133,6 +133,10 @@ steps:
     preCondition: { use: clean-tree }
     endCondition: { use: made-commits }
 ```
+
+Every built-in preset except `committed` runs a [built-in check](#built-in-checks), which is why its script reads `ctrlyoke:<name>` instead of a shell command.
+
+A preset can carry a `description`: help text shown on its row in the dashboard, in the pickers that attach it, and to agents in `workflow_status`. It is not part of the condition, so a step that uses the preset does not carry it.
 
 Templates can copy built-in presets into a new workflow with `_templateMeta.conditions`; the workflow holds an editable copy.
 
@@ -392,8 +396,22 @@ variables. The whole script must be the reference: any script that starts with
 `ctrlyoke:` is treated as a built-in check, so `ctrlyoke:<name>` followed by
 anything else is an error, not an ordinary script.
 
-The built-in checkers are `ctrlyoke:made-commits`, `ctrlyoke:clean-tree`,
-`ctrlyoke:no-git-operation`, and `ctrlyoke:no-conflict-markers`.
+Every built-in check prints nothing when it passes and the reason when it
+fails, so pair it with `compareSource: stdout` and `operator: isEmpty`, and
+`$endCondition:stdout` in a retry prompt shows the agent what went wrong. Each
+one fails outside a Git repository. Git runs with `LC_ALL=C`, so its output is
+never localized.
+
+| Check                          | What it runs                                                                                                                        | Fails when                                                                                                                                                                     |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ctrlyoke:made-commits`        | `git status --porcelain` and `git rev-parse --verify --quiet HEAD^{commit}`                                                         | `HEAD` is still the commit it was when the step started ([`CTRLYOKE_STEP_START_HEAD`](/workflows/variables#step-start-head)), no commit exists yet, or anything is uncommitted |
+| `ctrlyoke:clean-tree`          | `git status --porcelain`                                                                                                            | anything is uncommitted                                                                                                                                                        |
+| `ctrlyoke:no-git-operation`    | looks in the Git directory for `MERGE_HEAD`, `REBASE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `rebase-merge/`, and `rebase-apply/` | a merge, rebase, cherry-pick, revert, or `git am` is in progress                                                                                                               |
+| `ctrlyoke:no-conflict-markers` | `git diff --check` against the commit the step started from (or the empty tree before the first commit)                             | it reports a leftover conflict marker; other whitespace errors are ignored                                                                                                     |
+
+The dashboard shows what a check does under the script field wherever you edit
+a condition that uses one. To read the code, see
+[`GitConditionCheckers.ts`](https://github.com/FuzzyNova/ctrlyoke/blob/main/src/core/conditions/GitConditionCheckers.ts).
 
 An unknown name is an error. Loading the workflow warns about it, and the
 condition fails as an internal error when it runs.

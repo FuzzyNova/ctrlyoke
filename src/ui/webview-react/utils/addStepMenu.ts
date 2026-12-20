@@ -15,7 +15,10 @@ import {
   type WorkflowStep,
 } from "@root/types/CtrlYokeTypes";
 import type { StepPresetEntry } from "@root/types/StepPresetMaterializer";
-import { type ConditionPresets } from "./conditionPresetUi";
+import {
+  conditionPresetPickerDetail,
+  type ConditionPresets,
+} from "./conditionPresetUi";
 import {
   presetPickerDescription,
   presetPickerEntries,
@@ -225,7 +228,10 @@ function buildPresetSubmenus(
         items.push({
           label: name,
           icon: getStepKindIconClass(STEP_TYPES.SCRIPT),
-          description: presetPickerDescription(source, preset.script),
+          description: presetPickerDescription(
+            source,
+            conditionPresetPickerDetail(preset)
+          ),
           disabled,
           disabledTitle,
           onClick: () =>

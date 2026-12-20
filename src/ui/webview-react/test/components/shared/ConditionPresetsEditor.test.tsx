@@ -230,6 +230,45 @@ describe("ConditionPresetsEditor", () => {
     });
   });
 
+  it("shows a description on the row and edits it, removing it when cleared", () => {
+    const { onChange, rerender } = renderEditor({
+      value: { ...value, gate: { ...gate, description: "Needs x" } },
+    });
+    expect(
+      screen.getByTestId("condition-presets-gate-description-text").textContent
+    ).toBe("Needs x");
+    expect(
+      screen.queryByTestId("condition-presets-committed-description-text")
+    ).toBeNull();
+    expand("committed");
+    const input = screen.getByLabelText("Description");
+    fireEvent.change(input, { target: { value: "  Checks the tree " } });
+    fireEvent.blur(input);
+    expect(lastValue(onChange).committed).toEqual({
+      ...committed,
+      description: "Checks the tree",
+    });
+    rerender(
+      <ConditionPresetsEditor
+        value={{ ...value, committed: lastValue(onChange).committed }}
+        onChange={onChange}
+      />
+    );
+    const filled = screen.getByLabelText("Description");
+    fireEvent.change(filled, { target: { value: " " } });
+    fireEvent.blur(filled);
+    expect(lastValue(onChange).committed).toEqual(committed);
+  });
+
+  it("shows a read-only row's description without letting it change", () => {
+    renderEditor({
+      value: { committed: { ...committed, description: "Built in" } },
+      readOnly: ["committed"],
+    });
+    expand("committed");
+    expect(screen.getByLabelText("Description")).toHaveAttribute("readonly");
+  });
+
   it("requires onFail on an any preset even when the editor clears it", () => {
     const { onChange } = renderEditor();
     expand("typecheck");

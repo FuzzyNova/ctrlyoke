@@ -17,8 +17,11 @@ import type {
   ConditionChecker,
   ConditionCheckerContext,
   ConditionCheckerResult,
-  ConditionCheckerRegistry,
 } from "./BuiltInCheckers";
+import {
+  BUILT_IN_CHECKER_NAMES,
+  type BuiltInCheckerName,
+} from "../../types/BuiltInConditionCheckers";
 
 /** The empty tree's object name: the baseline when a step has no start commit. */
 export const GIT_EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -194,9 +197,11 @@ const noConflictMarkers: ConditionChecker = async (context) => {
 };
 
 /** The Tier 1 checkers, registered by `BuiltInCheckers.ts`. */
-export const GIT_CONDITION_CHECKERS: ConditionCheckerRegistry = {
-  "made-commits": madeCommits,
-  "clean-tree": cleanTree,
-  "no-git-operation": noGitOperation,
-  "no-conflict-markers": noConflictMarkers,
+export const GIT_CONDITION_CHECKERS: Readonly<
+  Record<BuiltInCheckerName, ConditionChecker>
+> = {
+  [BUILT_IN_CHECKER_NAMES.MADE_COMMITS]: madeCommits,
+  [BUILT_IN_CHECKER_NAMES.CLEAN_TREE]: cleanTree,
+  [BUILT_IN_CHECKER_NAMES.NO_GIT_OPERATION]: noGitOperation,
+  [BUILT_IN_CHECKER_NAMES.NO_CONFLICT_MARKERS]: noConflictMarkers,
 };

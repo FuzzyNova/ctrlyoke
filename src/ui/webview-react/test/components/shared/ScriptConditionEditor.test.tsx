@@ -9,7 +9,14 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ScriptConditionEditor } from "@components/shared/ScriptConditionEditor";
 import { CONDITION_ACTIONS, MESSAGE_TYPES } from "@/types/messages";
-import { END_CONDITION_SCRIPT_TYPES } from "@root/types/DashboardConstants";
+import {
+  DOCS_URLS,
+  END_CONDITION_SCRIPT_TYPES,
+} from "@root/types/DashboardConstants";
+import {
+  BUILT_IN_CHECKER_DESCRIPTIONS,
+  BUILT_IN_CHECKER_NAMES,
+} from "@root/types/BuiltInConditionCheckers";
 import { useSettingsStore } from "@store/settingsStore";
 
 const { notifyUserMock } = vi.hoisted(() => ({ notifyUserMock: vi.fn() }));
@@ -353,6 +360,49 @@ describe("ScriptConditionEditor", () => {
       expect(updated.env).not.toEqual({});
     }
   );
+
+  it("explains a built-in check under the script and links to its docs", () => {
+    render(
+      <ScriptConditionEditor
+        variant="preCondition"
+        value={{ script: "ctrlyoke:clean-tree" }}
+        onChange={vi.fn()}
+        idPrefix="test-condition"
+      />
+    );
+    const note = screen.getByTestId("built-in-check-note");
+    expect(note.textContent).toContain("ctrlyoke:clean-tree");
+    expect(note.textContent).toContain(
+      BUILT_IN_CHECKER_DESCRIPTIONS[BUILT_IN_CHECKER_NAMES.CLEAN_TREE]
+    );
+    expect(
+      screen.getByRole("link", { name: "About built-in checks" })
+    ).toHaveAttribute("href", DOCS_URLS.BUILT_IN_CHECKS);
+  });
+
+  it("flags an unknown built-in check and says nothing about a plain script", () => {
+    const { rerender } = render(
+      <ScriptConditionEditor
+        variant="endCondition"
+        value={{ script: "ctrlyoke:nope" }}
+        onChange={vi.fn()}
+        idPrefix="test-condition"
+      />
+    );
+    expect(
+      screen.getByText(/Unknown built-in check 'ctrlyoke:nope'/)
+    ).toBeInTheDocument();
+    rerender(
+      <ScriptConditionEditor
+        variant="endCondition"
+        value={{ script: "npm test" }}
+        onChange={vi.fn()}
+        idPrefix="test-condition"
+      />
+    );
+    expect(screen.queryByTestId("built-in-check-note")).toBeNull();
+    expect(screen.queryByText(/built-in check/i)).toBeNull();
+  });
 
   it("shows and edits passRetryPrompt only for pass retries", () => {
     const onChange = vi.fn();

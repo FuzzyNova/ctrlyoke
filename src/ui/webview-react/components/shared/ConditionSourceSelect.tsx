@@ -13,6 +13,7 @@ import {
 import {
   CONDITION_SOURCE_KINDS,
   CONDITION_SOURCE_MIXED_VALUE,
+  conditionPresetPickerDetail,
   conditionSourceFromValue,
   conditionSourceToValue,
   referenceWarning,
@@ -207,7 +208,10 @@ function pushPresetOptions(
         name,
       }),
       label: name,
-      description: presetPickerDescription(source, preset.script),
+      description: presetPickerDescription(
+        source,
+        conditionPresetPickerDetail(preset)
+      ),
       schemaPath,
       pseudo: { writes: `${schemaPath}: { use: "${name}" }` },
     });

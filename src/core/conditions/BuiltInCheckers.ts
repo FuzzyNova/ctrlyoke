@@ -14,9 +14,18 @@
  */
 
 import { GIT_CONDITION_CHECKERS } from "./GitConditionCheckers";
+import {
+  describeCheckerProblem as describeCheckerNameProblem,
+  type BuiltInCheckerName,
+} from "../../types/BuiltInConditionCheckers";
 
-/** The script prefix that selects a built-in checker. */
-export const CTRLYOKE_SCRIPT_SCHEME = "ctrlyoke:";
+// The scheme and reference parsing live in `src/types/` so the dashboard can
+// describe a `ctrlyoke:` script too.
+export {
+  CTRLYOKE_SCRIPT_SCHEME,
+  isCheckerScript,
+  parseCheckerReference,
+} from "../../types/BuiltInConditionCheckers";
 
 /** What a checker is given: the same facts a shell script would see. */
 export interface ConditionCheckerContext {
@@ -51,31 +60,16 @@ export type ConditionCheckerRegistry = Readonly<
 >;
 
 /**
- * Every checker ctrlyoke ships. Add an entry here to add a checker; names are
- * permanent once released.
+ * Every checker ctrlyoke ships. To add one, name and describe it in
+ * `BUILT_IN_CHECKER_NAMES` and `BUILT_IN_CHECKER_DESCRIPTIONS`
+ * (`src/types/BuiltInConditionCheckers.ts`); this type then requires its
+ * implementation here.
  */
-export const BUILT_IN_CONDITION_CHECKERS: ConditionCheckerRegistry = {
+export const BUILT_IN_CONDITION_CHECKERS: Readonly<
+  Record<BuiltInCheckerName, ConditionChecker>
+> = {
   ...GIT_CONDITION_CHECKERS,
 };
-
-/**
- * The checker name in a `ctrlyoke:<name>` script, or `undefined` when the
- * script is not that form. The whole trimmed string must be the reference. A
- * script that starts with the prefix but has more (spaces, a second line)
- * returns `undefined` here, yet `isCheckerScript` still claims it, so it is
- * reported as an invalid reference rather than run as a user script.
- */
-export function parseCheckerReference(script: string): string | undefined {
-  const trimmed = script.trim();
-  if (!trimmed.startsWith(CTRLYOKE_SCRIPT_SCHEME)) return undefined;
-  const name = trimmed.slice(CTRLYOKE_SCRIPT_SCHEME.length);
-  return /^[a-z][a-z0-9-]*$/.test(name) ? name : undefined;
-}
-
-/** Whether a script is `ctrlyoke:` followed by anything, valid name or not. */
-export function isCheckerScript(script: string): boolean {
-  return script.trim().startsWith(CTRLYOKE_SCRIPT_SCHEME);
-}
 
 /** The checker registered under `name`, if any. */
 export function findChecker(
@@ -96,16 +90,5 @@ export function describeCheckerProblem(
   script: string,
   registry: ConditionCheckerRegistry = BUILT_IN_CONDITION_CHECKERS
 ): string | undefined {
-  if (!isCheckerScript(script)) return undefined;
-  const name = parseCheckerReference(script);
-  if (name === undefined) {
-    return `'${script.trim()}' is not a valid built-in check reference; use ${CTRLYOKE_SCRIPT_SCHEME}<name>.`;
-  }
-  if (findChecker(name, registry)) return undefined;
-  const known = Object.keys(registry);
-  return `unknown built-in check '${CTRLYOKE_SCRIPT_SCHEME}${name}'.${
-    known.length > 0
-      ? ` Available checks: ${known.map((n) => CTRLYOKE_SCRIPT_SCHEME + n).join(", ")}.`
-      : ""
-  }`;
+  return describeCheckerNameProblem(script, Object.keys(registry));
 }

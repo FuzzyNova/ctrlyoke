@@ -494,6 +494,8 @@ export type ProFeature = (typeof PRO_FEATURES)[keyof typeof PRO_FEATURES];
 export const DOCS_URLS = {
   ROOT: "https://ctrlyoke.dev/docs",
   CLI_REFERENCE: "https://ctrlyoke.dev/docs/cli/ctrlyoke",
+  BUILT_IN_CHECKS:
+    "https://ctrlyoke.dev/docs/workflows/end-conditions#built-in-checks",
   COMMUNITY_TEMPLATES:
     "https://ctrlyoke.dev/docs/workflows/templates#community-templates",
 } as const;

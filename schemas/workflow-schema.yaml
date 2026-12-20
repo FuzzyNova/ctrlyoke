@@ -1875,6 +1875,13 @@ $defs:
           required:
             - onFail
     properties:
+      description:
+        type: string
+        description: >-
+          Help text shown with the preset in the dashboard and listed for agents in workflow_status.
+          It is not part of the condition: a step that uses the preset, or a condition copied from
+          it, does not carry it.
+        title: Description
       mcp:
         type: boolean
         default: true

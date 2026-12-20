@@ -7,6 +7,10 @@ import {
   type ConditionCheckerContext,
   type ConditionCheckerResult,
 } from "../../core/conditions/BuiltInCheckers";
+import {
+  BUILT_IN_CHECKER_NAMES,
+  type BuiltInCheckerName,
+} from "../../types/BuiltInConditionCheckers";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 
 /** Neutral identity and line-ending settings so fixtures never read the developer's git config. */
@@ -58,7 +62,7 @@ suite("Git condition checkers", () => {
   });
 
   function run(
-    name: string,
+    name: BuiltInCheckerName,
     cwd: string,
     startHead?: string
   ): Promise<ConditionCheckerResult> {
@@ -79,12 +83,7 @@ suite("Git condition checkers", () => {
 
   test("every checker fails with a reason outside a git repository", async () => {
     const dir = newDir();
-    for (const name of [
-      "made-commits",
-      "clean-tree",
-      "no-git-operation",
-      "no-conflict-markers",
-    ]) {
+    for (const name of Object.values(BUILT_IN_CHECKER_NAMES)) {
       const result = await run(name, dir);
       assert.strictEqual(result.exitCode, 0, name);
       assert.match(result.stdout, /not a git repository/, name);

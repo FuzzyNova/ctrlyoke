@@ -48,6 +48,7 @@ export function summarizeMcpConditionPresets(
   return Object.entries(agentVisiblePresets(workingFile.conditions)).map(
     ([name, preset]) => ({
       name,
+      ...(preset.description ? { description: preset.description } : {}),
       usedAs: preset.usedAs,
       script: promptFirstLinePreview(
         preset.script,

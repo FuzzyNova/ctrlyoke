@@ -17,6 +17,10 @@ import { ChipListEditor } from "./ChipListEditor";
 import { CustomSelect } from "./CustomSelect";
 import { PresetCatalogEditor } from "./PresetCatalogEditor";
 import {
+  PresetDescriptionField,
+  PresetDescriptionText,
+} from "./PresetDescriptionControls";
+import {
   HiddenFromAgentsChip,
   PresetMcpCheckbox,
   unusedHiddenPresetWarning,
@@ -113,6 +117,10 @@ export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = ({
             String(preset.usedAs)}
         </span>
         <HiddenFromAgentsChip preset={preset} />
+        <PresetDescriptionText
+          preset={preset}
+          testId={`${rowId}-description-text`}
+        />
       </>
     )}
     renderPreview={(_name, preset, rowId) => (
@@ -125,6 +133,12 @@ export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = ({
     )}
     renderEditor={(name, preset, readOnly, onChange, rowId) => (
       <>
+        <PresetDescriptionField
+          rowId={rowId}
+          preset={preset}
+          readOnly={readOnly}
+          onChange={onChange}
+        />
         <PresetMcpCheckbox
           name={name}
           preset={preset}

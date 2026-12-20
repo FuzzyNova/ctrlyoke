@@ -124,6 +124,17 @@ suite("ConditionPresetResolver", () => {
     }
   });
 
+  test("never carries the preset's description into the resolved condition", () => {
+    const described: Record<string, ConditionPreset> = {
+      shared: { ...conditions.shared, description: "Help text" },
+    };
+    for (const site of [END_CONDITION, PRE_CONDITION, SCRIPT_STEP]) {
+      const result = resolveConditionPreset(described, { use: "shared" }, site);
+      assert.ok(result.resolved, site);
+      assert.ok(!("description" in result.value), `${site} kept description`);
+    }
+  });
+
   test("applies end-condition overrides and the retry default", () => {
     const overridden = resolveConditionPreset(
       conditions,

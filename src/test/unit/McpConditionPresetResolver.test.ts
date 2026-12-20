@@ -11,6 +11,25 @@ import {
 } from "../../utils/McpConditionPresetResolver";
 
 suite("McpConditionPresetResolver visibility", () => {
+  test("lists a preset's description only when it has one", () => {
+    const file = {
+      startedAt: 1,
+      definitionRevision: 1,
+      steps: [],
+      conditions: {
+        described: {
+          usedAs: "endCondition",
+          script: "true",
+          description: "Checks the tree",
+        },
+        plain: { usedAs: "endCondition", script: "true" },
+      },
+    } as WorkingFile;
+    const [described, plain] = summarizeMcpConditionPresets(file, 0);
+    assert.strictEqual(described.description, "Checks the tree");
+    assert.ok(!("description" in plain));
+  });
+
   test("hidden presets remain available to authored references", () => {
     const file = {
       startedAt: 1,

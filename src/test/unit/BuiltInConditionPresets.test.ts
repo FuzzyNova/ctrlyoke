@@ -73,6 +73,12 @@ suite("Built-in condition presets", () => {
     }
   });
 
+  test("every built-in has a description", () => {
+    for (const name of getBuiltInConditionPresetNames()) {
+      assert.ok(BUILT_IN_CONDITION_PRESETS[name].description, name);
+    }
+  });
+
   test("committed is unchanged", () => {
     const committed =
       BUILT_IN_CONDITION_PRESETS[COMMITTED_CONDITION_PRESET_NAME];

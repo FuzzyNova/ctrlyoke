@@ -194,6 +194,27 @@ export function presetAllowsUseSite(
   return USE_SITES_BY_USED_AS[usedAs]?.includes(site) ?? false;
 }
 
+/** The fields of a preset that describe or govern it rather than its check. */
+type PresetOnlyField = "params" | "usedAs" | "mcp" | "description";
+
+/**
+ * A preset's own condition: everything but its preset-only fields. `usedAs`
+ * and `params` govern where and how it is attached, `mcp` controls agent
+ * visibility and `description` is help text; none is part of the condition.
+ */
+export function presetConditionFields(
+  preset: ConditionPreset
+): Omit<ConditionPreset, PresetOnlyField> {
+  const {
+    params: _params,
+    usedAs: _usedAs,
+    mcp: _mcp,
+    description: _description,
+    ...condition
+  } = preset;
+  return condition;
+}
+
 function unresolved<Resolved>(
   reason: ConditionPresetUnresolvedReason,
   message: string
@@ -319,8 +340,7 @@ export function resolveConditionPreset<Site extends ConditionUseSite>(
 
   const suppliedParams = reference.params ?? {};
   const env = { ...(preset.env ?? {}), ...suppliedParams };
-  // `mcp` only controls agent visibility; it isn't part of the condition.
-  const { params: _params, usedAs: _usedAs, mcp: _mcp, ...condition } = preset;
+  const condition = presetConditionFields(preset);
 
   if (site === CONDITION_USE_SITES.PRE_CONDITION) {
     return { resolved: true, value: { ...condition, env } as Resolved };

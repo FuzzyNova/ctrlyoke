@@ -1,4 +1,5 @@
 import * as assert from "assert";
+import { presetConditionFields } from "../../types/ConditionPresetResolver";
 import * as fs from "fs";
 import * as path from "path";
 import * as jsYaml from "js-yaml";
@@ -1879,11 +1880,12 @@ suite("TemplateManager variable metadata", () => {
             .map((step) => step.name),
           gated
         );
-        // The resolver copies the preset without `usedAs` and fills in an empty
-        // `env` on the resolved condition.
-        const { usedAs: _usedAs, ...builtInCondition } =
-          BUILT_IN_CONDITION_PRESETS.committed;
-        const expectedCondition = { ...builtInCondition, env: {} };
+        // The resolver copies the preset's condition fields and fills in an
+        // empty `env` on the resolved condition.
+        const expectedCondition = {
+          ...presetConditionFields(BUILT_IN_CONDITION_PRESETS.committed),
+          env: {},
+        };
         for (const step of allSteps) {
           if (!isCommittedReference(step.endCondition)) continue;
           const resolved = resolveExecutionProperties(step, workflow, {

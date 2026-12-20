@@ -12,6 +12,10 @@ import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { CustomSelect } from "./CustomSelect";
 import { LocalTextInput } from "./LocalInputs";
+import {
+  PresetDescriptionField,
+  PresetDescriptionText,
+} from "./PresetDescriptionControls";
 import { PresetCatalogEditor } from "./PresetCatalogEditor";
 import {
   HiddenFromAgentsChip,
@@ -393,11 +397,7 @@ export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
         <>
           <span className={CHIP}>{getStepType(preset.step)}</span>
           <HiddenFromAgentsChip preset={preset} />
-          {preset.description && (
-            <span className="text-xs text-description-fg">
-              {preset.description}
-            </span>
-          )}
+          <PresetDescriptionText preset={preset} />
         </>
       )}
       renderPreview={(_name, preset) => {
@@ -413,20 +413,12 @@ export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
       }}
       renderEditor={(name, preset, rowReadOnly, update, rowId) => (
         <>
-          <div className="flex flex-col gap-1">
-            <label htmlFor={`${rowId}-description`} className={LABEL_CLASS}>
-              Description
-            </label>
-            <LocalTextInput
-              id={`${rowId}-description`}
-              className={INPUT_CLASS}
-              value={preset.description ?? ""}
-              readOnly={rowReadOnly}
-              onCommit={(next) =>
-                update(withOptional({ ...preset }, "description", next.trim()))
-              }
-            />
-          </div>
+          <PresetDescriptionField
+            rowId={rowId}
+            preset={preset}
+            readOnly={rowReadOnly}
+            onChange={update}
+          />
           <PresetMcpCheckbox
             name={name}
             preset={preset}

@@ -2439,6 +2439,8 @@ export interface PreCondition extends ScriptProperties {
 
 /** Author-defined condition preset, including its MCP-only parameter declarations. */
 export interface ConditionPreset extends ScriptProperties {
+  /** Help text shown with the preset; not part of the condition it resolves to. */
+  description?: string;
   mcp?: boolean;
   usedAs: ConditionPresetUsedAs;
   maxRetries?: number;

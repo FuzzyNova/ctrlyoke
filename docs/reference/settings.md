@@ -1896,9 +1896,15 @@ Settings format version. Absent means format 1. ctrlyoke stamps this field when 
 
 ### `conditionPresets` {#conditionpresets}
 
-- **Type:** map of `{ mcp?, usedAs, script, … }`
+- **Type:** map of `{ description?, mcp?, usedAs, … }`
 
 Library of named condition presets. A library preset with a built-in preset's name replaces that built-in. Each workspace preset requires approval before use. Checked defaults are copied into a run or draft; existing workflows are not changed.
+
+### `conditionPresets.*.description` {#conditionpresets-items-description}
+
+- **Type:** `string`
+
+Help text shown with the preset in the dashboard and listed for agents in workflow\_status. It is not part of the condition: a step that uses the preset, or a condition copied from it, does not carry it.
 
 ### `conditionPresets.*.mcp` {#conditionpresets-items-mcp}
 
@@ -2186,9 +2192,15 @@ Whether agents may use this preset.
 
 ### `stepPresets.*.conditions` {#steppresets-items-conditions}
 
-- **Type:** map of `{ mcp?, usedAs, script, … }`
+- **Type:** map of `{ description?, mcp?, usedAs, … }`
 
 Condition presets carried into the workflow when the step is copied.
+
+### `stepPresets.*.conditions.*.description` {#steppresets-items-conditions-items-description}
+
+- **Type:** `string`
+
+Help text shown with the preset in the dashboard and listed for agents in workflow\_status. It is not part of the condition: a step that uses the preset, or a condition copied from it, does not carry it.
 
 ### `stepPresets.*.conditions.*.mcp` {#steppresets-items-conditions-items-mcp}
 

@@ -25,6 +25,7 @@ import {
   operatorUsesCase,
 } from "@root/utils/ScriptComparison";
 import { FieldDiagnostic } from "./FieldDiagnostic";
+import { BuiltInCheckNote } from "./BuiltInCheckNote";
 import {
   fieldValidationBorderClass,
   type FieldDiagnostic as FieldDiagnosticItem,
@@ -552,6 +553,10 @@ const CustomScriptConditionEditor: React.FC<
           }
           disabled={disabled}
           className="w-full bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border disabled:opacity-50"
+        />
+        <BuiltInCheckNote
+          id={`${idPrefix}-built-in-check`}
+          script={scriptInput}
         />
       </div>
 

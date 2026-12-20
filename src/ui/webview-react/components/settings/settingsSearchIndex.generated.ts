@@ -351,7 +351,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
     "id": "landmark:definitions.conditionPresets",
     "tab": "workflow",
     "page": "definitions",
-    "text": "Condition Presets Named gates a workflow can attach to its steps. Check a preset to copy it into every new workflow; existing workflows are not changed. Built-in presets can't be edited, but you can duplicate one. New items go to User. An existing preset is edited where it is stored. committed end git status --porcelain 2>&1 made-commits ctrlyoke:made-commits clean-tree ctrlyoke:clean-tree no-git-operation ctrlyoke:no-git-operation no-conflict-markers ctrlyoke:no-conflict-markers Add preset"
+    "text": "Condition Presets Named gates a workflow can attach to its steps. Check a preset to copy it into every new workflow; existing workflows are not changed. Built-in presets can't be edited, but you can duplicate one. New items go to User. An existing preset is edited where it is stored. committed end Passes when nothing is left uncommitted, even if the step changed nothing. For steps that may make no change, such as reviews or planning. git status --porcelain 2>&1 made-commits Passes only when the step made a new commit and left nothing uncommitted. For steps that must change code. ctrlyoke:made-commits clean-tree Stops the workflow before the step starts if anything is uncommitted. ctrlyoke:clean-tree no-git-operation Stops the workflow before the step starts if a merge, rebase, cherry-pick, revert, or git am is in progress. ctrlyoke:no-git-operation no-conflict-markers Retries the step if its changes contain unresolved merge conflict markers. ctrlyoke:no-conflict-markers Add preset"
   },
   {
     "id": "landmark:definitions.defaultConditionPresets",

@@ -18,6 +18,7 @@ import {
   CONDITION_PRESET_PARAM_PATTERN,
   CONDITION_PRESET_UNRESOLVED_REASONS,
   USE_SITE_LABELS,
+  presetConditionFields,
   resolveConditionPreset,
 } from "@root/types/ConditionPresetResolver";
 import type {
@@ -169,7 +170,7 @@ export function customizeReference<T extends ConditionUseSite>(
     defaultMaxRetries
   );
   if (result.resolved) return { ...result.value };
-  const { usedAs: _usedAs, params: _params, mcp: _mcp, ...condition } = preset;
+  const condition = presetConditionFields(preset);
   return {
     ...condition,
     ...(reference.retryPrompt === undefined
@@ -183,6 +184,16 @@ export function customizeReference<T extends ConditionUseSite>(
       : { maxRetries: reference.maxRetries }),
     env: { ...(preset.env ?? {}), ...(reference.params ?? {}) },
   } as ResolvedConditionByUseSite[T];
+}
+
+/**
+ * A condition preset's secondary text in a picker: its description, or its
+ * script when it has none.
+ */
+export function conditionPresetPickerDetail(
+  preset: ConditionPreset
+): string | undefined {
+  return preset.description || preset.script || undefined;
 }
 
 /** The one place that labels a preset's `usedAs`. */

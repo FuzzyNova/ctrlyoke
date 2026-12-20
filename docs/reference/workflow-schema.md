@@ -1083,6 +1083,12 @@ Author-defined condition preset available to MCP steps.
 
 Also includes every field from [Shared script fields](#script-fields).
 
+### `description` {#condition-presets-description}
+
+- **Type:** `string`
+
+Help text shown with the preset in the dashboard and listed for agents in workflow\_status. It is not part of the condition: a step that uses the preset, or a condition copied from it, does not carry it.
+
 ### `mcp` {#condition-presets-mcp}
 
 - **Type:** `boolean`

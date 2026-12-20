@@ -18,6 +18,10 @@ import {
 } from "../../core/orchestration/ScriptProcessRunner";
 import type { PlatformAdapter } from "../../platform/PlatformAdapter";
 import { INTERACTIVE_TERMINAL_MODES } from "../../types/DashboardConstants";
+import {
+  BUILT_IN_CHECKER_DESCRIPTIONS,
+  builtInCheckerDescription,
+} from "../../types/BuiltInConditionCheckers";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 
 /** Counts spawns; a `ctrlyoke:` check must never reach it. */
@@ -124,6 +128,19 @@ suite("Built-in checkers (ctrlyoke: scripts)", () => {
         /unknown built-in check 'ctrlyoke:nope'.*ctrlyoke:echo/
       );
       assert.match(describeCheckerProblem("ctrlyoke:a b") ?? "", /not a valid/);
+    });
+
+    test("describes exactly the checks it ships", () => {
+      assert.deepStrictEqual(
+        Object.keys(BUILT_IN_CHECKER_DESCRIPTIONS),
+        Object.keys(BUILT_IN_CONDITION_CHECKERS)
+      );
+      assert.match(
+        builtInCheckerDescription(" ctrlyoke:made-commits\n") ?? "",
+        /HEAD has moved/
+      );
+      assert.strictEqual(builtInCheckerDescription("ctrlyoke:nope"), undefined);
+      assert.strictEqual(builtInCheckerDescription("npm test"), undefined);
     });
 
     test("ships the git checkers", () => {
