@@ -472,9 +472,7 @@ export function getCompatibilityDiagnosticMessage(
   // limitation, not an open question, so the reason belongs in the same
   // sentence rather than a separate lookup.
   const withCaveat = (sentence: string): string =>
-    caveat
-      ? `${sentence} ${caveat}.`
-      : `${sentence}.`;
+    caveat ? `${sentence} ${caveat}.` : `${sentence}.`;
 
   switch (code) {
     case COMPATIBILITY_DIAGNOSTIC_CODES.HARNESS_UNAVAILABLE:
