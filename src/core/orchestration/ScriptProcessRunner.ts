@@ -4,6 +4,7 @@ import {
   CliProcessTimeoutError,
 } from "../../utils/CliProcessManager";
 import { Log } from "../../utils/Log";
+import { CTRLYOKE_ENV_VARS } from "../../types/DashboardConstants";
 import { resolveShellInvocation } from "../harness/PtyProcessManager";
 
 export interface ResolvedScriptInvocation {
@@ -54,6 +55,17 @@ const VSCODE_SCRIPT_ENV_VARS = [
   "ELECTRON_RUN_AS_NODE",
 ] as const;
 
+/**
+ * Variables ctrlyoke sets for one step's scripts, where "absent" carries a
+ * meaning. A value inherited from a parent ctrlyoke run (a script that runs
+ * `npm test` or the CLI) describes the parent's step, so it is dropped and
+ * only the overrides for this step can set it.
+ */
+const STEP_SCOPED_SCRIPT_ENV_VARS = [
+  CTRLYOKE_ENV_VARS.STEP_START_HEAD,
+  CTRLYOKE_ENV_VARS.WORKING_FILE,
+] as const;
+
 /** Build the isolated environment shared by headless and interactive scripts. */
 export function buildScriptProcessEnv(
   baseEnv: NodeJS.ProcessEnv,
@@ -64,7 +76,10 @@ export function buildScriptProcessEnv(
   for (const [key, value] of Object.entries(baseEnv)) {
     if (value !== undefined) cleanEnv[key] = value;
   }
-  for (const key of VSCODE_SCRIPT_ENV_VARS) {
+  for (const key of [
+    ...VSCODE_SCRIPT_ENV_VARS,
+    ...STEP_SCOPED_SCRIPT_ENV_VARS,
+  ]) {
     delete cleanEnv[key];
   }
   for (const [key, value] of Object.entries(vars ?? {})) {

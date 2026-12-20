@@ -35,6 +35,24 @@ suite("ScriptProcessRunner", () => {
     assert.strictEqual(env.EXTRA, "step");
   });
 
+  test("drops step-scoped variables inherited from a parent ctrlyoke run", () => {
+    const inherited = {
+      PATH: "/bin",
+      CTRLYOKE_STEP_START_HEAD: "parent-head",
+      CTRLYOKE_WORKING_FILE: "/parent/workflow.ctrlyoke.json",
+    };
+
+    const bare = buildScriptProcessEnv(inherited);
+    assert.strictEqual(bare.CTRLYOKE_STEP_START_HEAD, undefined);
+    assert.strictEqual(bare.CTRLYOKE_WORKING_FILE, undefined);
+    assert.strictEqual(bare.PATH, "/bin");
+
+    const own = buildScriptProcessEnv(inherited, undefined, {
+      CTRLYOKE_STEP_START_HEAD: "own-head",
+    });
+    assert.strictEqual(own.CTRLYOKE_STEP_START_HEAD, "own-head");
+  });
+
   test("reports an unrequested signal death as a script failure", async () => {
     class SignalledProcessManager implements Pick<
       CliProcessManager,
