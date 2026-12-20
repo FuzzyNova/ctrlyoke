@@ -43,6 +43,7 @@ export const INLINE_SETTINGS_DEFAULT_KEYS: readonly string[] = [
   PROMPT_PROPERTIES.HOOKS,
   PROMPT_PROPERTIES.PRIOR_CONTEXT,
   PROMPT_PROPERTIES.TOOL_PERMISSIONS,
+  PROMPT_PROPERTIES.MAX_STEPS,
 ];
 
 // Defined beside the launch's `inheritedParentRootOf`, so both take one root.

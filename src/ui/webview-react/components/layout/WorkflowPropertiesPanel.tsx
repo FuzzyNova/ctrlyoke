@@ -437,6 +437,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     getEffectiveMcpServers,
     getEffectiveHooks,
     getEffectivePriorContext,
+    getEffectiveMaxSteps,
     getEffectiveAdditionalArgs,
     getEffectiveTrustedExternalRoots,
   } = useSettingsStore();
@@ -548,6 +549,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
   const effectiveMcpServers = getEffectiveMcpServers();
   const effectiveHooks = getEffectiveHooks();
   const effectivePriorContext = getEffectivePriorContext();
+  const effectiveMaxSteps = getEffectiveMaxSteps();
   const effectiveAdditionalArgs = getEffectiveAdditionalArgs();
   const workflowSourcePath = activeWorkflow?.filePath ?? workflowFileName;
   const workflowIdentity = useMemo(
@@ -1703,7 +1705,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     // `satisfies` keeps this an inventory of every WorkflowProperties key, so
     // a new workflow property cannot be left out of the reset.
     const resetValues = {
-      maxSteps: undefined,
+      maxSteps: globalSettings.maxSteps,
       usageGuard: undefined,
       harness: globalHarness,
       model: globalSettings.harnessDefaultModels[globalHarness],
@@ -3283,18 +3285,15 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   />
                 }
               >
+                {/* Like Model and Execution Mode, the workflow shows its
+                    effective value and offers no Inherit entry. */}
                 <LimitSelect
                   id="settings-max-steps"
                   label="Max Steps"
                   path="maxSteps"
-                  value={workflowProperties.maxSteps}
+                  value={effectiveMaxSteps}
                   onChange={handleMaxStepsChange}
                   acceptsVariable
-                  inheritLabel={
-                    isUnlimited(globalSettings.maxSteps)
-                      ? "Unlimited"
-                      : String(globalSettings.maxSteps)
-                  }
                   customFallback={
                     isUnlimited(globalSettings.maxSteps)
                       ? DEFAULT_MAX_STEPS

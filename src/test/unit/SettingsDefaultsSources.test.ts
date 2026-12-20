@@ -277,6 +277,26 @@ suite("SettingsDefaultsSources", () => {
       });
     });
 
+    test("seeds the step cap unless the workflow sets one", () => {
+      configService.setCliOverlay({ queue: { maxSteps: 25 } });
+      const snapshot = captureRunSettingsSnapshot();
+      assert.strictEqual(snapshot[F.MAX_STEPS], 25);
+      assert.strictEqual(snapshotDefaults({}, true, snapshot).maxSteps, 25);
+      // `-1` (unlimited) and a placeholder are the workflow's own values.
+      for (const maxSteps of [-1, 7, "{{cap}}"]) {
+        assert.ok(
+          !("maxSteps" in snapshotDefaults({ maxSteps }, true, snapshot))
+        );
+      }
+    });
+
+    test("a snapshot without the step cap leaves it to each check", () => {
+      configService.setCliOverlay({ queue: { maxSteps: 25 } });
+      const { [F.MAX_STEPS]: _maxSteps, ...older } =
+        captureRunSettingsSnapshot();
+      assert.ok(!("maxSteps" in snapshotDefaults({}, true, older)));
+    });
+
     test("conditions are seeded only when asked to", () => {
       configService.setCliOverlay(RICH_SETTINGS);
       const snapshot = captureRunSettingsSnapshot();

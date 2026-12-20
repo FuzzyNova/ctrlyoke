@@ -207,6 +207,19 @@ suite("migrating a v0.13.0 run tree's settings snapshot (§6.1)", () => {
     assert.deepStrictEqual(snapshot.deniedTools, ["Bash"]);
   });
 
+  test("the step cap, which v0.13.0 never seeded, comes from current settings", () => {
+    // An authored cap is the workflow's own, not the setting the run read.
+    const root = v013Root({ maxSteps: 7 }, { harness: CLAUDE });
+
+    const snapshot = migrateRunSettingsSnapshot(
+      root,
+      [child(1, {}, { maxSteps: 3 })],
+      liveSettings({ maxSteps: 40 })
+    );
+
+    assert.strictEqual(snapshot.maxSteps, 40);
+  });
+
   test("catalogs come from current settings", () => {
     const presets = { mine: { description: "x" } } as never;
     const root = v013Root({}, { harness: CLAUDE });

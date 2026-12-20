@@ -33,7 +33,8 @@ See [MCP tools](/reference/mcp-tools) for parameters and responses.
 Step changes are only accepted while the run is executing (running, pausing, paused, or
 cancelling). A harness session left open after its workflow finished cannot add steps that would
 never run; the tool refuses instead. The run is capped by the effective `maxSteps` value: the
-workflow's `maxSteps` when present, otherwise `queue.maxSteps` (100 by default). A workflow
+workflow's `maxSteps` when present, otherwise `queue.maxSteps` (100 by default), copied into the
+run when it starts. A workflow
 value of `-1` means Unlimited and overrides a numeric global cap. The count covers every entry
 in the run's `steps` array, whether authored or appended later, including parallel members and
 disabled steps; it does not count `finalStep` iterations or retries.

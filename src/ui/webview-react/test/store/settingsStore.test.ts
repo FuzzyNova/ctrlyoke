@@ -497,6 +497,35 @@ describe("getEffectiveExecutionMode", () => {
   });
 });
 
+describe("getEffectiveMaxSteps", () => {
+  const store = () => useSettingsStore.getState();
+
+  it("returns the workflow's cap, else the setting", () => {
+    store().updateGlobalSetting("maxSteps", 40);
+    expect(store().getEffectiveMaxSteps()).toBe(40);
+
+    store().updateWorkflowProperty("maxSteps", -1);
+    expect(store().getEffectiveMaxSteps()).toBe(-1);
+  });
+
+  it("uses an inherited cap, then the run's snapshot, before the live setting", () => {
+    store().updateGlobalSetting("maxSteps", 40);
+    store().setInheritedSettingsDefaults({
+      values: { maxSteps: 12 },
+      harnessDefaultModels: {},
+      harnessDefaultAdditionalArgs: {},
+    });
+    expect(store().getEffectiveMaxSteps()).toBe(12);
+
+    store().setInheritedWorkflowProperties({
+      maxSteps: { value: 30, fromDepth: 0 },
+    });
+    expect(store().getEffectiveMaxSteps()).toBe(30);
+    store().setInheritedWorkflowProperties(null);
+    store().setInheritedSettingsDefaults(null);
+  });
+});
+
 describe("getEffectiveReasoningEffort", () => {
   beforeEach(() => {
     useSettingsStore

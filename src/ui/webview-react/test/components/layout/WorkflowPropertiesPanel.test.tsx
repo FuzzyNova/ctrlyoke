@@ -579,7 +579,7 @@ describe("WorkflowPropertiesPanel permissions", () => {
     });
   });
 
-  it("supports inherited, unlimited, and custom workflow step caps", () => {
+  it("supports unlimited and custom workflow step caps, with no Inherit entry", () => {
     useSettingsStore.getState().updateGlobalSetting("maxSteps", 100);
     useSettingsStore.getState().updateWorkflowProperty("maxSteps", 7);
     render(<WorkflowPropertiesPanel />);
@@ -590,20 +590,21 @@ describe("WorkflowPropertiesPanel permissions", () => {
     expect(maxSteps()).toHaveTextContent("Custom");
 
     fireEvent.click(maxSteps());
-    fireEvent.click(screen.getByRole("button", { name: /^Inherit \(100\)/ }));
+    // A run copies `queue.maxSteps` when it starts, so the workflow has no
+    // Inherit entry; only the value it holds.
     expect(
-      useSettingsStore.getState().workflowProperties.maxSteps
-    ).toBeUndefined();
+      within(screen.getByRole("listbox"))
+        .getAllByRole("button")
+        .map((option) => option.textContent)
+    ).toEqual(["Unlimited", "Custom"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Unlimited/ }));
+    expect(useSettingsStore.getState().workflowProperties.maxSteps).toBe(-1);
     expect(postMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({
         property: PROMPT_PROPERTIES.MAX_STEPS,
-        value: undefined,
+        value: -1,
       })
     );
-
-    fireEvent.click(maxSteps());
-    fireEvent.click(screen.getByRole("button", { name: /^Unlimited/ }));
-    expect(useSettingsStore.getState().workflowProperties.maxSteps).toBe(-1);
 
     fireEvent.click(maxSteps());
     const customOptions = screen.getAllByRole("button", { name: /^Custom/ });
@@ -612,37 +613,32 @@ describe("WorkflowPropertiesPanel permissions", () => {
     expect(screen.getByLabelText(/^Max Steps Custom/)).toHaveValue("100");
   });
 
-  it.each([
-    [100, "Inherit (100)"],
-    [-1, "Inherit (Unlimited)"],
-  ])(
-    "shows the resolved global step cap in the inherit label",
-    (value, label) => {
-      useSettingsStore.getState().updateGlobalSetting("maxSteps", value);
-      render(<WorkflowPropertiesPanel />);
-      fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
-
-      expect(
-        screen.getByRole("button", { name: /property maxSteps/ })
-      ).toHaveTextContent(label);
-    }
-  );
-
-  it("prefills Custom from the inherited cap, using 100 when it is unlimited", () => {
+  it("shows the settings step cap while the workflow holds none", () => {
     useSettingsStore.getState().updateGlobalSetting("maxSteps", 42);
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+
+    expect(
+      screen.getByRole("button", { name: /property maxSteps/ })
+    ).toHaveTextContent("Custom");
+    expect(screen.getByLabelText(/^Max Steps Custom/)).toHaveValue("42");
+
+    act(() => {
+      useSettingsStore.getState().updateGlobalSetting("maxSteps", -1);
+    });
+    expect(
+      screen.getByRole("button", { name: /property maxSteps/ })
+    ).toHaveTextContent("Unlimited");
+  });
+
+  it("prefills Custom with 100 when the cap is unlimited", () => {
+    useSettingsStore.getState().updateGlobalSetting("maxSteps", -1);
     render(<WorkflowPropertiesPanel />);
     fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
 
     fireEvent.click(screen.getByRole("button", { name: /property maxSteps/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Custom/ }));
-    expect(screen.getByLabelText(/^Max Steps Custom/)).toHaveValue("42");
-
-    act(() => {
-      useSettingsStore.getState().updateGlobalSetting("maxSteps", -1);
-      useSettingsStore.getState().updateWorkflowProperty("maxSteps", undefined);
-    });
-    fireEvent.click(screen.getByRole("button", { name: /property maxSteps/ }));
-    fireEvent.click(screen.getByRole("button", { name: /^Custom/ }));
+    expect(useSettingsStore.getState().workflowProperties.maxSteps).toBe(100);
     expect(screen.getByLabelText(/^Max Steps Custom/)).toHaveValue("100");
   });
 
@@ -1861,7 +1857,7 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
     };
     const global = useSettingsStore.getState().globalSettings;
     const expected: Record<keyof EditableWorkflowProperties, unknown> = {
-      maxSteps: undefined,
+      maxSteps: global.maxSteps,
       usageGuard: undefined,
       harness: global.harness,
       model: global.harnessDefaultModels[global.harness],
@@ -1914,7 +1910,10 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
     expect(
       screen.getByRole("button", { name: /property maxSteps/ })
-    ).toHaveTextContent("Inherit");
+    ).toHaveTextContent("Custom");
+    expect(screen.getByLabelText(/^Max Steps Custom/)).toHaveValue(
+      String(global.maxSteps)
+    );
   });
 
   it("shows sandbox mode only when the sandbox resolves to On, and groups permissions after containment", () => {

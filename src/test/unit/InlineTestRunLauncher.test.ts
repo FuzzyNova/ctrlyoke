@@ -1075,10 +1075,16 @@ suite("InlineTestRunLauncher (I4)", () => {
     const testRun = await readWorkingFile(
       WorkflowPaths.runFilePath(workspace, handle.workflowKey, handle.runRef)
     );
+    // File rules: nothing is inherited from the parent; the step cap is the
+    // one settings seed into any run.
     assert.strictEqual(
       testRun.maxSteps,
-      undefined,
+      configService.get("queue").maxSteps,
       "file rules: nothing is inherited from the parent"
+    );
+    assert.ok(
+      testRun._runtime?.settingsDefaultedKeys?.includes("maxSteps"),
+      "the step cap came from settings"
     );
     const kept = testRun.steps?.[1] as SubWorkflowStep | undefined;
     assert.strictEqual(

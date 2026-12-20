@@ -47,6 +47,7 @@ export const RUN_SETTINGS_SNAPSHOT_FIELDS = {
   DENIED_TOOLS: "deniedTools",
   HEADLESS_APPROVALS: "headlessApprovals",
   HEADLESS_APPROVAL_TIMEOUT_SEC: "headlessApprovalTimeoutSec",
+  MAX_STEPS: "maxSteps",
 } as const;
 
 const F = RUN_SETTINGS_SNAPSHOT_FIELDS;
@@ -117,6 +118,12 @@ export interface RunSettingsSnapshot {
    */
   [F.HEADLESS_APPROVALS]?: HeadlessApprovalPolicy;
   [F.HEADLESS_APPROVAL_TIMEOUT_SEC]?: number;
+  /**
+   * The step cap (`queue.maxSteps`, `-1` for unlimited). Absent from a
+   * snapshot taken before ctrlyoke seeded it; such a run reads current
+   * settings at each check.
+   */
+  [F.MAX_STEPS]?: number;
 }
 
 /** A field name of {@link RunSettingsSnapshot}. */

@@ -104,7 +104,7 @@ Maximum number of entries in the run steps array. A whole-value <code v-pre>{{na
 
 Accepted forms:
 
-- `-1` or `integer` — Maximum number of entries in the run's `steps` array, regardless of who queued them, including parallel members and disabled steps. `finalStep` iterations and retries are not counted. Omit to inherit `queue.maxSteps`. `-1` means unlimited.
+- `-1` or `integer` — Maximum number of entries in the run's `steps` array, regardless of who queued them, including parallel members and disabled steps. `finalStep` iterations and retries are not counted. When omitted, a run copies `queue.maxSteps` when it starts, so changing the setting doesn't affect a run already in progress. `-1` means unlimited.
 - `string` matching `^\{\{\w+\}\}$` — A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.
 
 ### `worktree` {#workflow-file-worktree}

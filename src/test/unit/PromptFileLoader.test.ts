@@ -1005,6 +1005,7 @@ suite("PromptFileLoader Tests", () => {
           endCondition,
           usageGuard,
         },
+        queue: { maxSteps: 30 },
       });
 
       const defaults = PromptFileLoader.populateSettingsDefaults({});
@@ -1023,6 +1024,7 @@ suite("PromptFileLoader Tests", () => {
         priorContext: "all",
         errorBehavior,
         usageGuard,
+        maxSteps: 30,
         additionalArgs: "--settings-args",
         toolPermissions,
       });
@@ -1043,6 +1045,7 @@ suite("PromptFileLoader Tests", () => {
         priorContext: "none",
         errorBehavior: null,
         usageGuard: null,
+        maxSteps: -1,
         additionalArgs: null,
         toolPermissions: null,
       };

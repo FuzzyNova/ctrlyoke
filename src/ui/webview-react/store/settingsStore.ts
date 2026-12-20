@@ -564,6 +564,12 @@ interface SettingsActions {
   getEffectiveMcpServers: () => (string | object)[] | null;
   getEffectiveHooks: () => UserHookConfig[] | null;
   getEffectivePriorContext: () => PriorContext;
+  /**
+   * The workflow's step cap: its own `maxSteps` (or what an inline projection
+   * inherits), else `queue.maxSteps`. `-1` is unlimited; a `{{name}}`
+   * placeholder comes back unchanged.
+   */
+  getEffectiveMaxSteps: () => number;
   /** The additional args a step inherits; harness-scoped like `getEffectiveModel`. */
   getEffectiveAdditionalArgs: (stepHarness?: HarnessId) => string;
   getEffectiveToolPermissions: () => WorkflowProperties["toolPermissions"];
@@ -1226,6 +1232,16 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
         (workflowProperties.priorContext as PriorContext) ??
         snapshotDefault<PriorContext>(get(), PROMPT_PROPERTIES.PRIOR_CONTEXT) ??
         (globalSettings.priorContext as PriorContext)
+      );
+    },
+
+    getEffectiveMaxSteps: () => {
+      const { globalSettings } = get();
+      const workflowProperties = layeredWorkflowProperties(get());
+      return (
+        workflowProperties.maxSteps ??
+        snapshotDefault<number>(get(), PROMPT_PROPERTIES.MAX_STEPS) ??
+        globalSettings.maxSteps
       );
     },
 

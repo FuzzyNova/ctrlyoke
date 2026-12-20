@@ -177,6 +177,12 @@ export function populateSettingsDefaults(
   if (explicitValues.errorBehavior === undefined) {
     defaults.errorBehavior = source.read(F.ERROR_BEHAVIOR);
   }
+  if (explicitValues.maxSteps === undefined) {
+    // A snapshot taken before the step cap was seeded has none; the run then
+    // reads current settings at each check.
+    const maxSteps = source.read(F.MAX_STEPS);
+    if (maxSteps !== undefined) defaults.maxSteps = maxSteps;
+  }
   if (explicitValues.usageGuard === undefined) {
     defaults.usageGuard = source.read(F.USAGE_GUARD) ?? null;
   }

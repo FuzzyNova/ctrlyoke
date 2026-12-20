@@ -227,6 +227,8 @@ const RECOVERY: {
   [F.HEADLESS_APPROVAL_TIMEOUT_SEC]: toolPermission(
     F.HEADLESS_APPROVAL_TIMEOUT_SEC
   ),
+  // v0.13.0 never seeded this either: current settings.
+  [F.MAX_STEPS]: fromKey(F.MAX_STEPS, PROMPT_PROPERTIES.MAX_STEPS),
 };
 
 /** The root as a recorded level: its settings-defaulted keys are its defaults. */

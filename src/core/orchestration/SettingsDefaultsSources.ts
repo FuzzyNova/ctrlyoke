@@ -65,6 +65,7 @@ const LIVE_READERS: {
     ConfigurationUtils.getDefaultHeadlessApprovalPolicy(),
   [F.HEADLESS_APPROVAL_TIMEOUT_SEC]: () =>
     ConfigurationUtils.getDefaultHeadlessApprovalTimeoutSec(),
+  [F.MAX_STEPS]: () => ConfigurationUtils.getGlobalMaxSteps(),
 };
 
 /** Every snapshot field, in a stable order. */
