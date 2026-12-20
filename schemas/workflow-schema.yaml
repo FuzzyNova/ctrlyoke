@@ -825,7 +825,6 @@ $defs:
           model yourself in additionalArgs (e.g. a custom Bedrock model string). Optional - defaults
           to the harness's defaults.models setting.
         examples:
-          - claude-fable-5
           - claude-fable-5.1
           - claude-fable-5.2
           - claude-haiku-4.5
@@ -834,7 +833,6 @@ $defs:
           - claude-mythos-5.1
           - claude-mythos-5.2
           - claude-opus-4.8
-          - claude-opus-4.8-fast
           - claude-opus-5-5-high
           - claude-opus-5-5-low
           - claude-opus-5-5-medium
@@ -846,8 +844,6 @@ $defs:
           - claude-sonnet-5-5-medium
           - claude-sonnet-5.5
           - fable
-          - gemini-3.8-flash
-          - gemini-4-argon
           - gemini-4-carbon
           - gemini-4-carbon-high
           - gemini-4-carbon-low
@@ -862,6 +858,10 @@ $defs:
           - gemini-4-neon-low
           - gemini-4-neon-medium
           - gemini-4-neon-xhigh
+          - gemini-helium-high
+          - gemini-helium-low
+          - gemini-helium-medium
+          - gemini-helium-xhigh
           - gemini-pro-orchestrator
           - gemini-pro-orchestrator-neon
           - gpt-5.3-codex
@@ -875,7 +875,6 @@ $defs:
           - gpt-6.2-astra
           - gpt-6.2-sol
           - gpt-6.3-astra
-          - grok-4.6
           - grok-4.7
           - haiku
           - kimi-k3

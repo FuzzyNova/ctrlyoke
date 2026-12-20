@@ -716,7 +716,6 @@
           "type": "string",
           "description": "AI model to use for this prompt. Model IDs are harness-specific, so a workflow-level model applies only to steps that run on the workflow's harness; a step on another harness that omits model uses that harness's defaults.models setting. Some harnesses replace a model they don't support with their default and log a warning, while others pass it through and the harness CLI may reject it. 'none' (None (harness default) in the dashboard) passes no model flag, so the harness CLI uses its own configured default model; it is also the out-of-the-box defaults.models value for every harness. Use it as well when you pass the model yourself in additionalArgs (e.g. a custom Bedrock model string). Optional - defaults to the harness's defaults.models setting.",
           "examples": [
-            "claude-fable-5",
             "claude-fable-5.1",
             "claude-fable-5.2",
             "claude-haiku-4.5",
@@ -725,7 +724,6 @@
             "claude-mythos-5.1",
             "claude-mythos-5.2",
             "claude-opus-4.8",
-            "claude-opus-4.8-fast",
             "claude-opus-5-5-high",
             "claude-opus-5-5-low",
             "claude-opus-5-5-medium",
@@ -737,8 +735,6 @@
             "claude-sonnet-5-5-medium",
             "claude-sonnet-5.5",
             "fable",
-            "gemini-3.8-flash",
-            "gemini-4-argon",
             "gemini-4-carbon",
             "gemini-4-carbon-high",
             "gemini-4-carbon-low",
@@ -753,6 +749,10 @@
             "gemini-4-neon-low",
             "gemini-4-neon-medium",
             "gemini-4-neon-xhigh",
+            "gemini-helium-high",
+            "gemini-helium-low",
+            "gemini-helium-medium",
+            "gemini-helium-xhigh",
             "gemini-pro-orchestrator",
             "gemini-pro-orchestrator-neon",
             "gpt-5.3-codex",
@@ -766,7 +766,6 @@
             "gpt-6.2-astra",
             "gpt-6.2-sol",
             "gpt-6.3-astra",
-            "grok-4.6",
             "grok-4.7",
             "haiku",
             "kimi-k3",
@@ -943,7 +942,9 @@
         },
         "reasoningEffort": {
           "oneOf": [
-            { "type": "null" },
+            {
+              "type": "null"
+            },
             {
               "type": "string",
               "pattern": "^[a-z][a-z0-9-]*$",
@@ -959,7 +960,7 @@
               ]
             }
           ],
-          "description": "Reasoning effort requested from the harness. When absent, inherits step → workflow → the step's harness entry in `defaults.reasoningEfforts`. Like model, a workflow-level value applies only to steps on the workflow's harness; a step on another harness that omits reasoningEffort uses that harness's default. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted."
+          "description": "Reasoning effort requested from the harness. When absent, inherits step \u2192 workflow \u2192 the step's harness entry in `defaults.reasoningEfforts`. Like model, a workflow-level value applies only to steps on the workflow's harness; a step on another harness that omits reasoningEffort uses that harness's default. `null` (None) passes nothing so the harness decides; a string requests that level. The level `none` means no reasoning and differs from null (None). Known levels are suggestions; other lowercase tokens are accepted."
         },
         "errorBehavior": {
           "description": "Internal-error policy for every step phase: pre-conditions, prompts/harnesses, end-conditions, and script steps. Resolves prompt \u2192 workflow \u2192 the `defaults.errorBehavior` setting. Worktree setup is outside this policy: setup runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run is the recovery gesture. Use null to explicitly disable an inherited policy.",
