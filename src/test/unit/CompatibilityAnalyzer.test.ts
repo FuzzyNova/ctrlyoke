@@ -1470,7 +1470,7 @@ suite("CompatibilityAnalyzer", () => {
     );
   });
 
-  test("reports advisory partial Claude tool lists as enforced information", () => {
+  test("raises no diagnostic for an advisory partial Claude tool list", () => {
     const claude = installed(
       HARNESS_IDS.CLAUDE_CLI,
       true,
@@ -1487,29 +1487,12 @@ suite("CompatibilityAnalyzer", () => {
       }),
       snapshot({ [HARNESS_IDS.CLAUDE_CLI]: claude })
     );
-    const allowedTools = diagnostics.find(
-      (diagnostic) => diagnostic.capability === "allowedTools"
-    );
-
-    assert.ok(allowedTools);
     assert.strictEqual(
-      allowedTools.code,
-      COMPATIBILITY_DIAGNOSTIC_CODES.ALLOWED_TOOLS_ENFORCED_WITH_CAVEAT
+      diagnostics.find(
+        (diagnostic) => diagnostic.capability === "allowedTools"
+      ),
+      undefined
     );
-    assert.strictEqual(
-      allowedTools.severity,
-      COMPATIBILITY_DIAGNOSTIC_SEVERITIES.INFO
-    );
-    assert.match(
-      allowedTools.message,
-      /Allowed Tools are enforced by the Claude Code harness/
-    );
-    assert.match(
-      allowedTools.message,
-      /Claude's own settings allow rules can add to this list/
-    );
-    assert.ok(!allowedTools.message.includes("partially translated"));
-    assert.strictEqual(allowedTools.remediation, undefined);
 
     const codex = installed(HARNESS_IDS.CODEX_CLI, true, "partial", "verified");
     codex.descriptor.permissions!.allowedTools = {

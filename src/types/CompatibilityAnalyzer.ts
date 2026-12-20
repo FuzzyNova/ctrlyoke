@@ -765,11 +765,7 @@ function diagnosticsForPermissionField(
     diagnostics.push(
       createDiagnostic(
         fidelityCode,
-        getPermissionFidelityDiagnosticSeverity(
-          state.fidelity,
-          caveatCode,
-          isShippedDefaultList
-        ),
+        getPermissionFidelityDiagnosticSeverity(isShippedDefaultList),
         base.harnessId,
         base.capability,
         base.target,

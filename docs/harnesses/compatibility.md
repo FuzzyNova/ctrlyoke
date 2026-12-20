@@ -46,7 +46,7 @@ declarations that drive the dashboard's compatibility warnings.
 
 ### Notes
 
-<a id="note-1"></a>**1.** Partially supported: Claude's own settings allow rules can add to this list in headless mode.<br>
+<a id="note-1"></a>**1.** Partially supported: Claude Code's own settings can add to this allow list in headless mode.<br>
 Applies to **Claude Code**: Allowed Tools.
 
 <a id="note-2"></a>**2.** Not supported because this harness has no allow list; its sandbox and approval modes decide what runs. _What to do:_ Remove the rule or select a harness that enforces individual tool patterns.<br>
