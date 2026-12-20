@@ -55,7 +55,7 @@ Before publishing:
 The **VS Code Extension** badge above the headline tells a reader on a Linux server that ctrlyoke isn't for them, but `ctrlyoke server` runs the full dashboard without VS Code. Options:
 
 - Change the badge to "VS Code extension · CLI · Browser".
-- Keep the badge and add a line under the CTAs: "No VS Code? Run `npx ctrlyoke server`." (Check the exact install command against `docs/cli/` first.)
+- Keep the badge and add a line under the CTAs: "No VS Code? Run `npx ctrlyoke server`." (`docs/cli/server.md` confirms `npx ctrlyoke` works.)
 
 Whichever we pick, update the "VS Code identity" section of `CORE_FEATURES.md` to match.
 
@@ -81,6 +81,6 @@ After the hero change, reread the landing page top to bottom for workflow-first 
 
 ## 7. Marketplace listing and launch copy
 
-- The Marketplace description comes from `package.json` and the README, both updated in the tagline pass. Check how the new opening renders on the Marketplace page and npm (`npm view ctrlyoke description`) after the next release.
+- The Marketplace page comes from the root `package.json` and `README.md`. The npm page is separate: `scripts/build-npm-package.mjs` writes its description and keywords and copies `scripts/npm-package/README.md`. Both were updated to the new positioning, and the npm README now carries the hero GIF. Check how each renders after the next release (`npm view ctrlyoke description`), and keep the two READMEs in step when the hero media is re-recorded.
 - The GitHub repository's "About" description and topics are set in GitHub's settings, not in the repo; update them to the new tagline by hand.
 - Re-upload `images/social-preview.png` as the GitHub social preview (Settings → General → Social preview); the file itself was regenerated in the tagline pass.

@@ -75,6 +75,38 @@ test("copies screenshots referenced only by an extra source like README.md", () 
   }
 });
 
+test("serves the logo for a README outside the repo root, like the npm README", () => {
+  const { root, docsDir, sourceDir, targetDir } = makeFixture();
+  try {
+    writeFileSync(join(sourceDir, "readme-demo.gif"), "gif");
+    const logoSource = join(root, "icon.png");
+    writeFileSync(logoSource, "png");
+    mkdirSync(join(root, "npm-package"));
+    const npmReadme = join(root, "npm-package", "README.md");
+    writeFileSync(
+      npmReadme,
+      [
+        '<img src="https://ctrlyoke.dev/docs/screenshots/ctrlyoke-logo.png">',
+        "![Demo](https://ctrlyoke.dev/docs/screenshots/readme-demo.gif)",
+      ].join("\n")
+    );
+
+    assert.deepEqual(
+      syncDocsScreenshots({
+        docsDir,
+        sourceDir,
+        targetDir,
+        logoSource,
+        extraSources: [npmReadme],
+      }),
+      ["readme-demo.gif"]
+    );
+    assert.ok(existsSync(join(targetDir, "ctrlyoke-logo.png")));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("copies only referenced screenshots and drops stale copies", () => {
   const { root, docsDir, sourceDir, targetDir } = makeFixture();
   try {

@@ -22,6 +22,7 @@ on:
       - "src/license/**"
       - "netlify/**"
       - "README.md"
+      - "scripts/npm-package/README.md"
       - "scripts/merge-docs-into-landing.mjs"
       - "scripts/sync-docs-screenshots.mjs"
       - "scripts/publish-schemas-to-landing.mjs"

@@ -387,7 +387,7 @@ const CLI_RUN_OPERATION_KINDS = {
 program
   .name("ctrlyoke")
   .description(
-    "Execute AI-powered workflow automation from the command line. `run` works with env passthrough even when no credential backend is available."
+    "One interface for every CLI coding agent. `ctrlyoke server` opens the full ctrlyoke dashboard in a browser, no VS Code needed, and `ctrlyoke run` runs prompt and workflow files from a terminal or CI."
   )
   .version(version)
   .addHelpText("afterAll", `\nDocumentation: ${DOCS_URLS.CLI_REFERENCE}`);

@@ -9,11 +9,12 @@
  * Only referenced files are copied, so large landing-only media never ships
  * with the docs site.
  *
- * README.md is scanned too. It is the Marketplace page, and every published
- * VSIX freezes it, so its images need stable absolute URLs; the docs site keeps
- * original file names, which makes `https://ctrlyoke.dev/docs/screenshots/<file>`
- * one. A README image therefore has to be materialized here even when no docs
- * page uses it.
+ * The two READMEs are scanned too: README.md is the Marketplace page, frozen
+ * into every published VSIX, and scripts/npm-package/README.md is the npm page,
+ * frozen into every published package. Their images need stable absolute URLs;
+ * the docs site keeps original file names, which makes
+ * `https://ctrlyoke.dev/docs/screenshots/<file>` one. A README image therefore
+ * has to be materialized here even when no docs page uses it.
  */
 import {
   copyFileSync,
@@ -32,7 +33,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SKIPPED_DIRS = new Set([".vitepress", "public", "node_modules"]);
 
 /** Markdown outside docs/ whose images are served from the docs site. */
-const EXTRA_SOURCES = ["README.md"];
+const EXTRA_SOURCES = ["README.md", "scripts/npm-package/README.md"];
 
 /**
  * A root-relative `/screenshots/<file>` (docs pages) or the docs site's
@@ -77,20 +78,21 @@ export function syncDocsScreenshots({
   extraSources = EXTRA_SOURCES.map((file) => join(ROOT, file)),
 } = {}) {
   const pagesByFile = new Map();
-  const addReferences = (page, label) => {
+  const addReferences = (page, label, isReadme) => {
     const markdown = readFileSync(page, "utf8");
     for (const file of findScreenshotReferences(markdown)) {
-      if (label === "README.md" && file === "ctrlyoke-logo.png") continue;
+      // A README's logo comes from images/icon.png, not images/screenshots/.
+      if (isReadme && file === "ctrlyoke-logo.png") continue;
       const pages = pagesByFile.get(file) ?? new Set();
       pages.add(label);
       pagesByFile.set(file, pages);
     }
   };
   for (const page of collectMarkdown(docsDir)) {
-    addReferences(page, relative(docsDir, page).replaceAll("\\", "/"));
+    addReferences(page, relative(docsDir, page).replaceAll("\\", "/"), false);
   }
   for (const page of extraSources.filter((file) => existsSync(file))) {
-    addReferences(page, relative(ROOT, page).replaceAll("\\", "/"));
+    addReferences(page, relative(ROOT, page).replaceAll("\\", "/"), true);
   }
 
   const logoFiles = new Set();

@@ -29,7 +29,9 @@ export function registerServerCommand(
 ): void {
   program
     .command("server")
-    .description("Start the hosted ctrlyoke dashboard")
+    .description(
+      "Open the full ctrlyoke dashboard in a browser: prompt editor, terminal, history, workflows, and workspace viewer"
+    )
     .option("-d, --cwd <path>", "Workspace root (default: current directory)")
     .option("-p, --port <n>", "Port to listen on", (value: string) =>
       parseStrictInteger(value, "--port", { minimum: 0, maximum: 65535 })
