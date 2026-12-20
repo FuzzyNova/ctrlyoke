@@ -821,9 +821,18 @@ export class DashboardSettingsSync {
       await ConfigurationUtils.setDefaultUsageGuard(value ?? null);
     } else if (property === PROMPT_PROPERTIES.TOOL_PERMISSIONS) {
       const override = value as ToolPermissionsOverride | null;
+      // The headless approval policy and timeout have their own Set as
+      // Default buttons, so writing the mode and lists keeps the user's own.
+      const { headlessApprovals, headlessApprovalTimeoutSec } =
+        configService.getLayer(CONFIG_SCOPE.USER).defaults?.toolPermissions ??
+        {};
       await ConfigurationUtils.updateSetting(
         CONFIG_KEYS.DEFAULTS_TOOL_PERMISSIONS,
         {
+          ...(headlessApprovals !== undefined ? { headlessApprovals } : {}),
+          ...(headlessApprovalTimeoutSec !== undefined
+            ? { headlessApprovalTimeoutSec }
+            : {}),
           // null means "pass no permission flags", the same as mode none;
           // an object without a mode resolves to allowAll at runtime.
           mode:

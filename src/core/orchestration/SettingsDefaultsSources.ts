@@ -61,6 +61,10 @@ const LIVE_READERS: {
   [F.TOOL_PERMISSION_MODE]: () => ConfigurationUtils.getCliToolPermissions(),
   [F.ALLOWED_TOOLS]: () => ConfigurationUtils.getCliAllowedTools(),
   [F.DENIED_TOOLS]: () => ConfigurationUtils.getCliDeniedTools(),
+  [F.HEADLESS_APPROVALS]: () =>
+    ConfigurationUtils.getDefaultHeadlessApprovalPolicy(),
+  [F.HEADLESS_APPROVAL_TIMEOUT_SEC]: () =>
+    ConfigurationUtils.getDefaultHeadlessApprovalTimeoutSec(),
 };
 
 /** Every snapshot field, in a stable order. */

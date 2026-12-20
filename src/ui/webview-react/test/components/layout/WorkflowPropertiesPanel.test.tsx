@@ -38,12 +38,14 @@ import {
   HARNESS_IDS,
   HOOK_EVENT_NAMES,
   GLOBAL_SETTINGS_TABS,
+  HEADLESS_APPROVAL_POLICIES,
   MESSAGE_TYPES,
   PERMISSION_MODES,
   PICKER_SHORTCUT_TARGETS,
   PRIOR_CONTEXT_DETAILS,
   PRIOR_CONTEXT_KEYWORDS,
   PROMPT_PROPERTIES,
+  SETTING_PATHS,
   SETTING_SCOPES,
   WORKTREE_MODES,
   type PickerShortcutTarget,
@@ -699,6 +701,84 @@ describe("WorkflowPropertiesPanel permissions", () => {
     expect(
       screen.getByText("Dangerously Allow All (yolo)")
     ).toBeInTheDocument();
+  });
+
+  it("shows the workflow's headless approval values with Set as Default and no Inherit", () => {
+    const permissions = {
+      mode: PERMISSION_MODES.CUSTOM,
+      allowedTools: [],
+      deniedTools: [],
+    };
+    useSettingsStore.getState().updateGlobalSetting("toolPermissions", {
+      ...permissions,
+      headlessApprovals: HEADLESS_APPROVAL_POLICIES.DENY,
+      headlessApprovalTimeoutSec: 60,
+    });
+    useSettingsStore.getState().updateWorkflowProperty("toolPermissions", {
+      ...permissions,
+      headlessApprovals: HEADLESS_APPROVAL_POLICIES.ASK,
+      headlessApprovalTimeoutSec: 90,
+    });
+
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: "Permissions" }));
+
+    const policy = screen.getByRole("button", {
+      name: /^Headless Approval Requests/,
+    });
+    expect(policy).toHaveTextContent("Ask in dashboard");
+    fireEvent.click(policy);
+    expect(
+      within(screen.getByRole("listbox")).queryByText(/^Inherit/)
+    ).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+    expect(
+      screen.getByLabelText("Headless approval timeout in seconds")
+    ).toHaveValue(90);
+    expect(screen.queryByText("Use default")).not.toBeInTheDocument();
+
+    const buttons = screen.getAllByRole("button", { name: "Set as Default" });
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[0]);
+    fireEvent.click(buttons[1]);
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.SET_AS_DEFAULT,
+        property: SETTING_PATHS.DEFAULTS_TOOL_PERMISSIONS_HEADLESS_APPROVALS,
+        value: HEADLESS_APPROVAL_POLICIES.ASK,
+      })
+    );
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.SET_AS_DEFAULT,
+        property:
+          SETTING_PATHS.DEFAULTS_TOOL_PERMISSIONS_HEADLESS_APPROVAL_TIMEOUT_SEC,
+        value: 90,
+      })
+    );
+  });
+
+  it("hides the headless approval Set as Default links when they match settings", () => {
+    const permissions = {
+      mode: PERMISSION_MODES.CUSTOM,
+      allowedTools: [],
+      deniedTools: [],
+      headlessApprovals: HEADLESS_APPROVAL_POLICIES.ASK,
+      headlessApprovalTimeoutSec: 90,
+    };
+    useSettingsStore
+      .getState()
+      .updateGlobalSetting("toolPermissions", permissions);
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("toolPermissions", permissions);
+
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: "Permissions" }));
+
+    expect(
+      screen.queryByRole("button", { name: "Set as Default" })
+    ).not.toBeInTheDocument();
   });
 
   it("keeps authored tool lists editable for a mode-only harness", () => {

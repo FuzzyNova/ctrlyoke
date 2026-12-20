@@ -15,6 +15,7 @@ import { applyWorkflowPropertyWrites } from "../../core/WorkingFileManager";
 import {
   EXECUTION_MODES,
   HARNESS_IDS,
+  HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC,
   HEADLESS_APPROVAL_POLICIES,
   PERMISSION_MODES,
   EXECUTION_STATES,
@@ -839,6 +840,36 @@ suite("PromptFileLoader Tests", () => {
         mode: PERMISSION_MODES.NONE,
         allowedTools: [],
         deniedTools: [],
+        headlessApprovals: HEADLESS_APPROVAL_POLICIES.DENY,
+        headlessApprovalTimeoutSec: HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC,
+      });
+    });
+
+    test("seeds the headless approval policy and timeout from settings", () => {
+      configService.setCliOverlay({
+        defaults: {
+          toolPermissions: {
+            mode: PERMISSION_MODES.CUSTOM,
+            headlessApprovals: HEADLESS_APPROVAL_POLICIES.ASK,
+            headlessApprovalTimeoutSec: 90,
+          },
+        },
+      });
+
+      const defaults = PromptFileLoader.populateSettingsDefaults({
+        toolPermissions: {
+          mode: PERMISSION_MODES.CUSTOM,
+          allowedTools: ["read"],
+          deniedTools: [],
+        },
+      });
+
+      assert.deepStrictEqual(defaults.toolPermissions, {
+        mode: PERMISSION_MODES.CUSTOM,
+        allowedTools: ["read"],
+        deniedTools: [],
+        headlessApprovals: HEADLESS_APPROVAL_POLICIES.ASK,
+        headlessApprovalTimeoutSec: 90,
       });
     });
 
@@ -847,6 +878,8 @@ suite("PromptFileLoader Tests", () => {
         mode: PERMISSION_MODES.CUSTOM,
         allowedTools: ["write"],
         deniedTools: ["shell(rm:*)"],
+        headlessApprovals: HEADLESS_APPROVAL_POLICIES.DENY,
+        headlessApprovalTimeoutSec: 30,
       };
       const explicitValues: Record<string, unknown> = {
         harness: "copilot-cli",
@@ -949,6 +982,8 @@ suite("PromptFileLoader Tests", () => {
         mode: PERMISSION_MODES.CUSTOM,
         allowedTools: ["read"],
         deniedTools: ["write"],
+        headlessApprovals: HEADLESS_APPROVAL_POLICIES.ASK,
+        headlessApprovalTimeoutSec: 90,
       };
       configService.setCliOverlay({
         defaults: {
@@ -1091,6 +1126,9 @@ suite("PromptFileLoader Tests", () => {
           mode: "custom",
           allowedTools: ["read_file", "list_directory"],
           deniedTools: ["execute_command"],
+          // Not in the workflow file: filled from settings.
+          headlessApprovals: HEADLESS_APPROVAL_POLICIES.DENY,
+          headlessApprovalTimeoutSec: HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC,
         });
         assert.strictEqual(loaded.sandbox, true);
         const firstStep = loaded.steps?.[0];

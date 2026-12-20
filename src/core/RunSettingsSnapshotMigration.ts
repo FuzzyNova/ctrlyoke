@@ -7,8 +7,10 @@ import {
 import {
   RUN_SETTINGS_SNAPSHOT_FIELDS,
   type RunSettingsSnapshot,
+  TOOL_PERMISSION_SNAPSHOT_FIELDS,
   type RunSettingsSnapshotField,
   type SettingsDefaultsSource,
+  type ToolPermissionSnapshotField,
 } from "../types/RunSettingsSnapshot";
 import { workflowPropertiesOf } from "./SettingsDefaults";
 
@@ -74,7 +76,7 @@ function effectiveHarnessOf(level: RecordedLevel): HarnessId | undefined {
  */
 function recordedToolPermission(
   level: RecordedLevel,
-  subField: "mode" | "allowedTools" | "deniedTools"
+  subField: string
 ): Recovered<unknown> {
   const own = level.explicit[PROMPT_PROPERTIES.TOOL_PERMISSIONS] as
     Record<string, unknown> | null | undefined;
@@ -140,15 +142,10 @@ function perHarness<
   };
 }
 
-function toolPermission<
-  Field extends
-    | typeof F.TOOL_PERMISSION_MODE
-    | typeof F.ALLOWED_TOOLS
-    | typeof F.DENIED_TOOLS,
->(
-  field: Field,
-  subField: "mode" | "allowedTools" | "deniedTools"
+function toolPermission<Field extends ToolPermissionSnapshotField>(
+  field: Field
 ): FieldRecovery<Field> {
+  const subField = TOOL_PERMISSION_SNAPSHOT_FIELDS[field];
   return (levels, live) =>
     (firstRecorded<RunSettingsSnapshot[Field]>(levels, (level) =>
       recordedToolPermission(level, subField)
@@ -222,9 +219,14 @@ const RECOVERY: {
     PROMPT_PROPERTIES.ERROR_BEHAVIOR
   ),
   [F.USAGE_GUARD]: fromKey(F.USAGE_GUARD, PROMPT_PROPERTIES.USAGE_GUARD),
-  [F.TOOL_PERMISSION_MODE]: toolPermission(F.TOOL_PERMISSION_MODE, "mode"),
-  [F.ALLOWED_TOOLS]: toolPermission(F.ALLOWED_TOOLS, "allowedTools"),
-  [F.DENIED_TOOLS]: toolPermission(F.DENIED_TOOLS, "deniedTools"),
+  [F.TOOL_PERMISSION_MODE]: toolPermission(F.TOOL_PERMISSION_MODE),
+  [F.ALLOWED_TOOLS]: toolPermission(F.ALLOWED_TOOLS),
+  [F.DENIED_TOOLS]: toolPermission(F.DENIED_TOOLS),
+  // v0.13.0 never seeded these, so no level recorded them: current settings.
+  [F.HEADLESS_APPROVALS]: toolPermission(F.HEADLESS_APPROVALS),
+  [F.HEADLESS_APPROVAL_TIMEOUT_SEC]: toolPermission(
+    F.HEADLESS_APPROVAL_TIMEOUT_SEC
+  ),
 };
 
 /** The root as a recorded level: its settings-defaulted keys are its defaults. */

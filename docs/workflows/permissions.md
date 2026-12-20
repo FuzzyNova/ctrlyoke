@@ -68,6 +68,10 @@ toolPermissions:
   headlessApprovalTimeoutSec: 60
 ```
 
+A workflow that leaves these out copies them from `defaults.toolPermissions` when a run starts,
+like the permission mode, so changing the setting doesn't affect a run already in progress. A step
+that leaves them out uses the workflow's values.
+
 The card shows the tool and its input, and offers **Allow once** or **Deny** with an optional
 message. An unanswered request is denied when the timeout expires; with no dashboard connected,
 ctrlyoke denies it immediately. Claude and Qwen also apply this to human escalations from their

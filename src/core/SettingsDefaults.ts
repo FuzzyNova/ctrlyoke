@@ -11,7 +11,9 @@ import {
 } from "../types/DashboardConstants";
 import {
   RUN_SETTINGS_SNAPSHOT_FIELDS,
+  TOOL_PERMISSION_SNAPSHOT_FIELDS,
   type SettingsDefaultsSource,
+  type ToolPermissionSnapshotField,
 } from "../types/RunSettingsSnapshot";
 import {
   seedDefaultCondition,
@@ -183,30 +185,26 @@ export function populateSettingsDefaults(
       effectiveHarness
     ];
   }
-  // toolPermissions requires sub-field merging: if mode is set but
-  // allowedTools/deniedTools are missing, fill in defaults for the missing
-  // sub-fields. null means none — don't seed. A fully-specified
+  // toolPermissions requires sub-field merging: each sub-field the workflow
+  // leaves out (mode, tool lists, headless approval policy and timeout) is
+  // filled from settings. null means none — don't seed. A fully-specified
   // object means nothing is missing — don't put anything in defaults.
   const explicitTP = explicitValues.toolPermissions as
     Record<string, unknown> | null | undefined;
   if (explicitTP !== null) {
     const base = typeof explicitTP === "object" && explicitTP ? explicitTP : {};
-    const needsMode = base.mode === undefined;
-    const needsAllowed = base.allowedTools === undefined;
-    const needsDenied = base.deniedTools === undefined;
-    if (needsMode || needsAllowed || needsDenied) {
-      // Spread the authored object first so sub-fields this seeding does
-      // not fill in (headlessApprovals, headlessApprovalTimeoutSec) survive.
-      defaults.toolPermissions = {
-        ...base,
-        mode: needsMode ? source.read(F.TOOL_PERMISSION_MODE) : base.mode,
-        allowedTools: needsAllowed
-          ? source.read(F.ALLOWED_TOOLS)
-          : base.allowedTools,
-        deniedTools: needsDenied
-          ? source.read(F.DENIED_TOOLS)
-          : base.deniedTools,
-      };
+    const filled: Record<string, unknown> = {};
+    for (const [field, subField] of Object.entries(
+      TOOL_PERMISSION_SNAPSHOT_FIELDS
+    ) as [ToolPermissionSnapshotField, string][]) {
+      if (base[subField] !== undefined) continue;
+      // A snapshot taken before a sub-field was seeded has no value for it;
+      // the step then reads current settings at launch.
+      const value = source.read(field);
+      if (value !== undefined) filled[subField] = value;
+    }
+    if (Object.keys(filled).length > 0) {
+      defaults.toolPermissions = { ...base, ...filled };
     }
   }
 

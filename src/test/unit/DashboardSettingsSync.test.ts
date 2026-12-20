@@ -17,8 +17,10 @@ import {
   STATUS_LINE_HARNESS_IDS,
   PROMPT_PROPERTIES,
   PERMISSION_MODES,
+  HEADLESS_APPROVAL_POLICIES,
   SANDBOX_MODES,
   PANEL_CLIENT_ID,
+  SETTING_PATHS,
   SETTING_SCOPES,
   type SettingWriteScope,
   type StatusLineHarnessId,
@@ -3090,6 +3092,64 @@ suite("DashboardSettingsSync", () => {
           allowedTools: ["read", "write"],
           deniedTools: ["bash"],
         });
+      });
+
+      test("keeps the user's own headless approval defaults", async () => {
+        const originalGetLayer = configService.getLayer.bind(configService);
+        let setCalls: Array<{ key: string; value: unknown; scope: string }>;
+        try {
+          configService.getLayer = ((scope) =>
+            scope === SETTING_SCOPES.USER
+              ? {
+                  defaults: {
+                    toolPermissions: {
+                      mode: PERMISSION_MODES.ALLOW_ALL,
+                      headlessApprovals: HEADLESS_APPROVAL_POLICIES.ASK,
+                      headlessApprovalTimeoutSec: 90,
+                    },
+                  },
+                }
+              : {}) as typeof configService.getLayer;
+          setCalls = await captureSetAsDefaultWrite(
+            PROMPT_PROPERTIES.TOOL_PERMISSIONS,
+            {
+              mode: PERMISSION_MODES.CUSTOM,
+              allowedTools: ["read"],
+              deniedTools: [],
+              headlessApprovals: HEADLESS_APPROVAL_POLICIES.DENY,
+            }
+          );
+        } finally {
+          configService.getLayer = originalGetLayer;
+        }
+
+        assert.strictEqual(setCalls.length, 1);
+        assert.deepStrictEqual(setCalls[0].value, {
+          headlessApprovals: HEADLESS_APPROVAL_POLICIES.ASK,
+          headlessApprovalTimeoutSec: 90,
+          mode: PERMISSION_MODES.CUSTOM,
+          allowedTools: ["read"],
+          deniedTools: [],
+        });
+      });
+
+      test("writes the headless approval policy and timeout to their own setting", async () => {
+        for (const [key, value] of [
+          [
+            SETTING_PATHS.DEFAULTS_TOOL_PERMISSIONS_HEADLESS_APPROVALS,
+            HEADLESS_APPROVAL_POLICIES.ASK,
+          ],
+          [
+            SETTING_PATHS.DEFAULTS_TOOL_PERMISSIONS_HEADLESS_APPROVAL_TIMEOUT_SEC,
+            120,
+          ],
+        ] as const) {
+          const setCalls = await captureSetAsDefaultWrite(key, value);
+          assert.deepStrictEqual(
+            setCalls.map((call) => [call.key, call.value, call.scope]),
+            [[key, value, SETTING_SCOPES.USER]]
+          );
+        }
       });
 
       test("should write allowAll, the runtime default, when mode is absent", async () => {

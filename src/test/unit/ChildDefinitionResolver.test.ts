@@ -453,6 +453,8 @@ suite("ChildDefinitionResolver", () => {
       mode: PERMISSION_MODES.CUSTOM,
       allowedTools: snapshot.allowedTools,
       deniedTools: snapshot.deniedTools,
+      headlessApprovals: snapshot.headlessApprovals,
+      headlessApprovalTimeoutSec: snapshot.headlessApprovalTimeoutSec,
     });
     assert.ok("toolPermissions" in settingsDefaults);
     const keys =

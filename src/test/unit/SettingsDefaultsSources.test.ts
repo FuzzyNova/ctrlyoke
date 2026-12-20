@@ -15,6 +15,8 @@ import {
 import { authoredWorkingRoot } from "../../utils/InlineSubWorkflowMaterializer";
 import {
   HARNESS_IDS,
+  HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC,
+  HEADLESS_APPROVAL_POLICIES,
   PERMISSION_MODES,
   type HarnessId,
 } from "../../types/DashboardConstants";
@@ -234,6 +236,43 @@ suite("SettingsDefaultsSources", () => {
       assert.deepStrictEqual(defaults.toolPermissions, {
         mode: PERMISSION_MODES.CUSTOM,
         allowedTools: ["mine"],
+        deniedTools: ["write"],
+        headlessApprovals: HEADLESS_APPROVAL_POLICIES.DENY,
+        headlessApprovalTimeoutSec: HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC,
+      });
+    });
+
+    test("seeds the headless approval policy and timeout", () => {
+      configService.setCliOverlay({
+        defaults: {
+          toolPermissions: {
+            ...RICH_SETTINGS.defaults.toolPermissions,
+            headlessApprovals: HEADLESS_APPROVAL_POLICIES.ASK,
+            headlessApprovalTimeoutSec: 90,
+          },
+        },
+      });
+      const defaults = snapshotDefaults({}, true, captureRunSettingsSnapshot());
+      assert.deepStrictEqual(defaults.toolPermissions, {
+        mode: PERMISSION_MODES.CUSTOM,
+        allowedTools: ["read"],
+        deniedTools: ["write"],
+        headlessApprovals: HEADLESS_APPROVAL_POLICIES.ASK,
+        headlessApprovalTimeoutSec: 90,
+      });
+    });
+
+    test("a snapshot without the headless approval fields leaves them to launch", () => {
+      configService.setCliOverlay(RICH_SETTINGS);
+      const {
+        [F.HEADLESS_APPROVALS]: _policy,
+        [F.HEADLESS_APPROVAL_TIMEOUT_SEC]: _timeout,
+        ...older
+      } = captureRunSettingsSnapshot();
+      const defaults = snapshotDefaults({}, true, older);
+      assert.deepStrictEqual(defaults.toolPermissions, {
+        mode: PERMISSION_MODES.CUSTOM,
+        allowedTools: ["read"],
         deniedTools: ["write"],
       });
     });

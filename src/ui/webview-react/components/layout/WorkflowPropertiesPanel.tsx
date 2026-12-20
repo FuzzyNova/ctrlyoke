@@ -182,7 +182,6 @@ import {
   PERMISSION_MODES,
   HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC,
   HEADLESS_APPROVAL_POLICIES,
-  INHERIT_DEFAULT_OPTION,
   SANDBOX_UI_LABELS,
   resolveSandboxRequest,
   workflowSandboxModeVisible,
@@ -1795,15 +1794,18 @@ const WorkflowPropertiesPanelInner: React.FC<{
     toolPerms?.allowedTools ?? globalSettings.toolPermissions.allowedTools;
   const effectiveDeniedTools =
     toolPerms?.deniedTools ?? globalSettings.toolPermissions.deniedTools;
-  const inheritedHeadlessApprovalPolicy =
+  // Seeded into the workflow like the permission mode; the settings default
+  // shows only until the workflow holds its own value.
+  const defaultHeadlessApprovalPolicy =
     globalSettings.toolPermissions.headlessApprovals ??
     HEADLESS_APPROVAL_POLICIES.DENY;
   const effectiveHeadlessApprovalPolicy =
-    toolPerms?.headlessApprovals ?? inheritedHeadlessApprovalPolicy;
-  const effectiveHeadlessApprovalTimeoutSec =
-    toolPerms?.headlessApprovalTimeoutSec ??
+    toolPerms?.headlessApprovals ?? defaultHeadlessApprovalPolicy;
+  const defaultHeadlessApprovalTimeoutSec =
     globalSettings.toolPermissions.headlessApprovalTimeoutSec ??
     HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC;
+  const effectiveHeadlessApprovalTimeoutSec =
+    toolPerms?.headlessApprovalTimeoutSec ?? defaultHeadlessApprovalTimeoutSec;
 
   // PermissionListEditor echoes lossless text on every edit so CodeMirror can
   // keep blank lines/cursor state intact. Keep that draft local and persist the
@@ -3546,32 +3548,31 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     description="Used by headless Claude Code and Qwen Code steps when a tool request needs human approval."
                     setAsDefaultButton={
                       <SetAsDefaultButton
-                        property="toolPermissions.headlessApprovals"
+                        property={`${PROMPT_PROPERTIES.TOOL_PERMISSIONS}.headlessApprovals`}
                         show={
-                          toolPerms?.headlessApprovals !== undefined &&
-                          toolPerms.headlessApprovals !==
-                            inheritedHeadlessApprovalPolicy
+                          effectiveHeadlessApprovalPolicy !==
+                          defaultHeadlessApprovalPolicy
                         }
                         onSetDefault={() =>
                           handleSetAsDefault(
-                            "toolPermissions.headlessApprovals",
+                            SETTING_PATHS.DEFAULTS_TOOL_PERMISSIONS_HEADLESS_APPROVALS,
                             effectiveHeadlessApprovalPolicy
                           )
                         }
                       />
                     }
                   >
+                    {/* Like the mode, the workflow shows its effective value
+                        and offers no Inherit entry; only steps do. */}
                     <CustomSelect
                       id="settings-headless-approvals"
                       schemaPath="toolPermissions.headlessApprovals"
                       triggerAriaLabel="Headless Approval Requests"
-                      value={
-                        toolPerms?.headlessApprovals ?? INHERIT_DEFAULT_OPTION
-                      }
+                      value={effectiveHeadlessApprovalPolicy}
                       onChange={(value) => {
                         const current = workflowProperties.toolPermissions;
                         if (current === null) return;
-                        const next = {
+                        handleToolPermissionsChange({
                           ...(current ?? {}),
                           mode: current?.mode ?? permMode,
                           allowedTools:
@@ -3580,30 +3581,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
                             [],
                           deniedTools:
                             current?.deniedTools ?? effectiveDeniedTools ?? [],
-                        };
-                        if (value === INHERIT_DEFAULT_OPTION) {
-                          delete next.headlessApprovals;
-                          handleToolPermissionsChange(
-                            Object.keys(next).length > 0 ? next : undefined
-                          );
-                        } else {
-                          handleToolPermissionsChange({
-                            ...next,
-                            headlessApprovals: value as HeadlessApprovalPolicy,
-                          });
-                        }
+                          headlessApprovals: value as HeadlessApprovalPolicy,
+                        });
                       }}
-                      options={[
-                        {
-                          value: INHERIT_DEFAULT_OPTION,
-                          label: `Inherit (${inheritedHeadlessApprovalPolicy})`,
-                          pseudo: { omit: true },
-                        },
-                        ...toSelectOptions(
-                          HEADLESS_APPROVAL_POLICY_OPTIONS_META,
-                          "toolPermissions.headlessApprovals"
-                        ),
-                      ]}
+                      options={toSelectOptions(
+                        HEADLESS_APPROVAL_POLICY_OPTIONS_META,
+                        "toolPermissions.headlessApprovals"
+                      )}
                       disabled={permMode === PERMISSION_MODES.NONE}
                     />
                   </FormField>
@@ -3613,66 +3597,56 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     schemaPath="toolPermissions.headlessApprovalTimeoutSec"
                     htmlFor="settings-headless-approval-timeout"
                     description="Maximum time a connected dashboard has to answer a headless approval request."
-                  >
-                    <div className="flex items-center gap-2">
-                      <input
-                        id="settings-headless-approval-timeout"
-                        type="number"
-                        min={1}
-                        max={600}
-                        step={1}
-                        value={headlessApprovalTimeoutInput}
-                        disabled={permMode === PERMISSION_MODES.NONE}
-                        aria-label="Headless approval timeout in seconds"
-                        onChange={(event) =>
-                          setHeadlessApprovalTimeoutInput(event.target.value)
+                    setAsDefaultButton={
+                      <SetAsDefaultButton
+                        property={`${PROMPT_PROPERTIES.TOOL_PERMISSIONS}.headlessApprovalTimeoutSec`}
+                        show={
+                          effectiveHeadlessApprovalTimeoutSec !==
+                          defaultHeadlessApprovalTimeoutSec
                         }
-                        onBlur={() => {
-                          const parsed = Number(headlessApprovalTimeoutInput);
-                          const value = Number.isFinite(parsed)
-                            ? Math.max(1, Math.min(600, Math.round(parsed)))
-                            : (globalSettings.toolPermissions
-                                .headlessApprovalTimeoutSec ??
-                              HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC);
-                          setHeadlessApprovalTimeoutInput(String(value));
-                          const current = workflowProperties.toolPermissions;
-                          if (current === null) return;
-                          handleToolPermissionsChange({
-                            ...(current ?? {}),
-                            mode: current?.mode ?? permMode,
-                            allowedTools:
-                              current?.allowedTools ??
-                              effectiveAllowedTools ??
-                              [],
-                            deniedTools:
-                              current?.deniedTools ??
-                              effectiveDeniedTools ??
-                              [],
-                            headlessApprovalTimeoutSec: value,
-                          });
-                        }}
-                        className="w-full max-w-32 rounded-sm border border-input-border bg-input-bg px-2 py-1 text-sm text-input-fg focus:border-focus-border focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
+                        onSetDefault={() =>
+                          handleSetAsDefault(
+                            SETTING_PATHS.DEFAULTS_TOOL_PERMISSIONS_HEADLESS_APPROVAL_TIMEOUT_SEC,
+                            effectiveHeadlessApprovalTimeoutSec
+                          )
+                        }
                       />
-                      {toolPerms?.headlessApprovalTimeoutSec !== undefined && (
-                        <button
-                          type="button"
-                          className="text-xs text-description-fg underline hover:text-foreground"
-                          onClick={() => {
-                            const current = workflowProperties.toolPermissions;
-                            if (!current) return;
-                            const {
-                              headlessApprovalTimeoutSec: _timeout,
-                              ...next
-                            } = current;
-                            handleToolPermissionsChange(
-                              Object.keys(next).length > 0 ? next : undefined
-                            );
-                          }}
-                        >
-                          Use default
-                        </button>
-                      )}
-                    </div>
+                    }
+                  >
+                    <input
+                      id="settings-headless-approval-timeout"
+                      type="number"
+                      min={1}
+                      max={600}
+                      step={1}
+                      value={headlessApprovalTimeoutInput}
+                      disabled={permMode === PERMISSION_MODES.NONE}
+                      aria-label="Headless approval timeout in seconds"
+                      onChange={(event) =>
+                        setHeadlessApprovalTimeoutInput(event.target.value)
+                      }
+                      onBlur={() => {
+                        const parsed = Number(headlessApprovalTimeoutInput);
+                        const value = Number.isFinite(parsed)
+                          ? Math.max(1, Math.min(600, Math.round(parsed)))
+                          : effectiveHeadlessApprovalTimeoutSec;
+                        setHeadlessApprovalTimeoutInput(String(value));
+                        const current = workflowProperties.toolPermissions;
+                        if (current === null) return;
+                        handleToolPermissionsChange({
+                          ...(current ?? {}),
+                          mode: current?.mode ?? permMode,
+                          allowedTools:
+                            current?.allowedTools ??
+                            effectiveAllowedTools ??
+                            [],
+                          deniedTools:
+                            current?.deniedTools ?? effectiveDeniedTools ?? [],
+                          headlessApprovalTimeoutSec: value,
+                        });
+                      }}
+                      className="w-full max-w-32 rounded-sm border border-input-border bg-input-bg px-2 py-1 text-sm text-input-fg focus:border-focus-border focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
+                    />
                   </FormField>
 
                   {/* Allowed / Denied Tools textareas — always visible, disabled by mode */}

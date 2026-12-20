@@ -11,7 +11,11 @@ import type {
   WorkflowUsageGuard,
   WorktreePresets,
 } from "./CtrlYokeTypes";
-import type { HarnessId, PermissionMode } from "./DashboardConstants";
+import type {
+  HarnessId,
+  HeadlessApprovalPolicy,
+  PermissionMode,
+} from "./DashboardConstants";
 
 /**
  * Field names of {@link RunSettingsSnapshot}: one per global setting the
@@ -41,9 +45,27 @@ export const RUN_SETTINGS_SNAPSHOT_FIELDS = {
   TOOL_PERMISSION_MODE: "toolPermissionMode",
   ALLOWED_TOOLS: "allowedTools",
   DENIED_TOOLS: "deniedTools",
+  HEADLESS_APPROVALS: "headlessApprovals",
+  HEADLESS_APPROVAL_TIMEOUT_SEC: "headlessApprovalTimeoutSec",
 } as const;
 
 const F = RUN_SETTINGS_SNAPSHOT_FIELDS;
+
+/**
+ * The snapshot fields `populateSettingsDefaults` fills into a workflow's
+ * `toolPermissions`, each with the sub-field it fills.
+ */
+export const TOOL_PERMISSION_SNAPSHOT_FIELDS = {
+  [F.TOOL_PERMISSION_MODE]: "mode",
+  [F.ALLOWED_TOOLS]: "allowedTools",
+  [F.DENIED_TOOLS]: "deniedTools",
+  [F.HEADLESS_APPROVALS]: "headlessApprovals",
+  [F.HEADLESS_APPROVAL_TIMEOUT_SEC]: "headlessApprovalTimeoutSec",
+} as const;
+
+/** A snapshot field seeded into `toolPermissions`. */
+export type ToolPermissionSnapshotField =
+  keyof typeof TOOL_PERMISSION_SNAPSHOT_FIELDS;
 
 /**
  * The global settings a run tree's workflow-level defaults are computed from,
@@ -89,6 +111,12 @@ export interface RunSettingsSnapshot {
   [F.TOOL_PERMISSION_MODE]: PermissionMode;
   [F.ALLOWED_TOOLS]: string[];
   [F.DENIED_TOOLS]: string[];
+  /**
+   * The headless approval policy and its timeout. Absent from a snapshot taken
+   * before ctrlyoke seeded them; such a run reads current settings at launch.
+   */
+  [F.HEADLESS_APPROVALS]?: HeadlessApprovalPolicy;
+  [F.HEADLESS_APPROVAL_TIMEOUT_SEC]?: number;
 }
 
 /** A field name of {@link RunSettingsSnapshot}. */
