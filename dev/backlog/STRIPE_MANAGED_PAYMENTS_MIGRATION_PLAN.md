@@ -1,12 +1,105 @@
 # Lemon Squeezy → Stripe Managed Payments migration
 
-**Status:** Plan, not started. Written November 25, 2026 from the Lemon Squeezy migration docs
+**Status:** In progress (account and sandbox done, see Progress). Written November 25, 2026 from the Lemon Squeezy migration docs
 and the Stripe Managed Payments docs as of that date (sources at the end). Re-read both before
 starting: the Lemon Squeezy migration tooling had not launched yet when this was written.
 
 **Hard deadline:** **March 31, 2027.** On that date Lemon Squeezy stops processing every
 transaction, including subscription renewals. Lemon Squeezy says it "won't be able to extend"
 it.
+
+## Progress
+
+Updated December 20, 2026. Covers §7 step 1 and the first half of step 2.
+
+**Done**
+
+- New **standard** Stripe account created for Fuzzy Nova LLC (US) through the Lemon Squeezy
+  migration flow, separate from the Express account behind the Lemon Squeezy payouts (that one
+  opens at `express.stripe.com`, is controlled by Lemon Squeezy, and is ineligible). Keep the
+  Express account until the final payout and the tax documents are collected (§7 step 8).
+- Account activated and Stripe Verified, MFA on, payout bank attached, phone verified.
+  Public business name `ctrlyoke`, website `ctrlyoke.dev`, statement descriptor `CTRLYOKE.DEV`
+  (shortened `CTRLYOKE`). The **legal** business name is the IRS entity-name string and must not
+  be edited: Stripe requires it to match the IRS documents exactly.
+- Migration Hub: **Copy to sandbox** done and the sandbox claimed by the new account. The Hub
+  shows the migration as **Complete** with product, subscription, and customer mapping reports
+  available to download. One sandbox ("ctrlyoke") remains and holds `ctrlyoke Pro` ($59) and
+  `ctrlyoke Enterprise` ($4,499 per year). The empty default sandbox was deleted.
+- Product tax code set to `txcd_10202003` (downloadable software, business use) on both sandbox
+  products. The migration had copied `txcd_10202000`. Accountant confirmation is still open.
+
+**Not done yet**
+
+- Products and prices exist **only in the sandbox**. There are no live products. Live ones come
+  from the Toolkit's one-time **Copy products** at go-live (§7 step 4), not from this step.
+- Live Toolkit steps not run yet: **Migrate your customers** (the customer report already lists
+  records as "In Progress"), **Copy products** (one time only), **Route new payments**, and
+  **Migrate your subscriptions**. The Toolkit is installed in live mode, which should have
+  started the 1.5% promotional rate. Confirm that in Stripe's Managed Payments pricing page.
+- Nothing in §4 is built. Counsel has not received the §6 drafts.
+- Lemon Squeezy is untouched and still the live checkout. Do **not** use the Hub step that closes
+  Lemon Squeezy to new orders. It cannot be undone.
+
+**Migration reports** (downloaded December 20, 2026; they hold customer data, so keep them out
+of this repo, for example in the business Drive)
+
+- Sandbox price ids, from the product mapping report. These are **sandbox** ids, and the
+  report's payment links are `test_` links:
+
+  | Product              | Lemon Squeezy variant | Sandbox price id                |
+  | -------------------- | --------------------- | ------------------------------- |
+  | `ctrlyoke Pro`        | 2256371               | `price_1Uor88PIDBLgMDHnk4Bt6GLm` |
+  | `ctrlyoke Enterprise` | 2256370               | `price_1Uor86PIDBLgMDHnzjJEDPHG` |
+
+  Stripe product ids look like `ls-<ls product id>-<uuid>`. Live ids come from Copy products.
+- Subscription report: **one** subscription, `eligible`, `pending`, with
+  `stripe_subscription_id` blank until it migrates. Its columns include `ls_subscription_id`,
+  `stripe_subscription_id`, `stripe_customer_id`, `migration_status`, `eligibility_status`,
+  `opted_out`, and `run_opt_out_ends_at`.
+- Customer report: **two** records, both belonging to Nathan (two email addresses), status
+  "In Progress". No other customers appear. Nathan confirmed on December 20, 2026 that every
+  Lemon Squeezy order is his own testing (Pro and Enterprise test orders from October) and that
+  the one subscription was a smoke test, already canceled in Lemon Squeezy.
+
+**Scope reduction: there are no real customers to migrate** (as of December 20, 2026)
+
+Skip all of the following. If a real buyer appears on Lemon Squeezy before cutover, revisit this.
+
+- §5 in full: the customer notice, the backfill script
+  (`scripts/backfill-stripe-subscription-ids.mjs`), and the PayPal and India-card checks.
+- The Toolkit steps **Migrate your customers** and **Migrate your subscriptions**. The customer
+  records already listed are Nathan's, so ignore them. Never start a subscription batch.
+- The `ls*` fallback readers in decision 4 and §4.4, and the "keep `ls*` readers until the last
+  LS-era license renews" rule in §7 step 9. Write the neutral `subscription*` keys only.
+- The parallel `ls-webhook` period (decision 6). Delete it, `LemonSqueezyConstants.ts`, and the
+  Lemon Squeezy webhooks at cutover, since no refund or renewal can arrive from a real order.
+- The counsel question in §6 about existing Enterprise customers' consent to a new merchant of
+  record. The Enterprise Terms update only has to cover new purchases.
+- The March 1 refund-window deadline in §7. The only hard date left is March 31, 2027.
+
+Still needed: the new checkout and webhook (§4), the legal updates for new buyers (§6), the live
+Stripe products, the cutover, and the Lemon Squeezy exports (§7 step 8). Lemon Squeezy
+order #4162423 (a Pro purchase on October 20, $63.72) is deliberately unrefunded: Nathan kept it
+as an end-to-end payout test and accepts the cost. No action needed.
+
+**Learned from the Lemon Squeezy migration guide** (read December 20, 2026)
+
+- The Toolkit's **Copy products** runs once, only in the live Stripe account, and also creates
+  live Payment Links. We create Checkout Sessions server-side (decision 1), so use the products
+  and prices and archive the links. Don't also copy the sandbox links, because that duplicates
+  them.
+- Products imported from Lemon Squeezy keep **the same ids in live mode**, per the guide. If the
+  product mapping report confirms it, `STRIPE_PRICE_IDS` live and sandbox may be identical.
+  Verify against the report before relying on it.
+- Customer migration takes up to 72 hours and may create duplicates. Historical orders do not
+  migrate.
+- Subscription migration is batch-based: map each Lemon Squeezy product to a live Stripe product,
+  start a batch, and customers get a 14-day notice and can opt out. A subscription status of
+  "Eligible but not for Managed Payments" means moving to Stripe Billing **without** Managed
+  Payments, which makes Fuzzy Nova the merchant of record. Don't choose it.
+- Closing Lemon Squeezy to new orders is irreversible and happens at the subscription-mapping
+  stage. Do it only after new purchases run through Stripe.
 
 ## 1. What is happening
 
@@ -276,6 +369,9 @@ to sessions, line items, invoices and charges), plus the existing `KEYGEN_ADMIN_
 
 ## 5. Migrating existing Enterprise subscriptions
 
+> **Not needed as of December 20, 2026.** There are no real customers or live subscriptions
+> (see "Scope reduction" in Progress). Kept in case a real buyer appears before cutover.
+
 The Lemon Squeezy tooling migrates eligible card subscriptions and produces a report that maps
 Lemon Squeezy customer ids to Stripe ids. The webhook finds a license by Stripe subscription id,
 so **every migrated subscription's license needs `stripeSubscriptionId` (and the neutral status
@@ -333,6 +429,10 @@ checkout buyers actually see.
 
 ## 7. Sequence
 
+> **Simplified December 20, 2026:** with no real customers, skip steps 7 and 9's `ls*` reader
+> rule, and ignore the March 1 refund deadline below. Cutover can happen as soon as the checkout
+> is built and smoke-tested.
+
 The Pro refund window drives the ordering. A Lemon Squeezy order can be refunded only while
 Lemon Squeezy is processing, so **new Pro sales must leave Lemon Squeezy by March 1, 2027.**
 After that date every LS Pro order's 30-day guarantee expires before March 31.
@@ -375,7 +475,11 @@ After that date every LS Pro order's 30-day guarantee expires before March 31.
    eligible" for Managed Payments; only new subscriptions bought through a Managed Payments
    Checkout are. The Lemon Squeezy docs say eligible card subscriptions migrate automatically.
    This probably refers to existing _Stripe_ subscriptions, with the Lemon Squeezy tooling as a
-   separate path, but confirm in the Migration Hub before step 7. If LS subscriptions cannot
+   separate path, but confirm in the Migration Hub before step 7.
+   _Update, December 20, 2026:_ Lemon Squeezy's guide describes a Toolkit batch flow that moves
+   eligible card subscriptions, so this looks resolved in favor of "they can move". The Hub also
+   offers a subscription mapping report. Still confirm each Enterprise subscription's status
+   (Eligible, Action required, Ineligible) before step 7. If LS subscriptions cannot
    move, Enterprise customers re-purchase through the new checkout before renewal. Then the
    backfill becomes "link a new checkout to an existing license", which needs a re-purchase
    flow that extends the existing license instead of minting a new one.
@@ -394,10 +498,21 @@ After that date every LS Pro order's 30-day guarantee expires before March 31.
 5. How many live Enterprise subscriptions exist, and what are their renewal dates? If one
    renews before the Stripe path is live, it renews on Lemon Squeezy as usual, which is fine
    until March 31.
+   _Answered, December 20, 2026:_ one subscription exists. It is Nathan's smoke test and is
+   already canceled in Lemon Squeezy. There are no real customers (see "Scope reduction" in
+   Progress).
 6. Does the Lemon Squeezy mapping report include subscription ids, or only customer ids? This
    decides how the backfill script matches licenses.
+   _Answered, December 20, 2026:_ the subscription mapping report has both `ls_subscription_id`
+   and `stripe_subscription_id` (blank until the subscription migrates), plus
+   `stripe_customer_id`. The backfill script can match licenses on `lsSubscriptionId`. Re-download
+   the report after the batch runs, because the Stripe subscription ids appear only then.
 7. Should the Pro price stay $59 given the different fee structure (about 3.5% + 2.9% + 30¢ after
    2027, against 5% + 50¢ now)? This is a business decision and doesn't block anything.
+   _Data point, December 20, 2026:_ the one real Lemon Squeezy payout was **$51.62** into Mercury
+   (paid November 14) for a **$63.72** charge, which is the $59 price plus about $4.72 of sales
+   tax. That is roughly 12.5% below the $59 list price. Compare it with the Stripe Managed
+   Payments payout on the live smoke test (§7 step 5) before deciding anything.
 
 ## Sources
 
