@@ -267,7 +267,7 @@ export class QwenHarnessAdapter implements IHarnessAdapter {
       // 0.15.5 added `--mcp-config`, which every MCP-using step passes; hooks
       // have been on by default since 0.14.0.
       minimum: "0.15.5",
-      testedWith: "0.30.6",
+      testedWith: "0.30.8",
       updateCommand: "npm install -g @qwen-code/qwen-code@latest",
     },
     shouldStreamHeadlessOutput: true,

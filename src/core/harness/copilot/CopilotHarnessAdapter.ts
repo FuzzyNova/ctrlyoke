@@ -161,7 +161,7 @@ export class CopilotHarnessAdapter implements IHarnessAdapter {
     npmPackage: "@github/copilot",
     versionPolicy: {
       minimum: "1.0.19",
-      testedWith: "1.0.128",
+      testedWith: "1.0.129",
       updateCommand: "copilot update",
     },
     shouldStreamHeadlessOutput: true,
