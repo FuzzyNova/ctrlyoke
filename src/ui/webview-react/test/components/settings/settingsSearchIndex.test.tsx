@@ -245,12 +245,12 @@ describe("settings search index", () => {
     }
   });
 
-  // Renders every settings section in jsdom: about 13 s alone, and past
-  // 110 s while the full `npm test` runs every suite at once, so it needs more
-  // than the 60 s default.
+  // Renders every settings section in jsdom: about 11 s alone, past 110 s
+  // while the full `npm test` runs every suite at once, and 196-284 s on a
+  // CI UI shard (December 2026), so it needs far more than the 60 s default.
   it(
     "anchors all settings text and matches the generated index",
-    { timeout: 240_000 },
+    { timeout: 600_000 },
     async () => {
       const { index, problems } = buildIndex();
       expect(problems).toEqual([]);

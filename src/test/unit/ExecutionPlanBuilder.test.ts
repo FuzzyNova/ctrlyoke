@@ -1078,14 +1078,33 @@ suite("ExecutionPlanBuilder", () => {
       );
     });
 
+    // Headless Codex picks app-server or exec from the installed CLI's
+    // version, so pin it: a machine without Codex (CI) would otherwise get
+    // exec mode and its `-c` override.
     test("headless carries the level as turn params and adds no argument", async () => {
-      const plan = await createBuilder(new CodexHarnessAdapter()).plan(
+      const adapter = new CodexHarnessAdapter(undefined, {
+        getVersion: async () => "0.179.0",
+      });
+      const plan = await createBuilder(adapter).plan(
         createSession("headless", props({ reasoningEffort: "high" }))
       );
       assert.deepStrictEqual(overrides(plan.cliArgs), []);
       assert.deepStrictEqual(plan.reasoningEffort?.application.turnParams, {
         effort: "high",
       });
+    });
+
+    test("headless without app-server support sends one -c override to exec", async () => {
+      const adapter = new CodexHarnessAdapter(undefined, {
+        getVersion: async () => undefined,
+      });
+      const plan = await createBuilder(adapter).plan(
+        createSession("headless", props({ reasoningEffort: "high" }))
+      );
+      assert.ok(plan.cliArgs.includes("exec"));
+      assert.deepStrictEqual(overrides(plan.cliArgs), [
+        'model_reasoning_effort="high"',
+      ]);
     });
 
     for (const mode of ["interactive", "headless"] as const) {
