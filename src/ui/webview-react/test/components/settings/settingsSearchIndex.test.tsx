@@ -1,7 +1,8 @@
 /**
  * Builds `components/settings/settingsSearchIndex.generated.ts`: every
- * settings page is rendered on each platform, and each piece of text is
- * recorded against its nearest search anchor (see `settingsSearchAnchors.ts`).
+ * settings page is rendered (on each platform, if it asks which one it runs
+ * on), and each piece of text is recorded against its nearest search anchor
+ * (see `settingsSearchAnchors.ts`).
  *
  * The test fails when the file is out of date with the rendered pages.
  * Regenerate it with `npm run test:ui -- settingsSearchIndex -u`.
@@ -73,10 +74,14 @@ function collapse(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function setPlatform(platform: UiPlatform) {
+/** Pretends to run on `platform`, calling `onRead` whenever a component asks. */
+function setPlatform(platform: UiPlatform, onRead: () => void) {
   for (const [key, value] of Object.entries(NAVIGATOR_BY_PLATFORM[platform])) {
     Object.defineProperty(window.navigator, key, {
-      value,
+      get: () => {
+        onRead();
+        return value;
+      },
       configurable: true,
     });
   }
@@ -115,94 +120,113 @@ function catalogCarries(entry: SettingsCatalogEntry, chunk: string): boolean {
   );
 }
 
-function buildIndex() {
-  const collected = new Map<string, Collected>();
+// Shared by the tests below: each location's test adds its part, and the last
+// test assembles them into the index.
+const collected = new Map<string, Collected>();
+// Ids per location, in page order across every platform's render.
+const orderByLocation = new Map<string, string[]>();
+const problemsByLocation = new Map<string, string[]>();
+
+/**
+ * Renders `location` and records its text. Only text that names a shortcut
+ * or a path differs by platform, so the other platforms are rendered only
+ * when the first render asked which one it runs on.
+ */
+function collectLocation(location: Location): string[] {
+  const key = describeLocation(location);
+  const done = problemsByLocation.get(key);
+  if (done) return done;
   const problems: string[] = [];
-  // Ids per location, in page order across every platform's render.
-  const orderByLocation = new Map<string, string[]>();
+  problemsByLocation.set(key, problems);
+  let readsPlatform = false;
+  for (const [i, platform] of Object.values(UI_PLATFORMS).entries()) {
+    if (i > 0 && !readsPlatform) break;
+    setPlatform(platform, () => {
+      readsPlatform = true;
+    });
+    const where = `${describeLocation(location)} (${platform})`;
+    const container = renderLocation(location);
+    const order = orderByLocation.get(describeLocation(location)) ?? [];
+    orderByLocation.set(describeLocation(location), order);
+    // Position in `order` of the latest anchor this render has reached. A
+    // section's text resumes between its rows, so the cursor only moves
+    // forward: a row after it must not be placed back beside the section.
+    let cursor = -1;
+    const seenElements = new Map<string, HTMLElement>();
 
-  for (const platform of Object.values(UI_PLATFORMS)) {
-    setPlatform(platform);
-    for (const location of LOCATIONS) {
-      const where = `${describeLocation(location)} (${platform})`;
-      const container = renderLocation(location);
-      const order = orderByLocation.get(describeLocation(location)) ?? [];
-      orderByLocation.set(describeLocation(location), order);
-      // Position in `order` of the latest anchor this render has reached. A
-      // section's text resumes between its rows, so the cursor only moves
-      // forward: a row after it must not be placed back beside the section.
-      let cursor = -1;
-      const seenElements = new Map<string, HTMLElement>();
-
-      const roots = container.querySelectorAll<HTMLElement>(
-        "[data-settings-content-scroll]"
-      );
-      expect(roots.length, `${where} has a content pane`).toBeGreaterThan(0);
-      for (const root of roots) {
-        for (const node of searchableTextNodes(root)) {
-          const text = collapse(node.nodeValue ?? "");
-          const anchor = settingsSearchAnchorOf(node);
-          if (!anchor || !root.contains(anchor)) {
-            // The page title names the tab, which every entry on it matches.
-            if (!node.parentElement?.closest("h2"))
-              problems.push(`${where}: no search anchor for "${text}"`);
-            continue;
-          }
-          const id = anchor.getAttribute(SETTINGS_SEARCH_ID_ATTRIBUTE)!;
-          const other = seenElements.get(id);
-          if (other && other !== anchor) {
-            problems.push(`${where}: ${id} is used by two elements`);
-          }
-          seenElements.set(id, anchor);
-
-          const catalogEntry = (
-            SETTINGS_CATALOG as Record<string, SettingsCatalogEntry>
-          )[id];
-          const isSection = id.startsWith(SETTINGS_SEARCH_SECTION_PREFIX);
-          if (!catalogEntry && !isSection) {
-            problems.push(
-              `${where}: ${id} is neither a catalog id nor a section`
-            );
-            continue;
-          }
-          let entry = collected.get(id);
-          if (!entry) {
-            entry = { location, chunks: [] };
-            collected.set(id, entry);
-          } else if (
-            describeLocation(entry.location) !== describeLocation(location)
-          ) {
-            problems.push(
-              `${where}: ${id} is also on ${describeLocation(entry.location)}`
-            );
-          }
-          if (
-            catalogEntry &&
-            (catalogEntry.tab !== location.tab ||
-              catalogEntry.page !== location.page)
-          ) {
-            problems.push(
-              `${where}: ${id} is catalogued on ${describeLocation(catalogEntry)}`
-            );
-          }
-          if (!order.includes(id)) order.splice(cursor + 1, 0, id);
-          cursor = Math.max(cursor, order.indexOf(id));
-
-          if (isSection && entry.label === undefined) {
-            const heading = node.parentElement?.closest("h3, h4, h5, h6");
-            if (heading && anchor.contains(heading))
-              entry.label = collapse(heading.textContent ?? "");
-          }
-          const carried =
-            (catalogEntry && catalogCarries(catalogEntry, text)) ||
-            text === entry.label;
-          if (!carried && !entry.chunks.includes(text)) entry.chunks.push(text);
+    const roots = container.querySelectorAll<HTMLElement>(
+      "[data-settings-content-scroll]"
+    );
+    expect(roots.length, `${where} has a content pane`).toBeGreaterThan(0);
+    for (const root of roots) {
+      for (const node of searchableTextNodes(root)) {
+        const text = collapse(node.nodeValue ?? "");
+        const anchor = settingsSearchAnchorOf(node);
+        if (!anchor || !root.contains(anchor)) {
+          // The page title names the tab, which every entry on it matches.
+          if (!node.parentElement?.closest("h2"))
+            problems.push(`${where}: no search anchor for "${text}"`);
+          continue;
         }
-      }
-      cleanup();
-    }
-  }
+        const id = anchor.getAttribute(SETTINGS_SEARCH_ID_ATTRIBUTE)!;
+        const other = seenElements.get(id);
+        if (other && other !== anchor) {
+          problems.push(`${where}: ${id} is used by two elements`);
+        }
+        seenElements.set(id, anchor);
 
+        const catalogEntry = (
+          SETTINGS_CATALOG as Record<string, SettingsCatalogEntry>
+        )[id];
+        const isSection = id.startsWith(SETTINGS_SEARCH_SECTION_PREFIX);
+        if (!catalogEntry && !isSection) {
+          problems.push(
+            `${where}: ${id} is neither a catalog id nor a section`
+          );
+          continue;
+        }
+        let entry = collected.get(id);
+        if (!entry) {
+          entry = { location, chunks: [] };
+          collected.set(id, entry);
+        } else if (
+          describeLocation(entry.location) !== describeLocation(location)
+        ) {
+          problems.push(
+            `${where}: ${id} is also on ${describeLocation(entry.location)}`
+          );
+        }
+        if (
+          catalogEntry &&
+          (catalogEntry.tab !== location.tab ||
+            catalogEntry.page !== location.page)
+        ) {
+          problems.push(
+            `${where}: ${id} is catalogued on ${describeLocation(catalogEntry)}`
+          );
+        }
+        if (!order.includes(id)) order.splice(cursor + 1, 0, id);
+        cursor = Math.max(cursor, order.indexOf(id));
+
+        if (isSection && entry.label === undefined) {
+          const heading = node.parentElement?.closest("h3, h4, h5, h6");
+          if (heading && anchor.contains(heading))
+            entry.label = collapse(heading.textContent ?? "");
+        }
+        const carried =
+          (catalogEntry && catalogCarries(catalogEntry, text)) ||
+          text === entry.label;
+        if (!carried && !entry.chunks.includes(text)) entry.chunks.push(text);
+      }
+    }
+    cleanup();
+  }
+  return problems;
+}
+
+/** Assembles every location's part, collecting any a test filter skipped. */
+function buildIndex() {
+  const problems = LOCATIONS.flatMap(collectLocation);
   const index: SettingsSearchIndexEntry[] = [];
   for (const location of LOCATIONS) {
     for (const id of orderByLocation.get(describeLocation(location)) ?? []) {
@@ -245,16 +269,18 @@ describe("settings search index", () => {
     }
   });
 
-  // Renders every settings section in jsdom: about 11 s alone, past 110 s
-  // while the full `npm test` runs every suite at once, and 196-284 s on a
-  // CI UI shard (December 2026), so it needs far more than the 60 s default.
-  it(
-    "anchors all settings text and matches the generated index",
-    { timeout: 600_000 },
-    async () => {
-      const { index, problems } = buildIndex();
-      expect(problems).toEqual([]);
-      await expect(generatedSource(index)).toMatchFileSnapshot(GENERATED_FILE);
-    }
-  );
+  // One test per location, so the default timeout measures a single page's
+  // renders. Rendering every page in one test took 196-284 s on a CI UI shard
+  // (December 2026).
+  for (const location of LOCATIONS) {
+    it(`anchors all text on ${describeLocation(location)}`, () => {
+      expect(collectLocation(location)).toEqual([]);
+    });
+  }
+
+  it("matches the generated index", async () => {
+    const { index, problems } = buildIndex();
+    expect(problems).toEqual([]);
+    await expect(generatedSource(index)).toMatchFileSnapshot(GENERATED_FILE);
+  });
 });
