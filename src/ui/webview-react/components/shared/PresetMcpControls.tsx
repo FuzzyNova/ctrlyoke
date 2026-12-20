@@ -91,34 +91,52 @@ export function PresetMcpCheckbox<T extends McpFlagged>({
   );
 }
 
+/** "1 warning" or "N warnings". */
+function unusedPresetsWarningLabel(count: number): string {
+  return `${count} ${count === 1 ? "warning" : "warnings"}`;
+}
+
 /**
- * The presets section header's warning count and **Remove unused**, which
- * removes exactly the rows counted (`names`). Renders nothing without any.
+ * The warning icon on a collapsed presets section's title. It names the count
+ * for assistive tech and in its tooltip. Renders nothing without any.
+ */
+export const UnusedPresetsMarker: React.FC<{ count: number }> = ({ count }) =>
+  count === 0 ? null : (
+    <Icon
+      name="warning"
+      className="shrink-0 text-xs text-warning-fg"
+      title={`${unusedPresetsWarningLabel(count)}: ${UNUSED_HIDDEN_PRESET_MESSAGE}`}
+      aria-label={unusedPresetsWarningLabel(count)}
+    />
+  );
+
+/**
+ * An expanded presets section's warning count and **Remove unused**, on their
+ * own row under the title, which removes exactly the rows counted (`names`).
+ * Renders nothing without any.
  */
 export const UnusedPresetsActions: React.FC<{
   names: readonly string[];
   onRemove: (names: readonly string[]) => void;
 }> = ({ names, onRemove }) =>
   names.length === 0 ? null : (
-    <>
+    <div className="flex flex-wrap items-center gap-2">
       <span
-        className="shrink-0 text-xs text-warning-fg"
+        className="text-xs text-warning-fg"
         data-testid="unused-presets-warning-count"
         title={UNUSED_HIDDEN_PRESET_MESSAGE}
       >
-        <Icon name="warning" /> {names.length}{" "}
-        {names.length === 1 ? "warning" : "warnings"}
+        <Icon name="warning" /> {unusedPresetsWarningLabel(names.length)}
       </span>
       <Button
         size="sm"
         variant="secondary"
-        className="shrink-0"
         title="Remove the presets with a warning"
         onClick={() => onRemove(names)}
       >
         Remove unused
       </Button>
-    </>
+    </div>
   );
 
 /** `map` without `names`. */

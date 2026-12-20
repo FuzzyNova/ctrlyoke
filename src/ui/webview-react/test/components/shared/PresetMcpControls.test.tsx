@@ -5,6 +5,7 @@ import {
   type McpFlagged,
   PresetMcpCheckbox,
   UnusedPresetsActions,
+  UnusedPresetsMarker,
   UNUSED_HIDDEN_PRESET_MESSAGE,
   unusedHiddenPresetNames,
   unusedHiddenPresetWarning,
@@ -111,5 +112,14 @@ describe("UnusedPresetsActions", () => {
     ).toHaveTextContent("2 warnings");
     fireEvent.click(screen.getByRole("button", { name: "Remove unused" }));
     expect(onRemove).toHaveBeenCalledWith(["a", "b"]);
+  });
+});
+
+describe("UnusedPresetsMarker", () => {
+  it("renders nothing for zero and names the count otherwise", () => {
+    const { container, rerender } = render(<UnusedPresetsMarker count={0} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<UnusedPresetsMarker count={3} />);
+    expect(screen.getByRole("img", { name: "3 warnings" })).toBeTruthy();
   });
 });

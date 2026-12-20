@@ -210,7 +210,8 @@ workflow-only preset to your user or workspace library, one entry at a time; it
 isn't offered for a built-in name, which the libraries reserve. A workflow preset
 can reuse a built-in name, in which case it wins over the built-in in this
 workflow. A row the workflow defines gets a warning when it is hidden from agents
-and nothing refers to it; **Remove unused** in the section header removes those
+and nothing refers to it. A collapsed section shows a warning icon after its
+title; expand it to see the count and **Remove unused**, which removes those
 rows in one step. Every change to the section is one write and one undo entry,
 and it also updates the linked steps that haven't started: undo puts both back.
 In an inline workflow the section edits that definition's own presets,
