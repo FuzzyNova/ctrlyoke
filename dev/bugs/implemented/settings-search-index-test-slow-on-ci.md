@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-20 by Claude Code, when the first `v0.14.0` release run failed
 - **Area:** `src/ui/webview-react/test/components/settings/settingsSearchIndex.test.tsx`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
