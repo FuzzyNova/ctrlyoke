@@ -10,6 +10,7 @@ import { useLongPress } from "@hooks/useLongPress";
 import { useElementTier } from "@hooks/useElementNarrow";
 import { useIsCoarsePointer } from "@hooks/useMediaQuery";
 import {
+  commitHistoryContextKey,
   usePagedCommitHistory,
   type PagedCommitHistoryController,
   type PagedCommitHistoryFetcher,
@@ -432,6 +433,10 @@ const CommitHistoryVirtualizedRows: React.FC<
     estimateSize: () => rowHeight,
     overscan: GRAPH_OVERSCAN,
     layoutResetKey: `${controller.listingId ?? "pending"}:${controller.pageSize}:${rowHeight}`,
+    // A refresh or an expired-snapshot recovery renews listingId but shows the
+    // same history, so only a different repo or branch returns to the top.
+    // currentBranch covers a checkout, which refreshes the same context.
+    scrollResetKey: `${commitHistoryContextKey(controller)}\u0000${controller.currentBranch ?? ""}`,
     rangeNotificationKey: controller.listingId ?? "commit-history-pending",
     onRangeChange,
     getItemKey,

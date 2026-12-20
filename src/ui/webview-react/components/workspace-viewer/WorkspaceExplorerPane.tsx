@@ -24,7 +24,10 @@ import { useElementNarrow } from "@hooks/useElementNarrow";
 import { useVsCodeApi } from "@hooks/useVsCodeApi";
 import { useWorkspaceEditorContextMenu } from "@hooks/useWorkspaceEditorContextMenu";
 import { useWorkspaceExplorerContextMenu } from "@hooks/useWorkspaceExplorerContextMenu";
-import { usePagedWorkspaceDirectory } from "@hooks/usePagedWorkspaceDirectory";
+import {
+  usePagedWorkspaceDirectory,
+  workspaceDirectoryContentKey,
+} from "@hooks/usePagedWorkspaceDirectory";
 import {
   HOSTED_WORKSPACE_FILE_CHANGED_EVENT,
   MESSAGE_TYPES,
@@ -942,6 +945,11 @@ export const WorkspaceExplorerPane: React.FC = () => {
               threshold={50}
               onRangeChange={directory.onRangeChange}
               layoutResetKey={directory.listingId ?? undefined}
+              scrollResetKey={workspaceDirectoryContentKey(
+                directory.path,
+                !hideGitIgnoredFiles,
+                workspaceEntrySort
+              )}
               scrollToIndex={directory.scrollRestoration?.index ?? null}
               scrollToIndexRequest={directory.scrollRestoration?.requestId}
             />

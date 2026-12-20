@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-20 by Claude Code during 0.14.0 release prep (`npm update`)
 - **Area:** `src/ui/webview-react/components/shared/VirtualizedPagedList.tsx`, `VirtualizedListFoundation.ts` and their consumers
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
@@ -41,3 +41,18 @@ command version and collapse state in it, and those changes should not jump to t
 Check every consumer that swaps listings in a shared scroll container: `FileBrowserModal`,
 `WorkspaceExplorerPane`, `WorkspaceSearchPane`, `HistorySearchDrawer`, `DiffFileHistoryList`,
 `DiffRefDiffList` and `WorkspaceCommitHistoryPane`. Then lift the pin and run `npm run test:ui`.
+
+## Fix
+
+`useVirtualizedListFoundation` takes a `scrollResetKey` (passed through `VirtualizedPagedList`)
+and scrolls the container to the top in a layout effect when the key differs from the one that
+container last showed. The last key is kept per container in a `WeakMap`, because every consumer
+unmounts the list while a new listing loads. Running as a layout effect puts it ahead of
+`scrollToIndex` restorations, so an anchor for the new listing still wins.
+
+Every consumer keys on what the list shows rather than on `listingId`. An expired-snapshot recovery
+(and a refresh) renews `listingId` while keeping the user's place, so keying on it would have jumped
+to the top mid-scroll: directory path, git-ignored filter and sort for the two directory lists, the
+client-built query `listingId` for the two search lists, path or ref plus repo for the diff lists,
+and repo, branch hint, detached state and current branch for commit history. The pin is lifted to
+`^3.15.4`.

@@ -105,6 +105,8 @@ export const DiffFileHistoryList = React.forwardRef<
     fetchPage,
   });
   const controller = controllerOverride ?? hookController;
+  // What the list shows; it outlives the server listing id across refreshes.
+  const contentKey = `file-history:${path}:${repo ?? ""}`;
   const diffListState = usePagedDiffListState(
     ref,
     scrollContainerRef,
@@ -234,7 +236,7 @@ export const DiffFileHistoryList = React.forwardRef<
       ))}
       <VirtualizedPagedList
         totalCount={controller.totalCount}
-        listingId={controller.listingId ?? `file-history:${path}:${repo ?? ""}`}
+        listingId={controller.listingId ?? contentKey}
         getItem={getItem}
         getItemKey={getItemKey}
         renderItem={renderItem}
@@ -243,6 +245,7 @@ export const DiffFileHistoryList = React.forwardRef<
         estimateItemSize={estimateItemSize}
         onRangeChange={onRangeChange}
         layoutResetKey={`${controller.listingId ?? "pending"}:${controller.pageSize}:${command.version}:${command.collapsed}`}
+        scrollResetKey={contentKey}
         scrollToIndex={anchorRestore?.index ?? null}
         scrollToIndexOffset={anchorRestore?.viewportOffset}
         scrollToIndexRequest={anchorRestore ? command.version : undefined}

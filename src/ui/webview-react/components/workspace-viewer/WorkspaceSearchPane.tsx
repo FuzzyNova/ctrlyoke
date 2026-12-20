@@ -488,6 +488,7 @@ export const WorkspaceSearchPane: React.FC = () => {
               estimateItemSize={estimateItemSize}
               threshold={VIRTUALIZE_THRESHOLD}
               onRangeChange={handleRangeChange}
+              scrollResetKey={listingId}
             />
           </div>
         )}

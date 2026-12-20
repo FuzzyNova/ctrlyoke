@@ -137,7 +137,10 @@ function normalizeContext(
   };
 }
 
-function contextKey(context: PagedCommitHistoryContext): string {
+/** Identifies the requested history: repo, branch hint and detached state. */
+export function commitHistoryContextKey(
+  context: PagedCommitHistoryContext
+): string {
   return `${context.repo ?? ""}\u0000${context.branchHint ?? ""}\u0000${context.detached ? "1" : "0"}`;
 }
 
@@ -220,7 +223,9 @@ export function usePagedCommitHistory(
   const currentContextRef = useRef<PagedCommitHistoryContext>(
     normalizedOptionContext
   );
-  const currentKeyRef = useRef(contextKey(normalizedOptionContext));
+  const currentKeyRef = useRef(
+    commitHistoryContextKey(normalizedOptionContext)
+  );
   const generationRef = useRef(0);
   const stateRef = useRef<CommitHistoryState | null>(null);
   const controllersRef = useRef(new Map<number, AbortController>());
@@ -276,7 +281,7 @@ export function usePagedCommitHistory(
       const current = stateRef.current;
       return (
         generationRef.current === generation &&
-        currentKeyRef.current === contextKey(context) &&
+        currentKeyRef.current === commitHistoryContextKey(context) &&
         (listingId === undefined || current?.listingId === listingId)
       );
     },
@@ -301,7 +306,7 @@ export function usePagedCommitHistory(
       if (generation > 1) pendingOffsetsRef.current.clear();
       abortRequests();
       currentContextRef.current = context;
-      currentKeyRef.current = contextKey(context);
+      currentKeyRef.current = commitHistoryContextKey(context);
       recoveringRef.current = isRecovery;
       expiryRecoveryUsedRef.current = isRecovery;
 
@@ -540,7 +545,7 @@ export function usePagedCommitHistory(
   const navigateToContext = useCallback(
     (requestedContext: PagedCommitHistoryContext): void => {
       const context = normalizeContext(requestedContext);
-      skipOptionStartRef.current = contextKey(context);
+      skipOptionStartRef.current = commitHistoryContextKey(context);
       configRef.current = {
         ...context,
         pageSize: configRef.current.pageSize,
@@ -623,7 +628,7 @@ export function usePagedCommitHistory(
       abortRequests();
       return;
     }
-    const key = contextKey(normalizedOptionContext);
+    const key = commitHistoryContextKey(normalizedOptionContext);
     if (skipOptionStartRef.current === key) {
       skipOptionStartRef.current = null;
       return;

@@ -156,6 +156,19 @@ function normalizeSort(
     : { key: sort.key, direction: sort.direction };
 }
 
+/**
+ * Identifies what a directory listing shows, for a list's `scrollResetKey`.
+ * Unlike `listingId` it survives a refresh or an expired-snapshot recovery.
+ */
+export function workspaceDirectoryContentKey(
+  path: string,
+  includeGitIgnored: boolean,
+  sort: WorkspaceEntrySort | undefined
+): string {
+  const { key, direction } = normalizeSort(sort);
+  return `${normalizePagedPath(path)}\u0000${includeGitIgnored ? "1" : "0"}\u0000${key}:${direction}`;
+}
+
 function sameSort(
   left: WorkspaceEntrySort,
   right: WorkspaceEntrySort

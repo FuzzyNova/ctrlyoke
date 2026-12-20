@@ -8,7 +8,10 @@ import React, {
 import { Modal, Button } from "../shared";
 import { useUiStore } from "@store/uiStore";
 import { extractExtensionsFromGlobs } from "@root/utils/fileFilterUtils";
-import { usePagedWorkspaceDirectory } from "@hooks/usePagedWorkspaceDirectory";
+import {
+  usePagedWorkspaceDirectory,
+  workspaceDirectoryContentKey,
+} from "@hooks/usePagedWorkspaceDirectory";
 import { useElementNarrow } from "@hooks/useElementNarrow";
 import { VirtualizedPagedList } from "@components/shared";
 import type { WorkspaceTreeEntry } from "@root/types/HostedWorkspaceViewerTypes";
@@ -312,6 +315,11 @@ export const FileBrowserModal: React.FC = () => {
                 threshold={FILE_BROWSER_VIRTUALIZATION_THRESHOLD}
                 onRangeChange={directory.onRangeChange}
                 layoutResetKey={directory.listingId ?? undefined}
+                scrollResetKey={workspaceDirectoryContentKey(
+                  directory.path,
+                  true,
+                  workspaceEntrySort
+                )}
               />
             </div>
           )}

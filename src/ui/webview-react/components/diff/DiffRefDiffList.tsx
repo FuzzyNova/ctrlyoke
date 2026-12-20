@@ -107,6 +107,8 @@ export const DiffRefDiffList = React.forwardRef<
     fetchPage,
   });
   const controller = controllerOverride ?? hookController;
+  // What the list shows; it outlives the server listing id across refreshes.
+  const contentKey = `git-ref-diff:${gitRef}:${repo ?? ""}`;
   const diffListState = usePagedDiffListState(
     ref,
     scrollContainerRef,
@@ -233,9 +235,7 @@ export const DiffRefDiffList = React.forwardRef<
       ))}
       <VirtualizedPagedList
         totalCount={controller.totalCount}
-        listingId={
-          controller.listingId ?? `git-ref-diff:${gitRef}:${repo ?? ""}`
-        }
+        listingId={controller.listingId ?? contentKey}
         getItem={getItem}
         getItemKey={getItemKey}
         renderItem={renderItem}
@@ -244,6 +244,7 @@ export const DiffRefDiffList = React.forwardRef<
         estimateItemSize={estimateItemSize}
         onRangeChange={onRangeChange}
         layoutResetKey={`${controller.listingId ?? "pending"}:${controller.pageSize}:${command.version}:${command.collapsed}`}
+        scrollResetKey={contentKey}
         scrollToIndex={anchorRestore?.index ?? null}
         scrollToIndexOffset={anchorRestore?.viewportOffset}
         scrollToIndexRequest={anchorRestore ? command.version : undefined}

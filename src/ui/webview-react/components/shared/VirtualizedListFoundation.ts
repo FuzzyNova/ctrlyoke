@@ -23,9 +23,23 @@ interface VirtualizedListFoundationOptions {
   overscan: number;
   focusRetentionEnabled?: boolean;
   layoutResetKey?: string | number;
+  /**
+   * Identifies what the listing shows (path, query, sort, ref), not the
+   * server snapshot serving it. When the scroll container last showed a
+   * different key, the list scrolls back to the top. Leave it unchanged for
+   * layout changes, refreshes and snapshot renewals so the position holds.
+   */
+  scrollResetKey?: string | number;
   rangeNotificationKey?: string | number;
   onRangeChange?: (range: VirtualizedListRange) => void;
 }
+
+/**
+ * The scroll reset key each scroll container last displayed. Keyed by the
+ * container rather than held in the hook, because consumers unmount the list
+ * while a new listing loads, so the hook never sees the key change itself.
+ */
+const displayedScrollResetKeys = new WeakMap<HTMLElement, string | number>();
 
 /**
  * Shared TanStack wiring for dense and sparse lists.
@@ -42,6 +56,7 @@ export function useVirtualizedListFoundation({
   overscan,
   focusRetentionEnabled = true,
   layoutResetKey,
+  scrollResetKey,
   rangeNotificationKey,
   onRangeChange,
 }: VirtualizedListFoundationOptions) {
@@ -120,6 +135,26 @@ export function useVirtualizedListFoundation({
       container.removeEventListener("focusout", handleFocusOut);
     };
   }, [focusRetentionEnabled, scrollContainerRef, scrollElementReady]);
+
+  // A virtualizer mounting in an already-scrolled container keeps that
+  // position (virtual-core 3.22.2+), so a new listing has to ask for the top.
+  // Layout effects run before the consumers' passive scroll-to-index effects,
+  // so an anchor restoration for the new listing still wins.
+  useLayoutEffect(() => {
+    if (scrollResetKey === undefined) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    if (displayedScrollResetKeys.get(container) === scrollResetKey) return;
+    displayedScrollResetKeys.set(container, scrollResetKey);
+    if (container.scrollTop === 0) return;
+    rowVirtualizer.scrollToOffset(0);
+    // The virtualizer may not have attached to a parent-owned container yet
+    // (see scrollElementReady), and then scrollToOffset does nothing. Write the
+    // element directly as well; the scroll event updates an attached one.
+    container.scrollTop = 0;
+    container.dispatchEvent(new Event("scroll"));
+    // scrollElementReady reruns this once the parent's ref has attached.
+  }, [rowVirtualizer, scrollContainerRef, scrollElementReady, scrollResetKey]);
 
   const previousLayoutResetKeyRef = useRef(layoutResetKey);
   useEffect(() => {

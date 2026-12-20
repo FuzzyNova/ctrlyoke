@@ -25,6 +25,12 @@ export interface VirtualizedPagedListProps<T> {
   threshold?: number;
   onRangeChange?: (range: VirtualizedListRange) => void;
   layoutResetKey?: string | number;
+  /**
+   * What the listing shows (path, query, sort, ref). A different key returns
+   * the scroll container to the top; unlike `listingId`, it stays the same
+   * when a refresh or an expired snapshot starts a new server listing.
+   */
+  scrollResetKey?: string | number;
   /** Scrolls once to an absolute row index, even before that row is loaded. */
   scrollToIndex?: number | null;
   /** Keeps the target row this many pixels below the viewport top. */
@@ -55,6 +61,7 @@ export function VirtualizedPagedList<T>({
   threshold = 0,
   onRangeChange,
   layoutResetKey,
+  scrollResetKey,
   scrollToIndex = null,
   scrollToIndexOffset,
   scrollToIndexRequest,
@@ -67,6 +74,7 @@ export function VirtualizedPagedList<T>({
     estimateSize: estimateItemSize,
     overscan,
     layoutResetKey,
+    scrollResetKey,
     rangeNotificationKey: listingId,
     onRangeChange,
     getItemKey: (index) => {

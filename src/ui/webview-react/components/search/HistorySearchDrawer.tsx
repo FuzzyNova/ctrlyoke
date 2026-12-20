@@ -832,6 +832,7 @@ export function HistorySearchDrawer() {
               scrollContainerRef={resultsScrollContainerRef}
               estimateItemSize={estimateItemSize}
               onRangeChange={handleRangeChange}
+              scrollResetKey={listingId}
             />
           </div>
         )}
