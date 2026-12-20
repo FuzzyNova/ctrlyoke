@@ -143,10 +143,10 @@ import {
 } from "../shared";
 import { ConditionSourceSelect } from "../shared/ConditionSourceSelect";
 import {
-  UnusedPresetsActions,
   unusedHiddenPresetNames,
   withoutPresets,
 } from "../shared/PresetMcpControls";
+import { PresetsSection } from "../shared/PresetsSection";
 import { PresetReferenceSummary } from "../shared/PresetReferenceSummary";
 import { ManagePresetsLink } from "../shared/ManagePresetsLink";
 import { OpenPresetLibraryButton } from "../shared/OpenPresetLibraryButton";
@@ -2605,37 +2605,23 @@ const WorkflowPropertiesPanelInner: React.FC<{
               <h3 className="pt-2 text-xs font-semibold uppercase tracking-wide text-description-fg">
                 Presets
               </h3>
-              <PropertyGroup>
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    id="settings-condition-presets"
-                    type="button"
-                    aria-expanded={presetsExpanded}
-                    onClick={() => setPresetsExpanded(!presetsExpanded)}
-                    className="flex min-w-0 items-center gap-1 text-left text-xs font-semibold uppercase text-description-fg transition-colors hover:text-foreground"
-                  >
-                    <Icon
-                      name="chevron-right"
-                      className={`shrink-0 text-xs transition-transform duration-150 ${
-                        presetsExpanded ? "rotate-90" : ""
-                      }`}
-                    />
-                    <span className="truncate">
-                      Condition presets (
-                      {Object.keys(workflowProperties.conditions ?? {}).length})
-                    </span>
-                  </button>
-                  <UnusedPresetsActions
-                    names={unusedConditionNames}
-                    onRemove={(names) =>
-                      postWorkflowPropertiesUpdate({
-                        conditions: withoutPresets(
-                          workflowProperties.conditions,
-                          names
-                        ),
-                      })
-                    }
-                  />
+              <PresetsSection
+                id="settings-condition-presets"
+                title={`Condition presets (${
+                  Object.keys(workflowProperties.conditions ?? {}).length
+                })`}
+                expanded={presetsExpanded}
+                onToggle={() => setPresetsExpanded(!presetsExpanded)}
+                unusedNames={unusedConditionNames}
+                onRemoveUnused={(names) =>
+                  postWorkflowPropertiesUpdate({
+                    conditions: withoutPresets(
+                      workflowProperties.conditions,
+                      names
+                    ),
+                  })
+                }
+                libraryButton={
                   <OpenPresetLibraryButton
                     catalog="condition"
                     landmark={
@@ -2643,125 +2629,103 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     }
                     narrow={isNarrow}
                   />
-                </div>
-                <AnimatedSection visible={presetsExpanded}>
-                  <div className="space-y-2">
-                    <p className="text-xs text-description-fg">
-                      {PRESET_SECTION_INTRO} {PRESET_EDITS_NOTE}
-                    </p>
-                    <ConditionPresetsEditor
-                      key={presetRevealNonce}
-                      value={Object.fromEntries(
-                        presetRows.map((row) => [row.name, row.preset])
-                      )}
-                      onChange={(edited) =>
-                        postWorkflowPropertiesUpdate({
-                          conditions: workflowPresetsFromRows(
-                            workflowProperties.conditions,
-                            presetRows,
-                            edited
-                          ),
-                        })
-                      }
-                      useCounts={presetUseCounts}
-                      warnUnusedHidden
-                      deletableNames={workflowOnlyPresetNames(presetRows)}
-                      readOnly={presetRows
-                        .filter((row) => !row.included)
-                        .map((row) => row.name)}
-                      renderLeading={(name) => {
-                        const row = presetRows.find((r) => r.name === name);
-                        if (!row) return null;
-                        return (
-                          <PresetIncludeCheckbox
-                            row={row}
-                            uses={presetUseCounts?.[name] ?? 0}
-                            onToggleInclude={(include) =>
-                              postWorkflowPropertiesUpdate({
-                                conditions: togglePresetRow(
-                                  workflowProperties.conditions,
-                                  row,
-                                  include
-                                ),
-                              })
-                            }
-                          />
-                        );
-                      }}
-                      renderDetails={(name) => {
-                        const row = presetRows.find((r) => r.name === name);
-                        if (!row) return null;
-                        return (
-                          <PresetRowControls
-                            row={row}
-                            unused={
-                              row.included &&
-                              (presetUseCounts?.[name] ?? 0) === 0
-                            }
-                            library={{
-                              settingsPath: SETTING_PATHS.CONDITION_PRESETS,
-                              perScope: (settings) =>
-                                settings.conditionPresetsByScope,
-                              scopeAriaLabel: (presetName) =>
-                                `Library scope for ${presetName}`,
-                            }}
-                            onReset={() => {
-                              const source = row.sourcePreset;
-                              if (!source) return;
-                              postWorkflowPropertiesUpdate({
-                                conditions: {
-                                  ...workflowProperties.conditions,
-                                  [name]: structuredClone(source),
-                                },
-                              });
-                            }}
-                          />
-                        );
-                      }}
-                      expandedName={expandedPresetName}
-                      narrow={isNarrow}
-                    />
-                  </div>
-                </AnimatedSection>
-              </PropertyGroup>
+                }
+              >
+                <p className="text-xs text-description-fg">
+                  {PRESET_SECTION_INTRO} {PRESET_EDITS_NOTE}
+                </p>
+                <ConditionPresetsEditor
+                  key={presetRevealNonce}
+                  value={Object.fromEntries(
+                    presetRows.map((row) => [row.name, row.preset])
+                  )}
+                  onChange={(edited) =>
+                    postWorkflowPropertiesUpdate({
+                      conditions: workflowPresetsFromRows(
+                        workflowProperties.conditions,
+                        presetRows,
+                        edited
+                      ),
+                    })
+                  }
+                  useCounts={presetUseCounts}
+                  warnUnusedHidden
+                  deletableNames={workflowOnlyPresetNames(presetRows)}
+                  readOnly={presetRows
+                    .filter((row) => !row.included)
+                    .map((row) => row.name)}
+                  renderLeading={(name) => {
+                    const row = presetRows.find((r) => r.name === name);
+                    if (!row) return null;
+                    return (
+                      <PresetIncludeCheckbox
+                        row={row}
+                        uses={presetUseCounts?.[name] ?? 0}
+                        onToggleInclude={(include) =>
+                          postWorkflowPropertiesUpdate({
+                            conditions: togglePresetRow(
+                              workflowProperties.conditions,
+                              row,
+                              include
+                            ),
+                          })
+                        }
+                      />
+                    );
+                  }}
+                  renderDetails={(name) => {
+                    const row = presetRows.find((r) => r.name === name);
+                    if (!row) return null;
+                    return (
+                      <PresetRowControls
+                        row={row}
+                        unused={
+                          row.included && (presetUseCounts?.[name] ?? 0) === 0
+                        }
+                        library={{
+                          settingsPath: SETTING_PATHS.CONDITION_PRESETS,
+                          perScope: (settings) =>
+                            settings.conditionPresetsByScope,
+                          scopeAriaLabel: (presetName) =>
+                            `Library scope for ${presetName}`,
+                        }}
+                        onReset={() => {
+                          const source = row.sourcePreset;
+                          if (!source) return;
+                          postWorkflowPropertiesUpdate({
+                            conditions: {
+                              ...workflowProperties.conditions,
+                              [name]: structuredClone(source),
+                            },
+                          });
+                        }}
+                      />
+                    );
+                  }}
+                  expandedName={expandedPresetName}
+                  narrow={isNarrow}
+                />
+              </PresetsSection>
 
-              <PropertyGroup>
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    id="settings-worktree-presets"
-                    type="button"
-                    aria-expanded={worktreePresetsExpanded}
-                    onClick={() =>
-                      setWorktreePresetsExpanded(!worktreePresetsExpanded)
-                    }
-                    className="flex min-w-0 items-center gap-1 text-left text-xs font-semibold uppercase text-description-fg transition-colors hover:text-foreground"
-                  >
-                    <Icon
-                      name="chevron-right"
-                      className={`shrink-0 text-xs transition-transform duration-150 ${
-                        worktreePresetsExpanded ? "rotate-90" : ""
-                      }`}
-                    />
-                    <span className="truncate">
-                      Worktree presets (
-                      {
-                        Object.keys(workflowProperties.worktreePresets ?? {})
-                          .length
-                      }
-                      )
-                    </span>
-                  </button>
-                  <UnusedPresetsActions
-                    names={unusedWorktreeNames}
-                    onRemove={(names) =>
-                      postWorkflowPropertiesUpdate({
-                        worktreePresets: withoutPresets(
-                          workflowProperties.worktreePresets,
-                          names
-                        ),
-                      })
-                    }
-                  />
+              <PresetsSection
+                id="settings-worktree-presets"
+                title={`Worktree presets (${
+                  Object.keys(workflowProperties.worktreePresets ?? {}).length
+                })`}
+                expanded={worktreePresetsExpanded}
+                onToggle={() =>
+                  setWorktreePresetsExpanded(!worktreePresetsExpanded)
+                }
+                unusedNames={unusedWorktreeNames}
+                onRemoveUnused={(names) =>
+                  postWorkflowPropertiesUpdate({
+                    worktreePresets: withoutPresets(
+                      workflowProperties.worktreePresets,
+                      names
+                    ),
+                  })
+                }
+                libraryButton={
                   <OpenPresetLibraryButton
                     catalog="worktree"
                     landmark={
@@ -2769,129 +2733,106 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     }
                     narrow={isNarrow}
                   />
-                </div>
-                <AnimatedSection visible={worktreePresetsExpanded}>
-                  <div className="space-y-2">
-                    <p className="text-xs text-description-fg">
-                      {PRESET_SECTION_INTRO} {PRESET_EDITS_NOTE}
-                    </p>
-                    <WorktreePresetsEditor
-                      key={worktreePresetRevealNonce}
-                      presets={Object.fromEntries(
-                        worktreePresetRows.map((row) => [row.name, row.preset])
-                      )}
-                      onChange={(edited) =>
-                        postWorkflowPropertiesUpdate({
-                          worktreePresets: workflowPresetsFromRows(
-                            workflowProperties.worktreePresets,
-                            worktreePresetRows,
-                            edited
-                          ),
-                        })
-                      }
-                      useCounts={worktreePresetUseCounts}
-                      warnUnusedHidden
-                      deletableNames={workflowOnlyPresetNames(
-                        worktreePresetRows
-                      )}
-                      readOnly={worktreePresetRows
-                        .filter((row) => !row.included)
-                        .map((row) => row.name)}
-                      renderLeading={(name) => {
-                        const row = worktreePresetRows.find(
-                          (r) => r.name === name
-                        );
-                        if (!row) return null;
-                        return (
-                          <PresetIncludeCheckbox
-                            row={row}
-                            uses={worktreePresetUseCounts?.[name] ?? 0}
-                            onToggleInclude={(include) =>
-                              postWorkflowPropertiesUpdate({
-                                worktreePresets: togglePresetRow(
-                                  workflowProperties.worktreePresets,
-                                  row,
-                                  include
-                                ),
-                              })
-                            }
-                          />
-                        );
-                      }}
-                      renderDetails={(name) => {
-                        const row = worktreePresetRows.find(
-                          (r) => r.name === name
-                        );
-                        if (!row) return null;
-                        return (
-                          <PresetRowControls
-                            row={row}
-                            unused={
-                              row.included &&
-                              (worktreePresetUseCounts?.[name] ?? 0) === 0
-                            }
-                            library={{
-                              settingsPath: SETTING_PATHS.WORKTREE_PRESETS,
-                              perScope: (settings) =>
-                                settings.worktreePresetsByScope,
-                              scopeAriaLabel: (presetName) =>
-                                `Library scope for ${presetName}`,
-                            }}
-                            onReset={() => {
-                              const source = row.sourcePreset;
-                              if (!source) return;
-                              postWorkflowPropertiesUpdate({
-                                worktreePresets: {
-                                  ...workflowProperties.worktreePresets,
-                                  [name]: structuredClone(source),
-                                },
-                              });
-                            }}
-                          />
-                        );
-                      }}
-                      worktree={
-                        typeof effectiveWorktree === "object"
-                          ? effectiveWorktree
-                          : undefined
-                      }
-                      narrow={isNarrow}
-                      expandedName={expandedWorktreePresetName}
-                    />
-                  </div>
-                </AnimatedSection>
-              </PropertyGroup>
+                }
+              >
+                <p className="text-xs text-description-fg">
+                  {PRESET_SECTION_INTRO} {PRESET_EDITS_NOTE}
+                </p>
+                <WorktreePresetsEditor
+                  key={worktreePresetRevealNonce}
+                  presets={Object.fromEntries(
+                    worktreePresetRows.map((row) => [row.name, row.preset])
+                  )}
+                  onChange={(edited) =>
+                    postWorkflowPropertiesUpdate({
+                      worktreePresets: workflowPresetsFromRows(
+                        workflowProperties.worktreePresets,
+                        worktreePresetRows,
+                        edited
+                      ),
+                    })
+                  }
+                  useCounts={worktreePresetUseCounts}
+                  warnUnusedHidden
+                  deletableNames={workflowOnlyPresetNames(worktreePresetRows)}
+                  readOnly={worktreePresetRows
+                    .filter((row) => !row.included)
+                    .map((row) => row.name)}
+                  renderLeading={(name) => {
+                    const row = worktreePresetRows.find((r) => r.name === name);
+                    if (!row) return null;
+                    return (
+                      <PresetIncludeCheckbox
+                        row={row}
+                        uses={worktreePresetUseCounts?.[name] ?? 0}
+                        onToggleInclude={(include) =>
+                          postWorkflowPropertiesUpdate({
+                            worktreePresets: togglePresetRow(
+                              workflowProperties.worktreePresets,
+                              row,
+                              include
+                            ),
+                          })
+                        }
+                      />
+                    );
+                  }}
+                  renderDetails={(name) => {
+                    const row = worktreePresetRows.find((r) => r.name === name);
+                    if (!row) return null;
+                    return (
+                      <PresetRowControls
+                        row={row}
+                        unused={
+                          row.included &&
+                          (worktreePresetUseCounts?.[name] ?? 0) === 0
+                        }
+                        library={{
+                          settingsPath: SETTING_PATHS.WORKTREE_PRESETS,
+                          perScope: (settings) =>
+                            settings.worktreePresetsByScope,
+                          scopeAriaLabel: (presetName) =>
+                            `Library scope for ${presetName}`,
+                        }}
+                        onReset={() => {
+                          const source = row.sourcePreset;
+                          if (!source) return;
+                          postWorkflowPropertiesUpdate({
+                            worktreePresets: {
+                              ...workflowProperties.worktreePresets,
+                              [name]: structuredClone(source),
+                            },
+                          });
+                        }}
+                      />
+                    );
+                  }}
+                  worktree={
+                    typeof effectiveWorktree === "object"
+                      ? effectiveWorktree
+                      : undefined
+                  }
+                  narrow={isNarrow}
+                  expandedName={expandedWorktreePresetName}
+                />
+              </PresetsSection>
 
-              <PropertyGroup>
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    id="settings-step-presets"
-                    type="button"
-                    aria-expanded={stepPresetsExpanded}
-                    onClick={() => setStepPresetsExpanded(!stepPresetsExpanded)}
-                    className="flex min-w-0 items-center gap-1 text-left text-xs font-semibold uppercase text-description-fg transition-colors hover:text-foreground"
-                  >
-                    <Icon
-                      name="chevron-right"
-                      className={`shrink-0 text-xs transition-transform duration-150 ${
-                        stepPresetsExpanded ? "rotate-90" : ""
-                      }`}
-                    />
-                    <span className="truncate">
-                      Step presets ({Object.keys(ownStepPresets).length})
-                    </span>
-                  </button>
-                  {!isRunModeFrame && (
-                    <UnusedPresetsActions
-                      names={unusedStepPresetNames}
-                      onRemove={(names) =>
+              <PresetsSection
+                id="settings-step-presets"
+                title={`Step presets (${Object.keys(ownStepPresets).length})`}
+                expanded={stepPresetsExpanded}
+                onToggle={() => setStepPresetsExpanded(!stepPresetsExpanded)}
+                unusedNames={unusedStepPresetNames}
+                onRemoveUnused={
+                  isRunModeFrame
+                    ? undefined
+                    : (names) =>
                         replaceWorkflowStepPresets(
                           ownStepPresets,
                           withoutPresets(ownStepPresets, names)
                         )
-                      }
-                    />
-                  )}
+                }
+                libraryButton={
                   <OpenPresetLibraryButton
                     catalog="step"
                     landmark={
@@ -2899,111 +2840,106 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     }
                     narrow={isNarrow}
                   />
-                </div>
-                <AnimatedSection visible={stepPresetsExpanded}>
-                  <div className="space-y-2">
-                    <p className="text-xs text-description-fg">
-                      {PRESET_SECTION_INTRO} The Add step menu offers every
-                      preset, checked or not. To make your own, use Save as
-                      preset on a step.
-                    </p>
-                    {isRunModeFrame && (
-                      <p className="text-xs text-description-fg">
-                        {RUN_FRAME_STEP_PRESETS_LOCK_REASON}
-                      </p>
-                    )}
-                    <StepPresetsEditor
-                      idPrefix="workflow-step-presets"
-                      presets={Object.fromEntries(
-                        stepPresetRows.map((row) => [row.name, row.preset])
-                      )}
-                      onChange={(edited) =>
-                        replaceWorkflowStepPresets(
-                          ownStepPresets,
-                          workflowPresetsFromRows(
-                            workflowProperties.stepPresets,
-                            stepPresetRows,
-                            edited
+                }
+              >
+                <p className="text-xs text-description-fg">
+                  {PRESET_SECTION_INTRO} The Add step menu offers every preset,
+                  checked or not. To make your own, use Save as preset on a
+                  step.
+                </p>
+                {isRunModeFrame && (
+                  <p className="text-xs text-description-fg">
+                    {RUN_FRAME_STEP_PRESETS_LOCK_REASON}
+                  </p>
+                )}
+                <StepPresetsEditor
+                  idPrefix="workflow-step-presets"
+                  presets={Object.fromEntries(
+                    stepPresetRows.map((row) => [row.name, row.preset])
+                  )}
+                  onChange={(edited) =>
+                    replaceWorkflowStepPresets(
+                      ownStepPresets,
+                      workflowPresetsFromRows(
+                        workflowProperties.stepPresets,
+                        stepPresetRows,
+                        edited
+                      )
+                    )
+                  }
+                  references={stepPresetReferences}
+                  onRenamePreset={(from, to, preset) =>
+                    saveWorkflowStepPreset(to, preset, { renameFrom: from })
+                  }
+                  onEditStep={(name) =>
+                    openPresetInEditor(
+                      STEP_PRESET_SAVE_TARGETS.WORKFLOW,
+                      name,
+                      ownStepPresets[name]
+                    )
+                  }
+                  deletableNames={workflowOnlyPresetNames(stepPresetRows)}
+                  readOnly={
+                    isRunModeFrame
+                      ? true
+                      : stepPresetRows
+                          .filter((row) => !row.included)
+                          .map((row) => row.name)
+                  }
+                  warnUnusedHidden
+                  useCounts={stepPresetUseCounts}
+                  reservedNames={[]}
+                  canCreate={false}
+                  renderLeading={(name) => {
+                    const row = stepPresetRows.find((r) => r.name === name);
+                    if (!row || isRunModeFrame) return null;
+                    return (
+                      <PresetIncludeCheckbox
+                        row={row}
+                        uses={stepPresetUseCounts[name] ?? 0}
+                        referenceNames={stepPresetReferences[name]}
+                        onToggleInclude={(include) =>
+                          replaceWorkflowStepPresets(
+                            ownStepPresets,
+                            togglePresetRow(
+                              workflowProperties.stepPresets,
+                              row,
+                              include
+                            )
                           )
-                        )
-                      }
-                      references={stepPresetReferences}
-                      onRenamePreset={(from, to, preset) =>
-                        saveWorkflowStepPreset(to, preset, { renameFrom: from })
-                      }
-                      onEditStep={(name) =>
-                        openPresetInEditor(
-                          STEP_PRESET_SAVE_TARGETS.WORKFLOW,
-                          name,
-                          ownStepPresets[name]
-                        )
-                      }
-                      deletableNames={workflowOnlyPresetNames(stepPresetRows)}
-                      readOnly={
-                        isRunModeFrame
-                          ? true
-                          : stepPresetRows
-                              .filter((row) => !row.included)
-                              .map((row) => row.name)
-                      }
-                      warnUnusedHidden
-                      useCounts={stepPresetUseCounts}
-                      reservedNames={[]}
-                      canCreate={false}
-                      renderLeading={(name) => {
-                        const row = stepPresetRows.find((r) => r.name === name);
-                        if (!row || isRunModeFrame) return null;
-                        return (
-                          <PresetIncludeCheckbox
-                            row={row}
-                            uses={stepPresetUseCounts[name] ?? 0}
-                            referenceNames={stepPresetReferences[name]}
-                            onToggleInclude={(include) =>
-                              replaceWorkflowStepPresets(
-                                ownStepPresets,
-                                togglePresetRow(
-                                  workflowProperties.stepPresets,
-                                  row,
-                                  include
-                                )
-                              )
-                            }
-                          />
-                        );
-                      }}
-                      renderDetails={(name) => {
-                        const row = stepPresetRows.find((r) => r.name === name);
-                        if (!row || isRunModeFrame) return null;
-                        return (
-                          <PresetRowControls
-                            row={row}
-                            unused={
-                              row.included &&
-                              (stepPresetUseCounts[name] ?? 0) === 0
-                            }
-                            library={{
-                              settingsPath: SETTING_PATHS.STEP_PRESETS,
-                              perScope: (settings) =>
-                                settings.stepPresetsByScope,
-                              scopeAriaLabel: (presetName) =>
-                                `Library scope for ${presetName}`,
-                            }}
-                            onReset={() => {
-                              const source = row.sourcePreset;
-                              if (!source) return;
-                              replaceWorkflowStepPresets(ownStepPresets, {
-                                ...ownStepPresets,
-                                [name]: structuredClone(source),
-                              });
-                            }}
-                          />
-                        );
-                      }}
-                      narrow={isNarrow}
-                    />
-                  </div>
-                </AnimatedSection>
-              </PropertyGroup>
+                        }
+                      />
+                    );
+                  }}
+                  renderDetails={(name) => {
+                    const row = stepPresetRows.find((r) => r.name === name);
+                    if (!row || isRunModeFrame) return null;
+                    return (
+                      <PresetRowControls
+                        row={row}
+                        unused={
+                          row.included && (stepPresetUseCounts[name] ?? 0) === 0
+                        }
+                        library={{
+                          settingsPath: SETTING_PATHS.STEP_PRESETS,
+                          perScope: (settings) => settings.stepPresetsByScope,
+                          scopeAriaLabel: (presetName) =>
+                            `Library scope for ${presetName}`,
+                        }}
+                        onReset={() => {
+                          const source = row.sourcePreset;
+                          if (!source) return;
+                          replaceWorkflowStepPresets(ownStepPresets, {
+                            ...ownStepPresets,
+                            [name]: structuredClone(source),
+                          });
+                        }}
+                      />
+                    );
+                  }}
+                  narrow={isNarrow}
+                />
+              </PresetsSection>
             </>
           )}
           {activePage === DRAWER_PAGES.VALIDATION && (
