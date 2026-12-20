@@ -1,6 +1,10 @@
 import React from "react";
 import { useStepTotalIncreaseCount, type StepProgress } from "@hooks/index";
 import { formatCompactTokenMagnitude } from "@root/utils/CompactMagnitude";
+import {
+  COUNT_LAYOUTS,
+  type CountLayout,
+} from "@root/types/DashboardConstants";
 
 /**
  * The plain-language reading of a step counter, for accessible names and
@@ -32,7 +36,7 @@ export function withStepProgressLabel(
     : label;
 }
 
-export type StepProgressCountLayout = "inline" | "stacked";
+export type StepProgressCountLayout = CountLayout;
 
 /**
  * A step count as the pull tab and rail show it: exact up to 999, then compact
@@ -104,7 +108,7 @@ export const StepProgressCount: React.FC<StepProgressCountProps> = ({
       data-failed={progress.failed > 0 ? "true" : undefined}
       className={[
         "inline-flex items-center select-none font-semibold leading-none tabular-nums",
-        layout === "stacked" ? "flex-col text-xxs" : "text-xs",
+        layout === COUNT_LAYOUTS.STACKED ? "flex-col text-xxs" : "text-xs",
         color,
         bump,
         className,
@@ -112,7 +116,7 @@ export const StepProgressCount: React.FC<StepProgressCountProps> = ({
         .filter(Boolean)
         .join(" ")}
     >
-      {layout === "stacked" ? (
+      {layout === COUNT_LAYOUTS.STACKED ? (
         <>
           {progress.isActive && (
             <>

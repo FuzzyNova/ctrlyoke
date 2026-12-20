@@ -8070,6 +8070,17 @@ export const WORKFLOW_ROW_TIERS = {
   COMPACT: "compact",
 } as const;
 
+/**
+ * How a compact count badge (step progress, token usage) is laid out:
+ * on one line, or as short lines stacked for a narrow rail or pull tab.
+ */
+export const COUNT_LAYOUTS = {
+  INLINE: "inline",
+  STACKED: "stacked",
+} as const;
+
+export type CountLayout = (typeof COUNT_LAYOUTS)[keyof typeof COUNT_LAYOUTS];
+
 /** Mobile steps drawer presentation modes. */
 export const MOBILE_STEPS_MODES = {
   SIDEBAR: "sidebar",

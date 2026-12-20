@@ -1,6 +1,8 @@
 import React from "react";
 import {
+  COUNT_LAYOUTS,
   WORKFLOW_TOKEN_COVERAGE,
+  type CountLayout,
   type WorkflowTokenCoverage,
 } from "@root/types/DashboardConstants";
 import type { WorkflowTokenTotals } from "@root/types/CtrlYokeTypes";
@@ -67,13 +69,13 @@ interface WorkflowTokenUsageProps {
    * for spots too narrow for the inline string but tall enough for two
    * compact lines, e.g. the output header.
    */
-  layout?: "inline" | "stacked";
+  layout?: CountLayout;
 }
 
 /** Shared compact run-total display for workflow and run-summary rows. */
 export const WorkflowTokenUsage: React.FC<WorkflowTokenUsageProps> = ({
   totals,
-  layout = "inline",
+  layout = COUNT_LAYOUTS.INLINE,
 }) => {
   const showCostEstimates = useSettingsStore(
     (state) => state.fullGlobalSettings?.settings.ui.showCostEstimates !== false
@@ -92,7 +94,7 @@ export const WorkflowTokenUsage: React.FC<WorkflowTokenUsageProps> = ({
       ? formatCostLabel(totals.costUsd, totals.costPartial === true)
       : undefined;
 
-  if (layout === "stacked") {
+  if (layout === COUNT_LAYOUTS.STACKED) {
     return (
       <span
         data-testid="workflow-token-usage"
