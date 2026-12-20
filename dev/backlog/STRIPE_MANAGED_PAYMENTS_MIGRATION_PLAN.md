@@ -157,7 +157,8 @@ Managed Payments facts that shape the design:
 
 `POST` with `{ product: "pro" | "enterprise", acceptance: {…} }`:
 
-1. Validate the body. Require `product`. For Enterprise, require every
+1. Validate the body. Require `product`. For Pro, require `accepted === true` and reject
+   otherwise, so the server never creates a Pro session without the acceptance step (§4.5). For Enterprise, require every
    `ENTERPRISE_CHECKOUT_REQUIRED_FIELDS` entry, non-blank, each ≤ 500 chars (the Stripe metadata
    limit). The form enforces the same limit client-side.
 2. Overwrite `terms_accepted_at` with the server clock, and `terms_versions` with the versions
@@ -224,6 +225,29 @@ to sessions, line items, invoices and charges), plus the existing `KEYGEN_ADMIN_
   `pricing.astro` and `enterprise/checkout.astro` use it. It shows an inline error on failure.
   The no-JavaScript fallback is a plain form POST to the same function, which then answers with
   a `303` redirect to the session URL.
+- **Pro acceptance moves off the pricing card.** Today `pricing.astro` puts the EULA and Privacy
+  checkbox on the card itself, because Lemon Squeezy's hosted checkout has no terms checkbox or
+  custom fields and the Lemon.js overlay left no other place we control (commit `9db4ff61b`,
+  counsel memo Q10). Stripe does not remove that need. `consent_collection[terms_of_service]`
+  is unconfirmed under Managed Payments (open question 2), and even if it works it records
+  consent against one Dashboard-configured URL, not which EULA and Privacy versions were
+  accepted. So the checkbox and its wording stay exactly as counsel approved them, and only
+  their position changes:
+  - The Pro card shows a plain **Buy Pro — $59** button, with no checkbox, to keep the card
+    focused on what the tier is.
+  - Clicking it opens a small required step on our site (a `<dialog>`, before any Stripe
+    redirect). It holds the same checkbox and links to the current EULA and Privacy versions,
+    plus a **Continue to checkout** button that stays disabled until the box is checked.
+  - Continue POSTs `{ product: "pro", accepted: true }` to `create-checkout` (§4.2) and
+    `location.assign`s the returned Stripe URL. Closing the dialog abandons the purchase and
+    creates no session.
+  - No-JavaScript fallback: the button links to a minimal `/pricing/accept/` page with the same
+    checkbox in a form that POSTs to the function and gets a `303` redirect. The current GET
+    fallback records nothing, so this closes that gap.
+  - The Enterprise checkout page already collects acceptance before the handoff, so it does
+    not change.
+  - No new counsel review is needed: the acceptance text, links, and recorded data are
+    unchanged, and the buyer still cannot reach Stripe without accepting.
 - Copy: pricing FAQ ("Checkout is handled by Stripe, our merchant of record is Link…"), the
   Enterprise checkout bullets (≈ lines 46 and 134), `docs/pro/index.md`, and `TRUST_PAGE.md`.
   Mention that receipts and the card statement show **Link / LINK.COM**, so buyers don't
