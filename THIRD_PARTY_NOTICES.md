@@ -126,8 +126,8 @@ The production dependency tree contains **412 packages**. Each package is listed
 | `@peculiar/x509`                            | `1.14.3`        | `MIT`                         | Copyright (c) Peculiar Ventures. All rights reserved.                                                                                                                       |
 | `@pushforge/builder`                        | `2.0.5`         | `MIT`                         | Copyright (c) 2025 David Raphi                                                                                                                                              |
 | `@resvg/resvg-wasm`                         | `2.6.2`         | `MPL-2.0`                     | resvg-js contributors                                                                                                                                                       |
-| `@tanstack/react-virtual`                   | `3.15.4`        | `MIT`                         | Copyright (c) 2021-present Tanner Linsley                                                                                                                                   |
-| `@tanstack/virtual-core`                    | `3.22.2`        | `MIT`                         | Copyright (c) 2021-present Tanner Linsley                                                                                                                                   |
+| `@tanstack/react-virtual`                   | `3.15.3`        | `MIT`                         | Copyright (c) 2021-present Tanner Linsley                                                                                                                                   |
+| `@tanstack/virtual-core`                    | `3.22.1`        | `MIT`                         | Copyright (c) 2021-present Tanner Linsley                                                                                                                                   |
 | `@types/body-parser`                        | `2.2.0`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/connect`                            | `3.4.38`        | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/d3`                                 | `7.4.3`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
@@ -1377,7 +1377,7 @@ No license text file was present in the package. Declared license: `MPL-2.0`.
 
 ### License text 26: MIT
 
-Packages: @tanstack/react-virtual@3.15.4, @tanstack/virtual-core@3.22.2
+Packages: @tanstack/react-virtual@3.15.3, @tanstack/virtual-core@3.22.1
 
 ```text
 MIT License
