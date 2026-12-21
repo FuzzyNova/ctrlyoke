@@ -46,6 +46,27 @@ Updated December 20, 2026. Covers §7 step 1 and the first half of step 2.
   the function with the live signing secret rejected. New env vars: `STRIPE_SECRET_KEY`,
   `STRIPE_WEBHOOK_SECRET`, plus optional `STRIPE_SANDBOX_SECRET_KEY` and `STRIPE_SANDBOX_WEBHOOK_SECRET`.
 
+**Sandbox verification, December 21, 2026** (preview deploy of the `stripe-preview` branch, sandbox `acct_1UoqzWPIDBLgMDHn`)
+
+- Preview deploys bundle the functions: the workflow's `netlify deploy` reads `netlify.toml`. Previews run
+  only for non-main branches. The sandbox key and webhook secrets are set for the Deploy Previews
+  scope, and CLI alias deploys do pick them up.
+- Sandbox key: `netlify-checkout-sandbox`, with Checkout Sessions write plus Invoices, Charges and
+  Prices read. Webhook destination `ctrlyoke-preview-fulfillment` sends the eight events on API
+  version `2025-08-27.basil`. The Dashboard does not offer `2025-03-31.basil`, so
+  `STRIPE_API_VERSION` is `2025-08-27.basil` and Managed Payments accepts it.
+- Verified: Pro purchase (one license, acceptance metadata stamped by the server, `invoice.paid` with
+  `billing_reason: manual` ignored), full refund (`charge.refunded` matched on the payment intent),
+  Enterprise purchase (`customer.subscription.created` found the license by subscription id), and a
+  dispute alert. A dispute can arrive before `checkout.session.completed`. The function returns 500
+  until the license exists and Stripe's retry recovers it.
+- The charge is in our account (not Link's), so refund and dispute events reach us. The customer sits
+  on a separate `customer_account`, which bears on open question 3 (portal).
+- Not verified: a renewal (`invoice.paid` with `subscription_cycle`) and a renewal refund through the
+  `invoice_payments` lookup, because Managed Payments customers can't be put on a test clock from
+  Checkout. `consent_collection[terms_of_service]` and `custom_fields` are still untested.
+- Sandbox fee data point (open question 7): $2.01 on a $59.00 payment, with no tax withheld.
+
 **Not done yet**
 
 - Products and prices exist **only in the sandbox**. There are no live products. Live ones come
