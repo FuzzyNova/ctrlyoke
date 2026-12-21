@@ -5,13 +5,15 @@
 
 /**
  * API version pinned on every request, so a Dashboard default change cannot
- * alter payloads. Managed Payments needs `2025-03-31.basil` or later. Under
+ * alter payloads. Managed Payments needs `2025-03-31.basil` or later, and the
+ * Dashboard's webhook endpoint picker offers `2025-08-27.basil` as the oldest
+ * basil release. Under
  * `basil`, `current_period_end` lives on the subscription item and an
  * invoice's subscription id is at `parent.subscription_details.subscription`.
  * Webhook payloads use the version of the webhook endpoint, so create each
  * endpoint on this same version.
  */
-export const STRIPE_API_VERSION = "2025-03-31.basil";
+export const STRIPE_API_VERSION = "2025-08-27.basil";
 
 export const STRIPE_API_BASE_URL = "https://api.stripe.com/v1";
 
