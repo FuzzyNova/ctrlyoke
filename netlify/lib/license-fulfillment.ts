@@ -1,0 +1,198 @@
+// Provider-agnostic license operations shared by the Lemon Squeezy and Stripe
+// webhooks: issue a Keygen license and email the key, suspend a refunded
+// license, extend a renewed one, and the internal alerts. Each adapter finds
+// the license by its own correlation id and passes it in.
+import {
+  BILLING_EMAIL,
+  SALES_EMAIL,
+  SUPPORT_EMAIL,
+  escapeHtml,
+  sendEmail,
+} from "./email";
+import {
+  LICENSE_METADATA_KEY,
+  keygenFetch,
+  metadataString,
+  updateLicenseMetadata,
+  type KeygenLicense,
+} from "./keygen";
+
+export interface NewLicenseRequest {
+  policyId: string;
+  buyerEmail: string;
+  buyerName: string;
+  /** Provider correlation ids written to the license metadata (idempotency keys). */
+  providerMetadata: Record<string, string>;
+}
+
+export async function createLicense(
+  request: NewLicenseRequest
+): Promise<KeygenLicense> {
+  const res = await keygenFetch("/licenses", {
+    method: "POST",
+    body: JSON.stringify({
+      data: {
+        type: "licenses",
+        attributes: {
+          metadata: {
+            ...request.providerMetadata,
+            [LICENSE_METADATA_KEY.BUYER_EMAIL]: request.buyerEmail,
+            [LICENSE_METADATA_KEY.BUYER_NAME]: request.buyerName,
+          },
+        },
+        relationships: {
+          policy: { data: { type: "policies", id: request.policyId } },
+        },
+      },
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(
+      `Keygen license creation failed: ${res.status} ${await res.text()}`
+    );
+  }
+  const body = (await res.json()) as { data: KeygenLicense };
+  return body.data;
+}
+
+/**
+ * Suspend a fully refunded purchase's license and email the buyer a refund
+ * confirmation. A refund for a purchase that never issued a license (`null`)
+ * is a no-op.
+ *
+ * `refundId` (the refunded order, invoice, or charge id) makes the email
+ * idempotent: it is recorded on the license only after a successful send, so a
+ * retried webhook re-suspends harmlessly and re-sends only if the earlier send
+ * failed.
+ */
+export async function revokeRefundedLicense(
+  license: KeygenLicense | null,
+  refundId: string
+): Promise<void> {
+  if (!license) return;
+  const res = await keygenFetch(`/licenses/${license.id}/actions/suspend`, {
+    method: "POST",
+  });
+  // 400 == already suspended (a retried refund webhook); anything else is a real failure.
+  if (!res.ok && res.status !== 400) {
+    throw new Error(
+      `Keygen license suspend failed: ${res.status} ${await res.text()}`
+    );
+  }
+  if (
+    metadataString(license, LICENSE_METADATA_KEY.REFUND_NOTIFIED_ID) ===
+    refundId
+  ) {
+    return;
+  }
+  const email = metadataString(license, LICENSE_METADATA_KEY.BUYER_EMAIL);
+  if (email) {
+    await sendRefundEmail(
+      email,
+      metadataString(license, LICENSE_METADATA_KEY.BUYER_NAME) ?? ""
+    );
+  }
+  await updateLicenseMetadata(license, {
+    [LICENSE_METADATA_KEY.REFUND_NOTIFIED_ID]: refundId,
+  });
+}
+
+/** Extend a license by one term for a paid renewal invoice; idempotent on the invoice id. */
+export async function renewLicense(
+  license: KeygenLicense,
+  invoiceId: string
+): Promise<void> {
+  if (
+    metadataString(license, LICENSE_METADATA_KEY.LAST_RENEWED_INVOICE_ID) ===
+    invoiceId
+  ) {
+    return; // retried webhook for a renewal invoice we already applied
+  }
+  const res = await keygenFetch(`/licenses/${license.id}/actions/renew`, {
+    method: "POST",
+  });
+  if (!res.ok) {
+    throw new Error(
+      `Keygen license renew failed: ${res.status} ${await res.text()}`
+    );
+  }
+  await updateLicenseMetadata(license, {
+    [LICENSE_METADATA_KEY.LAST_RENEWED_INVOICE_ID]: invoiceId,
+  });
+}
+
+export async function sendLicenseEmail(
+  email: string,
+  name: string,
+  licenseKey: string
+): Promise<void> {
+  await sendEmail(
+    email,
+    "Your ctrlyoke license key",
+    `<p>Hi ${escapeHtml(name) || "there"},</p>
+<p>Thanks for purchasing ctrlyoke! Your license key is:</p>
+<p style="font-size:1.2em;font-weight:bold;">${escapeHtml(licenseKey)}</p>
+<p>To activate it, open the ctrlyoke dashboard (in VS Code, or the page <code>ctrlyoke server</code> opens),
+go to <strong>Settings → License</strong>, and paste the key under <strong>Activate with license key</strong>.
+For a machine with no network access, use the <a href="https://ctrlyoke.dev/license/offline/">offline license file generator</a>.</p>
+<p>Need help? Reply to this email or reach out to ${SUPPORT_EMAIL}.</p>`
+  );
+}
+
+async function sendRefundEmail(email: string, name: string): Promise<void> {
+  await sendEmail(
+    email,
+    "Your ctrlyoke refund has been processed",
+    `<p>Hi ${escapeHtml(name) || "there"},</p>
+<p>Your ctrlyoke refund has been processed. It can take up to 10 days to appear on your statement.</p>
+<p>The license key from this purchase has been deactivated. ctrlyoke's free features keep working as before.</p>
+<p>Questions about the refund? Reply to this email or reach out to ${BILLING_EMAIL}.</p>`,
+    BILLING_EMAIL
+  );
+}
+
+/** Internal alert: an Enterprise order reached us without a complete terms-acceptance record. */
+export async function sendMissingAcceptanceAlert(options: {
+  /** Where the order lives, e.g. "Lemon Squeezy order 123" or "Stripe Checkout Session cs_...". */
+  orderLabel: string;
+  buyerEmail: string;
+  buyerName: string;
+  missingFields: string[];
+  testMode: boolean;
+}): Promise<void> {
+  const { orderLabel, buyerEmail, buyerName, missingFields, testMode } =
+    options;
+  await sendEmail(
+    SALES_EMAIL,
+    `${testMode ? "[TEST] " : ""}Enterprise order ${orderLabel} has no terms-acceptance record`,
+    `<p><strong>${escapeHtml(orderLabel)}</strong> bought ctrlyoke Enterprise without the
+checkout data from ctrlyoke.dev/enterprise/checkout, so there is no record of the Enterprise Terms being
+accepted on behalf of a named legal entity. The license was issued and emailed as usual.</p>
+<p>Buyer: ${escapeHtml(buyerName)} &lt;${escapeHtml(buyerEmail)}&gt;<br>
+Missing fields: ${missingFields.map(escapeHtml).join(", ")}</p>
+<p>Follow up with the buyer to get the Enterprise Terms accepted (or a signed Order) and the legal
+entity's name and business address. See RELEASE_CHECKLIST.md §4.4 item 5.</p>`,
+    buyerEmail
+  );
+}
+
+/** Internal alert: a card dispute on a purchase. A human decides whether to suspend (EULA §6(e)). */
+export async function sendDisputeAlert(options: {
+  disputeId: string;
+  reason: string;
+  license: KeygenLicense | null;
+  testMode: boolean;
+}): Promise<void> {
+  const { disputeId, reason, license, testMode } = options;
+  const buyer = license
+    ? `${escapeHtml(metadataString(license, LICENSE_METADATA_KEY.BUYER_NAME) ?? "unknown")} &lt;${escapeHtml(metadataString(license, LICENSE_METADATA_KEY.BUYER_EMAIL) ?? "unknown")}&gt;`
+    : "unknown";
+  await sendEmail(
+    BILLING_EMAIL,
+    `${testMode ? "[TEST] " : ""}Dispute ${disputeId} on a ctrlyoke purchase`,
+    `<p>A buyer disputed a charge (reason: ${escapeHtml(reason)}). Respond in the Stripe Dashboard before the deadline.</p>
+<p>Keygen license: ${license ? `<strong>${escapeHtml(license.id)}</strong>` : "none found for this charge"}<br>
+Buyer: ${buyer}</p>
+<p>Nothing was suspended automatically. EULA §6(e) allows suspending a disputed license; decide after reviewing the dispute.</p>`
+  );
+}

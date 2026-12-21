@@ -2,16 +2,27 @@
 import Layout from "../layouts/Layout.astro";
 import Cta from "../components/Cta.astro";
 import LemonCheckout from "../components/LemonCheckout.astro";
-import { MARKETPLACE_URL, CHECKOUT_URL, ENTERPRISE_CHECKOUT_PATH, LAUNCHED } from "../config";
+import StripeCheckout from "../components/StripeCheckout.astro";
+import ProAcceptForm from "../components/ProAcceptForm.astro";
+import ProAcceptDialogScript from "../components/ProAcceptDialogScript.astro";
+import {
+  MARKETPLACE_URL,
+  CHECKOUT_URL,
+  ENTERPRISE_CHECKOUT_PATH,
+  LAUNCHED,
+  USE_STRIPE_CHECKOUT,
+} from "../config";
 import {
   CHECKOUT_TERMS_FIELD,
   PRO_ACCEPTANCE_METHOD,
-} from "../../../src/license/LemonSqueezyConstants";
+} from "../../../src/license/CheckoutConstants";
 import { acceptedVersionsRecord, currentLegalVersion } from "../legal/archive";
 
-// The Pro buyer accepts the EULA here, before the Lemon Squeezy handoff, and
-// the order records which versions (counsel memo Q10: Lemon Squeezy's form
-// shows only its own Buyer Terms).
+// The Pro buyer accepts the EULA before the checkout handoff, and the order
+// records which versions (counsel memo Q10: the merchant of record's form shows
+// only its own buyer terms). Under Stripe the step is a dialog opened by the
+// Buy button (the server records the versions); under Lemon Squeezy it is a
+// checkbox on the card.
 const eula = currentLegalVersion("eula");
 const privacy = currentLegalVersion("privacy");
 const proAcceptedVersions = acceptedVersionsRecord(["eula", "privacy"]);
@@ -78,7 +89,11 @@ const faq = [
   },
   {
     q: "What payment methods are accepted?",
-    a: "All major credit and debit cards. Checkout is handled by Lemon Squeezy, our Merchant of Record, who also manages international tax and VAT on our behalf.",
+    a: `All major credit and debit cards. ${
+      USE_STRIPE_CHECKOUT
+        ? "Checkout is handled by Stripe, and our Merchant of Record is Link, who also manages international tax and VAT on our behalf. Your receipt and card statement show Link or LINK.COM."
+        : "Checkout is handled by Lemon Squeezy, our Merchant of Record, who also manages international tax and VAT on our behalf."
+    }`,
   },
 ];
 ---
@@ -147,7 +162,29 @@ const faq = [
         </div>
         <p class="mb-6 text-sm text-slate-400">One payment. The license never expires.</p>
         {
-          LAUNCHED ? (
+          LAUNCHED && USE_STRIPE_CHECKOUT ? (
+            <>
+              <a
+                href="/pricing/accept/"
+                data-pro-buy
+                class="mb-8 block w-full rounded-lg bg-sky-400 py-3 text-center font-semibold text-brand-950 hover:bg-sky-300 transition-colors"
+              >
+                Buy Pro — $59
+              </a>
+              <dialog
+                data-pro-dialog
+                aria-labelledby="pro-accept-title"
+                class="m-auto w-full max-w-md rounded-2xl border border-white/10 bg-brand-900 p-8 text-slate-200 backdrop:bg-black/60"
+              >
+                <h2 id="pro-accept-title" class="mb-2 text-xl font-bold text-white">Accept the terms</h2>
+                <p class="mb-5 text-sm text-slate-400">Accept the license terms to continue to secure checkout.</p>
+                <ProAcceptForm />
+                <button type="button" data-pro-cancel class="mt-4 w-full text-center text-sm text-slate-400 hover:text-white">
+                  Cancel
+                </button>
+              </dialog>
+            </>
+          ) : LAUNCHED ? (
             <form action={CHECKOUT_URL} method="get" class="mb-8" data-pro-checkout>
               <label class="mb-3 flex items-start gap-2.5 text-left text-xs leading-relaxed text-slate-400">
                 <input type="checkbox" required class="mt-0.5 h-4 w-4 shrink-0 accent-sky-400" />
@@ -291,7 +328,7 @@ const faq = [
     </div>
   </section>
 
-  <LemonCheckout />
+  {USE_STRIPE_CHECKOUT ? <><StripeCheckout /><ProAcceptDialogScript /></> : <LemonCheckout />}
 </Layout>
 
 <script
@@ -301,8 +338,9 @@ const faq = [
     acceptanceMethod: PRO_ACCEPTANCE_METHOD,
   }}
 >
-  // The form's own GET submit is the no-JavaScript fallback: the browser still
-  // requires the checkbox, but nothing is recorded on the order.
+  // Lemon Squeezy provider only (a no-op under Stripe, which has no
+  // [data-pro-checkout] form). The form's own GET submit is the no-JavaScript
+  // fallback: the browser still requires the checkbox, but nothing is recorded.
   const form = document.querySelector("[data-pro-checkout]");
   form?.addEventListener("submit", (event) => {
     event.preventDefault();

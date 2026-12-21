@@ -3,6 +3,9 @@
  * functions in `netlify/`. None of these are credentials. Lemon Squeezy scopes
  * products per mode, so each product has a live and a test variant; see
  * dev/active/RELEASE_CHECKLIST.md §5.1 for where the ids come from.
+ *
+ * Deleted with `ls-webhook` at cutover (see
+ * dev/backlog/STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md §7).
  */
 export const LS_STORE_URL = "https://ctrlyoke.lemonsqueezy.com";
 
@@ -36,68 +39,3 @@ export const LS_CHECKOUT_URLS: Readonly<
     [LS_PRODUCT.ENTERPRISE]: `${LS_STORE_URL}/checkout/buy/d7ea080b-0432-4b94-b37c-36d0b0475b19`,
   },
 };
-
-/**
- * Keys of the checkout custom data (`checkout[custom][<key>]`) the Enterprise
- * checkout page on ctrlyoke.dev attaches to the Lemon Squeezy checkout. Lemon
- * Squeezy stores them on the order, which makes the order the Enterprise
- * terms-acceptance record (PRIVACY.md §3.3 and ENTERPRISE_TERMS.md §2), and echoes
- * them back to the webhook as `meta.custom_data`.
- */
-export const ENTERPRISE_CHECKOUT_FIELD = {
-  LEGAL_NAME: "customer_legal_name",
-  BUSINESS_ADDRESS: "customer_business_address",
-  REGISTRATION_NUMBER: "customer_registration_number",
-  SIGNER_NAME: "accepted_by_name",
-  SIGNER_EMAIL: "accepted_by_email",
-  ACCEPTED_AT: "terms_accepted_at",
-  ACCEPTED_VERSIONS: "terms_versions",
-  ACCEPTANCE_METHOD: "terms_acceptance_method",
-} as const;
-
-/**
- * The terms-acceptance subset of the checkout custom data, which the Pro
- * checkout on ctrlyoke.dev/pricing records too, so a Pro order also shows
- * which EULA and Privacy Policy versions the buyer accepted.
- */
-export const CHECKOUT_TERMS_FIELD = {
-  ACCEPTED_AT: ENTERPRISE_CHECKOUT_FIELD.ACCEPTED_AT,
-  ACCEPTED_VERSIONS: ENTERPRISE_CHECKOUT_FIELD.ACCEPTED_VERSIONS,
-  ACCEPTANCE_METHOD: ENTERPRISE_CHECKOUT_FIELD.ACCEPTANCE_METHOD,
-} as const;
-
-/** Fields the webhook requires before it treats an Enterprise order as having a complete acceptance record. */
-export const ENTERPRISE_CHECKOUT_REQUIRED_FIELDS = [
-  ENTERPRISE_CHECKOUT_FIELD.LEGAL_NAME,
-  ENTERPRISE_CHECKOUT_FIELD.BUSINESS_ADDRESS,
-  ENTERPRISE_CHECKOUT_FIELD.SIGNER_NAME,
-  ENTERPRISE_CHECKOUT_FIELD.SIGNER_EMAIL,
-  ENTERPRISE_CHECKOUT_FIELD.ACCEPTED_AT,
-  ENTERPRISE_CHECKOUT_FIELD.ACCEPTED_VERSIONS,
-  ENTERPRISE_CHECKOUT_FIELD.ACCEPTANCE_METHOD,
-] as const;
-
-export const ENTERPRISE_ACCEPTANCE_METHOD =
-  "checkbox+checkout:ctrlyoke.dev/enterprise/checkout";
-
-export const PRO_ACCEPTANCE_METHOD = "checkbox+checkout:ctrlyoke.dev/pricing";
-
-/** Days of advance notice ENTERPRISE_TERMS.md §4(b) promises before each annual renewal. */
-export const ENTERPRISE_RENEWAL_NOTICE_DAYS = 30;
-
-/**
- * Reads the `**Version:** x.y` line every legal document in the repo root
- * carries, so the accepted versions recorded at checkout always match the
- * documents the site is serving. Throws so a reformatted document fails the
- * build instead of recording a blank version.
- */
-export function readLegalDocumentVersion(
-  markdown: string,
-  documentName: string
-): string {
-  const match = /^\*\*Version:\*\*\s*(\S+)\s*$/m.exec(markdown);
-  if (!match) {
-    throw new Error(`${documentName} has no "**Version:** x.y" line`);
-  }
-  return match[1];
-}

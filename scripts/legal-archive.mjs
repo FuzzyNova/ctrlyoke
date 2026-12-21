@@ -21,7 +21,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readLegalDocumentVersion } from "../src/license/LemonSqueezyConstants.ts";
+import { readLegalDocumentVersion } from "../src/license/LegalVersion.ts";
 
 export const LEGAL_VERSIONS_FILE = "legal/versions.json";
 export const LEGAL_ARCHIVE_DIR = "legal/archive";

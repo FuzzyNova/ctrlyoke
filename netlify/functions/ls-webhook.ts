@@ -34,24 +34,22 @@ import {
   KEYGEN_PRO_POLICY_ID,
 } from "../../src/license/KeygenConstants";
 import {
-  ENTERPRISE_CHECKOUT_REQUIRED_FIELDS,
   LS_PRODUCT,
   LS_VARIANT_IDS,
 } from "../../src/license/LemonSqueezyConstants";
+import { missingEnterpriseAcceptanceFields } from "../lib/checkout-request";
 import {
-  BILLING_EMAIL,
-  SALES_EMAIL,
-  SUPPORT_EMAIL,
-  escapeHtml,
-  sendEmail,
-} from "../lib/email";
+  createLicense,
+  renewLicense,
+  revokeRefundedLicense,
+  sendLicenseEmail,
+  sendMissingAcceptanceAlert,
+} from "../lib/license-fulfillment";
 import {
   LICENSE_METADATA_KEY,
   findLicenseByMetadata,
-  keygenFetch,
   metadataString,
   updateLicenseMetadata,
-  type KeygenLicense,
 } from "../lib/keygen";
 import { shouldIssueTestModeLicense } from "../lib/test-mode-orders";
 
@@ -174,92 +172,6 @@ function verifySignature(
   );
 }
 
-async function createLicense(
-  policyId: string,
-  orderId: string,
-  email: string,
-  name: string
-): Promise<KeygenLicense> {
-  const res = await keygenFetch("/licenses", {
-    method: "POST",
-    body: JSON.stringify({
-      data: {
-        type: "licenses",
-        attributes: {
-          metadata: {
-            [LICENSE_METADATA_KEY.LS_ORDER_ID]: orderId,
-            [LICENSE_METADATA_KEY.BUYER_EMAIL]: email,
-            [LICENSE_METADATA_KEY.BUYER_NAME]: name,
-          },
-        },
-        relationships: {
-          policy: { data: { type: "policies", id: policyId } },
-        },
-      },
-    }),
-  });
-  if (!res.ok) {
-    throw new Error(
-      `Keygen license creation failed: ${res.status} ${await res.text()}`
-    );
-  }
-  const body = (await res.json()) as { data: KeygenLicense };
-  return body.data;
-}
-
-/** The required Enterprise checkout fields missing (or blank) from an order's custom data. */
-function missingEnterpriseAcceptanceFields(
-  customData: Record<string, unknown> | undefined
-): string[] {
-  return ENTERPRISE_CHECKOUT_REQUIRED_FIELDS.filter((field) => {
-    const value = customData?.[field];
-    return typeof value !== "string" || !value.trim();
-  });
-}
-
-/**
- * Look up the license correlated with a fully refunded LS order/subscription
- * invoice, suspend it, and email the buyer a refund confirmation. A refund for
- * a purchase that never issued a license is a no-op.
- *
- * `refundId` (the refunded order or invoice id) makes the email idempotent: it
- * is recorded on the license only after a successful send, so a retried webhook
- * re-suspends harmlessly and re-sends only if the earlier send failed.
- */
-async function revokeRefundedLicense(
-  metadataKey: string,
-  value: string,
-  refundId: string
-): Promise<void> {
-  const license = await findLicenseByMetadata(metadataKey, value);
-  if (!license) return;
-  const res = await keygenFetch(`/licenses/${license.id}/actions/suspend`, {
-    method: "POST",
-  });
-  // 400 == already suspended (a retried refund webhook); anything else is a real failure.
-  if (!res.ok && res.status !== 400) {
-    throw new Error(
-      `Keygen license suspend failed: ${res.status} ${await res.text()}`
-    );
-  }
-  if (
-    metadataString(license, LICENSE_METADATA_KEY.REFUND_NOTIFIED_ID) ===
-    refundId
-  ) {
-    return;
-  }
-  const email = metadataString(license, LICENSE_METADATA_KEY.BUYER_EMAIL);
-  if (email) {
-    await sendRefundEmail(
-      email,
-      metadataString(license, LICENSE_METADATA_KEY.BUYER_NAME) ?? ""
-    );
-  }
-  await updateLicenseMetadata(license, {
-    [LICENSE_METADATA_KEY.REFUND_NOTIFIED_ID]: refundId,
-  });
-}
-
 /**
  * Record a subscription's id, status, and renewal date on its license. LS sends
  * subscription events "alongside" order_created but doesn't guarantee ordering,
@@ -305,90 +217,6 @@ async function recordSubscriptionState(
     [LICENSE_METADATA_KEY.LS_SUBSCRIPTION_RENEWS_AT]: renewsAt ?? "",
     [LICENSE_METADATA_KEY.LS_SUBSCRIPTION_UPDATED_AT]: updatedAt,
   });
-}
-
-async function renewLicenseForSubscription(
-  subscriptionId: string,
-  invoiceId: string
-): Promise<void> {
-  const license = await findLicenseByMetadata(
-    LICENSE_METADATA_KEY.LS_SUBSCRIPTION_ID,
-    subscriptionId
-  );
-  if (!license) {
-    throw new Error(
-      `No Keygen license found for LS subscription ${subscriptionId} (invoice ${invoiceId})`
-    );
-  }
-  if (
-    metadataString(license, LICENSE_METADATA_KEY.LAST_RENEWED_INVOICE_ID) ===
-    invoiceId
-  ) {
-    return; // retried webhook for a renewal invoice we already applied
-  }
-  const res = await keygenFetch(`/licenses/${license.id}/actions/renew`, {
-    method: "POST",
-  });
-  if (!res.ok) {
-    throw new Error(
-      `Keygen license renew failed: ${res.status} ${await res.text()}`
-    );
-  }
-  await updateLicenseMetadata(license, {
-    [LICENSE_METADATA_KEY.LAST_RENEWED_INVOICE_ID]: invoiceId,
-  });
-}
-
-async function sendLicenseEmail(
-  email: string,
-  name: string,
-  licenseKey: string
-): Promise<void> {
-  await sendEmail(
-    email,
-    "Your ctrlyoke license key",
-    `<p>Hi ${escapeHtml(name) || "there"},</p>
-<p>Thanks for purchasing ctrlyoke! Your license key is:</p>
-<p style="font-size:1.2em;font-weight:bold;">${escapeHtml(licenseKey)}</p>
-<p>To activate it, open the ctrlyoke dashboard (in VS Code, or the page <code>ctrlyoke server</code> opens),
-go to <strong>Settings → License</strong>, and paste the key under <strong>Activate with license key</strong>.
-For a machine with no network access, use the <a href="https://ctrlyoke.dev/license/offline/">offline license file generator</a>.</p>
-<p>Need help? Reply to this email or reach out to ${SUPPORT_EMAIL}.</p>`
-  );
-}
-
-async function sendRefundEmail(email: string, name: string): Promise<void> {
-  await sendEmail(
-    email,
-    "Your ctrlyoke refund has been processed",
-    `<p>Hi ${escapeHtml(name) || "there"},</p>
-<p>Your ctrlyoke refund has been processed. It can take up to 10 days to appear on your statement.</p>
-<p>The license key from this purchase has been deactivated. ctrlyoke's free features keep working as before.</p>
-<p>Questions about the refund? Reply to this email or reach out to ${BILLING_EMAIL}.</p>`,
-    BILLING_EMAIL
-  );
-}
-
-/** Internal alert: an Enterprise order reached us without a complete terms-acceptance record. */
-async function sendMissingAcceptanceAlert(
-  orderId: string,
-  buyerEmail: string,
-  buyerName: string,
-  missingFields: string[],
-  testMode: boolean
-): Promise<void> {
-  await sendEmail(
-    SALES_EMAIL,
-    `${testMode ? "[TEST] " : ""}Enterprise order ${orderId} has no terms-acceptance record`,
-    `<p>Lemon Squeezy order <strong>${escapeHtml(orderId)}</strong> bought ctrlyoke Enterprise without the
-checkout data from ctrlyoke.dev/enterprise/checkout, so there is no record of the Enterprise Terms being
-accepted on behalf of a named legal entity. The license was issued and emailed as usual.</p>
-<p>Buyer: ${escapeHtml(buyerName)} &lt;${escapeHtml(buyerEmail)}&gt;<br>
-Missing fields: ${missingFields.map(escapeHtml).join(", ")}</p>
-<p>Follow up with the buyer to get the Enterprise Terms accepted (or a signed Order) and the legal
-entity's name and business address. See RELEASE_CHECKLIST.md §4.4 item 5.</p>`,
-    buyerEmail
-  );
 }
 
 export default async (req: Request): Promise<Response> => {
@@ -466,16 +294,21 @@ export default async (req: Request): Promise<Response> => {
             // Sent before the license exists so a failed send is retried with
             // the whole event; a duplicate alert is harmless, a lost one is not.
             if (missing.length > 0) {
-              await sendMissingAcceptanceAlert(
-                orderId,
-                email,
-                name,
-                missing,
-                payload.meta.test_mode === true
-              );
+              await sendMissingAcceptanceAlert({
+                orderLabel: `Lemon Squeezy order ${orderId}`,
+                buyerEmail: email,
+                buyerName: name,
+                missingFields: missing,
+                testMode: payload.meta.test_mode === true,
+              });
             }
           }
-          license = await createLicense(policyId, orderId, email, name);
+          license = await createLicense({
+            policyId,
+            buyerEmail: email,
+            buyerName: name,
+            providerMetadata: { [LICENSE_METADATA_KEY.LS_ORDER_ID]: orderId },
+          });
           await sendLicenseEmail(email, name, license.attributes.key);
         }
         return new Response("OK", { status: 200 });
@@ -489,8 +322,10 @@ export default async (req: Request): Promise<Response> => {
           return new Response("Ignored (partial refund)", { status: 200 });
         }
         await revokeRefundedLicense(
-          LICENSE_METADATA_KEY.LS_ORDER_ID,
-          payload.data.id,
+          await findLicenseByMetadata(
+            LICENSE_METADATA_KEY.LS_ORDER_ID,
+            payload.data.id
+          ),
           payload.data.id
         );
         return new Response("OK", { status: 200 });
@@ -547,10 +382,16 @@ export default async (req: Request): Promise<Response> => {
           );
           return new Response("Ignored (test-mode renewal)", { status: 200 });
         }
-        await renewLicenseForSubscription(
-          String(subscriptionId),
-          payload.data.id
+        const license = await findLicenseByMetadata(
+          LICENSE_METADATA_KEY.LS_SUBSCRIPTION_ID,
+          String(subscriptionId)
         );
+        if (!license) {
+          throw new Error(
+            `No Keygen license found for LS subscription ${subscriptionId} (invoice ${payload.data.id})`
+          );
+        }
+        await renewLicense(license, payload.data.id);
         return new Response("OK", { status: 200 });
       }
       case LS_EVENT.SUBSCRIPTION_PAYMENT_REFUNDED: {
@@ -572,8 +413,10 @@ export default async (req: Request): Promise<Response> => {
         // An initial-invoice refund may also arrive as order_refunded; the
         // suspend and email are idempotent, so handling both is harmless.
         await revokeRefundedLicense(
-          LICENSE_METADATA_KEY.LS_SUBSCRIPTION_ID,
-          String(subscriptionId),
+          await findLicenseByMetadata(
+            LICENSE_METADATA_KEY.LS_SUBSCRIPTION_ID,
+            String(subscriptionId)
+          ),
           payload.data.id
         );
         return new Response("OK", { status: 200 });

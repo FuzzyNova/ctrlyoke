@@ -9,8 +9,18 @@ import { KEYGEN_API_BASE_URL } from "../../src/license/KeygenConstants";
 // DPA.md Annex III limits what Keygen may hold to names, business email,
 // order/subscription identifiers and license data: never store the Enterprise
 // customer's legal name, address, or terms-acceptance record here (the Lemon
-// Squeezy order holds those).
+// Squeezy order or Stripe Checkout Session metadata holds those).
+//
+// The Stripe path writes the `stripe*` ids and the neutral `subscription*`
+// keys. The `ls*` keys belong to `ls-webhook` and are deleted with it.
 export const LICENSE_METADATA_KEY = {
+  STRIPE_CUSTOMER_ID: "stripeCustomerId",
+  STRIPE_CHECKOUT_SESSION_ID: "stripeCheckoutSessionId",
+  STRIPE_PAYMENT_INTENT_ID: "stripePaymentIntentId",
+  STRIPE_SUBSCRIPTION_ID: "stripeSubscriptionId",
+  SUBSCRIPTION_STATUS: "subscriptionStatus",
+  SUBSCRIPTION_RENEWS_AT: "subscriptionRenewsAt",
+  SUBSCRIPTION_UPDATED_AT: "subscriptionUpdatedAt",
   LS_ORDER_ID: "lsOrderId",
   LS_SUBSCRIPTION_ID: "lsSubscriptionId",
   LS_SUBSCRIPTION_STATUS: "lsSubscriptionStatus",
@@ -22,6 +32,16 @@ export const LICENSE_METADATA_KEY = {
   MACHINE_ALERT_MILESTONE: "machineAlertMilestone",
   BUYER_EMAIL: "buyerEmail",
   BUYER_NAME: "buyerName",
+} as const;
+
+/**
+ * Values of the neutral `subscriptionStatus` key. Stripe keeps a subscription
+ * `active` until the period ends even after the buyer cancels, so a pending
+ * cancellation is recorded as its own status.
+ */
+export const SUBSCRIPTION_STATE = {
+  ACTIVE: "active",
+  CANCELING: "canceling",
 } as const;
 
 export interface KeygenLicense {

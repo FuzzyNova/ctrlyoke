@@ -47,6 +47,8 @@
     "src/server/ctrlyoke-service-worker.js",
     "src/templates/**",
     "src/license/LemonSqueezyConstants.ts",
+    "src/license/CheckoutConstants.ts",
+    "src/license/StripeConstants.ts",
     "src/core/harness/shared/interfaces/index.ts",
     "src/platform/index.ts",
     "src/ui/webview-react/components/diff/index.ts",

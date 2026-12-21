@@ -1,0 +1,43 @@
+---
+// Wires the pricing page's Pro terms dialog (see ProAcceptForm.astro). Without
+// JavaScript the Buy link opens /pricing/accept/ and its form posts to
+// create-checkout; with it, the same form opens in a dialog and starts checkout
+// without leaving the page until Stripe's URL comes back.
+---
+
+<script is:inline>
+  // Block-scoped: classic scripts share one global scope, so top-level consts would collide.
+  {
+  const buy = document.querySelector("[data-pro-buy]");
+  const dialog = document.querySelector("[data-pro-dialog]");
+  const form = dialog?.querySelector("[data-pro-accept-form]");
+  if (buy && dialog && form) {
+    const checkbox = form.querySelector('input[name="accepted"]');
+    const submit = form.querySelector("[data-pro-continue]");
+    const status = form.querySelector("[data-pro-status]");
+    const sync = () => {
+      submit.disabled = !checkbox.checked;
+    };
+    sync();
+    checkbox.addEventListener("change", sync);
+    buy.addEventListener("click", (event) => {
+      event.preventDefault();
+      status.textContent = "";
+      dialog.showModal();
+    });
+    dialog.querySelector("[data-pro-cancel]").addEventListener("click", () => dialog.close());
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!checkbox.checked) return;
+      submit.disabled = true;
+      status.textContent = "";
+      try {
+        await window.startStripeCheckout({ product: "pro", accepted: true });
+      } catch (error) {
+        status.textContent = error.message;
+        sync();
+      }
+    });
+  }
+  }
+</script>

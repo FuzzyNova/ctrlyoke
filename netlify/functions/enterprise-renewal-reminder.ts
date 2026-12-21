@@ -1,24 +1,23 @@
 // Daily scheduled function: emails each Enterprise billing contact a renewal
 // reminder ENTERPRISE_RENEWAL_NOTICE_DAYS before their subscription renews.
-// ENTERPRISE_TERMS.md §4(b) promises at least 30 days' notice; Lemon Squeezy's
-// own renewal email only goes out about 7 days ahead, so this covers the gap.
+// ENTERPRISE_TERMS.md §4(b) promises at least 30 days' notice; the merchant of
+// record's own renewal email goes out only 7 to 15 days ahead, so this covers the gap.
 //
-// The subscription state it reads (status, renews_at) is written onto each
-// Keygen license by ls-webhook's subscription_* handlers. A subscription that is
-// cancelled, paused, or otherwise not "active" will not renew, so it gets no
-// reminder. `renewalNoticeSentFor` on the license makes the send idempotent per
+// The subscription state it reads (status, renewal date) is written onto each
+// Keygen license by stripe-webhook's customer.subscription.* handlers. A
+// subscription that is cancelled, canceling, or otherwise not "active" will not
+// renew, so it gets no reminder. `renewalNoticeSentFor` on the license makes the send idempotent per
 // renewal date, so a re-run (or a missed day) never double-sends.
 //
-// Required env vars: KEYGEN_ADMIN_TOKEN, RESEND_API_KEY (see ls-webhook.ts).
+// Required env vars: KEYGEN_ADMIN_TOKEN, RESEND_API_KEY (see stripe-webhook.ts).
 import { KEYGEN_ENTERPRISE_POLICY_ID } from "../../src/license/KeygenConstants";
-import {
-  ENTERPRISE_RENEWAL_NOTICE_DAYS,
-  LS_CUSTOMER_PORTAL_URL,
-} from "../../src/license/LemonSqueezyConstants";
+import { ENTERPRISE_RENEWAL_NOTICE_DAYS } from "../../src/license/CheckoutConstants";
+import { CUSTOMER_PORTAL_URL } from "../../src/license/StripeConstants";
 import { BILLING_EMAIL, escapeHtml, sendEmail } from "../lib/email";
 import {
   KEYGEN_INACTIVE_LICENSE_STATUSES,
   LICENSE_METADATA_KEY,
+  SUBSCRIPTION_STATE,
   listLicensesForPolicy,
   metadataString,
   updateLicenseMetadata,
@@ -28,9 +27,6 @@ import {
 export const config = { schedule: "0 15 * * *" };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** LS subscription status of a subscription that will charge on its renewal date. */
-const LS_SUBSCRIPTION_STATUS_ACTIVE = "active";
 
 /**
  * Two days of slack past the promised notice window, so a skipped or failed
@@ -42,19 +38,20 @@ const REMINDER_WINDOW_MS = (ENTERPRISE_RENEWAL_NOTICE_DAYS + 2) * DAY_MS;
 function dueRenewalDate(license: KeygenLicense, now: number): string | null {
   const { status, suspended, expiry } = license.attributes;
   if (suspended || KEYGEN_INACTIVE_LICENSE_STATUSES.has(status)) return null;
-  // Only subscription-backed licenses renew; a hand-issued license has no LS subscription.
-  if (!metadataString(license, LICENSE_METADATA_KEY.LS_SUBSCRIPTION_ID)) {
+  // Only subscription-backed licenses renew; a hand-issued license has no subscription.
+  if (!metadataString(license, LICENSE_METADATA_KEY.STRIPE_SUBSCRIPTION_ID)) {
     return null;
   }
+  // "canceling" (cancel at period end) is not "active": it will not renew.
   const subscriptionStatus = metadataString(
     license,
-    LICENSE_METADATA_KEY.LS_SUBSCRIPTION_STATUS
+    LICENSE_METADATA_KEY.SUBSCRIPTION_STATUS
   );
-  if (subscriptionStatus !== LS_SUBSCRIPTION_STATUS_ACTIVE) return null;
-  // LS's renews_at is the actual charge date; the Keygen expiry tracks it and is
-  // the fallback for a license whose renewal date hasn't been recorded yet.
+  if (subscriptionStatus !== SUBSCRIPTION_STATE.ACTIVE) return null;
+  // The recorded renewal date is the actual charge date; the Keygen expiry tracks
+  // it and is the fallback for a license whose renewal date isn't recorded yet.
   const renewsAt =
-    metadataString(license, LICENSE_METADATA_KEY.LS_SUBSCRIPTION_RENEWS_AT) ??
+    metadataString(license, LICENSE_METADATA_KEY.SUBSCRIPTION_RENEWS_AT) ??
     expiry;
   if (!renewsAt) return null;
   const msUntilRenewal = Date.parse(renewsAt) - now;
@@ -89,9 +86,9 @@ async function sendRenewalReminder(
     `<p>Hi ${escapeHtml(name) || "there"},</p>
 <p>This is your advance notice that your ctrlyoke Enterprise subscription renews automatically on
 <strong>${displayDate}</strong> for another year. The payment method on file will be charged your
-subscription's current price, which is shown in the customer portal.</p>
-<p>To update your billing details or payment method, or to cancel before the renewal date, use the
-customer portal at <a href="${LS_CUSTOMER_PORTAL_URL}">${LS_CUSTOMER_PORTAL_URL}</a> and sign in with
+subscription's current price, which is shown in your Link account.</p>
+<p>To update your billing details or payment method, or to cancel before the renewal date, sign in to
+Link at <a href="${CUSTOMER_PORTAL_URL}">${CUSTOMER_PORTAL_URL}</a> with
 this email address, or email ${BILLING_EMAIL} at least 48 hours before the renewal date. If you cancel,
 your license keeps working until the end of the current term.</p>
 <p>Questions about your subscription? Reply to this email or reach out to ${BILLING_EMAIL}.</p>`,

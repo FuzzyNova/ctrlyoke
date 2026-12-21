@@ -1,0 +1,28 @@
+---
+// Starts a Stripe Managed Payments checkout. The browser never builds a Stripe
+// URL itself: it POSTs the buyer's acceptance to the create-checkout function,
+// which stamps the acceptance record onto a server-created session and answers
+// with the hosted checkout URL. Pages call window.startStripeCheckout(body).
+import { CREATE_CHECKOUT_FUNCTION_PATH } from "../../../src/license/CheckoutConstants";
+---
+
+<script is:inline define:vars={{ endpoint: CREATE_CHECKOUT_FUNCTION_PATH }}>
+  {
+  const GENERIC_ERROR = "Could not start checkout. Please try again.";
+  window.startStripeCheckout = async (body) => {
+    let response;
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new Error(GENERIC_ERROR);
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.url) throw new Error(data.error || GENERIC_ERROR);
+    window.location.assign(data.url);
+  };
+  }
+</script>

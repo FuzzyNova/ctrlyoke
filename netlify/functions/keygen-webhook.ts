@@ -179,15 +179,20 @@ async function sendMachineCountAlert(
     metadataString(license, LICENSE_METADATA_KEY.BUYER_EMAIL) ?? "unknown";
   const buyerName =
     metadataString(license, LICENSE_METADATA_KEY.BUYER_NAME) ?? "unknown";
-  const orderId =
-    metadataString(license, LICENSE_METADATA_KEY.LS_ORDER_ID) ?? "none";
+  const stripeSessionId = metadataString(
+    license,
+    LICENSE_METADATA_KEY.STRIPE_CHECKOUT_SESSION_ID
+  );
+  const order = stripeSessionId
+    ? `Stripe Checkout Session ${stripeSessionId} (Dashboard → payment → metadata holds the company's legal name and address)`
+    : `Lemon Squeezy order ${metadataString(license, LICENSE_METADATA_KEY.LS_ORDER_ID) ?? "none"} (it holds the company's legal name and address)`;
   const cap = maxMachines === null ? "no cap" : `cap ${maxMachines}`;
   const age = ageSince(created, Date.now());
   const issued = created.slice(0, 10);
   const details = `<p>Keygen license <strong>${escapeHtml(license.id)}</strong> (${escapeHtml(policyName)}) has
 <strong>${machineCount}</strong> activated machines (${cap}), ${age} after it was issued on ${issued}.</p>
 <p>Buyer: ${escapeHtml(buyerName)} &lt;${escapeHtml(buyerEmail)}&gt;<br>
-Lemon Squeezy order: ${escapeHtml(orderId)} (it holds the company's legal name and address)</p>`;
+${escapeHtml(order)}</p>`;
   if (milestone.kind === MACHINE_ALERT_KIND.CAPACITY) {
     await sendEmail(
       SUPPORT_EMAIL,

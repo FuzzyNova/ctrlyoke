@@ -2,6 +2,36 @@ import {
   LS_CHECKOUT_URLS,
   LS_PRODUCT,
 } from "../../src/license/LemonSqueezyConstants";
+import {
+  ENTERPRISE_CHECKOUT_PATH,
+  POST_PURCHASE_PATH,
+  SITE_URL,
+} from "../../src/license/CheckoutConstants";
+
+export { ENTERPRISE_CHECKOUT_PATH, POST_PURCHASE_PATH, SITE_URL };
+
+/** Which provider's checkout the site sends buyers to. */
+export const CHECKOUT_PROVIDER_ID = {
+  LEMON_SQUEEZY: "lemonsqueezy",
+  STRIPE: "stripe",
+} as const;
+
+type CheckoutProviderId =
+  (typeof CHECKOUT_PROVIDER_ID)[keyof typeof CHECKOUT_PROVIDER_ID];
+
+/**
+ * The single cutover switch (dev/backlog/STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md §7).
+ * Stays `LEMON_SQUEEZY` until the live Stripe products exist and the live smoke
+ * test passes. Flipping it is the whole cutover deploy, and flipping it back
+ * rolls back while Lemon Squeezy still processes orders. Delete the Lemon
+ * Squeezy branches and constants once it has shut down.
+ */
+export const CHECKOUT_PROVIDER =
+  CHECKOUT_PROVIDER_ID.LEMON_SQUEEZY as CheckoutProviderId;
+
+/** Whether checkout runs through Stripe (see CHECKOUT_PROVIDER). */
+export const USE_STRIPE_CHECKOUT =
+  CHECKOUT_PROVIDER === CHECKOUT_PROVIDER_ID.STRIPE;
 
 /**
  * Single pre-launch switch for the ctrlyoke site.
@@ -17,12 +47,9 @@ import {
  */
 export const LAUNCHED = true;
 
-/**
- * Public origin of the ctrlyoke site. The VitePress docs under /docs/ build
- * their links back to the landing pages from it, because VitePress prefixes
- * every root-relative link with its own `/docs/` base.
- */
-export const SITE_URL = "https://ctrlyoke.dev";
+// SITE_URL (re-exported above) is the public origin of the site. The VitePress
+// docs under /docs/ build their links back to the landing pages from it, because
+// VitePress prefixes every root-relative link with its own `/docs/` base.
 
 /** VS Code Marketplace listing — live once the extension is published. */
 export const MARKETPLACE_URL =
@@ -65,15 +92,10 @@ export const LS_OVERLAY_PARAMS: Readonly<Record<string, string>> = {
   dark: "1",
 };
 
-/**
- * Where a buyer lands after a successful overlay checkout: the activation steps.
- * The Lemon Squeezy products' confirmation-modal and receipt buttons should
- * link here too (absolute), so storefront purchases find their way back.
- */
-export const POST_PURCHASE_PATH = "/docs/pro/#activate-online";
-
-/** ctrlyoke.dev page that collects Enterprise terms acceptance before checkout. */
-export const ENTERPRISE_CHECKOUT_PATH = "/enterprise/checkout/";
+// POST_PURCHASE_PATH and ENTERPRISE_CHECKOUT_PATH (re-exported above) are shared
+// with the create-checkout function. The Lemon Squeezy products' confirmation-modal
+// and receipt buttons should link to POST_PURCHASE_PATH too (absolute), so
+// storefront purchases find their way back.
 
 /** Whether the Enterprise checkout form accepts submissions (always on under `astro dev` for testing). */
 export const ENTERPRISE_CHECKOUT_ENABLED =

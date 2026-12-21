@@ -29,6 +29,23 @@ Updated December 20, 2026. Covers §7 step 1 and the first half of step 2.
 - Product tax code set to `txcd_10202003` (downloadable software, business use) on both sandbox
   products. The migration had copied `txcd_10202000`. Accountant confirmation is still open.
 
+**Built December 21, 2026** (§4.1–4.6, uncommitted, nothing deployed or sandbox-tested yet)
+
+- Constants split: `CheckoutConstants.ts`, `LegalVersion.ts`, `StripeConstants.ts`. The sandbox price ids
+  are in `STRIPE_PRICE_IDS`. Live ids are `null` until Copy products runs.
+- `create-checkout.ts`, `stripe-webhook.ts`, and `netlify/lib/license-fulfillment.ts` (shared with
+  `ls-webhook.ts`). Keygen metadata gained the `stripe*` and neutral `subscription*` keys, with no `ls*`
+  fallback readers. The renewal reminder and keygen alert read the new keys.
+- Landing: `CHECKOUT_PROVIDER` in `config.ts` is **still `lemonsqueezy`**. Under `stripe`, Pro opens a
+  terms dialog (`/pricing/accept/` without JavaScript) and Enterprise posts to `create-checkout`.
+- Unit tests for signature verification, price routing, request validation, and refund detection.
+- Not changed: `docs/pro/index.md`, `TRUST_PAGE.md`, legal documents, `RELEASE_CHECKLIST.md`. They change
+  at cutover.
+- Needs the sandbox to confirm: the `Stripe-Version` pin and `managed_payments[enabled]` on session
+  create, the `invoice_payments` lookup for renewal refunds, and whether Stripe sandbox events reach
+  the function with the live signing secret rejected. New env vars: `STRIPE_SECRET_KEY`,
+  `STRIPE_WEBHOOK_SECRET`, plus optional `STRIPE_SANDBOX_SECRET_KEY` and `STRIPE_SANDBOX_WEBHOOK_SECRET`.
+
 **Not done yet**
 
 - Products and prices exist **only in the sandbox**. There are no live products. Live ones come
@@ -47,12 +64,13 @@ of this repo, for example in the business Drive)
 - Sandbox price ids, from the product mapping report. These are **sandbox** ids, and the
   report's payment links are `test_` links:
 
-  | Product              | Lemon Squeezy variant | Sandbox price id                |
-  | -------------------- | --------------------- | ------------------------------- |
+  | Product               | Lemon Squeezy variant | Sandbox price id                 |
+  | --------------------- | --------------------- | -------------------------------- |
   | `ctrlyoke Pro`        | 2256371               | `price_1Uor88PIDBLgMDHnk4Bt6GLm` |
   | `ctrlyoke Enterprise` | 2256370               | `price_1Uor86PIDBLgMDHnzjJEDPHG` |
 
   Stripe product ids look like `ls-<ls product id>-<uuid>`. Live ids come from Copy products.
+
 - Subscription report: **one** subscription, `eligible`, `pending`, with
   `stripe_subscription_id` blank until it migrates. Its columns include `ls_subscription_id`,
   `stripe_subscription_id`, `stripe_customer_id`, `migration_status`, `eligibility_status`,
