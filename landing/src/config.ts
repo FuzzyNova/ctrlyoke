@@ -20,7 +20,7 @@ type CheckoutProviderId =
   (typeof CHECKOUT_PROVIDER_ID)[keyof typeof CHECKOUT_PROVIDER_ID];
 
 /**
- * The single cutover switch (dev/backlog/STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md §7).
+ * The single cutover switch for the Stripe migration.
  * Stays `LEMON_SQUEEZY` until the live Stripe products exist and the live smoke
  * test passes. Flipping it is the whole cutover deploy, and flipping it back
  * rolls back while Lemon Squeezy still processes orders. Delete the Lemon
