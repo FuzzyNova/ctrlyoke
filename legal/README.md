@@ -73,8 +73,11 @@ approves: the check rejects any edit to it that lacks a version bump.
    and set its `licenseVersion`. The terms page refuses to build until you do.
 4. Run `npm run legal:archive`, then `npm run check:legal`, then build the site
    (`npm run build` in `landing/`).
-5. Add a **Changed** entry to `CHANGELOG.md` under `## [Unreleased]`.
-6. Note the adoption date in the memo in the business Drive.
+5. For the EULA, Enterprise Terms, or DPA, add a summary of the material changes to
+   `netlify/lib/terms-changes.ts`. The Enterprise renewal reminder must describe them, and a
+   test fails until it can.
+6. Add a **Changed** entry to `CHANGELOG.md` under `## [Unreleased]`.
+7. Note the adoption date next to the memo in the business Drive.
 
 **3. Publish.** Pushing to `main` deploys the site. The new version becomes the current
 page, its permanent URL goes live, and the previous version stays at its own URL marked
@@ -86,8 +89,9 @@ as archived. The next release ships the new text in the VSIX and npm package.
 - Give any notice the documents require. For example, Enterprise Terms changes reach an
   existing Enterprise customer at renewal, after 30 days' notice to its billing contact.
 - Work through the open items in the counsel memo's publication checklist.
-- For a new CLA version, update the version in the acceptance text in `CONTRIBUTING.md`
-  and the maintainer's PR comment. Existing acceptances stay valid for the version each
+- For a new CLA version, update the version in the acceptance text in `CONTRIBUTING.md`,
+  in `legal/cla-intake/Code.gs` (and its live copy in the Apps Script editor), and in the
+  maintainer's PR comment. Existing acceptances stay valid for the version each
   contributor accepted, so keep their emails, and decide with counsel whether existing
   contributors must accept the new version before their next PR merges.
 

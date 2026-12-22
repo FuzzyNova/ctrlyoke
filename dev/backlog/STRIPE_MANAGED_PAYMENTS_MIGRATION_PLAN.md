@@ -102,33 +102,40 @@ live, in the same deploy that flips `CHECKOUT_PROVIDER`.**
 
 **To verify on a preview deploy**
 
-- [ ] Netlify Blobs reads, writes, and deletes from the deployed functions, in the sandbox store.
-- [ ] A Pro and an Enterprise purchase with the new flow. Check that the Stripe Dashboard shows no buyer
-      data except what was typed on Stripe's page.
-- [ ] A full refund of a first Enterprise payment. It now resolves through `invoice_payments`, because a
-      subscription session has no payment intent.
-- [ ] The refund form with and without JavaScript.
+- [x] A Pro and an Enterprise purchase with the new flow (December 22, 2026). Both sessions reached Stripe with
+      empty metadata and no prefilled buyer data. `customer.subscription.created` can arrive before the
+      license exists. The function answers 500, and Stripe's retry 17 seconds later succeeded.
+- [x] A full refund of a first Enterprise payment (December 22, 2026). `invoice_payments` resolved to the
+      invoice, and the event returned 200.
+- [ ] The billing@ copies of the acceptance records and the refund request from that test. They also prove
+      that the deployed functions can read Netlify Blobs; writes are already proven.
+- [ ] The wording, purchase emails with attachments, and refund form (with and without JavaScript) from the
+      items below, once they are on a preview.
 
-**To build from the approved wording**
+**Built December 22, 2026 from the approved wording** (unit-tested and run end to end against fakes)
 
-- [ ] **Checkout wording.** The recorded statements live in
-      `netlify/lib/checkout-agreement.ts`, and every statement there becomes a required checkbox. Pro gets
-      a second box for immediate delivery. Enterprise gets a separate automatic-renewal box with a typed
-      name and the next charge date, and the record must include both. Add the price lines with the tax
-      example and links to Buyer Information and Link's terms.
-- [ ] **Buyer Information page** at `/buyer-information/` from the approved text. Needs a phone number
-      from Nathan.
-- [ ] **Purchase emails.** Pro: include the Buyer Information in full and confirm when the buyer asked for
-      immediate delivery. Enterprise: include a copy of the accepted terms (Enterprise Terms §2).
-- [ ] **Renewal reminder** (Enterprise Terms §4(b)). Send it 30 to 40 days before renewal; today's window
-      opens at 32 days, which leaves only two days for retries. State the term length, price, automatic
-      renewal, and how to cancel. Describe and link any material document changes (§13(b)). Remove the
-      48-hour cutoff. If it goes out late, say that the 30-day refund period runs from the late notice, and
-      alert billing@.
-- [ ] **Site copy:** pricing FAQ and refund line, Enterprise checkout bullets, `docs/pro/index.md`, and
-      `TRUST_PAGE.md`. Never write "free updates forever" or "lifetime updates".
+- [x] **Checkout wording** in `netlify/lib/checkout-agreement.ts`. The acceptance record stores everything
+      the page showed, in order, with the ticked boxes marked and the next charge date filled in. The live
+      Lemon Squeezy page keeps its own wording until cutover.
+- [x] **Buyer Information page** at `/buyer-information/`. The site refuses to build with Stripe on until
+      `SELLER_PHONE` is set.
+- [x] **Purchase emails.** Pro: include the Buyer Information in full and confirm when the buyer asked for
+      immediate delivery. Enterprise: include what was agreed and attach the accepted terms (Enterprise
+      Terms §2).
+- [x] **Renewal reminder** (Enterprise Terms §4(b)). It becomes due 40 days before renewal, which leaves ten
+      days for retries. A late one extends the refund period, and billing@ hears about every late or failed
+      one. Each new version of the EULA, Enterprise Terms, or DPA needs a change summary in
+      `netlify/lib/terms-changes.ts`, or a test fails.
+- [x] **Site copy:** pricing FAQ and Enterprise checkout bullets switch with `CHECKOUT_PROVIDER`.
+      `docs/pro/index.md` and `TRUST_PAGE.md` have no switch, so their new text is in the cutover patch. Never write "free updates forever" or "lifetime updates".
+
+**Cutover rehearsed December 22, 2026.** The steps (`CUTOVER.md`) and a patch with the remaining copy changes are
+with the approved texts in the business Drive. The rehearsal adopted all five documents, passed
+`check:legal`, and built the site.
 
 **Operations (Nathan)**
+
+- [ ] Choose a phone number for the Buyer Information page (`SELLER_PHONE`).
 
 - [ ] Ask Stripe Support to block countries where Managed Payments does not handle tax.
 - [ ] Turn off or archive every live Payment Link, since those skip the acceptance step.
