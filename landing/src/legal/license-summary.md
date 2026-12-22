@@ -2,7 +2,7 @@
 # The LICENSE.md version this summary was checked against. terms.astro fails
 # the build when LICENSE.md moves to another version, so a license change
 # can't ship without this summary being reviewed against it.
-licenseVersion: "2.5"
+licenseVersion: "2.6"
 ---
 
 ## Plain-language summary
@@ -31,9 +31,11 @@ The free tier includes running workflows, custom hooks, the MCP and agent manage
 ### Pro and Enterprise licenses
 
 - **Individual Pro** is a one-time purchase that does not expire. A future major version may need a new license, but the version you bought keeps working under your license.
+- **Refunds.** You can get a full refund of an individual Pro license for any reason within 30 days after purchase, with the [refund form](/refund/) or by email. The license ends when the refund is made.
+- **Security updates** for an individual Pro license are free for at least two years after purchase, or longer where the law requires it.
 - A Pro license is **personal** to the person who holds it. You can't resell or transfer it without our written permission.
 - **Enterprise** is an annual subscription for one legal entity. It covers that entity's employees and officers, and contractors while they work for it. The [Enterprise Subscription Terms](/enterprise-terms) and, where it applies, the [Data Processing Agreement](/dpa) also govern it.
-- We can suspend or revoke a Pro license for a serious breach of the license, a fraudulent purchase or chargeback, or a legal violation such as breaking export controls. Where reasonable, we'll warn you first and give you a chance to fix it. Your free-tier rights continue.
+- We can suspend or revoke a Pro license for a serious breach of the license, a fraudulent purchase, a final chargeback, a full refund, or a legal violation such as breaking export controls. An open payment dispute doesn't affect your license by itself. Where reasonable, we'll warn you first and give you a chance to fix it. Your free-tier rights continue.
 
 ### What you can't do
 

@@ -27,7 +27,7 @@ type CheckoutProviderId =
  * Squeezy branches and constants once it has shut down.
  */
 export const CHECKOUT_PROVIDER =
-  CHECKOUT_PROVIDER_ID.LEMON_SQUEEZY as CheckoutProviderId;
+  CHECKOUT_PROVIDER_ID.STRIPE as CheckoutProviderId;
 
 /** Whether checkout runs through Stripe (see CHECKOUT_PROVIDER). */
 export const USE_STRIPE_CHECKOUT =

@@ -82,17 +82,22 @@ ctrlyoke Pro costs **$59 USD one time**. Your license never expires, so you can
 keep using the version you bought forever. Updates within your major version are
 included, and buying any 0.x version includes 1.x. We do not plan to charge for
 upgrades; if a future major version such as 2.0 is ever paid, the version you
-own keeps working. It activates on up to 10 machines and comes with a 30-day
-money-back guarantee: email `billing@ctrlyoke.dev` within 30 days of purchase for
-a full refund, and the license is deactivated when the refund is processed.
+own keeps working. Security updates are free for at least two years after your
+purchase. It activates on up to 10 machines and comes with a 30-day money-back
+guarantee: use the [refund form](https://ctrlyoke.dev/refund/) or email
+`billing@ctrlyoke.dev` within 30 days of purchase for a full refund. The license
+is deactivated when the refund is processed. The
+[Buyer Information](https://ctrlyoke.dev/buyer-information/) page has the seller's
+details and your rights in the EU and UK.
 
 [**Get ctrlyoke Pro →**](https://ctrlyoke.dev/pricing/)
 
-Lemon Squeezy is the checkout and Merchant of Record. Keygen is the licensing
-backend that issues and validates ctrlyoke license keys and signed license
-files. Checkout opens over the pricing page, and when the payment goes through
-you land on the activation steps below. Your license key arrives in a separate
-email.
+You accept the license on the pricing page, then pay on Stripe's checkout page.
+Link, a Stripe affiliate, is the Merchant of Record, so your receipt and card
+statement show Link or LINK.COM. Keygen is the licensing backend that issues and
+validates ctrlyoke license keys and signed license files. When the payment goes
+through you land on the activation steps below. Your license key arrives in a
+separate email.
 
 ## Activate online
 

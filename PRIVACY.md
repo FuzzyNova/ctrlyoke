@@ -3,14 +3,16 @@
 **Controller:** Fuzzy Nova LLC
 **Product:** ctrlyoke VS Code extension and companion CLI / MCP server binaries
 **Effective Date:** October 16, 2026
-**Last Updated:** November 22, 2026
-**Version:** 1.8
+**Last Updated:** December 22, 2026
+**Version:** 1.9
 
 ## 1. Scope
 
 This Privacy Policy explains how Fuzzy Nova LLC (**Fuzzy Nova**, **we**, **us**, or **our**) collects, uses, discloses, and protects information when you use the ctrlyoke VS Code extension and companion binaries (the **Software**), visit [ctrlyoke.dev](https://ctrlyoke.dev), contribute to the ctrlyoke repository, or contact us for support, sales, billing, or security matters.
 
 This Privacy Policy does not cover the third-party AI coding assistants, services, or model providers that you connect to through the Software, including GitHub Copilot CLI, Claude Code, Codex, OpenCode, Qwen Code, and Antigravity CLI. Those tools run on your machine under your own accounts and credentials and send your prompts and code to their own providers. They are governed by their own privacy policies and terms, which you should review before using the Software with a given harness.
+
+Some optional features connect directly from your machine to a third-party service when you use them: the MCP Registry, skills.sh, GitHub (to review, install, or update skills), the jsDelivr content delivery network (to browse or install community templates), and your browser's push service (if you turn on push notifications). Those services receive your machine's IP address and the request itself, such as your search text or the public file requested. We do not receive or store these requests. Each service handles them under its own privacy policy. See the [list of services and what each receives](https://ctrlyoke.dev/docs/guide/privacy#other-network-requests).
 
 ## 2. What We Do Not Collect
 
@@ -56,6 +58,7 @@ We use this information for product analytics, reliability, debugging, and featu
 
 If you purchase or activate a Pro License, we collect and process the minimum information needed to issue, validate, and support that license, including:
 
+- the name and email address associated with the license
 - license key or signed license file information
 - license status
 - machine fingerprint or identifier
@@ -68,11 +71,13 @@ The fourteen-day remote-access evaluation trial included with each new installat
 
 ### 3.3 Purchase and billing data
 
-Purchases are processed by our merchant of record, **Lemon Squeezy**. Depending on your purchase and location, Lemon Squeezy may collect and process your name, email address, billing country, and payment details under its own privacy policy and terms.
+Fuzzy Nova sells and licenses the Software. For self-serve purchases, **Sold through Link, LLC** (**Link**), a Stripe affiliate, is the merchant of record through **Stripe** Managed Payments. You enter your name, email address, billing address, payment details, and any tax identification number directly on Stripe's checkout page. Stripe is the controller of the personal data it processes to fulfill the purchase and manage customer support, refunds, disputes, and related privacy requests. See the [Link privacy notice](https://link.com/privacy) and [Stripe Privacy Policy](https://stripe.com/privacy).
 
-We receive order metadata such as your email address, product information, order ID, and license-related purchase records so we can issue and support your license. We do not receive or store full payment card numbers.
+Stripe then makes order information available to us so we can deliver and support your license: your name, email address, billing address and country, any tax identification number it shares, product and transaction identifiers, and subscription, refund, and dispute information. We are the controller of our own copy. We do not receive or store full payment card numbers.
 
-For an Enterprise purchase, we also collect the Customer's legal entity name, business address, and official registration number where provided or required for international-transfer documentation. We maintain a record of the legal terms accepted at checkout, including the accepted document versions, acceptance method and timestamp, order identifier, and purchaser email address. We use this information to identify the contracting Customer and maintain evidence of the transaction and acceptance.
+When you accept our terms at checkout, we record the document versions, the acceptance wording, and the time. For Enterprise, we also record the contracting entity's name, business address, and any registration number provided, and the accepting representative's name and work email address. We do not send this record to Stripe. We store it with Netlify until payment, then keep it with your purchase confirmation in Google Workspace. We use it to identify the contracting party and show what was agreed.
+
+If you use our refund and withdrawal form, we collect your name, email address, and order details to process and acknowledge your request.
 
 We use **Resend** to deliver license keys and other transactional service email. We provide Resend with the recipient's name and email address and the message content, which includes the license key and activation instructions. Resend also processes delivery metadata needed to transmit and troubleshoot the message.
 
@@ -86,7 +91,7 @@ Email is hosted on **Google Workspace**. Public bug reports or discussions on Gi
 
 Our website, [ctrlyoke.dev](https://ctrlyoke.dev), is hosted on **Netlify**. Netlify may process standard server and security logs, including IP addresses and request metadata, to operate and secure the site.
 
-Netlify also hosts the serverless provisioning function that receives authenticated purchase and subscription events from Lemon Squeezy. That function processes the purchaser's name and email address, product, order, and subscription identifiers, and related license data to issue, deliver, renew, suspend, and support licenses through Keygen and Resend.
+Netlify also hosts the functions that run checkout, licensing, and refund requests. They process the records described in Section 3.3 and use Keygen for licensing and Resend for transactional email. Netlify processes the IP address of a checkout or refund request to limit abuse.
 
 ### 3.6 Contributions and Contributor License Agreement records
 
@@ -103,7 +108,7 @@ We keep these records to show that we have the rights described in the Contribut
 We use the information we collect to:
 
 - provide, activate, and verify Pro Licenses
-- process purchases and issue receipts
+- administer purchases, document the terms presented, and provide billing support
 - deliver license keys and other transactional service messages
 - deliver support, billing, security, and sales communications
 - review and accept contributions, and keep records of the rights granted under the Contributor License Agreement
@@ -118,7 +123,7 @@ We do **not** sell personal data, and we do not use personal data for third-part
 Where applicable law requires a legal basis for processing, we rely on one or more of the following:
 
 - **Performance of a contract** — to provide the Software, activate licenses, fulfill purchases, and process information necessary to enter into or perform the Contributor License Agreement when you are a party to it
-- **Legitimate interests** — to secure and improve the Software, prevent abuse, respond to support requests, review contributions, verify the authority of people signing for organizations, and keep evidence of the rights granted in contributions
+- **Legitimate interests** — to secure and improve the Software, let you use the optional third-party features you choose, prevent abuse, respond to support requests, administer and document business transactions, verify the authority of people signing for organizations, and keep evidence of agreements and the rights granted in contributions
 - **Legal obligation** — to maintain records and comply with tax, accounting, or other legal requirements
 - **Consent** — where applicable law requires it and we have requested it; your VS Code telemetry setting separately controls whether the Software sends telemetry
 
@@ -126,14 +131,15 @@ Where applicable law requires a legal basis for processing, we rely on one or mo
 
 We use trusted vendors to help operate ctrlyoke. Depending on the service and processing purpose, a provider may act as our processor or as an independent controller under its own terms:
 
-| Provider                             | Purpose                                                        | Data categories                                                                                                                                                                                                       |
-| ------------------------------------ | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Microsoft Azure Application Insights | Telemetry processing                                           | Telemetry events and redacted error reports; pseudonymous machine, device, and per-launch session identifiers; software, OS, device, and remote-environment metadata; source IP during ingestion and derived location |
-| Keygen LLC                           | License issuance and verification                              | Name and email in license metadata; license key/status; machine identifier and operating system platform; IP address and request metadata during online license operations                                            |
-| Lemon Squeezy                        | Payments, authorized reseller, merchant of record              | Name, email address, billing country, payment and order metadata; Enterprise legal-entity and terms-acceptance data where supported                                                                                   |
-| Plus Five Five, Inc. (Resend)        | Transactional email and license-key delivery                   | Recipient name and email address, license key, message content, delivery metadata                                                                                                                                     |
-| Netlify, Inc.                        | Website and serverless-function hosting                        | Purchase/license provisioning data processed by the webhook; server logs, IP addresses, request metadata                                                                                                              |
-| Google Workspace                     | Business, support, and contributor agreement email and records | Email addresses and message content, including GitHub username, pull request link, agreement version, acceptance statement, and organization name and authority confirmation where applicable                         |
+| Provider                             | Purpose                                                                                                               | Data categories                                                                                                                                                                                                       |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Microsoft Azure Application Insights | Telemetry processing                                                                                                  | Telemetry events and redacted error reports; pseudonymous machine, device, and per-launch session identifiers; software, OS, device, and remote-environment metadata; source IP during ingestion and derived location |
+| Keygen LLC                           | License issuance and verification                                                                                     | Name and email in license metadata; license key/status; machine identifier and operating system platform; IP address and request metadata during online license operations                                            |
+| Sold through Link, LLC (Link)        | Merchant of record for self-serve checkout: payment, applicable taxes, receipts, refunds, and subscription management | Name, email address, billing address, tax identification number where provided, payment, order, and subscription data                                                                                                 |
+| Stripe                               | Managed Payments checkout and transaction services, as an independent controller for the purchase                     | Contact, billing, tax, payment, order, and subscription information                                                                                                                                                   |
+| Plus Five Five, Inc. (Resend)        | Transactional email and license-key delivery                                                                          | Recipient name and email address, license key, message content, delivery metadata                                                                                                                                     |
+| Netlify, Inc.                        | Website and serverless-function hosting                                                                               | Checkout acceptance, purchase, license provisioning, and refund-request data; server logs, IP addresses, request metadata                                                                                             |
+| Google Workspace                     | Business and support email, contributor agreements, and purchase acceptance records                                   | Email addresses and message content, contributor agreement records, and the contracting and acceptance data described in Section 3.3                                                                                  |
 
 We may also disclose information:
 
@@ -158,10 +164,11 @@ Typical retention periods include:
 
 - **Telemetry:** retained according to Azure Application Insights settings, currently approximately 90 days
 - **License and activation records:** retained for the life of the license and as needed to support enforcement, fraud prevention, and customer support
-- **Purchase records:** retained by us and our payment provider as required for tax, accounting, and legal obligations
+- **Purchase records:** retained as needed for transaction administration and applicable tax, accounting, and legal obligations. Link and Stripe retain their own records under their notices
 - **Transactional license email:** message and delivery data is retained by Resend under our account settings and its applicable retention practices, currently approximately 30 days
 - **Support email:** retained as needed to resolve inquiries and maintain records of correspondence
-- **Enterprise terms-acceptance records:** retained for the life of the applicable agreement and afterwards as needed for tax, accounting, and evidentiary purposes
+- **Purchase acceptance records:** kept for as long as the license is in effect and four years afterwards, or longer where needed for a legal claim or required by law. Records of checkouts that are not completed are deleted within 30 days
+- **Refund and withdrawal requests:** kept with the purchase records for the order
 - **Contributor License Agreement records:** we keep the records needed to show our rights while we use or distribute the contributions they cover. We review these records periodically and when we stop using or distributing the contributions. After that, we keep only the records we need for applicable legal obligations or to establish, exercise, or defend legal claims, and delete them when they are no longer needed
 
 Retention periods used by our vendors may differ from our own and may be subject to their policies and configurations. For Enterprise customers, the [ctrlyoke Data Processing Agreement](https://ctrlyoke.dev/dpa) additionally governs return and deletion of Customer Personal Data.
@@ -170,9 +177,9 @@ Retention periods used by our vendors may differ from our own and may be subject
 
 We and our vendors may process information in the United States and other countries that may not have the same data protection laws as your jurisdiction.
 
-Fuzzy Nova is based in the United States and handles contributor agreement emails and records from here. They are stored with our email provider, Google Workspace.
+Fuzzy Nova is based in the United States and handles contributor agreements and purchase acceptance records from here. These records are stored with Google Workspace, which may process them in the United States and other countries.
 
-Where required by law, cross-border transfers rely on appropriate safeguards such as Standard Contractual Clauses or comparable legal mechanisms. Additional region-specific transfer terms may apply where required.
+Where required by law, we rely on an applicable adequacy decision, an applicable data privacy framework certification for the specific recipient and processing, or appropriate safeguards such as Standard Contractual Clauses and applicable local addenda. You can contact us using Section 14 for information about applicable safeguards and how to obtain a copy.
 
 ## 10. Your Rights and Choices
 
@@ -191,7 +198,7 @@ To exercise these rights, contact us at `privacy@ctrlyoke.dev`. If you are in th
 
 Because some information is held by our vendors, we may need to coordinate with them to fulfill your request.
 
-When you ask us to delete a Contributor License Agreement record, we may retain the information necessary to establish, exercise, or defend legal claims where applicable law permits.
+When you ask us to delete a contributor agreement or purchase acceptance record, we may retain only the information necessary to comply with applicable law or to establish, exercise, or defend legal claims where applicable law permits. You can send payment, tax, and receipt requests about Link or Stripe to the contacts in their privacy notices. We handle requests about copies under our control as described above.
 
 ### California notice
 
@@ -207,7 +214,7 @@ We use reasonable administrative, technical, and organizational safeguards desig
 
 ## 13. Changes to This Policy
 
-We may update this Privacy Policy from time to time. If we make material changes, we will increment the Version number and update the Last Updated date above and, where appropriate, the Effective Date, and may provide additional notice on [ctrlyoke.dev](https://ctrlyoke.dev) or within the Software. The version number lets us record which version of this policy applied to a given Enterprise purchase, as described in Section 3.3.
+We may update this Privacy Policy from time to time. If we make material changes, we will increment the Version number and update the Last Updated date above and, where appropriate, the Effective Date, and may provide additional notice on [ctrlyoke.dev](https://ctrlyoke.dev) or within the Software. The version number lets us record which notice was presented at checkout, as described in Section 3.3.
 
 ## 14. Contact
 

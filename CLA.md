@@ -1,8 +1,8 @@
 # ctrlyoke Contributor License Agreement
 
 **Licensor:** Fuzzy Nova LLC
-**Version:** 1.0
-**Version Date:** November 21, 2026
+**Version:** 1.1
+**Version Date:** December 22, 2026
 
 This agreement is between Fuzzy Nova LLC and the individual or entity affirmatively
 accepting it. If you accept for an entity, you represent that you are authorized to bind it.
@@ -33,3 +33,6 @@ does not violate any third-party rights. Identify any third-party material inclu
 Contribution and disclose the terms that apply before submission. Fuzzy Nova LLC may
 decline a Contribution. This agreement governs contribution rights independently of the
 commercial license for using ctrlyoke.
+
+This agreement is governed by the laws of the State of Texas, USA, without regard to
+conflict-of-law rules.

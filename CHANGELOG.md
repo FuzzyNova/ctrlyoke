@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Purchases now go through Stripe, with Link (a Stripe affiliate) as the merchant of record instead of Lemon Squeezy. Existing license keys keep working. ctrlyoke is now licensed under version 2.6 of the [ctrlyoke Commercial License](https://ctrlyoke.dev/terms), effective December 22, 2026. Version 2.6 puts the 30-day Pro refund in the license, promises free security updates for at least two years after a Pro purchase, and says that a full refund or a final chargeback ends only the license or term it paid for. The Enterprise Subscription Terms (1.2) add a full refund of any renewal if you ask within 30 days after the charge. The Privacy Policy (1.9), Data Processing Agreement (1.1), and Contributor License Agreement (1.1) were updated to match. Copies obtained earlier stay under the version they came with unless you adopt 2.6.
+
 ### Fixed
 
 - A table column in rendered Markdown no longer shrinks to one character wide on a narrow screen when its header is empty or short. Columns now stay at least as wide as their longest word, up to a limit for long URLs and paths, and the table scrolls sideways when it doesn't fit.

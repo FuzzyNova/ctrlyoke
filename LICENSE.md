@@ -2,12 +2,14 @@
 
 **Licensor:** Fuzzy Nova LLC
 **Product:** ctrlyoke VS Code Extension and companion binaries
-**Effective Date:** December 12, 2026
-**Version:** 2.5
+**Effective Date:** December 22, 2026
+**Version:** 2.6
 
 ## 0. Acceptance
 
-You accept this License by affirmatively clicking or selecting an acceptance control that links to it, by completing a purchase after receiving conspicuous notice of and a link to it, or by installing, activating, accessing, or using the Software after receiving notice of and a reasonable opportunity to review it. If You do not agree, do not install, activate, access, or use the Software. If You accept this License on behalf of an entity, You represent and warrant that You have authority to bind that entity, and **You** refers to that entity.
+You accept this License when You (a) select an agreement control that identifies and links to it, (b) sign or accept an order that incorporates it, or (c) install, activate, access, or use the Software after receiving notice of this License and a reasonable opportunity to review it. If You do not agree, do not install, activate, access, or use the Software. If You accept this License on behalf of an entity, You represent and warrant that You have authority to bind that entity, and **You** refers to that entity.
+
+Fuzzy Nova is the seller and licensor of the Software. For self-serve purchases, Sold through Link, LLC, a Stripe affiliate, is the merchant of record, and the [Sold through Link Terms](https://link.com/terms#sold-through-link-terms) apply separately to checkout, payment, and related transaction services.
 
 ## 1. Definitions
 
@@ -185,9 +187,15 @@ Pro Tier capabilities require activation using a valid license key or signed lic
 
 Unless otherwise stated at purchase, an individual Pro License is perpetual and does not require subscription renewal. Licensor may require a new license for major version upgrades at its discretion; existing licenses will be honored for the version purchased.
 
+Licensor will refund an individual Pro License in full, for any reason, if You ask within thirty (30) days after purchase. Use the form at [ctrlyoke.dev/refund](https://ctrlyoke.dev/refund) or email `billing@ctrlyoke.dev`. Licensor will issue or arrange the refund within fourteen (14) days after Your request, and the license ends when the refund is made. This guarantee is the same in every country. It is in addition to the merchant of record's refund policy and any withdrawal, cancellation, or refund right that applicable law gives You.
+
+Licensor will make security updates available free of charge for an individual Pro License for at least two (2) years after purchase. A security update may be delivered as part of a newer release within the major version purchased. Any longer period required by applicable law applies instead.
+
+The [Buyer Information](https://ctrlyoke.dev/buyer-information) page gives the seller's details and explains delivery, requirements, and the withdrawal rights of consumers in the European Union and United Kingdom.
+
 ### (d) Enterprise license
 
-Enterprise licenses cover authorized users within the single legal entity identified in the applicable order form or invoice and are issued as annual subscriptions unless otherwise stated there. Coverage extends to that entity's employees and officers, and to contractors engaged to perform work for it, provided their use of the Software is in the course of that work.
+Enterprise licenses cover authorized users within the single legal entity identified in the applicable Order, as defined in the Enterprise Subscription Terms, and are issued as annual subscriptions unless otherwise stated there. Coverage extends to that entity's employees and officers, and to contractors engaged to perform work for it, provided their use of the Software is in the course of that work.
 
 An Enterprise subscription is additionally governed by the ctrlyoke Enterprise Subscription Terms at [ctrlyoke.dev/enterprise-terms](https://ctrlyoke.dev/enterprise-terms) and, to the extent Licensor processes personal data on the customer's behalf, the ctrlyoke Data Processing Agreement at [ctrlyoke.dev/dpa](https://ctrlyoke.dev/dpa). Both are incorporated by reference for an Enterprise subscription, and the Enterprise Subscription Terms control over this Section 6(d) to the extent they conflict with it.
 
@@ -196,10 +204,11 @@ An Enterprise subscription is additionally governed by the ctrlyoke Enterprise S
 Licensor may suspend or revoke a Pro License upon:
 
 - material breach of this License;
-- fraudulent purchase, unauthorized payment reversal, or chargeback; or
+- fraudulent purchase, or a payment reversal or chargeback that is final;
+- a full refund of the payment for the license or for the applicable paid subscription term, whoever issues it; or
 - violation of applicable law, including export controls.
 
-Where commercially reasonable and permitted by law, Licensor will provide notice and an opportunity to cure before permanent revocation, except in cases of fraud, abuse, or legal compliance risk. Revocation terminates the Pro License; Free Tier rights, where applicable, continue.
+Where commercially reasonable and permitted by law, Licensor will provide notice and an opportunity to cure before permanent revocation, except in cases of fraud, abuse, a full refund, or legal compliance risk. An open payment dispute does not by itself affect the license. Neither does a partial refund, unless it refunds the unused part of a term that has ended early. A refund or payment reversal affects only the license or subscription term it paid for. Licensor will notify the purchaser (for an Enterprise subscription, the billing contact) when it suspends or revokes a license because of a refund or payment reversal, unless the law prevents it, and will promptly restore the license if the payment is reinstated or the action was a mistake. Revocation terminates the affected Pro License rights. Free Tier rights, where applicable, continue.
 
 ### (f) Non-transferability
 
@@ -227,7 +236,7 @@ If You provide Licensor with feedback, suggestions, or ideas regarding the Softw
 
 ## 9. Support; Updates; Availability
 
-Licensor may provide support, updates, bug fixes, or future features at its sole discretion. Except as expressly stated in a separate written agreement or required by applicable law (for example, a legal obligation to supply security or conformity updates for digital content You paid for), Licensor has no obligation to maintain, support, or continue offering any feature, version, or service.
+Except as stated in Section 6(c), Licensor may provide support, updates, bug fixes, or future features at its sole discretion. Except as stated in Section 6(c), in a separate written agreement, or as required by applicable law (for example, a legal obligation to supply security or conformity updates for digital content You paid for), Licensor has no obligation to maintain, support, or continue offering any feature, version, or service.
 
 ## 10. Privacy and Data Processing
 
@@ -261,7 +270,7 @@ If You initiate patent litigation alleging that the Software or any portion of i
 
 ### (c) Cap
 
-**LICENSOR'S TOTAL CUMULATIVE LIABILITY FOR ALL THOSE CLAIMS SHALL NOT EXCEED THE GREATER OF (I) THE AMOUNTS PAID BY YOU TO LICENSOR IN THE TWELVE (12) MONTHS BEFORE THE EVENT FIRST GIVING RISE TO LIABILITY OR (II) USD $100. FOR THIS CAP, AMOUNTS PAID THROUGH LICENSOR'S AUTHORIZED RESELLER FOR YOUR LICENSE TO THE SOFTWARE COUNT AS AMOUNTS PAID TO LICENSOR.**
+**LICENSOR'S TOTAL CUMULATIVE LIABILITY FOR ALL THOSE CLAIMS SHALL NOT EXCEED THE GREATER OF (I) THE AMOUNTS PAID BY YOU TO LICENSOR IN THE TWELVE (12) MONTHS BEFORE THE EVENT FIRST GIVING RISE TO LIABILITY OR (II) USD $100. FOR THIS CAP, AMOUNTS PAID THROUGH LICENSOR'S AUTHORIZED RESELLER OR MERCHANT OF RECORD FOR YOUR LICENSE TO THE SOFTWARE COUNT AS AMOUNTS PAID TO LICENSOR.**
 
 ### (d) Exceptions
 

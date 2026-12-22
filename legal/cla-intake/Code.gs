@@ -17,7 +17,7 @@
 const CONFIG = {
   owner: "FuzzyNova",
   repo: "ctrlyoke",
-  claVersion: "1.0",
+  claVersion: "1.1",
   statusContext: "cla",
   mailbox: "licensing@ctrlyoke.dev",
   emailSubject: "ctrlyoke CLA acceptance",
@@ -33,7 +33,7 @@ const CONFIG = {
   overrideLabel: "cla-verified",
   /** Email the script owner when an acceptance needs a person to look at it. */
   notifyOnReview: true,
-  claUrl: "https://ctrlyoke.dev/cla/1.0/",
+  claUrl: "https://ctrlyoke.dev/cla/1.1/",
   privacyUrl:
     "https://ctrlyoke.dev/privacy/#36-contributions-and-contributor-license-agreement-records",
   contributingUrl:

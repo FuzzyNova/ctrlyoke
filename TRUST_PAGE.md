@@ -27,7 +27,7 @@ The companion CLI and MCP server binaries send no telemetry at all; the operatio
 A small, deliberately limited set of operational data keeps licensing, billing, and support working:
 
 - **License administration** — a license key or signed license file, license status, a random pseudonymous machine fingerprint, operating-system platform, and (for online activation) the IP address and request metadata associated with activation, refresh, or deactivation. An offline signed-license-file path verifies the license locally without contacting Fuzzy Nova or Keygen. The 14-day remote-access trial included with each new installation is tracked by a local timestamp only — it needs no account and sends us nothing.
-- **Purchase and billing** — your name, email, billing country, and order metadata, handled by our merchant of record, Lemon Squeezy. For Enterprise purchases, this also includes the Customer's legal entity name and business address and a record of the terms accepted at checkout. We never see or store full card numbers.
+- **Purchase and billing** — your name, email, billing address, and order details, which you enter on Stripe's checkout page. Link, a Stripe affiliate, is our merchant of record. We keep our own record of the terms accepted at checkout, which for Enterprise includes the Customer's legal entity name and business address, and don't send it to Stripe. We never see or store full card numbers.
 - **Transactional license email** — your name, email address, license key, activation instructions, and delivery metadata, processed by Resend to deliver the license credential after purchase.
 - **Support and sales email** — whatever you send us at `support@`, `sales@`, `billing@`, `security@`, or `privacy@ctrlyoke.dev`.
 - **Operational telemetry** — counts, durations, feature flags, and error/outcome types; messages and stack traces from unexpected extension errors, with file paths and other personal-looking values redacted by VS Code; pseudonymous VS Code machine, device, and per-launch session identifiers; and standard software, OS, architecture, UI, and remote-environment metadata. Azure also processes the source IP during ingestion and derives approximate location. This data is sent only if VS Code's own telemetry setting allows it. No workspace content ever flows through this channel.
@@ -40,13 +40,13 @@ Full detail, including legal bases and retention periods, is in our [Privacy Pol
 | Vendor                               | Role                                                           |
 | ------------------------------------ | -------------------------------------------------------------- |
 | Keygen                               | License issuance and verification                              |
-| Lemon Squeezy                        | Payments, merchant of record, tax handling                     |
+| Stripe and Link                      | Payments, merchant of record, tax handling                     |
 | Resend                               | Transactional email (license-key delivery)                     |
 | Netlify                              | Website and serverless-function hosting                        |
 | Google Workspace                     | Business, support, and contributor agreement email and records |
 | Microsoft Azure Application Insights | Telemetry processing                                           |
 
-Each provider is disclosed in our [Privacy Policy](https://ctrlyoke.dev/privacy). The [Data Processing Agreement](https://ctrlyoke.dev/dpa) separately identifies the Sub-processors used when we process Customer Personal Data on an Enterprise customer's behalf, and commits us to giving Enterprise customers at least 30 days' notice before a new or replacement Sub-processor starts processing, with a right to object. Other providers, such as Lemon Squeezy in its merchant-of-record role, may act as independent controllers under their own terms.
+Each provider is disclosed in our [Privacy Policy](https://ctrlyoke.dev/privacy). The [Data Processing Agreement](https://ctrlyoke.dev/dpa) separately identifies the Sub-processors used when we process Customer Personal Data on an Enterprise customer's behalf, and commits us to giving Enterprise customers at least 30 days' notice before a new or replacement Sub-processor starts processing, with a right to object. Other providers, such as Stripe and Link in handling purchases, may act as independent controllers under their own terms.
 
 ## Licensing security
 
