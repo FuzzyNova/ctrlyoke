@@ -107,10 +107,11 @@ live, in the same deploy that flips `CHECKOUT_PROVIDER`.**
       license exists. The function answers 500, and Stripe's retry 17 seconds later succeeded.
 - [x] A full refund of a first Enterprise payment (December 22, 2026). `invoice_payments` resolved to the
       invoice, and the event returned 200.
-- [ ] The billing@ copies of the acceptance records and the refund request from that test. They also prove
-      that the deployed functions can read Netlify Blobs; writes are already proven.
-- [ ] The wording, purchase emails with attachments, and refund form (with and without JavaScript) from the
-      items below, once they are on a preview.
+- [x] The billing@ copies of the acceptance records and the refund request (Nathan confirmed December 22,
+      2026). They also prove that the deployed functions can read Netlify Blobs.
+- [x] Purchase emails (the Enterprise one had its three attachments), server checks on the approved wording,
+      and the refund form without JavaScript, on the preview (December 22, 2026). The new pages themselves were
+      checked in a local build, because previews also run with `CHECKOUT_PROVIDER` on Lemon Squeezy.
 
 **Built December 22, 2026 from the approved wording** (unit-tested and run end to end against fakes)
 
@@ -158,10 +159,24 @@ only at launch. The Cyber Resilience Act work is tracked in `RELEASE_CHECKLIST.m
 
 ### Remaining migration steps
 
-- Products and prices exist **only in the sandbox**. There are no live products. Live ones come
-  from the Toolkit's one-time **Copy products** at go-live (§7 step 4), not from this step.
+**Go-live order** (proposed December 22, 2026)
+
+1. [x] Push `main`, so the live site has the new functions.
+2. [ ] Nathan: get Stripe Support's reply (asked December 22, 2026) to confirm the 1.5% rate and block unsupported countries. The live Managed
+       Payments page showed 3.5% on December 22, 2026.
+3. [x] Turn on Managed Payments in the live account. Status "Ready to use"; it showed no terms to accept.
+4. [x] Run **Copy products** in live (once only), set the tax code to `txcd_10202003`, and archive any payment links.
+5. [x] Create the live webhook destination (`ctrlyoke-live-fulfillment`) with the same eight events and API version as the sandbox one.
+6. [x] Nathan: create the live restricted key, and put it and the webhook secret in Netlify, Production scope only.
+7. [x] Put the live price ids in `STRIPE_PRICE_IDS` and deploy.
+8. [ ] Buy one live Pro license, check the emails, and refund it.
+9. [ ] Cutover, following `CUTOVER.md` in the business Drive.
+10. [ ] Unpublish the Lemon Squeezy products, then export its records before March 31, 2027.
+
+- Live products and prices were copied December 22, 2026 with the Toolkit's one-time **Copy products**.
+  The copy also created two live payment links, which are now deactivated.
 - Live Toolkit steps not run yet: **Migrate your customers** (the customer report already lists
-  records as "In Progress"), **Copy products** (one time only), **Route new payments**, and
+  records as "In Progress"), **Route new payments**, and
   **Migrate your subscriptions**. The Toolkit is installed in live mode, which should have
   started the 1.5% promotional rate. Confirm that in Stripe's Managed Payments pricing page.
 - The core checkout and webhook are built and sandbox-tested as described above. "Work from the approved terms" lists what is left.
@@ -213,9 +228,8 @@ as an end-to-end payout test and accepts the cost. No action needed.
   live Payment Links. We create Checkout Sessions server-side (decision 1), so use the products
   and prices and archive the links. Don't also copy the sandbox links, because that duplicates
   them.
-- Products imported from Lemon Squeezy keep **the same ids in live mode**, per the guide. If the
-  product mapping report confirms it, `STRIPE_PRICE_IDS` live and sandbox may be identical.
-  Verify against the report before relying on it.
+- Products imported from Lemon Squeezy keep **the same product ids in live mode**, but their price ids
+  differ, so `STRIPE_PRICE_IDS` lists both sets.
 - Customer migration takes up to 72 hours and may create duplicates. Historical orders do not
   migrate.
 - Subscription migration is batch-based: map each Lemon Squeezy product to a live Stripe product,

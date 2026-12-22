@@ -27,17 +27,18 @@ export type StripeProduct =
 export type StripeMode = "live" | "sandbox";
 
 /**
- * Each product's single price id. Sandbox ids come from the Lemon Squeezy
- * migration's product mapping report (December 20, 2026). Live ids are `null`
- * until the Toolkit's one-time Copy products runs at go-live: Lemon Squeezy's
- * guide says imported products keep the same ids in live mode, so they may turn
- * out identical to the sandbox ids. Verify against the live mapping report
- * before filling them in.
+ * Each product's single price id. Both sets come from the Lemon Squeezy
+ * migration, which copied the products to the sandbox (December 20, 2026) and
+ * to live mode (December 22, 2026). Product ids match across the two modes, but
+ * price ids don't.
  */
 export const STRIPE_PRICE_IDS: Readonly<
   Record<StripeMode, Readonly<Record<StripeProduct, string | null>>>
 > = {
-  live: { [STRIPE_PRODUCT.PRO]: null, [STRIPE_PRODUCT.ENTERPRISE]: null },
+  live: {
+    [STRIPE_PRODUCT.PRO]: "price_1UpVjgKE6SPSLNPkEEGdNdMt",
+    [STRIPE_PRODUCT.ENTERPRISE]: "price_1UpVjfKE6SPSLNPkKh98SWIo",
+  },
   sandbox: {
     [STRIPE_PRODUCT.PRO]: "price_1Uor88PIDBLgMDHnk4Bt6GLm",
     [STRIPE_PRODUCT.ENTERPRISE]: "price_1Uor86PIDBLgMDHnzjJEDPHG",
