@@ -182,7 +182,9 @@ only at launch. The Cyber Resilience Act work is tracked in `RELEASE_CHECKLIST.m
        returned 200. The first real order is the first full live run: check its webhooks, license, and emails.
 9. [x] Cutover (December 22, 2026, commit `1be6a4b65`), after a full rehearsal on the preview site with one Pro and one
        Enterprise sandbox order. Still to do by hand: paste `legal/cla-intake/Code.gs` into the Apps Script editor.
-10. [ ] Unpublish the Lemon Squeezy products, then export its records before March 31, 2027.
+10. [x] Unpublish the Lemon Squeezy products (December 22, 2026). Both are drafts, and their old checkout links return 404.
+11. [x] Export Lemon Squeezy's records (December 22, 2026): orders, subscriptions, customers, and the one payout's receipt and
+        invoice, in the business Drive under `Taxes/Lemon Squeezy records (2026)`.
 
 - Live products and prices were copied December 22, 2026 with the Toolkit's one-time **Copy products**.
   The copy also created two live payment links, which are now deactivated.
@@ -193,7 +195,7 @@ only at launch. The Cyber Resilience Act work is tracked in `RELEASE_CHECKLIST.m
   **Migrate your subscriptions**. The Toolkit is installed in live mode, which should have
   started the 1.5% promotional rate. Confirm that in Stripe's Managed Payments pricing page.
 - The core checkout and webhook are built and sandbox-tested as described above. "Work from the approved terms" lists what is left.
-- The site no longer sends buyers to Lemon Squeezy, but its products are still published. Do **not** use the Hub step that closes
+- Lemon Squeezy no longer sells anything: its products are unpublished, not deleted. Do **not** use the Hub step that closes
   Lemon Squeezy to new orders. It cannot be undone.
 
 **Migration reports** (downloaded December 20, 2026; they hold customer data, so keep them out
