@@ -27,7 +27,7 @@ Updated December 21, 2026. Covers §7 step 1, the first half of step 2, and most
   available to download. One sandbox ("ctrlyoke") remains and holds `ctrlyoke Pro` ($59) and
   `ctrlyoke Enterprise` ($4,499 per year). The empty default sandbox was deleted.
 - Product tax code set to `txcd_10202003` (downloadable software, business use) on both sandbox
-  products. The migration had copied `txcd_10202000`. Accountant confirmation is still open.
+  products. The migration had copied `txcd_10202000`. The accountant confirmed the code on December 22, 2026.
 
 **Built December 21, 2026** (§4.1–4.6)
 
@@ -138,7 +138,13 @@ with the approved texts in the business Drive. The rehearsal adopted all five do
 
 - [x] Choose a phone number for the Buyer Information page (`SELLER_PHONE`): a Google Voice business line.
 
-- [ ] Ask Stripe Support to block countries where Managed Payments does not handle tax.
+- [x] Block countries where Managed Payments does not handle tax (December 22, 2026). A live Radar Plus rule,
+      "Block countries without Managed Payments tax coverage", refuses any payment whose billing country is
+      missing or not among the 82 on [Stripe's list](https://docs.stripe.com/payments/managed-payments/tax-compliance).
+      Update the rule when that list changes. In the sandbox, the same rule blocked Brazil and let Germany pay.
+      The buyer declares the billing country, so this is not a guarantee: check the country on each order, and
+      refund any that slip through. Billing address updates are off in the live Customer Portal settings.
+- [ ] Get Stripe Support to turn on its own country block too (asked December 22, 2026). Cutover does not wait for it.
 - [ ] Turn off or archive every live Payment Link, since those skip the acceptance step.
 - [ ] Add a billing@ filter that labels `[acceptance record]` and `[refund request]` emails and keeps them
       out of spam and cleanup. Acceptance records stay for the life of the license plus four years.
@@ -162,8 +168,9 @@ only at launch. The Cyber Resilience Act work is tracked in `RELEASE_CHECKLIST.m
 **Go-live order** (proposed December 22, 2026)
 
 1. [x] Push `main`, so the live site has the new functions.
-2. [ ] Nathan: get Stripe Support's reply (asked December 22, 2026) to confirm the 1.5% rate and block unsupported countries. The live Managed
-       Payments page showed 3.5% on December 22, 2026.
+2. [ ] Nathan: get Stripe Support's reply (asked December 22, 2026) to confirm the 1.5% rate and turn on its own country
+       block. The live Managed Payments page showed 3.5% on December 22, 2026. This does not hold up cutover: the
+       Radar rule covers the block, and the rate only affects fees.
 3. [x] Turn on Managed Payments in the live account. Status "Ready to use"; it showed no terms to accept.
 4. [x] Run **Copy products** in live (once only), set the tax code to `txcd_10202003`, and archive any payment links.
 5. [x] Create the live webhook destination (`ctrlyoke-live-fulfillment`) with the same eight events and API version as the sandbox one.
