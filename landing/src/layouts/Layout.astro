@@ -1,7 +1,7 @@
 ---
 import Cta from "../components/Cta.astro";
 import VsCodeIcon from "../components/VsCodeIcon.astro";
-import { LAUNCHED, MARKETPLACE_URL } from "../config";
+import { LAUNCHED, MARKETPLACE_URL, USE_STRIPE_CHECKOUT } from "../config";
 import socialPreview from "../../../images/social-preview.png";
 import "../styles/global.css";
 
@@ -105,6 +105,7 @@ const {
               <a href="/enterprise-terms/" class="text-slate-500 hover:text-slate-300 transition-colors">Enterprise Terms</a>
               <a href="/dpa/" class="text-slate-500 hover:text-slate-300 transition-colors">DPA</a>
               <a href="/trust/" class="text-slate-500 hover:text-slate-300 transition-colors">Trust & Security</a>
+              {USE_STRIPE_CHECKOUT && <a href="/refund/" class="text-slate-500 hover:text-slate-300 transition-colors">Refund or withdraw from contract</a>}
             </div>
           </div>
         </div>

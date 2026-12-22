@@ -1,27 +1,18 @@
 ---
 // The Pro buyer's required terms step, shown before any Stripe redirect: the
-// same checkbox and wording counsel approved (memo Q10), in a plain form that
-// posts to create-checkout. With JavaScript, pricing.astro intercepts the submit
-// and enhances it; without, the browser posts the form and follows the 303.
+// required checkboxes in a plain form that posts to create-checkout. With
+// JavaScript, pricing.astro intercepts the submit and enhances it; without, the
+// browser posts the form and follows the 303.
 import { CREATE_CHECKOUT_FUNCTION_PATH } from "../../../src/license/CheckoutConstants";
-import { currentLegalVersion } from "../legal/archive";
-
-const eula = currentLegalVersion("eula");
-const privacy = currentLegalVersion("privacy");
-const linkClass = "text-sky-400 underline hover:text-sky-300";
+import AgreementCheckboxes from "./AgreementCheckboxes.astro";
 ---
 
 <form action={CREATE_CHECKOUT_FUNCTION_PATH} method="post" data-pro-accept-form>
   <input type="hidden" name="product" value="pro" />
-  <label class="mb-4 flex items-start gap-2.5 text-left text-sm leading-relaxed text-slate-300">
-    <input type="checkbox" name="accepted" required class="mt-0.5 h-4 w-4 shrink-0 accent-sky-400" />
-    <span>
-      I accept the{" "}
-      <a href={eula.url} target="_blank" rel="noopener" class={linkClass}>ctrlyoke Commercial License (EULA) {eula.version}</a>{" "}
-      and acknowledge the{" "}
-      <a href={privacy.url} target="_blank" rel="noopener" class={linkClass}>Privacy Policy {privacy.version}</a>.
-    </span>
-  </label>
+  <AgreementCheckboxes
+    product="pro"
+    labelClass="mb-4 flex items-start gap-2.5 text-left text-sm leading-relaxed text-slate-300"
+  />
   <button
     type="submit"
     data-pro-continue

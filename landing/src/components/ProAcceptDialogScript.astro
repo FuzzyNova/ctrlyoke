@@ -12,14 +12,14 @@
   const dialog = document.querySelector("[data-pro-dialog]");
   const form = dialog?.querySelector("[data-pro-accept-form]");
   if (buy && dialog && form) {
-    const checkbox = form.querySelector('input[name="accepted"]');
+    const checkboxes = [...form.querySelectorAll('input[name="accepted"]')];
     const submit = form.querySelector("[data-pro-continue]");
     const status = form.querySelector("[data-pro-status]");
     const sync = () => {
-      submit.disabled = !checkbox.checked;
+      submit.disabled = !checkboxes.every((box) => box.checked);
     };
     sync();
-    checkbox.addEventListener("change", sync);
+    checkboxes.forEach((box) => box.addEventListener("change", sync));
     buy.addEventListener("click", (event) => {
       event.preventDefault();
       status.textContent = "";
@@ -28,11 +28,15 @@
     dialog.querySelector("[data-pro-cancel]").addEventListener("click", () => dialog.close());
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (!checkbox.checked) return;
+      if (!form.checkValidity()) return;
       submit.disabled = true;
       status.textContent = "";
       try {
-        await window.startStripeCheckout({ product: "pro", accepted: true });
+        await window.startStripeCheckout({
+          product: "pro",
+          accepted: checkboxes.map((box) => box.value),
+          shown: form.elements.shown.value,
+        });
       } catch (error) {
         status.textContent = error.message;
         sync();

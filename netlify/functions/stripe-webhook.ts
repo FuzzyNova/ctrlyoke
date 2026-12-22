@@ -5,8 +5,9 @@
 // checkout.session.completed / checkout.session.async_payment_succeeded
 //                -> when paid, create a Keygen license (idempotent on the session id)
 //                   and email the key. Routes to the Pro or Enterprise policy by price
-//                   id. An Enterprise session without the terms-acceptance metadata
-//                   still gets its license (the buyer has paid), but sales@ is alerted.
+//                   id. The acceptance record that create-checkout stored is emailed to
+//                   billing@ and deleted. A session without one still gets its license
+//                   (the buyer has paid), but billing@ is alerted.
 // customer.subscription.created / .updated / .deleted
 //                -> record the subscription's status and renewal date on its license
 //                   so the enterprise-renewal-reminder function knows which
@@ -15,9 +16,10 @@
 //                   itself out at term end.
 // invoice.paid   -> on a renewal invoice (billing_reason "subscription_cycle"),
 //                   extend the license's expiry via Keygen's renew action.
-// charge.refunded -> on a full refund, suspend the license and email the buyer. Stripe
-//                   can refund on its own, so this observes refunds instead of
-//                   assuming we started them.
+// charge.refunded -> on a full refund of the purchase or the current term, suspend the
+//                   license and email the buyer. A refund of an earlier term only alerts
+//                   billing@. Stripe can refund on its own, so this observes refunds
+//                   instead of assuming we started them.
 // charge.dispute.created -> alert billing@. Never suspends automatically.
 //
 // Required env vars (Netlify site settings, never committed):
@@ -27,15 +29,20 @@
 //                                    Payments, and Charges
 //   STRIPE_SANDBOX_SECRET_KEY      - the same, for sandbox events (optional)
 //   KEYGEN_ADMIN_TOKEN, RESEND_API_KEY - as for ls-webhook
-import { KEYGEN_ENTERPRISE_POLICY_ID } from "../../src/license/KeygenConstants";
-import { missingEnterpriseAcceptanceFields } from "../lib/checkout-request";
+import {
+  acceptanceStore,
+  deleteAcceptanceRecord,
+  loadAcceptanceRecord,
+} from "../lib/acceptance-records";
 import {
   createLicense,
   renewLicense,
   revokeRefundedLicense,
+  sendAcceptanceRecordEmail,
   sendDisputeAlert,
   sendLicenseEmail,
-  sendMissingAcceptanceAlert,
+  sendNoAcceptanceRecordAlert,
+  sendSubscriptionRefundAlert,
 } from "../lib/license-fulfillment";
 import {
   LICENSE_METADATA_KEY,
@@ -46,7 +53,14 @@ import {
   type KeygenLicense,
 } from "../lib/keygen";
 import { stripeGet } from "../lib/stripe";
-import { isFullyRefunded, keygenPolicyForPrices } from "../lib/stripe-routing";
+import {
+  BILLING_REASON,
+  REFUNDED_TERM,
+  classifyRefundedInvoice,
+  isFullyRefunded,
+  keygenPolicyForPrices,
+  type TermInvoice,
+} from "../lib/stripe-routing";
 import { verifyStripeSignature } from "../lib/stripe-signature";
 import { shouldIssueTestModeLicense } from "../lib/test-mode-orders";
 import { ENTERPRISE_CHECKOUT_FIELD } from "../../src/license/CheckoutConstants";
@@ -62,9 +76,6 @@ const STRIPE_EVENT = {
   DISPUTE_CREATED: "charge.dispute.created",
 } as const;
 
-/** `invoice.billing_reason` of a recurring renewal. The first invoice's license already exists. */
-const BILLING_REASON_RENEWAL = "subscription_cycle";
-
 interface StripeEvent {
   id: string;
   type: string;
@@ -76,13 +87,14 @@ interface StripeEvent {
 
 interface StripeCheckoutSession {
   id: string;
+  /** Unix seconds. */
+  created: number;
   payment_status: string;
   customer: string | null;
   payment_intent: string | null;
   subscription: string | null;
   customer_email: string | null;
   customer_details: { email: string | null; name: string | null } | null;
-  metadata: Record<string, string> | null;
 }
 
 interface StripeSubscription {
@@ -94,9 +106,7 @@ interface StripeSubscription {
   items: { data: { current_period_end?: number }[] };
 }
 
-interface StripeInvoice {
-  id: string;
-  billing_reason: string;
+interface StripeInvoice extends TermInvoice {
   parent: {
     subscription_details?: { subscription?: string | null } | null;
   } | null;
@@ -128,19 +138,27 @@ async function lineItemPriceIds(
   return items.data.flatMap((item) => (item.price ? [item.price.id] : []));
 }
 
-/** Issue the license for a paid session, once. */
+/**
+ * Issue the license for a paid session, once, and file its acceptance record.
+ *
+ * The stored record doubles as the "not finished yet" marker: it is deleted
+ * last, so a retry after any failed step repeats the emails instead of leaving a
+ * paid buyer without a key. (Keygen metadata can't hold that marker, because its
+ * writes replace the whole object and would race the subscription events.)
+ */
 async function fulfillCheckoutSession(
   session: StripeCheckoutSession,
   event: StripeEvent
 ): Promise<void> {
-  if (
-    await findLicenseByMetadata(
-      LICENSE_METADATA_KEY.STRIPE_CHECKOUT_SESSION_ID,
-      session.id
-    )
-  ) {
-    return; // retried event for a session we already fulfilled
-  }
+  const testMode = !event.livemode;
+  const store = acceptanceStore(event.livemode ? "live" : "sandbox");
+  const record = await loadAcceptanceRecord(store, session);
+  const existing = await findLicenseByMetadata(
+    LICENSE_METADATA_KEY.STRIPE_CHECKOUT_SESSION_ID,
+    session.id
+  );
+  if (existing && !record) return; // retried event for a finished session
+
   // checkout.session.completed carries no line items, so fetch them.
   const policyId = keygenPolicyForPrices(
     await lineItemPriceIds(session.id, event.livemode)
@@ -150,47 +168,57 @@ async function fulfillCheckoutSession(
       `Session ${session.id} has no price in STRIPE_PRICE_IDS — no Keygen policy mapped`
     );
   }
-  const metadata = session.metadata ?? {};
-  const email = session.customer_details?.email ?? session.customer_email;
-  if (!email) throw new Error(`Session ${session.id} has no buyer email`);
-  const name =
-    session.customer_details?.name ??
-    metadata[ENTERPRISE_CHECKOUT_FIELD.SIGNER_NAME] ??
-    "";
-
-  if (policyId === KEYGEN_ENTERPRISE_POLICY_ID) {
-    const missing = missingEnterpriseAcceptanceFields(metadata);
+  const payerEmail = session.customer_details?.email ?? session.customer_email;
+  if (!payerEmail) throw new Error(`Session ${session.id} has no buyer email`);
+  if (!record) {
     // Sent before the license exists so a failed send is retried with the
     // whole event; a duplicate alert is harmless, a lost one is not.
-    if (missing.length > 0) {
-      await sendMissingAcceptanceAlert({
-        orderLabel: `Stripe Checkout Session ${session.id}`,
-        buyerEmail: email,
-        buyerName: name,
-        missingFields: missing,
-        testMode: !event.livemode,
-      });
-    }
+    await sendNoAcceptanceRecordAlert({
+      sessionId: session.id,
+      payerEmail,
+      testMode,
+    });
   }
 
-  const license = await createLicense({
-    policyId,
-    buyerEmail: email,
-    buyerName: name,
-    providerMetadata: {
-      [LICENSE_METADATA_KEY.STRIPE_CHECKOUT_SESSION_ID]: session.id,
-      ...(session.customer && {
-        [LICENSE_METADATA_KEY.STRIPE_CUSTOMER_ID]: session.customer,
-      }),
-      ...(session.payment_intent && {
-        [LICENSE_METADATA_KEY.STRIPE_PAYMENT_INTENT_ID]: session.payment_intent,
-      }),
-      ...(session.subscription && {
-        [LICENSE_METADATA_KEY.STRIPE_SUBSCRIPTION_ID]: session.subscription,
-      }),
-    },
-  });
-  await sendLicenseEmail(email, name, license.attributes.key);
+  // The Enterprise billing contact is the work email from our own form
+  // (ENTERPRISE_TERMS.md §1), which can differ from the payer's.
+  const buyerEmail =
+    record?.buyer[ENTERPRISE_CHECKOUT_FIELD.SIGNER_EMAIL] ?? payerEmail;
+  const buyerName =
+    record?.buyer[ENTERPRISE_CHECKOUT_FIELD.SIGNER_NAME] ??
+    session.customer_details?.name ??
+    "";
+  const license =
+    existing ??
+    (await createLicense({
+      policyId,
+      buyerEmail,
+      buyerName,
+      providerMetadata: {
+        [LICENSE_METADATA_KEY.STRIPE_CHECKOUT_SESSION_ID]: session.id,
+        ...(session.customer && {
+          [LICENSE_METADATA_KEY.STRIPE_CUSTOMER_ID]: session.customer,
+        }),
+        ...(session.payment_intent && {
+          [LICENSE_METADATA_KEY.STRIPE_PAYMENT_INTENT_ID]:
+            session.payment_intent,
+        }),
+        ...(session.subscription && {
+          [LICENSE_METADATA_KEY.STRIPE_SUBSCRIPTION_ID]: session.subscription,
+        }),
+      },
+    }));
+  await sendLicenseEmail(buyerEmail, buyerName, license.attributes.key);
+  if (record) {
+    await sendAcceptanceRecordEmail({
+      record,
+      sessionId: session.id,
+      licenseId: license.id,
+      payerEmail,
+      testMode,
+    });
+    await deleteAcceptanceRecord(store, session);
+  }
 }
 
 /**
@@ -239,23 +267,32 @@ async function recordSubscriptionState(
   });
 }
 
+interface PaidLicense {
+  license: KeygenLicense;
+  /** The subscription invoice the charge paid. Absent for a one-time purchase. */
+  invoice?: StripeInvoice;
+}
+
+const getInvoice = (id: string, livemode: boolean): Promise<StripeInvoice> =>
+  stripeGet<StripeInvoice>(`/invoices/${encodeURIComponent(id)}`, livemode);
+
 /**
- * The license behind a charge. Pro and an Enterprise first payment match on the
- * payment intent. A renewal's payment intent belongs to an invoice, so resolve
+ * The license behind a charge. Pro matches on the payment intent. A
+ * subscription charge (the first one too) belongs to an invoice, so resolve
  * payment intent -> invoice payment -> invoice -> subscription -> license.
- * TODO(sandbox): confirm the invoice_payments lookup against a real renewal
+ * TODO(sandbox): confirm the invoice_payments lookup against a real Enterprise
  * refund (plan §4.3).
  */
-async function licenseForPaymentIntent(
+async function findPaidLicense(
   paymentIntentId: string | null,
   livemode: boolean
-): Promise<KeygenLicense | null> {
+): Promise<PaidLicense | null> {
   if (!paymentIntentId) return null;
   const byPaymentIntent = await findLicenseByMetadata(
     LICENSE_METADATA_KEY.STRIPE_PAYMENT_INTENT_ID,
     paymentIntentId
   );
-  if (byPaymentIntent) return byPaymentIntent;
+  if (byPaymentIntent) return { license: byPaymentIntent };
   const payments = await stripeGet<{ data: { invoice: string | null }[] }>(
     "/invoice_payments",
     livemode,
@@ -266,17 +303,51 @@ async function licenseForPaymentIntent(
   );
   const invoiceId = payments.data[0]?.invoice;
   if (!invoiceId) return null;
-  const invoice = await stripeGet<StripeInvoice>(
-    `/invoices/${encodeURIComponent(invoiceId)}`,
-    livemode
-  );
+  const invoice = await getInvoice(invoiceId, livemode);
   const subscriptionId = invoice.parent?.subscription_details?.subscription;
-  return subscriptionId
-    ? findLicenseByMetadata(
-        LICENSE_METADATA_KEY.STRIPE_SUBSCRIPTION_ID,
-        subscriptionId
-      )
-    : null;
+  if (!subscriptionId) return null;
+  const license = await findLicenseByMetadata(
+    LICENSE_METADATA_KEY.STRIPE_SUBSCRIPTION_ID,
+    subscriptionId
+  );
+  return license ? { license, invoice } : null;
+}
+
+/** Ends the license only if the refunded charge paid for its current term (EULA §6(e)). */
+async function handleFullRefund(
+  charge: StripeCharge,
+  livemode: boolean
+): Promise<void> {
+  const paid = await findPaidLicense(charge.payment_intent, livemode);
+  if (!paid) return; // never issued a license
+  const { license, invoice } = paid;
+  if (!invoice) {
+    await revokeRefundedLicense(license, charge.id);
+    return;
+  }
+  const lastRenewalId = metadataString(
+    license,
+    LICENSE_METADATA_KEY.LAST_RENEWED_INVOICE_ID
+  );
+  const term = classifyRefundedInvoice(
+    invoice,
+    lastRenewalId ? await getInvoice(lastRenewalId, livemode) : null
+  );
+  if (term === REFUNDED_TERM.NOT_APPLIED_YET) {
+    // Suspending now would leave the later invoice.paid extending a refunded term.
+    throw new Error(
+      `Refunded renewal invoice ${invoice.id} is not applied to license ${license.id} yet`
+    );
+  }
+  const licenseEnded = term === REFUNDED_TERM.CURRENT;
+  if (licenseEnded) await revokeRefundedLicense(license, charge.id);
+  await sendSubscriptionRefundAlert({
+    license,
+    invoiceId: invoice.id,
+    subscriptionId:
+      invoice.parent?.subscription_details?.subscription ?? "unknown",
+    licenseEnded,
+  });
 }
 
 /** Whether a non-live event may act (sandbox events only with ALLOW_TEST_MODE_ORDERS). */
@@ -354,7 +425,7 @@ export default async (req: Request): Promise<Response> => {
       }
       case STRIPE_EVENT.INVOICE_PAID: {
         const invoice = event.data.object as StripeInvoice;
-        if (invoice.billing_reason !== BILLING_REASON_RENEWAL) {
+        if (invoice.billing_reason !== BILLING_REASON.RENEWAL) {
           // The first invoice's license was just created by the session event.
           return ok("Ignored (not a renewal)");
         }
@@ -381,21 +452,19 @@ export default async (req: Request): Promise<Response> => {
         // earlier can still be revoked.
         const charge = event.data.object as StripeCharge;
         if (!isFullyRefunded(charge)) return ok("Ignored (partial refund)");
-        await revokeRefundedLicense(
-          await licenseForPaymentIntent(charge.payment_intent, event.livemode),
-          charge.id
-        );
+        await handleFullRefund(charge, event.livemode);
         return ok();
       }
       case STRIPE_EVENT.DISPUTE_CREATED: {
         const dispute = event.data.object as StripeDispute;
+        const paid = await findPaidLicense(
+          dispute.payment_intent,
+          event.livemode
+        );
         await sendDisputeAlert({
           disputeId: dispute.id,
           reason: dispute.reason,
-          license: await licenseForPaymentIntent(
-            dispute.payment_intent,
-            event.livemode
-          ),
+          license: paid?.license ?? null,
           testMode: !event.livemode,
         });
         return ok();

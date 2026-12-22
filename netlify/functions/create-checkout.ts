@@ -1,25 +1,31 @@
 // Creates a Stripe Managed Payments Checkout Session server-side and returns its
-// URL. Creating the session here (not a Payment Link) lets the server stamp the
-// terms-acceptance record onto the order: the timestamp, the legal versions, and
-// the acceptance method come from this function, never from the browser. For
-// Enterprise that order is the acceptance record (ENTERPRISE_TERMS.md §2,
-// PRIVACY.md §3.3). See dev/backlog/STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md §4.2.
+// URL. Before the buyer can pay, it saves the terms-acceptance record in our own
+// storage under the session id (netlify/lib/acceptance-records.ts). The time,
+// versions, and wording in it come from this function, never from the browser,
+// and none of it goes to Stripe (PRIVACY.md §3.3).
+// See dev/backlog/STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md §4.2.
 //
-// POST { product: "pro" | "enterprise", accepted: true, acceptance?: {...} }
+// POST { product: "pro" | "enterprise", accepted: [ids], shown, acceptance?: {...} }
 //   JSON  -> 200 { url }
 //   form  -> 303 redirect to the session (the no-JavaScript fallback)
+//   409 when the page showed an older agreement than the deployed one
 //
 // Required env vars (Netlify site settings, never committed):
 //   STRIPE_SECRET_KEY - restricted key: Checkout Sessions write, Prices read.
 //                       A sandbox key in preview deploys, the live key in production.
 import registry from "../../legal/versions.json";
-import { CHECKOUT_FORM_CONTENT_TYPE } from "../../src/license/CheckoutConstants";
+import { FORM_CONTENT_TYPE } from "../../src/license/CheckoutConstants";
 import {
   STRIPE_PRICE_IDS,
   type StripeMode,
 } from "../../src/license/StripeConstants";
 import {
-  buildCheckoutMetadata,
+  acceptanceStore,
+  saveAcceptanceRecord,
+  type SessionRef,
+} from "../lib/acceptance-records";
+import {
+  buildAcceptanceRecord,
   buildCheckoutSessionParams,
   parseCheckoutRequest,
 } from "../lib/checkout-request";
@@ -49,7 +55,7 @@ async function readBody(
   req: Request
 ): Promise<{ body: unknown; isForm: boolean }> {
   const contentType = req.headers.get("content-type") ?? "";
-  if (contentType.includes(CHECKOUT_FORM_CONTENT_TYPE)) {
+  if (contentType.includes(FORM_CONTENT_TYPE)) {
     const form = await req.formData();
     const acceptance: Record<string, string> = {};
     for (const [key, value] of form.entries()) {
@@ -58,7 +64,8 @@ async function readBody(
     return {
       body: {
         product: acceptance.product,
-        accepted: acceptance.accepted,
+        accepted: form.getAll("accepted"),
+        shown: acceptance.shown,
         acceptance,
       },
       isForm: true,
@@ -83,28 +90,30 @@ export default async (req: Request): Promise<Response> => {
   } catch {
     return json({ error: "Invalid request body." }, 400);
   }
-  const parsed = parseCheckoutRequest(parsedBody.body);
-  if (!parsed.ok) return json({ error: parsed.error }, 400);
+  const parsed = parseCheckoutRequest(parsedBody.body, registry);
+  if (!parsed.ok) return json({ error: parsed.error }, parsed.status);
 
   const { request } = parsed;
-  const priceId =
-    STRIPE_PRICE_IDS[stripeModeForKey(secretKey)][request.product];
+  const mode = stripeModeForKey(secretKey);
+  const priceId = STRIPE_PRICE_IDS[mode][request.product];
   if (!priceId) {
     console.error(
-      `create-checkout: no ${stripeModeForKey(secretKey)} price id for ${request.product} in STRIPE_PRICE_IDS`
+      `create-checkout: no ${mode} price id for ${request.product} in STRIPE_PRICE_IDS`
     );
     return json({ error: "Checkout is not available right now." }, 500);
   }
 
   try {
-    const metadata = buildCheckoutMetadata(request, new Date(), registry);
-    const session = await stripePost<{ url?: string }>(
+    const record = buildAcceptanceRecord(request, new Date(), registry);
+    const session = await stripePost<SessionRef & { url?: string }>(
       "/checkout/sessions",
-      stripeModeForKey(secretKey) === "live",
-      buildCheckoutSessionParams(request, metadata, priceId)
+      mode === "live",
+      buildCheckoutSessionParams(request.product, priceId)
     );
     if (!session.url)
       throw new Error("Stripe returned a session without a url");
+    // Must succeed before the buyer gets the URL: no payment without a record.
+    await saveAcceptanceRecord(acceptanceStore(mode), session, record);
     return parsedBody.isForm
       ? Response.redirect(session.url, 303)
       : json({ url: session.url }, 200);

@@ -20,10 +20,10 @@ export const ENTERPRISE_CHECKOUT_PATH = "/enterprise/checkout/";
 
 /**
  * Keys of the terms-acceptance record the Enterprise checkout page on
- * ctrlyoke.dev sends to `create-checkout`. The function stamps them onto the
- * Stripe Checkout Session metadata, which makes the order the Enterprise
- * terms-acceptance record (PRIVACY.md §3.3 and ENTERPRISE_TERMS.md §2). The
- * Lemon Squeezy checkout stored the same keys as `checkout[custom][<key>]`.
+ * ctrlyoke.dev collects. Under Stripe, `create-checkout` keeps the buyer's
+ * fields in our own acceptance record (`netlify/lib/acceptance-records.ts`) and
+ * sends Stripe none of them. The Lemon Squeezy checkout stores the same keys as
+ * `checkout[custom][<key>]`.
  */
 export const ENTERPRISE_CHECKOUT_FIELD = {
   LEGAL_NAME: "customer_legal_name",
@@ -66,12 +66,22 @@ export const PRO_ACCEPTANCE_METHOD = "checkbox+checkout:ctrlyoke.dev/pricing";
 /** Days of advance notice ENTERPRISE_TERMS.md §4(b) promises before each annual renewal. */
 export const ENTERPRISE_RENEWAL_NOTICE_DAYS = 30;
 
-/** Longest value Stripe accepts in one metadata entry. */
-export const CHECKOUT_METADATA_VALUE_MAX_LENGTH = 500;
+/** Longest value accepted in one buyer-typed checkout field. */
+export const CHECKOUT_FIELD_MAX_LENGTH = 500;
 
 /** Path of the Netlify function that creates a checkout session. */
 export const CREATE_CHECKOUT_FUNCTION_PATH =
   "/.netlify/functions/create-checkout";
 
-/** Content type of the no-JavaScript form post to `create-checkout`. */
-export const CHECKOUT_FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
+/** ctrlyoke.dev page with the refund and withdrawal form. */
+export const REFUND_PATH = "/refund/";
+
+/** Where the refund form lands after a request is received. */
+export const REFUND_RECEIVED_PATH = "/refund/received/";
+
+/** Path of the Netlify function that receives the refund form. */
+export const REQUEST_REFUND_FUNCTION_PATH =
+  "/.netlify/functions/request-refund";
+
+/** Content type of a no-JavaScript form post to our functions. */
+export const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";

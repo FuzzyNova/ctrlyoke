@@ -23,18 +23,17 @@ import {
   updateLicenseMetadata,
   type KeygenLicense,
 } from "../lib/keygen";
+import { renewalDateWithin } from "../lib/renewal-date";
 
 export const config = { schedule: "0 15 * * *" };
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Two days of slack past the promised notice window, so a skipped or failed
  * daily run still sends the reminder (slightly early) instead of missing it.
  */
-const REMINDER_WINDOW_MS = (ENTERPRISE_RENEWAL_NOTICE_DAYS + 2) * DAY_MS;
+const REMINDER_WINDOW_DAYS = ENTERPRISE_RENEWAL_NOTICE_DAYS + 2;
 
-/** The renewal date (ISO) a license is due a reminder for, or null if none is due. */
+/** The renewal date (`YYYY-MM-DD`) a license is due a reminder for, or null if none is due. */
 function dueRenewalDate(license: KeygenLicense, now: number): string | null {
   const { status, suspended, expiry } = license.attributes;
   if (suspended || KEYGEN_INACTIVE_LICENSE_STATUSES.has(status)) return null;
@@ -48,17 +47,12 @@ function dueRenewalDate(license: KeygenLicense, now: number): string | null {
     LICENSE_METADATA_KEY.SUBSCRIPTION_STATUS
   );
   if (subscriptionStatus !== SUBSCRIPTION_STATE.ACTIVE) return null;
-  // The recorded renewal date is the actual charge date; the Keygen expiry tracks
-  // it and is the fallback for a license whose renewal date isn't recorded yet.
-  const renewsAt =
-    metadataString(license, LICENSE_METADATA_KEY.SUBSCRIPTION_RENEWS_AT) ??
-    expiry;
-  if (!renewsAt) return null;
-  const msUntilRenewal = Date.parse(renewsAt) - now;
-  if (!(msUntilRenewal > 0 && msUntilRenewal <= REMINDER_WINDOW_MS)) {
-    return null;
-  }
-  const renewalDate = new Date(renewsAt).toISOString().slice(0, 10);
+  const renewalDate = renewalDateWithin(
+    metadataString(license, LICENSE_METADATA_KEY.SUBSCRIPTION_RENEWS_AT),
+    expiry,
+    now,
+    REMINDER_WINDOW_DAYS
+  );
   return metadataString(
     license,
     LICENSE_METADATA_KEY.RENEWAL_NOTICE_SENT_FOR

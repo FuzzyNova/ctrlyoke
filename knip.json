@@ -65,7 +65,7 @@
     "src/ui/webview-react/types/index.ts",
     "src/ui/webview-react/utils/index.ts"
   ],
-  "ignoreDependencies": ["@vscode/codicons", "typo-js"],
+  "ignoreDependencies": ["@netlify/blobs", "@vscode/codicons", "typo-js"],
   "ignoreBinaries": ["where.exe", "opencode"],
   "ignoreExportsUsedInFile": {
     "interface": true,

@@ -4,10 +4,11 @@
 // links to the Enterprise Terms, EULA, Privacy Policy, and DPA, by someone
 // authorized to bind a named legal entity. Lemon Squeezy's hosted checkout
 // can't collect that, so this page does. Under Stripe it posts the buyer's fields
-// to create-checkout, which stamps the acceptance record onto a server-created
-// session. Under Lemon Squeezy it forwards everything as checkout custom data.
-// Either way the order is the acceptance record (PRIVACY.md §3.3).
+// to create-checkout, which stores the acceptance record on our side and sends
+// Stripe none of it. Under Lemon Squeezy it forwards everything as checkout custom
+// data, and that order is the acceptance record.
 import Layout from "../../layouts/Layout.astro";
+import AgreementCheckboxes from "../../components/AgreementCheckboxes.astro";
 import LemonCheckout from "../../components/LemonCheckout.astro";
 import StripeCheckout from "../../components/StripeCheckout.astro";
 import {
@@ -19,16 +20,12 @@ import {
   ENTERPRISE_ACCEPTANCE_METHOD,
   ENTERPRISE_CHECKOUT_FIELD,
 } from "../../../../src/license/CheckoutConstants";
-import { acceptedVersionsRecord, currentLegalVersion } from "../../legal/archive";
+import { acceptedVersionsRecord } from "../../legal/archive";
 
 // Recorded with the order, so it must name the exact versions this build
 // serves. The links open those versions at their permanent URLs, so the
 // recorded versions and the text the signer saw can never drift apart.
 const acceptedVersions = acceptedVersionsRecord(["enterprise-terms", "eula", "privacy", "dpa"]);
-const enterpriseTerms = currentLegalVersion("enterprise-terms");
-const eula = currentLegalVersion("eula");
-const dpa = currentLegalVersion("dpa");
-const privacy = currentLegalVersion("privacy");
 
 const inputClass =
   "w-full rounded-lg border border-white/10 bg-brand-950/70 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-600 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 disabled:opacity-50";
@@ -111,18 +108,10 @@ const linkClass = "text-sky-400 underline hover:text-sky-300";
                 : "The license key, receipts, and renewal reminders go to the email you pay with at checkout."}
             </p>
 
-            <label class="flex items-start gap-3 rounded-xl border border-white/10 bg-brand-950/40 p-4 text-sm leading-relaxed text-slate-300">
-              <input id="accept-terms" name="accept-terms" type="checkbox" required
-                class="mt-1 h-4 w-4 shrink-0 accent-sky-400" />
-              <span>
-                I am authorized to bind the organization named above, and on its behalf I accept the{" "}
-                <a href={enterpriseTerms.url} target="_blank" rel="noopener" class={linkClass}>Enterprise Terms {enterpriseTerms.version}</a>,
-                the <a href={eula.url} target="_blank" rel="noopener" class={linkClass}>ctrlyoke Commercial License (EULA) {eula.version}</a>,
-                and the <a href={dpa.url} target="_blank" rel="noopener" class={linkClass}>Data Processing Agreement {dpa.version}</a>,
-                and acknowledge the <a href={privacy.url} target="_blank" rel="noopener" class={linkClass}>Privacy Policy {privacy.version}</a>.
-                This purchase is for business use. The subscription renews every year until cancelled.
-              </span>
-            </label>
+            <AgreementCheckboxes
+              product="enterprise"
+              labelClass="flex items-start gap-3 rounded-xl border border-white/10 bg-brand-950/40 p-4 text-sm leading-relaxed text-slate-300"
+            />
 
             <button type="submit"
               class="w-full rounded-lg bg-sky-400 px-5 py-3 font-semibold text-brand-950 transition-colors hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-50">
@@ -204,7 +193,8 @@ const linkClass = "text-sky-400 underline hover:text-sky-300";
       window
         .startStripeCheckout({
           product: "enterprise",
-          accepted: true,
+          accepted: [...form.querySelectorAll('input[name="accepted"]')].map((box) => box.value),
+          shown: form.elements.shown.value,
           acceptance: {
             [field.LEGAL_NAME]: value("legal-name"),
             [field.BUSINESS_ADDRESS]: address,

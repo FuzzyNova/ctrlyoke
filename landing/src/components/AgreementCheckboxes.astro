@@ -1,0 +1,40 @@
+---
+// The required checkboxes for one product's checkout, plus the hidden field that
+// tells create-checkout which wording and versions this page showed. The text
+// comes from netlify/lib/checkout-agreement.ts, which the server records.
+import registry from "../../../legal/versions.json";
+import {
+  CHECKOUT_AGREEMENTS,
+  agreementTextParts,
+  shownAgreement,
+} from "../../../netlify/lib/checkout-agreement";
+import type { StripeProduct } from "../../../src/license/StripeConstants";
+import { currentLegalVersion } from "../legal/archive";
+
+interface Props {
+  product: StripeProduct;
+  /** Classes for each checkbox's label. */
+  labelClass: string;
+}
+
+const { product, labelClass } = Astro.props;
+const { statements } = CHECKOUT_AGREEMENTS[product];
+---
+
+<input type="hidden" name="shown" value={shownAgreement(registry, product)} />
+{
+  statements.map((statement) => (
+    <label class={labelClass}>
+      <input type="checkbox" name="accepted" value={statement.id} required class="mt-0.5 h-4 w-4 shrink-0 accent-sky-400" />
+      <span>
+        {agreementTextParts(registry, statement).map((part) =>
+          part.document ? (
+            <a href={currentLegalVersion(part.document).url} target="_blank" rel="noopener" class="text-sky-400 underline hover:text-sky-300">{part.text}</a>
+          ) : (
+            part.text
+          )
+        )}
+      </span>
+    </label>
+  ))
+}

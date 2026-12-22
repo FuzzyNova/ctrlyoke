@@ -184,7 +184,7 @@ async function sendMachineCountAlert(
     LICENSE_METADATA_KEY.STRIPE_CHECKOUT_SESSION_ID
   );
   const order = stripeSessionId
-    ? `Stripe Checkout Session ${stripeSessionId} (Dashboard → payment → metadata holds the company's legal name and address)`
+    ? `Stripe Checkout Session ${stripeSessionId} (search billing@ for this id: the acceptance record has the company's legal name and address)`
     : `Lemon Squeezy order ${metadataString(license, LICENSE_METADATA_KEY.LS_ORDER_ID) ?? "none"} (it holds the company's legal name and address)`;
   const cap = maxMachines === null ? "no cap" : `cap ${maxMachines}`;
   const age = ageSince(created, Date.now());

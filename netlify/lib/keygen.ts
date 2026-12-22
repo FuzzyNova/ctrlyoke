@@ -9,7 +9,7 @@ import { KEYGEN_API_BASE_URL } from "../../src/license/KeygenConstants";
 // DPA.md Annex III limits what Keygen may hold to names, business email,
 // order/subscription identifiers and license data: never store the Enterprise
 // customer's legal name, address, or terms-acceptance record here (the Lemon
-// Squeezy order or Stripe Checkout Session metadata holds those).
+// Squeezy order or the acceptance record emailed to billing@ holds those).
 //
 // The Stripe path writes the `stripe*` ids and the neutral `subscription*`
 // keys. The `ls*` keys belong to `ls-webhook` and are deleted with it.
@@ -134,18 +134,24 @@ export async function listLicensesForPolicy(
   }
 }
 
-/** Keygen metadata writes replace the whole object — always merge existing keys in. */
+/**
+ * Keygen metadata writes replace the whole object, so this merges the patch into
+ * the current one. It re-reads the license first: webhook events for one purchase
+ * arrive together, and merging into the copy a caller read earlier would undo
+ * what another event has just written.
+ */
 export async function updateLicenseMetadata(
   license: KeygenLicense,
   patch: Record<string, unknown>
 ): Promise<void> {
+  const current = await getLicense(license.id);
   const res = await keygenFetch(`/licenses/${license.id}`, {
     method: "PATCH",
     body: JSON.stringify({
       data: {
         type: "licenses",
         attributes: {
-          metadata: { ...license.attributes.metadata, ...patch },
+          metadata: { ...current.attributes.metadata, ...patch },
         },
       },
     }),

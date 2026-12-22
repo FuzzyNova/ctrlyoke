@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { shownAgreement } from "./checkout-agreement.ts";
 import {
-  buildCheckoutMetadata,
+  buildAcceptanceRecord,
   buildCheckoutSessionParams,
   missingEnterpriseAcceptanceFields,
   parseCheckoutRequest,
@@ -19,69 +20,72 @@ const registry = {
 };
 const NOW = new Date("2026-12-21T12:00:00.000Z");
 
-const enterpriseBody = (overrides = {}) => ({
+const parse = (body) => parseCheckoutRequest(body, registry);
+const proBody = (overrides = {}) => ({
+  product: "pro",
+  accepted: ["terms"],
+  shown: shownAgreement(registry, "pro"),
+  ...overrides,
+});
+const enterpriseBody = (fields = {}) => ({
   product: "enterprise",
-  accepted: true,
+  accepted: ["terms"],
+  shown: shownAgreement(registry, "enterprise"),
   acceptance: {
     customer_legal_name: "Example Corp, Inc.",
     customer_business_address: "1 Main St, Springfield, US",
     accepted_by_name: "Pat Signer",
     accepted_by_email: "pat@example.com",
-    ...overrides,
+    ...fields,
   },
 });
 
 describe("parseCheckoutRequest", () => {
-  it("requires acceptance for Pro", () => {
-    assert.equal(parseCheckoutRequest({ product: "pro" }).ok, false);
-    assert.equal(
-      parseCheckoutRequest({ product: "pro", accepted: false }).ok,
-      false
-    );
-    assert.equal(
-      parseCheckoutRequest({ product: "pro", accepted: true }).ok,
-      true
-    );
+  it("requires every statement to be ticked", () => {
+    assert.equal(parse(proBody()).ok, true);
+    for (const accepted of [undefined, [], true, ["other"]]) {
+      assert.equal(parse(proBody({ accepted })).ok, false);
+    }
   });
 
-  it("accepts a form-post checkbox", () => {
-    assert.equal(
-      parseCheckoutRequest({ product: "pro", accepted: "on" }).ok,
-      true
-    );
+  it("accepts a single form-post checkbox", () => {
+    assert.equal(parse(proBody({ accepted: "terms" })).ok, true);
+  });
+
+  it("rejects a page that showed an older agreement", () => {
+    const older = {
+      versions: registry.versions.filter((v) => v.version !== "2.1"),
+    };
+    const result = parse(proBody({ shown: shownAgreement(older, "pro") }));
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 409);
+    assert.equal(parse(proBody({ shown: undefined })).status, 409);
   });
 
   it("rejects unknown products and non-objects", () => {
-    assert.equal(
-      parseCheckoutRequest({ product: "team", accepted: true }).ok,
-      false
-    );
-    assert.equal(parseCheckoutRequest(null).ok, false);
+    assert.equal(parse(proBody({ product: "team" })).ok, false);
+    assert.equal(parse(null).ok, false);
   });
 
   it("requires every Enterprise buyer field", () => {
-    const result = parseCheckoutRequest(
-      enterpriseBody({ customer_legal_name: "  " })
-    );
+    const result = parse(enterpriseBody({ customer_legal_name: "  " }));
     assert.equal(result.ok, false);
     assert.match(result.error, /customer_legal_name/);
   });
 
   it("rejects an invalid signer email and over-long values", () => {
     assert.equal(
-      parseCheckoutRequest(enterpriseBody({ accepted_by_email: "nope" })).ok,
+      parse(enterpriseBody({ accepted_by_email: "nope" })).ok,
       false
     );
     assert.equal(
-      parseCheckoutRequest(
-        enterpriseBody({ customer_business_address: "x".repeat(501) })
-      ).ok,
+      parse(enterpriseBody({ customer_business_address: "x".repeat(501) })).ok,
       false
     );
   });
 
-  it("drops unknown acceptance keys so the browser cannot inject metadata", () => {
-    const result = parseCheckoutRequest(
+  it("drops fields the browser should not set", () => {
+    const result = parse(
       enterpriseBody({ terms_accepted_at: "1999-01-01", extra: "x" })
     );
     assert.equal(result.ok, true);
@@ -94,85 +98,71 @@ describe("parseCheckoutRequest", () => {
   });
 });
 
-describe("buildCheckoutMetadata", () => {
-  it("overwrites the timestamp, versions, and method with server values", () => {
-    const { request } = parseCheckoutRequest(
-      enterpriseBody({
-        terms_accepted_at: "1999-01-01",
-        terms_versions: "eula@0.1",
-      })
+describe("buildAcceptanceRecord", () => {
+  it("records the server's time, versions, and exact wording for Enterprise", () => {
+    const record = buildAcceptanceRecord(
+      parse(enterpriseBody()).request,
+      NOW,
+      registry
     );
-    const metadata = buildCheckoutMetadata(request, NOW, registry);
-    assert.equal(metadata.terms_accepted_at, NOW.toISOString());
+    assert.equal(record.acceptedAt, NOW.toISOString());
     assert.equal(
-      metadata.terms_versions,
+      record.versions,
       "enterprise-terms@1.1; eula@2.1; privacy@1.8; dpa@1.0"
     );
     assert.equal(
-      metadata.terms_acceptance_method,
+      record.method,
       "checkbox+checkout:ctrlyoke.dev/enterprise/checkout"
     );
-    assert.equal(metadata.product, "enterprise");
-    assert.deepEqual(missingEnterpriseAcceptanceFields(metadata), []);
+    assert.equal(record.statements.length, 1);
+    assert.match(
+      record.statements[0],
+      /the Enterprise Terms 1\.1, the ctrlyoke/
+    );
+    assert.equal(record.buyer.customer_legal_name, "Example Corp, Inc.");
   });
 
   it("records only the EULA and Privacy versions for Pro", () => {
-    const { request } = parseCheckoutRequest({
-      product: "pro",
-      accepted: true,
-    });
-    const metadata = buildCheckoutMetadata(request, NOW, registry);
-    assert.equal(metadata.terms_versions, "eula@2.1; privacy@1.8");
-    assert.equal(
-      metadata.terms_acceptance_method,
-      "checkbox+checkout:ctrlyoke.dev/pricing"
+    const record = buildAcceptanceRecord(
+      parse(proBody()).request,
+      NOW,
+      registry
     );
+    assert.equal(record.versions, "eula@2.1; privacy@1.8");
+    assert.deepEqual(record.statements, [
+      "I accept the ctrlyoke Commercial License (EULA) 2.1 and acknowledge the Privacy Policy 1.8.",
+    ]);
+    assert.deepEqual(record.buyer, {});
   });
 });
 
 describe("buildCheckoutSessionParams", () => {
   it("builds a one-time payment for Pro", () => {
-    const { request } = parseCheckoutRequest({
-      product: "pro",
-      accepted: true,
-    });
-    const params = buildCheckoutSessionParams(
-      request,
-      buildCheckoutMetadata(request, NOW, registry),
-      "price_pro"
+    const form = new URLSearchParams(
+      encodeStripeForm(buildCheckoutSessionParams("pro", "price_pro"))
     );
-    assert.equal(params.mode, "payment");
-    assert.equal(params.subscription_data, undefined);
-    assert.equal(params.customer_email, undefined);
-    const form = new URLSearchParams(encodeStripeForm(params));
+    assert.equal(form.get("mode"), "payment");
     assert.equal(form.get("managed_payments[enabled]"), "true");
     assert.equal(form.get("line_items[0][price]"), "price_pro");
     assert.equal(form.get("line_items[0][quantity]"), "1");
-    assert.equal(form.get("metadata[product]"), "pro");
   });
 
-  it("builds a subscription for Enterprise that carries the record on the subscription too", () => {
-    const { request } = parseCheckoutRequest(enterpriseBody());
-    const params = buildCheckoutSessionParams(
-      request,
-      buildCheckoutMetadata(request, NOW, registry),
-      "price_ent"
-    );
+  it("builds a subscription for Enterprise", () => {
+    const params = buildCheckoutSessionParams("enterprise", "price_ent");
     assert.equal(params.mode, "subscription");
-    const form = new URLSearchParams(encodeStripeForm(params));
-    assert.equal(form.get("customer_email"), "pat@example.com");
     assert.equal(
-      form.get("subscription_data[metadata][customer_legal_name]"),
-      "Example Corp, Inc."
-    );
-    assert.equal(
-      form.get("metadata[customer_legal_name]"),
-      "Example Corp, Inc."
-    );
-    assert.equal(
-      form.get("cancel_url"),
+      params.cancel_url,
       "https://ctrlyoke.dev/enterprise/checkout/"
     );
+  });
+
+  it("sends Stripe no buyer data or metadata", () => {
+    for (const product of ["pro", "enterprise"]) {
+      assert.deepEqual(
+        Object.keys(buildCheckoutSessionParams(product, "price")).sort(),
+        ["cancel_url", "line_items", "managed_payments", "mode", "success_url"]
+      );
+    }
   });
 });
 

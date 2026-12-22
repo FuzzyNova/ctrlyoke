@@ -9,6 +9,7 @@ import {
   escapeHtml,
   sendEmail,
 } from "./email";
+import type { AcceptanceRecord } from "./acceptance-records";
 import {
   LICENSE_METADATA_KEY,
   keygenFetch,
@@ -151,9 +152,84 @@ async function sendRefundEmail(email: string, name: string): Promise<void> {
   );
 }
 
+/**
+ * The long-term copy of a paid order's acceptance record, kept in the billing@
+ * mailbox (PRIVACY.md §3.3 and §8). Never include the license key.
+ */
+export async function sendAcceptanceRecordEmail(options: {
+  record: AcceptanceRecord;
+  sessionId: string;
+  licenseId: string;
+  /** The email the buyer paid with, which can differ from the signer's. */
+  payerEmail: string;
+  testMode: boolean;
+}): Promise<void> {
+  const { record, sessionId, licenseId, payerEmail, testMode } = options;
+  const contents = JSON.stringify(
+    { ...record, stripeCheckoutSessionId: sessionId, licenseId, payerEmail },
+    null,
+    2
+  );
+  await sendEmail(
+    BILLING_EMAIL,
+    `${testMode ? "[TEST] " : ""}[acceptance record] ctrlyoke ${record.product} ${sessionId}`,
+    `<p>Keep this email. It is the only record of what this buyer agreed to at checkout. Delete it four
+years after the license ends (PRIVACY.md §8).</p>
+<pre style="white-space:pre-wrap;">${escapeHtml(contents)}</pre>`
+  );
+}
+
+/** Internal alert: a Stripe purchase has no stored acceptance record. */
+export async function sendNoAcceptanceRecordAlert(options: {
+  sessionId: string;
+  payerEmail: string;
+  testMode: boolean;
+}): Promise<void> {
+  const { sessionId, payerEmail, testMode } = options;
+  await sendEmail(
+    BILLING_EMAIL,
+    `${testMode ? "[TEST] " : ""}Paid order ${sessionId} has no terms-acceptance record`,
+    `<p><strong>${escapeHtml(sessionId)}</strong> was paid without going through our checkout pages (for
+example, through a Dashboard payment link), so nothing shows what the buyer accepted. The license was
+issued as usual.</p>
+<p>Buyer: ${escapeHtml(payerEmail)}</p>
+<p>Email the buyer to get the terms accepted. For Enterprise, also get the legal entity's name and
+business address. If a payment link was used, turn it off.</p>`,
+    payerEmail
+  );
+}
+
+/** Internal alert: what a person still has to do after a subscription charge is fully refunded. */
+export async function sendSubscriptionRefundAlert(options: {
+  license: KeygenLicense;
+  invoiceId: string;
+  subscriptionId: string;
+  /** Whether the refund paid for the current term, so the license was suspended. */
+  licenseEnded: boolean;
+}): Promise<void> {
+  const { license, invoiceId, subscriptionId, licenseEnded } = options;
+  await sendEmail(
+    BILLING_EMAIL,
+    licenseEnded
+      ? `Refunded Enterprise term: cancel subscription ${subscriptionId}`
+      : `Refund of ${invoiceId} did not end an Enterprise license`,
+    `<p>Invoice <strong>${escapeHtml(invoiceId)}</strong> was fully refunded.
+Keygen license: <strong>${escapeHtml(license.id)}</strong>.
+Buyer: ${escapeHtml(metadataString(license, LICENSE_METADATA_KEY.BUYER_EMAIL) ?? "unknown")}.</p>
+${
+  licenseEnded
+    ? `<p>It paid for the current term, so the license was suspended. A refund does not stop future charges:
+make sure subscription <strong>${escapeHtml(subscriptionId)}</strong> is canceled in the Stripe Dashboard.</p>`
+    : `<p>It did not pay for the current term, so the license was left active. If this refund was meant to end
+the license, suspend it in the Keygen dashboard and cancel subscription
+<strong>${escapeHtml(subscriptionId)}</strong> in the Stripe Dashboard.</p>`
+}`
+  );
+}
+
 /** Internal alert: an Enterprise order reached us without a complete terms-acceptance record. */
 export async function sendMissingAcceptanceAlert(options: {
-  /** Where the order lives, e.g. "Lemon Squeezy order 123" or "Stripe Checkout Session cs_...". */
+  /** Where the order lives, e.g. "Lemon Squeezy order 123". */
   orderLabel: string;
   buyerEmail: string;
   buyerName: string;
@@ -176,7 +252,7 @@ entity's name and business address. See RELEASE_CHECKLIST.md §4.4 item 5.</p>`,
   );
 }
 
-/** Internal alert: a card dispute on a purchase. A human decides whether to suspend (EULA §6(e)). */
+/** Internal alert: a card dispute on a purchase. An open dispute never affects the license (EULA §6(e)). */
 export async function sendDisputeAlert(options: {
   disputeId: string;
   reason: string;
@@ -193,6 +269,8 @@ export async function sendDisputeAlert(options: {
     `<p>A buyer disputed a charge (reason: ${escapeHtml(reason)}). Respond in the Stripe Dashboard before the deadline.</p>
 <p>Keygen license: ${license ? `<strong>${escapeHtml(license.id)}</strong>` : "none found for this charge"}<br>
 Buyer: ${buyer}</p>
-<p>Nothing was suspended automatically. EULA §6(e) allows suspending a disputed license; decide after reviewing the dispute.</p>`
+<p>Leave the license active while the dispute is open. If the bank decides against us and the payment is
+gone for good, suspend the license in the Keygen dashboard and tell the buyer. For Enterprise, do that only
+if the disputed charge paid for the current term.</p>`
   );
 }
