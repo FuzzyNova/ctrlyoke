@@ -21,6 +21,8 @@ export const LICENSE_METADATA_KEY = {
   SUBSCRIPTION_STATUS: "subscriptionStatus",
   SUBSCRIPTION_RENEWS_AT: "subscriptionRenewsAt",
   SUBSCRIPTION_UPDATED_AT: "subscriptionUpdatedAt",
+  /** The renewal price before tax, as the reminder shows it: `US$4,499`. */
+  SUBSCRIPTION_PRICE: "subscriptionPrice",
   LS_ORDER_ID: "lsOrderId",
   LS_SUBSCRIPTION_ID: "lsSubscriptionId",
   LS_SUBSCRIPTION_STATUS: "lsSubscriptionStatus",

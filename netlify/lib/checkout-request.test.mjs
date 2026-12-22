@@ -20,22 +20,25 @@ const registry = {
 };
 const NOW = new Date("2026-12-21T12:00:00.000Z");
 
-const parse = (body) => parseCheckoutRequest(body, registry);
+const parse = (body) => parseCheckoutRequest(body, registry, NOW);
 const proBody = (overrides = {}) => ({
   product: "pro",
-  accepted: ["terms"],
+  accepted: ["terms", "immediate-delivery"],
   shown: shownAgreement(registry, "pro"),
   ...overrides,
 });
-const enterpriseBody = (fields = {}) => ({
+const enterpriseBody = (fields = {}, overrides = {}) => ({
   product: "enterprise",
-  accepted: ["terms"],
+  accepted: ["terms", "renewal"],
   shown: shownAgreement(registry, "enterprise"),
+  renewalDate: "2027-12-21",
+  ...overrides,
   acceptance: {
     customer_legal_name: "Example Corp, Inc.",
     customer_business_address: "1 Main St, Springfield, US",
     accepted_by_name: "Pat Signer",
     accepted_by_email: "pat@example.com",
+    renewal_accepted_by_name: "Pat Signer",
     ...fields,
   },
 });
@@ -43,13 +46,20 @@ const enterpriseBody = (fields = {}) => ({
 describe("parseCheckoutRequest", () => {
   it("requires every statement to be ticked", () => {
     assert.equal(parse(proBody()).ok, true);
-    for (const accepted of [undefined, [], true, ["other"]]) {
+    for (const accepted of [undefined, [], true, "terms", ["terms"]]) {
       assert.equal(parse(proBody({ accepted })).ok, false);
     }
+    assert.equal(parse(enterpriseBody()).ok, true);
+    assert.equal(parse(enterpriseBody({}, { accepted: ["terms"] })).ok, false);
   });
 
-  it("accepts a single form-post checkbox", () => {
-    assert.equal(parse(proBody({ accepted: "terms" })).ok, true);
+  it("rejects a renewal date the page should not be showing", () => {
+    for (const renewalDate of ["2027-12-20", "2027-12-22"]) {
+      assert.equal(parse(enterpriseBody({}, { renewalDate })).ok, true);
+    }
+    for (const renewalDate of [undefined, "", "2027-12-19", "2028-12-21"]) {
+      assert.equal(parse(enterpriseBody({}, { renewalDate })).status, 409);
+    }
   });
 
   it("rejects a page that showed an older agreement", () => {
@@ -59,7 +69,10 @@ describe("parseCheckoutRequest", () => {
     const result = parse(proBody({ shown: shownAgreement(older, "pro") }));
     assert.equal(result.ok, false);
     assert.equal(result.status, 409);
-    assert.equal(parse(proBody({ shown: undefined })).status, 409);
+    assert.equal(
+      parse(proBody({ shown: undefined, accepted: ["terms"] })).status,
+      409
+    );
   });
 
   it("rejects unknown products and non-objects", () => {
@@ -68,9 +81,11 @@ describe("parseCheckoutRequest", () => {
   });
 
   it("requires every Enterprise buyer field", () => {
-    const result = parse(enterpriseBody({ customer_legal_name: "  " }));
-    assert.equal(result.ok, false);
-    assert.match(result.error, /customer_legal_name/);
+    for (const field of ["customer_legal_name", "renewal_accepted_by_name"]) {
+      const result = parse(enterpriseBody({ [field]: "  " }));
+      assert.equal(result.ok, false);
+      assert.match(result.error, new RegExp(field));
+    }
   });
 
   it("rejects an invalid signer email and over-long values", () => {
@@ -94,6 +109,7 @@ describe("parseCheckoutRequest", () => {
       "accepted_by_name",
       "customer_business_address",
       "customer_legal_name",
+      "renewal_accepted_by_name",
     ]);
   });
 });
@@ -114,11 +130,19 @@ describe("buildAcceptanceRecord", () => {
       record.method,
       "checkbox+checkout:ctrlyoke.dev/enterprise/checkout"
     );
-    assert.equal(record.statements.length, 1);
-    assert.match(
-      record.statements[0],
-      /the Enterprise Terms 1\.1, the ctrlyoke/
+    assert.deepEqual(
+      record.agreement.map(({ ticked }) => ticked),
+      [false, true, false, true, false]
     );
+    assert.match(
+      record.agreement[1].text,
+      /the ctrlyoke Commercial License 2\.1, Enterprise Subscription Terms 1\.1, and Data Processing Agreement 1\.0\.$/
+    );
+    assert.match(
+      record.agreement[2].text,
+      /^Automatic renewal\. .* The next charge is on December 21, 2027\. .* before December 21, 2027\./
+    );
+    assert.equal(record.buyer.renewal_accepted_by_name, "Pat Signer");
     assert.equal(record.buyer.customer_legal_name, "Example Corp, Inc.");
   });
 
@@ -129,9 +153,11 @@ describe("buildAcceptanceRecord", () => {
       registry
     );
     assert.equal(record.versions, "eula@2.1; privacy@1.8");
-    assert.deepEqual(record.statements, [
-      "I accept the ctrlyoke Commercial License (EULA) 2.1 and acknowledge the Privacy Policy 1.8.",
-    ]);
+    assert.deepEqual(record.agreement[1], {
+      text: "I agree to the ctrlyoke Commercial License 2.1.",
+      ticked: true,
+    });
+    assert.ok(record.agreement.every(({ text }) => !/[{}*]/.test(text)));
     assert.deepEqual(record.buyer, {});
   });
 });

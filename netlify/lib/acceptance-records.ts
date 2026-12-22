@@ -4,6 +4,7 @@
 // long-term copy, in Google Workspace) and deletes it once the buyer has paid.
 // `purge-acceptance-records` removes the ones that were never paid.
 import { getStore } from "@netlify/blobs";
+import type { ShownText } from "./checkout-agreement.ts";
 import type { ENTERPRISE_CHECKOUT_FIELD } from "../../src/license/CheckoutConstants.ts";
 import type {
   StripeMode,
@@ -22,8 +23,8 @@ export interface AcceptanceRecord {
   versions: string;
   /** Which page collected it. */
   method: string;
-  /** The full text of every box the buyer ticked. */
-  statements: string[];
+  /** Everything the page showed, in order, with the boxes the buyer ticked marked. */
+  agreement: ShownText[];
   /** What the buyer typed on the Enterprise page. Empty for Pro. */
   buyer: Partial<Record<BuyerField, string>>;
 }

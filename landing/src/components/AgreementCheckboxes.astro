@@ -1,12 +1,15 @@
 ---
-// The required checkboxes for one product's checkout, plus the hidden field that
-// tells create-checkout which wording and versions this page showed. The text
-// comes from netlify/lib/checkout-agreement.ts, which the server records.
+// Everything one product's checkout has to show before payment, in order: the
+// price, the required checkboxes, the renewal disclosure, and the notices, plus
+// the hidden field that tells create-checkout which wording and versions this
+// page showed. The text comes from netlify/lib/checkout-agreement.ts, which the
+// server records.
 import registry from "../../../legal/versions.json";
 import {
   CHECKOUT_AGREEMENTS,
   agreementTextParts,
   shownAgreement,
+  type AgreementTextPart,
 } from "../../../netlify/lib/checkout-agreement";
 import type { StripeProduct } from "../../../src/license/StripeConstants";
 import { currentLegalVersion } from "../legal/archive";
@@ -15,26 +18,67 @@ interface Props {
   product: StripeProduct;
   /** Classes for each checkbox's label. */
   labelClass: string;
+  /** Classes for each paragraph that isn't a checkbox. */
+  textClass: string;
 }
 
-const { product, labelClass } = Astro.props;
-const { statements } = CHECKOUT_AGREEMENTS[product];
+const { product, labelClass, textClass } = Astro.props;
+const blocks = CHECKOUT_AGREEMENTS[product].blocks.map((block) => ({
+  ...block,
+  parts: agreementTextParts(registry, block),
+}));
+const showsDate = blocks.some(({ parts }) => parts.some((part) => part.isDate));
+const linkOf = (part: AgreementTextPart) =>
+  part.document ? currentLegalVersion(part.document).url : part.href;
 ---
 
 <input type="hidden" name="shown" value={shownAgreement(registry, product)} />
+{showsDate && <input type="hidden" name="renewalDate" data-renewal-date-value />}
 {
-  statements.map((statement) => (
-    <label class={labelClass}>
-      <input type="checkbox" name="accepted" value={statement.id} required class="mt-0.5 h-4 w-4 shrink-0 accent-sky-400" />
-      <span>
-        {agreementTextParts(registry, statement).map((part) =>
-          part.document ? (
-            <a href={currentLegalVersion(part.document).url} target="_blank" rel="noopener" class="text-sky-400 underline hover:text-sky-300">{part.text}</a>
-          ) : (
-            part.text
-          )
-        )}
-      </span>
-    </label>
-  ))
+  blocks.map((block) => {
+    const text = block.parts.map((part) => {
+      const href = linkOf(part);
+      if (href) {
+        return <a href={href} target="_blank" rel="noopener" class="text-sky-400 underline hover:text-sky-300">{part.text}</a>;
+      }
+      if (part.isDate) return <strong class="text-slate-200" data-renewal-date>one year from today</strong>;
+      return part.strong ? <strong class="text-slate-200">{part.text}</strong> : part.text;
+    });
+    if (!block.id) return <p class={textClass}>{text}</p>;
+    const checkbox = (
+      <label class={block.nameField ? "flex items-center gap-3" : labelClass}>
+        <input type="checkbox" name="accepted" value={block.id} required class={`h-4 w-4 shrink-0 accent-sky-400 ${block.nameField ? "" : "mt-0.5"}`} />
+        <span>{text}</span>
+      </label>
+    );
+    if (!block.nameField) return checkbox;
+    return (
+      <div class={`${labelClass} flex-wrap items-center`}>
+        {checkbox}
+        <label class="flex min-w-60 flex-1 items-center gap-2">
+          Name:
+          <input
+            type="text"
+            name={block.nameField}
+            required
+            maxlength="200"
+            autocomplete="name"
+            class="w-full rounded-lg border border-white/10 bg-brand-950/70 px-3 py-2 text-sm text-white outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20"
+          />
+        </label>
+      </div>
+    );
+  })
 }
+
+<script>
+  import { formatLongDate, nextAnnualCharge } from "../../../netlify/lib/dates";
+
+  const renewalDate = nextAnnualCharge(new Date());
+  for (const element of document.querySelectorAll("[data-renewal-date]")) {
+    element.textContent = formatLongDate(renewalDate);
+  }
+  for (const input of document.querySelectorAll<HTMLInputElement>("[data-renewal-date-value]")) {
+    input.value = renewalDate;
+  }
+</script>

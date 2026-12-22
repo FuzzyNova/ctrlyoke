@@ -19,8 +19,8 @@ import {
 import { acceptedVersionsRecord, currentLegalVersion } from "../legal/archive";
 
 // The Pro buyer accepts the EULA before the checkout handoff, and the order
-// records which versions (counsel memo Q10: the merchant of record's form shows
-// only its own buyer terms). Under Stripe the step is a dialog opened by the
+// records which versions, because the merchant of record's form shows only its own
+// buyer terms. Under Stripe the step is a dialog opened by the
 // Buy button (the server records the versions); under Lemon Squeezy it is a
 // checkbox on the card.
 const eula = currentLegalVersion("eula");
@@ -85,7 +85,9 @@ const faq = [
   },
   {
     q: "What's your refund policy?",
-    a: "Pro comes with a 30-day money-back guarantee: email billing@ctrlyoke.dev within 30 days of purchase for a full refund. Your license is deactivated when the refund is processed. Enterprise subscriptions are non-refundable once the term starts — see the Enterprise Terms — but you can cancel any time before renewal.",
+    a: USE_STRIPE_CHECKOUT
+      ? "Pro: full refund for any reason within 30 days after purchase. Enterprise: full refund of any renewal if you email us within 30 days after the renewal charge. The first year is not refundable, except under Link's refund policy or where the law requires it. Use the form at ctrlyoke.dev/refund or email billing@ctrlyoke.dev."
+      : "Pro comes with a 30-day money-back guarantee: email billing@ctrlyoke.dev within 30 days of purchase for a full refund. Your license is deactivated when the refund is processed. Enterprise subscriptions are non-refundable once the term starts — see the Enterprise Terms — but you can cancel any time before renewal.",
   },
   {
     q: "What payment methods are accepted?",
@@ -174,10 +176,9 @@ const faq = [
               <dialog
                 data-pro-dialog
                 aria-labelledby="pro-accept-title"
-                class="m-auto w-full max-w-md rounded-2xl border border-white/10 bg-brand-900 p-8 text-slate-200 backdrop:bg-black/60"
+                class="m-auto w-full max-w-lg rounded-2xl border border-white/10 bg-brand-900 p-8 text-slate-200 backdrop:bg-black/60"
               >
-                <h2 id="pro-accept-title" class="mb-2 text-xl font-bold text-white">Accept the terms</h2>
-                <p class="mb-5 text-sm text-slate-400">Accept the license terms to continue to secure checkout.</p>
+                <h2 id="pro-accept-title" class="mb-4 text-xl font-bold text-white">Buy ctrlyoke Pro</h2>
                 <ProAcceptForm />
                 <button type="button" data-pro-cancel class="mt-4 w-full text-center text-sm text-slate-400 hover:text-white">
                   Cancel

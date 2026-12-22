@@ -18,11 +18,18 @@ export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch]);
 }
 
+export interface EmailAttachment {
+  filename: string;
+  /** Base64. */
+  content: string;
+}
+
 export async function sendEmail(
   to: string,
   subject: string,
   html: string,
-  replyTo?: string
+  replyTo?: string,
+  attachments: readonly EmailAttachment[] = []
 ): Promise<void> {
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -36,6 +43,7 @@ export async function sendEmail(
       subject,
       html,
       ...(replyTo && { reply_to: replyTo }),
+      ...(attachments.length > 0 && { attachments }),
     }),
   });
   if (!res.ok) {

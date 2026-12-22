@@ -1,7 +1,9 @@
 // Daily scheduled function: emails each Enterprise billing contact a renewal
-// reminder ENTERPRISE_RENEWAL_NOTICE_DAYS before their subscription renews.
-// ENTERPRISE_TERMS.md §4(b) promises at least 30 days' notice; the merchant of
-// record's own renewal email goes out only 7 to 15 days ahead, so this covers the gap.
+// reminder 30 to 40 days before their subscription renews (ENTERPRISE_TERMS.md
+// §4(b)); the merchant of record's own renewal email goes out only 7 to 15 days
+// ahead. It becomes due at 40 days, so a failed run has ten days of retries. The
+// text is in netlify/lib/renewal-reminder.ts. billing@ hears about every reminder
+// that fails or goes out late.
 //
 // The subscription state it reads (status, renewal date) is written onto each
 // Keygen license by stripe-webhook's customer.subscription.* handlers. A
@@ -11,9 +13,9 @@
 //
 // Required env vars: KEYGEN_ADMIN_TOKEN, RESEND_API_KEY (see stripe-webhook.ts).
 import { KEYGEN_ENTERPRISE_POLICY_ID } from "../../src/license/KeygenConstants";
+import registry from "../../legal/versions.json";
 import { ENTERPRISE_RENEWAL_NOTICE_DAYS } from "../../src/license/CheckoutConstants";
-import { CUSTOMER_PORTAL_URL } from "../../src/license/StripeConstants";
-import { BILLING_EMAIL, escapeHtml, sendEmail } from "../lib/email";
+import { BILLING_EMAIL, sendEmail } from "../lib/email";
 import {
   KEYGEN_INACTIVE_LICENSE_STATUSES,
   LICENSE_METADATA_KEY,
@@ -23,15 +25,16 @@ import {
   updateLicenseMetadata,
   type KeygenLicense,
 } from "../lib/keygen";
+import { sendReminderProblemAlert } from "../lib/license-fulfillment";
 import { renewalDateWithin } from "../lib/renewal-date";
+import {
+  isLateReminder,
+  renewalReminderEmail,
+  termsChangedSince,
+} from "../lib/renewal-reminder";
+import { termsChangesSince } from "../lib/terms-changes";
 
 export const config = { schedule: "0 15 * * *" };
-
-/**
- * Two days of slack past the promised notice window, so a skipped or failed
- * daily run still sends the reminder (slightly early) instead of missing it.
- */
-const REMINDER_WINDOW_DAYS = ENTERPRISE_RENEWAL_NOTICE_DAYS + 2;
 
 /** The renewal date (`YYYY-MM-DD`) a license is due a reminder for, or null if none is due. */
 function dueRenewalDate(license: KeygenLicense, now: number): string | null {
@@ -51,7 +54,7 @@ function dueRenewalDate(license: KeygenLicense, now: number): string | null {
     metadataString(license, LICENSE_METADATA_KEY.SUBSCRIPTION_RENEWS_AT),
     expiry,
     now,
-    REMINDER_WINDOW_DAYS
+    ENTERPRISE_RENEWAL_NOTICE_DAYS.EARLIEST
   );
   return metadataString(
     license,
@@ -61,36 +64,40 @@ function dueRenewalDate(license: KeygenLicense, now: number): string | null {
     : renewalDate;
 }
 
+/** Returns whether the reminder went out late. */
 async function sendRenewalReminder(
   license: KeygenLicense,
-  renewalDate: string
-): Promise<void> {
+  renewalDate: string,
+  now: number
+): Promise<boolean> {
   const email = metadataString(license, LICENSE_METADATA_KEY.BUYER_EMAIL);
   if (!email) {
     throw new Error(`Enterprise license ${license.id} has no buyer email`);
   }
-  const name = metadataString(license, LICENSE_METADATA_KEY.BUYER_NAME) ?? "";
-  const displayDate = new Date(`${renewalDate}T00:00:00Z`).toLocaleDateString(
-    "en-US",
-    { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }
+  const price = metadataString(
+    license,
+    LICENSE_METADATA_KEY.SUBSCRIPTION_PRICE
   );
-  await sendEmail(
-    email,
-    `Your ctrlyoke Enterprise subscription renews on ${displayDate}`,
-    `<p>Hi ${escapeHtml(name) || "there"},</p>
-<p>This is your advance notice that your ctrlyoke Enterprise subscription renews automatically on
-<strong>${displayDate}</strong> for another year. The payment method on file will be charged your
-subscription's current price, which is shown in your Link account.</p>
-<p>To update your billing details or payment method, or to cancel before the renewal date, sign in to
-Link at <a href="${CUSTOMER_PORTAL_URL}">${CUSTOMER_PORTAL_URL}</a> with
-this email address, or email ${BILLING_EMAIL} at least 48 hours before the renewal date. If you cancel,
-your license keeps working until the end of the current term.</p>
-<p>Questions about your subscription? Reply to this email or reach out to ${BILLING_EMAIL}.</p>`,
-    BILLING_EMAIL
-  );
+  if (!price) {
+    throw new Error(`Enterprise license ${license.id} has no recorded price`);
+  }
+  const late = isLateReminder(renewalDate, now);
+  const { subject, html } = renewalReminderEmail({
+    buyerName: metadataString(license, LICENSE_METADATA_KEY.BUYER_NAME) ?? "",
+    renewalDate,
+    price,
+    changes: termsChangesSince(
+      termsChangedSince(renewalDate, license.attributes.created),
+      registry.versions,
+      registry.documents
+    ),
+    late,
+  });
+  await sendEmail(email, subject, html, BILLING_EMAIL);
   await updateLicenseMetadata(license, {
     [LICENSE_METADATA_KEY.RENEWAL_NOTICE_SENT_FOR]: renewalDate,
   });
+  return late;
 }
 
 export default async (): Promise<Response> => {
@@ -102,6 +109,7 @@ export default async (): Promise<Response> => {
   }
   const now = Date.now();
   const licenses = await listLicensesForPolicy(KEYGEN_ENTERPRISE_POLICY_ID);
+  const problems: string[] = [];
   let sent = 0;
   let failed = 0;
   // One failing license must not block reminders for the others.
@@ -109,16 +117,25 @@ export default async (): Promise<Response> => {
     const renewalDate = dueRenewalDate(license, now);
     if (!renewalDate) continue;
     try {
-      await sendRenewalReminder(license, renewalDate);
+      const late = await sendRenewalReminder(license, renewalDate, now);
       sent++;
+      if (late) {
+        problems.push(
+          `License ${license.id}, renewing ${renewalDate}: the reminder went out late, today.`
+        );
+      }
     } catch (err) {
       failed++;
+      problems.push(
+        `License ${license.id}, renewing ${renewalDate}: failed (${err instanceof Error ? err.message : String(err)}).`
+      );
       console.error(
         `enterprise-renewal-reminder: license ${license.id} failed:`,
         err
       );
     }
   }
+  if (problems.length > 0) await sendReminderProblemAlert(problems);
   console.log(
     `enterprise-renewal-reminder: ${licenses.length} licenses checked, ${sent} reminders sent, ${failed} failed`
   );

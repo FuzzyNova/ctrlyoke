@@ -12,9 +12,9 @@ import {
   STRIPE_PRODUCT,
   type StripeProduct,
 } from "../../src/license/StripeConstants";
+import { formatUtcDateTime } from "../lib/dates";
 import { BILLING_EMAIL, escapeHtml, sendEmail } from "../lib/email";
 import {
-  formatReceivedAt,
   parseRefundRequest,
   refundDueDate,
   type RefundRequest,
@@ -35,7 +35,7 @@ function requestDetails(request: RefundRequest, receivedAt: Date): string {
 Email: ${escapeHtml(request.email)}<br>
 Purchase: ${PRODUCT_NAME[request.product]}<br>
 Order or receipt number: ${escapeHtml(request.order) || "not given"}<br>
-Received: ${formatReceivedAt(receivedAt)}</p>`;
+Received: ${formatUtcDateTime(receivedAt)}</p>`;
 }
 
 const errorPage = (message: string, status: number): Response =>

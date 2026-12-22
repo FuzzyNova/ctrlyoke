@@ -17,11 +17,12 @@ import {
 } from "../../src/license/StripeConstants.ts";
 import type { AcceptanceRecord } from "./acceptance-records.ts";
 import {
-  CHECKOUT_AGREEMENTS,
-  agreementStatementTexts,
+  agreementTexts,
   agreementVersions,
+  requiredStatementIds,
   shownAgreement,
 } from "./checkout-agreement.ts";
+import { nextAnnualCharge } from "./dates.ts";
 import type { LegalVersionRegistry } from "./legal-versions.ts";
 import type { StripeFormValue } from "./stripe-form.ts";
 
@@ -32,6 +33,7 @@ const ENTERPRISE_BUYER_FIELDS = [
   ENTERPRISE_CHECKOUT_FIELD.REGISTRATION_NUMBER,
   ENTERPRISE_CHECKOUT_FIELD.SIGNER_NAME,
   ENTERPRISE_CHECKOUT_FIELD.SIGNER_EMAIL,
+  ENTERPRISE_CHECKOUT_FIELD.RENEWAL_SIGNER_NAME,
 ] as const;
 
 const ENTERPRISE_BUYER_REQUIRED_FIELDS = [
@@ -39,7 +41,10 @@ const ENTERPRISE_BUYER_REQUIRED_FIELDS = [
   ENTERPRISE_CHECKOUT_FIELD.BUSINESS_ADDRESS,
   ENTERPRISE_CHECKOUT_FIELD.SIGNER_NAME,
   ENTERPRISE_CHECKOUT_FIELD.SIGNER_EMAIL,
+  ENTERPRISE_CHECKOUT_FIELD.RENEWAL_SIGNER_NAME,
 ] as const;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -47,6 +52,8 @@ export interface CheckoutRequest {
   product: StripeProduct;
   /** Fields the buyer typed, limited to ENTERPRISE_BUYER_FIELDS. Empty for Pro. */
   buyerFields: AcceptanceRecord["buyer"];
+  /** The next charge date the Enterprise page showed, `YYYY-MM-DD`. */
+  renewalDate?: string;
 }
 
 export type CheckoutRequestResult =
@@ -68,37 +75,49 @@ function acceptedIds(value: unknown): ReadonlySet<unknown> {
   return new Set(Array.isArray(value) ? value : [value]);
 }
 
+const reloadError = (reason: string): CheckoutRequestResult =>
+  fail(`${reason} Reload the page to review the current version.`, 409);
+
+/** Buying today, give or take a day for a page left open or a wrong clock. */
+function isCurrentRenewalDate(value: unknown, now: Date): value is string {
+  return [-1, 0, 1].some(
+    (days) =>
+      value === nextAnnualCharge(new Date(now.getTime() + days * DAY_MS))
+  );
+}
+
 /**
- * Validates the request body: `{ product, accepted, shown, acceptance? }`.
- * `accepted` lists the ticked statement ids and `shown` is the agreement the
- * page displayed. The server never creates a session unless every statement is
+ * Validates the request body: `{ product, accepted, shown, renewalDate?, acceptance? }`.
+ * `accepted` lists the ticked statement ids, `shown` is the agreement the page
+ * displayed, and `renewalDate` the next charge date it filled in (Enterprise). The server never creates a session unless every statement is
  * ticked and the page showed the current wording and versions.
  */
 export function parseCheckoutRequest(
   body: unknown,
-  registry: LegalVersionRegistry
+  registry: LegalVersionRegistry,
+  now: Date
 ): CheckoutRequestResult {
   if (!isRecord(body)) return fail("Request body must be an object.");
   const product = body.product;
   if (product !== STRIPE_PRODUCT.PRO && product !== STRIPE_PRODUCT.ENTERPRISE) {
     return fail("Unknown product.");
   }
-  const accepted = acceptedIds(body.accepted);
-  if (
-    !CHECKOUT_AGREEMENTS[product].statements.every(({ id }) => accepted.has(id))
-  ) {
-    return fail("The terms must be accepted before checkout.");
-  }
+  // First, because an older page can also have different boxes.
   if (body.shown !== shownAgreement(registry, product)) {
-    return fail(
-      "Our terms changed after you opened this page. Reload it to review the current version.",
-      409
-    );
+    return reloadError("Our terms changed after you opened this page.");
+  }
+  const accepted = acceptedIds(body.accepted);
+  if (!requiredStatementIds(product).every((id) => accepted.has(id))) {
+    return fail("The terms must be accepted before checkout.");
   }
   if (product === STRIPE_PRODUCT.PRO) {
     return { ok: true, request: { product, buyerFields: {} } };
   }
 
+  const { renewalDate } = body;
+  if (!isCurrentRenewalDate(renewalDate, now)) {
+    return reloadError("The renewal date on this page is out of date.");
+  }
   const acceptance = isRecord(body.acceptance) ? body.acceptance : {};
   const buyerFields: AcceptanceRecord["buyer"] = {};
   for (const field of ENTERPRISE_BUYER_FIELDS) {
@@ -122,7 +141,7 @@ export function parseCheckoutRequest(
   ) {
     return fail("Enter a valid work email.");
   }
-  return { ok: true, request: { product, buyerFields } };
+  return { ok: true, request: { product, buyerFields, renewalDate } };
 }
 
 /**
@@ -144,7 +163,7 @@ export function buildAcceptanceRecord(
       request.product === STRIPE_PRODUCT.PRO
         ? PRO_ACCEPTANCE_METHOD
         : ENTERPRISE_ACCEPTANCE_METHOD,
-    statements: agreementStatementTexts(registry, request.product),
+    agreement: agreementTexts(registry, request.product, request.renewalDate),
     buyer: request.buyerFields,
   };
 }

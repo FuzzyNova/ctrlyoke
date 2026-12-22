@@ -11,6 +11,14 @@ export interface LegalVersionRegistry {
   versions: readonly { document: string; version: string }[];
 }
 
+/** A document as `legal/versions.json` lists it. */
+export interface LegalDocumentInfo {
+  id: string;
+  title: string;
+  /** Its current page; each version is below it, as in `/terms/2.6/`. */
+  route: string;
+}
+
 /** A document's current version: the last entry in the registry, oldest first. */
 export function currentLegalVersion(
   registry: LegalVersionRegistry,

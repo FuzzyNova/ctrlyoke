@@ -5,7 +5,7 @@
 // and none of it goes to Stripe (PRIVACY.md §3.3).
 // See dev/backlog/STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md §4.2.
 //
-// POST { product: "pro" | "enterprise", accepted: [ids], shown, acceptance?: {...} }
+// POST { product: "pro" | "enterprise", accepted: [ids], shown, renewalDate?, acceptance?: {...} }
 //   JSON  -> 200 { url }
 //   form  -> 303 redirect to the session (the no-JavaScript fallback)
 //   409 when the page showed an older agreement than the deployed one
@@ -66,6 +66,7 @@ async function readBody(
         product: acceptance.product,
         accepted: form.getAll("accepted"),
         shown: acceptance.shown,
+        renewalDate: acceptance.renewalDate,
         acceptance,
       },
       isForm: true,
@@ -90,7 +91,8 @@ export default async (req: Request): Promise<Response> => {
   } catch {
     return json({ error: "Invalid request body." }, 400);
   }
-  const parsed = parseCheckoutRequest(parsedBody.body, registry);
+  const now = new Date();
+  const parsed = parseCheckoutRequest(parsedBody.body, registry, now);
   if (!parsed.ok) return json({ error: parsed.error }, parsed.status);
 
   const { request } = parsed;
@@ -104,7 +106,7 @@ export default async (req: Request): Promise<Response> => {
   }
 
   try {
-    const record = buildAcceptanceRecord(request, new Date(), registry);
+    const record = buildAcceptanceRecord(request, now, registry);
     const session = await stripePost<SessionRef & { url?: string }>(
       "/checkout/sessions",
       mode === "live",

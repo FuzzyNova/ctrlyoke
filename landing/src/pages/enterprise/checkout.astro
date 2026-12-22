@@ -20,12 +20,17 @@ import {
   ENTERPRISE_ACCEPTANCE_METHOD,
   ENTERPRISE_CHECKOUT_FIELD,
 } from "../../../../src/license/CheckoutConstants";
-import { acceptedVersionsRecord } from "../../legal/archive";
+import { acceptedVersionsRecord, currentLegalVersion } from "../../legal/archive";
 
 // Recorded with the order, so it must name the exact versions this build
 // serves. The links open those versions at their permanent URLs, so the
 // recorded versions and the text the signer saw can never drift apart.
 const acceptedVersions = acceptedVersionsRecord(["enterprise-terms", "eula", "privacy", "dpa"]);
+// Lemon Squeezy's own wording. Deleted with that provider.
+const enterpriseTerms = currentLegalVersion("enterprise-terms");
+const eula = currentLegalVersion("eula");
+const privacy = currentLegalVersion("privacy");
+const dpa = currentLegalVersion("dpa");
 
 const inputClass =
   "w-full rounded-lg border border-white/10 bg-brand-950/70 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-600 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 disabled:opacity-50";
@@ -108,14 +113,33 @@ const linkClass = "text-sky-400 underline hover:text-sky-300";
                 : "The license key, receipts, and renewal reminders go to the email you pay with at checkout."}
             </p>
 
-            <AgreementCheckboxes
-              product="enterprise"
-              labelClass="flex items-start gap-3 rounded-xl border border-white/10 bg-brand-950/40 p-4 text-sm leading-relaxed text-slate-300"
-            />
+            {USE_STRIPE_CHECKOUT ? (
+              <AgreementCheckboxes
+                product="enterprise"
+                labelClass="flex items-start gap-3 rounded-xl border border-white/10 bg-brand-950/40 p-4 text-sm leading-relaxed text-slate-300"
+                textClass="text-sm leading-relaxed text-slate-300"
+              />
+            ) : (
+              <label class="flex items-start gap-3 rounded-xl border border-white/10 bg-brand-950/40 p-4 text-sm leading-relaxed text-slate-300">
+                <input type="checkbox" required class="mt-1 h-4 w-4 shrink-0 accent-sky-400" />
+                <span>
+                  I am authorized to bind the organization named above, and on its behalf I accept the{" "}
+                  <a href={enterpriseTerms.url} target="_blank" rel="noopener" class={linkClass}>Enterprise Terms {enterpriseTerms.version}</a>,
+                  the <a href={eula.url} target="_blank" rel="noopener" class={linkClass}>ctrlyoke Commercial License (EULA) {eula.version}</a>,
+                  and the <a href={dpa.url} target="_blank" rel="noopener" class={linkClass}>Data Processing Agreement {dpa.version}</a>,
+                  and acknowledge the <a href={privacy.url} target="_blank" rel="noopener" class={linkClass}>Privacy Policy {privacy.version}</a>.
+                  This purchase is for business use. The subscription renews every year until cancelled.
+                </span>
+              </label>
+            )}
 
             <button type="submit"
               class="w-full rounded-lg bg-sky-400 px-5 py-3 font-semibold text-brand-950 transition-colors hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-50">
-              {ENTERPRISE_CHECKOUT_ENABLED ? "Continue to secure checkout" : "Available at launch"}
+              {!ENTERPRISE_CHECKOUT_ENABLED
+                ? "Available at launch"
+                : USE_STRIPE_CHECKOUT
+                  ? "Continue to payment"
+                  : "Continue to secure checkout"}
             </button>
           </fieldset>
         </form>
@@ -130,7 +154,9 @@ const linkClass = "text-sky-400 underline hover:text-sky-300";
               ? "You pay on Stripe's secure checkout. Link is the merchant of record and adds any sales tax or VAT. Your receipt and card statement show Link or LINK.COM."
               : "You pay on Lemon Squeezy's secure checkout. They are the merchant of record and add any sales tax or VAT."}</li>
             <li>The license key arrives by email within a few minutes. Every Authorized User activates it in the ctrlyoke dashboard under <strong class="font-medium text-slate-200">Settings → License</strong>.</li>
-            <li>We email a reminder 30 days before each annual renewal. Cancel any time before then {USE_STRIPE_CHECKOUT ? "in your Link account" : "in the customer portal"}.</li>
+            <li>{USE_STRIPE_CHECKOUT
+              ? "We email a reminder 30 to 40 days before each annual renewal. Cancel any time before the charge in your Link account or by emailing billing@ctrlyoke.dev."
+              : "We email a reminder 30 days before each annual renewal. Cancel any time before then in the customer portal."}</li>
           </ol>
         </div>
 
@@ -195,12 +221,14 @@ const linkClass = "text-sky-400 underline hover:text-sky-300";
           product: "enterprise",
           accepted: [...form.querySelectorAll('input[name="accepted"]')].map((box) => box.value),
           shown: form.elements.shown.value,
+          renewalDate: form.elements.renewalDate.value,
           acceptance: {
             [field.LEGAL_NAME]: value("legal-name"),
             [field.BUSINESS_ADDRESS]: address,
             [field.REGISTRATION_NUMBER]: value("registration-number"),
             [field.SIGNER_NAME]: value("signer-name"),
             [field.SIGNER_EMAIL]: value("signer-email"),
+            [field.RENEWAL_SIGNER_NAME]: form.elements[field.RENEWAL_SIGNER_NAME].value.trim(),
           },
         })
         .catch((error) => {

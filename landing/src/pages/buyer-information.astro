@@ -1,0 +1,30 @@
+---
+// Seller, delivery, refund, and withdrawal details for Pro buyers, linked next to
+// the Pro agreement box. The same text goes in the license-key email.
+import { SELLER_PHONE } from "../../../src/license/CheckoutConstants";
+import {
+  BUYER_INFORMATION_TITLE,
+  buyerInformationHtml,
+} from "../../../netlify/lib/buyer-information";
+import { USE_STRIPE_CHECKOUT } from "../config";
+import LegalPage from "../layouts/LegalPage.astro";
+
+if (USE_STRIPE_CHECKOUT && !SELLER_PHONE) {
+  throw new Error(
+    "Set SELLER_PHONE in src/license/CheckoutConstants.ts: the Buyer Information page must show it."
+  );
+}
+---
+
+<LegalPage title="Buyer information — ctrlyoke Pro" description="Seller, delivery, refund, and withdrawal details for ctrlyoke Pro.">
+  <h1>{BUYER_INFORMATION_TITLE}</h1>
+  {
+    USE_STRIPE_CHECKOUT ? (
+      <Fragment set:html={buyerInformationHtml()} />
+    ) : (
+      <p>
+        See the <a href="/pricing/">pricing page</a>, or email <a href="mailto:billing@ctrlyoke.dev">billing@ctrlyoke.dev</a>.
+      </p>
+    )
+  }
+</LegalPage>

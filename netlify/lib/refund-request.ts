@@ -3,6 +3,7 @@ import {
   STRIPE_PRODUCT,
   type StripeProduct,
 } from "../../src/license/StripeConstants.ts";
+import { isoDate } from "./dates.ts";
 
 /** Names of the refund form's fields. */
 export const REFUND_FIELD = {
@@ -70,18 +71,5 @@ const REFUND_PAYMENT_DAYS = 14;
 export function refundDueDate(receivedAt: Date): string {
   const due = new Date(receivedAt);
   due.setUTCDate(due.getUTCDate() + REFUND_PAYMENT_DAYS);
-  return due.toISOString().slice(0, 10);
-}
-
-/** `December 21, 2026 at 3:04 PM UTC` */
-export function formatReceivedAt(receivedAt: Date): string {
-  const date = receivedAt.toLocaleDateString("en-US", {
-    dateStyle: "long",
-    timeZone: "UTC",
-  });
-  const time = receivedAt.toLocaleTimeString("en-US", {
-    timeStyle: "short",
-    timeZone: "UTC",
-  });
-  return `${date} at ${time} UTC`;
+  return isoDate(due);
 }

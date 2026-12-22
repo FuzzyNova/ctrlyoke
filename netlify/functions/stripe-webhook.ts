@@ -4,7 +4,7 @@
 //
 // checkout.session.completed / checkout.session.async_payment_succeeded
 //                -> when paid, create a Keygen license (idempotent on the session id)
-//                   and email the key. Routes to the Pro or Enterprise policy by price
+//                   and email the key with the purchase confirmation. Routes to the Pro or Enterprise policy by price
 //                   id. The acceptance record that create-checkout stored is emailed to
 //                   billing@ and deleted. A session without one still gets its license
 //                   (the buyer has paid), but billing@ is alerted.
@@ -52,6 +52,8 @@ import {
   updateLicenseMetadata,
   type KeygenLicense,
 } from "../lib/keygen";
+import { purchaseConfirmation } from "../lib/purchase-confirmation";
+import { formatPrice } from "../lib/renewal-reminder";
 import { stripeGet } from "../lib/stripe";
 import {
   BILLING_REASON,
@@ -63,7 +65,9 @@ import {
 } from "../lib/stripe-routing";
 import { verifyStripeSignature } from "../lib/stripe-signature";
 import { shouldIssueTestModeLicense } from "../lib/test-mode-orders";
+import registry from "../../legal/versions.json";
 import { ENTERPRISE_CHECKOUT_FIELD } from "../../src/license/CheckoutConstants";
+import { KEYGEN_PRO_POLICY_ID } from "../../src/license/KeygenConstants";
 
 const STRIPE_EVENT = {
   CHECKOUT_COMPLETED: "checkout.session.completed",
@@ -103,7 +107,12 @@ interface StripeSubscription {
   status: string;
   cancel_at_period_end: boolean;
   /** Under API `basil` the period end lives on the item, not the subscription. */
-  items: { data: { current_period_end?: number }[] };
+  items: {
+    data: {
+      current_period_end?: number;
+      price?: { unit_amount: number | null; currency: string };
+    }[];
+  };
 }
 
 interface StripeInvoice extends TermInvoice {
@@ -208,7 +217,16 @@ async function fulfillCheckoutSession(
         }),
       },
     }));
-  await sendLicenseEmail(buyerEmail, buyerName, license.attributes.key);
+  await sendLicenseEmail(
+    buyerEmail,
+    buyerName,
+    license.attributes.key,
+    await purchaseConfirmation(
+      policyId === KEYGEN_PRO_POLICY_ID,
+      record,
+      registry.documents
+    )
+  );
   if (record) {
     await sendAcceptanceRecordEmail({
       record,
@@ -254,13 +272,20 @@ async function recordSubscriptionState(
     subscription.cancel_at_period_end
       ? SUBSCRIPTION_STATE.CANCELING
       : subscription.status;
-  const periodEnd = subscription.items.data[0]?.current_period_end;
+  const item = subscription.items.data[0];
+  const periodEnd = item?.current_period_end;
   await updateLicenseMetadata(license, {
     [LICENSE_METADATA_KEY.SUBSCRIPTION_STATUS]: status,
     [LICENSE_METADATA_KEY.SUBSCRIPTION_RENEWS_AT]: periodEnd
       ? isoFromSeconds(periodEnd)
       : "",
     [LICENSE_METADATA_KEY.SUBSCRIPTION_UPDATED_AT]: updatedAt,
+    ...(item?.price?.unit_amount && {
+      [LICENSE_METADATA_KEY.SUBSCRIPTION_PRICE]: formatPrice(
+        item.price.unit_amount,
+        item.price.currency
+      ),
+    }),
     ...(subscription.customer && {
       [LICENSE_METADATA_KEY.STRIPE_CUSTOMER_ID]: subscription.customer,
     }),
@@ -280,8 +305,6 @@ const getInvoice = (id: string, livemode: boolean): Promise<StripeInvoice> =>
  * The license behind a charge. Pro matches on the payment intent. A
  * subscription charge (the first one too) belongs to an invoice, so resolve
  * payment intent -> invoice payment -> invoice -> subscription -> license.
- * TODO(sandbox): confirm the invoice_payments lookup against a real Enterprise
- * refund (plan §4.3).
  */
 async function findPaidLicense(
   paymentIntentId: string | null,

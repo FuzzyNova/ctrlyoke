@@ -12,3 +12,7 @@
 
 [functions]
   directory = "netlify/functions"
+
+# The accepted terms it attaches to an Enterprise purchase confirmation.
+[functions."stripe-webhook"]
+  included_files = ["legal/archive/**"]

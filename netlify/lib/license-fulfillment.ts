@@ -10,6 +10,7 @@ import {
   sendEmail,
 } from "./email";
 import type { AcceptanceRecord } from "./acceptance-records";
+import type { PurchaseConfirmation } from "./purchase-confirmation";
 import {
   LICENSE_METADATA_KEY,
   keygenFetch,
@@ -122,10 +123,12 @@ export async function renewLicense(
   });
 }
 
+/** `confirmation` follows the key. Only the Stripe checkout has one. */
 export async function sendLicenseEmail(
   email: string,
   name: string,
-  licenseKey: string
+  licenseKey: string,
+  confirmation?: PurchaseConfirmation
 ): Promise<void> {
   await sendEmail(
     email,
@@ -136,7 +139,10 @@ export async function sendLicenseEmail(
 <p>To activate it, open the ctrlyoke dashboard (in VS Code, or the page <code>ctrlyoke server</code> opens),
 go to <strong>Settings → License</strong>, and paste the key under <strong>Activate with license key</strong>.
 For a machine with no network access, use the <a href="https://ctrlyoke.dev/license/offline/">offline license file generator</a>.</p>
-<p>Need help? Reply to this email or reach out to ${SUPPORT_EMAIL}.</p>`
+<p>Need help? Reply to this email or reach out to ${SUPPORT_EMAIL}.</p>
+${confirmation?.html ?? ""}`,
+    undefined,
+    confirmation?.attachments
   );
 }
 
@@ -224,6 +230,23 @@ make sure subscription <strong>${escapeHtml(subscriptionId)}</strong> is cancele
 the license, suspend it in the Keygen dashboard and cancel subscription
 <strong>${escapeHtml(subscriptionId)}</strong> in the Stripe Dashboard.</p>`
 }`
+  );
+}
+
+/** Internal alert: renewal reminders that went out late or not at all. */
+export async function sendReminderProblemAlert(
+  problems: readonly string[]
+): Promise<void> {
+  await sendEmail(
+    BILLING_EMAIL,
+    "Enterprise renewal reminders need attention",
+    `<p>Today's renewal reminders had these problems:</p>
+<ul>
+${problems.map((problem) => `<li>${escapeHtml(problem)}</li>`).join("\n")}
+</ul>
+<p>A failed reminder is retried every day. If one still hasn't gone out 30 days before the renewal, email the
+customer by hand the same day. A late reminder extends the customer's 30-day refund period, so refund a request
+made within 30 days after it (Enterprise Terms §4(b)).</p>`
   );
 }
 

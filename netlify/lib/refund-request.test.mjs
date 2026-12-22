@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  formatReceivedAt,
-  parseRefundRequest,
-  refundDueDate,
-} from "./refund-request.ts";
+import { formatUtcDateTime } from "./dates.ts";
+import { parseRefundRequest, refundDueDate } from "./refund-request.ts";
 
 const fields = (overrides = {}) => ({
   name: "Pat Buyer",
@@ -59,7 +56,7 @@ describe("refund dates", () => {
   });
   it("shows the date and time in UTC", () => {
     assert.match(
-      formatReceivedAt(receivedAt),
+      formatUtcDateTime(receivedAt),
       /^December 21, 2026 at 3:04\sPM UTC$/
     );
   });
