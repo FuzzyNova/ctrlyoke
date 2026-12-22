@@ -141,9 +141,10 @@ with the approved texts in the business Drive. The rehearsal adopted all five do
 - [x] Block countries where Managed Payments does not handle tax (December 22, 2026). A live Radar Plus rule,
       "Block countries without Managed Payments tax coverage", refuses any payment whose billing country is
       missing or not among the 82 on [Stripe's list](https://docs.stripe.com/payments/managed-payments/tax-compliance).
-      Update the rule when that list changes. In the sandbox, the same rule blocked Brazil and let Germany pay.
-      The buyer declares the billing country, so this is not a guarantee: check the country on each order, and
-      refund any that slip through, until the automatic checks in `STRIPE_RADAR_LITE_SWITCH_BACK.md` do it. Billing address updates are off in the live Customer Portal settings.
+      In the sandbox, the same rule blocked Brazil and let Germany pay.
+      The buyer declares the billing country, so this is not a guarantee. `stripe-webhook` emails billing@ to
+      refund any order that slips through, and `check-tax-countries` watches Stripe's list (see
+      `STRIPE_RADAR_LITE_SWITCH_BACK.md`). Billing address updates are off in the live Customer Portal settings.
 - [ ] Get Stripe Support to turn on its own country block too (asked December 22, 2026). Cutover does not wait for it.
 - [ ] Turn off or archive every live Payment Link, since those skip the acceptance step.
 - [ ] Add a billing@ filter that labels `[acceptance record]` and `[refund request]` emails and keeps them

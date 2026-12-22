@@ -7,7 +7,8 @@
 //                   and email the key with the purchase confirmation. Routes to the Pro or Enterprise policy by price
 //                   id. The acceptance record that create-checkout stored is emailed to
 //                   billing@ and deleted. A session without one still gets its license
-//                   (the buyer has paid), but billing@ is alerted.
+//                   (the buyer has paid), but billing@ is alerted. billing@ is also
+//                   told to refund an order from a country where Stripe doesn't handle tax.
 // customer.subscription.created / .updated / .deleted
 //                -> record the subscription's status and renewal date on its license
 //                   so the enterprise-renewal-reminder function knows which
@@ -52,6 +53,7 @@ import {
   updateLicenseMetadata,
   type KeygenLicense,
 } from "../lib/keygen";
+import { BILLING_EMAIL, sendEmail } from "../lib/email";
 import { purchaseConfirmation } from "../lib/purchase-confirmation";
 import { formatPrice } from "../lib/renewal-reminder";
 import { stripeGet } from "../lib/stripe";
@@ -64,6 +66,7 @@ import {
   type TermInvoice,
 } from "../lib/stripe-routing";
 import { verifyStripeSignature } from "../lib/stripe-signature";
+import { isTaxCovered, uncoveredOrderEmail } from "../lib/tax-countries";
 import { shouldIssueTestModeLicense } from "../lib/test-mode-orders";
 import registry from "../../legal/versions.json";
 import { ENTERPRISE_CHECKOUT_FIELD } from "../../src/license/CheckoutConstants";
@@ -98,7 +101,11 @@ interface StripeCheckoutSession {
   payment_intent: string | null;
   subscription: string | null;
   customer_email: string | null;
-  customer_details: { email: string | null; name: string | null } | null;
+  customer_details: {
+    email: string | null;
+    name: string | null;
+    address?: { country: string | null } | null;
+  } | null;
 }
 
 interface StripeSubscription {
@@ -179,9 +186,21 @@ async function fulfillCheckoutSession(
   }
   const payerEmail = session.customer_details?.email ?? session.customer_email;
   if (!payerEmail) throw new Error(`Session ${session.id} has no buyer email`);
+  // Both alerts go out before the license exists so a failed send is retried with
+  // the whole event; a duplicate alert is harmless, a lost one is not.
+  const country = session.customer_details?.address?.country;
+  if (!isTaxCovered(country)) {
+    const alert = uncoveredOrderEmail({
+      sessionId: session.id,
+      paymentIntentId: session.payment_intent,
+      subscriptionId: session.subscription,
+      payerEmail,
+      country,
+      testMode,
+    });
+    await sendEmail(BILLING_EMAIL, alert.subject, alert.html, payerEmail);
+  }
   if (!record) {
-    // Sent before the license exists so a failed send is retried with the
-    // whole event; a duplicate alert is harmless, a lost one is not.
     await sendNoAcceptanceRecordAlert({
       sessionId: session.id,
       payerEmail,
