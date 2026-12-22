@@ -48,11 +48,20 @@ then, an approved but unpushed version may still be replaced: delete its archive
 - [`OPEN_MATERIALS_EARLIER_RELEASES.md`](OPEN_MATERIALS_EARLIER_RELEASES.md) (November 21, 2026) extends the MIT-0 grant for Open Materials to releases v0.1.1 through v0.8.0. Dated
   notices like this are never edited; publish a correction as a new dated notice.
 
+## Where drafts and memos live
+
+This repository is public. Counsel memos, drafts, questions for lawyers, and their replies go
+in the business Drive, under `Fuzzy Nova LLC/Formation & Legal/`, in one folder per project.
+Never commit them here, not even to an unpushed branch, and don't quote their legal reasoning in
+plans, code comments, or commit messages. Only approved, final text enters the repository, when it
+is adopted. Memos in `dev/implemented/` from before December 22, 2026 are older exceptions, not a
+pattern to follow.
+
 ## Releasing a new version (for example, license 2.4)
 
-**1. Draft.** Write the draft and the counsel memo in `dev/active/` (for example
-`LICENSE_2.4_DRAFT.md` and `LICENSE_2.4_LAWYER_REVIEW.md`). Leave the root document alone
-until counsel approves: the check rejects any edit to it that lacks a version bump.
+**1. Draft.** Write the draft and the counsel memo in the business Drive, never in this
+repository (see "Where drafts and memos live"). Leave the root document alone until counsel
+approves: the check rejects any edit to it that lacks a version bump.
 
 **2. Adopt, in one commit**, once counsel has approved:
 
@@ -65,8 +74,7 @@ until counsel approves: the check rejects any edit to it that lacks a version bu
 4. Run `npm run legal:archive`, then `npm run check:legal`, then build the site
    (`npm run build` in `landing/`).
 5. Add a **Changed** entry to `CHANGELOG.md` under `## [Unreleased]`.
-6. `git mv` the draft and memo from `dev/active/` to `dev/implemented/`, and note the
-   adoption date in the memo.
+6. Note the adoption date in the memo in the business Drive.
 
 **3. Publish.** Pushing to `main` deploys the site. The new version becomes the current
 page, its permanent URL goes live, and the previous version stays at its own URL marked

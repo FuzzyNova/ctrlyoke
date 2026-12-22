@@ -10,7 +10,7 @@ it.
 
 ## Progress
 
-Updated December 20, 2026. Covers §7 step 1 and the first half of step 2.
+Updated December 21, 2026. Covers §7 step 1, the first half of step 2, and most of step 3.
 
 **Done**
 
@@ -29,7 +29,7 @@ Updated December 20, 2026. Covers §7 step 1 and the first half of step 2.
 - Product tax code set to `txcd_10202003` (downloadable software, business use) on both sandbox
   products. The migration had copied `txcd_10202000`. Accountant confirmation is still open.
 
-**Built December 21, 2026** (§4.1–4.6, uncommitted, nothing deployed or sandbox-tested yet)
+**Built December 21, 2026** (§4.1–4.6)
 
 - Constants split: `CheckoutConstants.ts`, `LegalVersion.ts`, `StripeConstants.ts`. The sandbox price ids
   are in `STRIPE_PRICE_IDS`. Live ids are `null` until Copy products runs.
@@ -61,13 +61,95 @@ Updated December 20, 2026. Covers §7 step 1 and the first half of step 2.
   dispute alert. A dispute can arrive before `checkout.session.completed`. The function returns 500
   until the license exists and Stripe's retry recovers it.
 - The charge is in our account (not Link's), so refund and dispute events reach us. The customer sits
-  on a separate `customer_account`, which bears on open question 3 (portal).
+  on a separate `customer_account`, which bears on the Customer Portal check in §8.
 - Not verified: a renewal (`invoice.paid` with `subscription_cycle`) and a renewal refund through the
   `invoice_payments` lookup, because Managed Payments customers can't be put on a test clock from
   Checkout. `consent_collection[terms_of_service]` and `custom_fields` are still untested.
-- Sandbox fee data point (open question 7): $2.01 on a $59.00 payment, with no tax withheld.
+- Sandbox fee data point: $2.01 on a $59.00 payment, with no tax withheld.
 
-**Not done yet**
+**Legal texts: approved December 22, 2026.** Six documents change: EULA 2.6, Enterprise Terms 1.2,
+Privacy Policy 1.9, DPA 1.1, CLA 1.1, and a new Buyer Information page. The approved texts and checkout
+wording are in the business Drive, not in this public repo (see "Where drafts and memos live" in
+[legal/README.md](../../legal/README.md)).
+
+### Work from the approved terms
+
+The approved texts describe the finished state. **Adopt and publish them only when every build item below is
+live, in the same deploy that flips `CHECKOUT_PROVIDER`.**
+
+**Built December 21, 2026** (unit-tested and run end to end against fakes)
+
+- [x] **Send Stripe nothing about the buyer.** The session has no metadata, no
+      `customer_email`, and no subscription metadata.
+- [x] **Acceptance records.** `create-checkout` saves the versions, exact wording, time,
+      and Enterprise buyer fields in Netlify Blobs under the session id before returning the payment URL,
+      and rejects a page that showed older wording or versions (409). `stripe-webhook` emails the record
+      to billing@ after payment and then deletes it. `purge-acceptance-records` deletes unpaid ones after
+      28 days, inside the 30 days Privacy Policy 1.9 promises.
+- [x] **Enterprise billing contact** is the work email from our form, not the payer's email at Stripe
+      (Enterprise Terms §1).
+- [x] **Refund and withdrawal form** at `/refund/` with a confirm step, a dated email to the
+      buyer, and an email to billing@ with the 14-day payment date. Until `CHECKOUT_PROVIDER` is `stripe`,
+      the page only says to email billing@, because the current terms have no renewal refund.
+- [x] **Refunds matched to the right term.** A full refund suspends the license only if it
+      paid for the current term. Any full refund of an Enterprise charge also emails billing@, to cancel
+      the subscription or review the refund.
+
+- [x] **Metadata race at renewal.** `invoice.paid` and `customer.subscription.updated` arrive together, and
+      one could overwrite the other's renewal date, so the next year's reminder would never send.
+      `updateLicenseMetadata` now re-reads the license before writing, and the reminder falls back to the
+      Keygen expiry once the recorded date has passed.
+
+**To verify on a preview deploy**
+
+- [ ] Netlify Blobs reads, writes, and deletes from the deployed functions, in the sandbox store.
+- [ ] A Pro and an Enterprise purchase with the new flow. Check that the Stripe Dashboard shows no buyer
+      data except what was typed on Stripe's page.
+- [ ] A full refund of a first Enterprise payment. It now resolves through `invoice_payments`, because a
+      subscription session has no payment intent.
+- [ ] The refund form with and without JavaScript.
+
+**To build from the approved wording**
+
+- [ ] **Checkout wording.** The recorded statements live in
+      `netlify/lib/checkout-agreement.ts`, and every statement there becomes a required checkbox. Pro gets
+      a second box for immediate delivery. Enterprise gets a separate automatic-renewal box with a typed
+      name and the next charge date, and the record must include both. Add the price lines with the tax
+      example and links to Buyer Information and Link's terms.
+- [ ] **Buyer Information page** at `/buyer-information/` from the approved text. Needs a phone number
+      from Nathan.
+- [ ] **Purchase emails.** Pro: include the Buyer Information in full and confirm when the buyer asked for
+      immediate delivery. Enterprise: include a copy of the accepted terms (Enterprise Terms §2).
+- [ ] **Renewal reminder** (Enterprise Terms §4(b)). Send it 30 to 40 days before renewal; today's window
+      opens at 32 days, which leaves only two days for retries. State the term length, price, automatic
+      renewal, and how to cancel. Describe and link any material document changes (§13(b)). Remove the
+      48-hour cutoff. If it goes out late, say that the 30-day refund period runs from the late notice, and
+      alert billing@.
+- [ ] **Site copy:** pricing FAQ and refund line, Enterprise checkout bullets, `docs/pro/index.md`, and
+      `TRUST_PAGE.md`. Never write "free updates forever" or "lifetime updates".
+
+**Operations (Nathan)**
+
+- [ ] Ask Stripe Support to block countries where Managed Payments does not handle tax.
+- [ ] Turn off or archive every live Payment Link, since those skip the acceptance step.
+- [ ] Add a billing@ filter that labels `[acceptance record]` and `[refund request]` emails and keeps them
+      out of spam and cleanup. Acceptance records stay for the life of the license plus four years.
+- [ ] Save copies of the current Stripe, Keygen, Netlify, and Resend data-protection terms.
+- [ ] Adopt all documents together through [the legal release process](../../legal/README.md).
+
+**Handled by hand, on purpose**
+
+- Issuing refunds in the Stripe Dashboard within 14 days of the request.
+- Ending a renewed term early after day 30, or a pro-rata refund: suspend the license in Keygen and cancel
+  the subscription. A partial refund never suspends automatically.
+- A dispute finally lost: suspend the license only if the charge paid for the current term, and tell the
+  buyer. An open dispute changes nothing.
+- An Enterprise price increase: get the customer's agreement before the renewal charge (§4(c)).
+
+**Standing commitments:** free security updates for at least two years after each Pro purchase, and English
+only at launch. The Cyber Resilience Act work is tracked in `RELEASE_CHECKLIST.md`.
+
+### Remaining migration steps
 
 - Products and prices exist **only in the sandbox**. There are no live products. Live ones come
   from the Toolkit's one-time **Copy products** at go-live (§7 step 4), not from this step.
@@ -75,7 +157,7 @@ Updated December 20, 2026. Covers §7 step 1 and the first half of step 2.
   records as "In Progress"), **Copy products** (one time only), **Route new payments**, and
   **Migrate your subscriptions**. The Toolkit is installed in live mode, which should have
   started the 1.5% promotional rate. Confirm that in Stripe's Managed Payments pricing page.
-- Nothing in §4 is built. Counsel has not received the §6 drafts.
+- The core checkout and webhook are built and sandbox-tested as described above. "Work from the approved terms" lists what is left.
 - Lemon Squeezy is untouched and still the live checkout. Do **not** use the Hub step that closes
   Lemon Squeezy to new orders. It cannot be undone.
 
@@ -105,16 +187,12 @@ of this repo, for example in the business Drive)
 
 Skip all of the following. If a real buyer appears on Lemon Squeezy before cutover, revisit this.
 
-- §5 in full: the customer notice, the backfill script
-  (`scripts/backfill-stripe-subscription-ids.mjs`), and the PayPal and India-card checks.
 - The Toolkit steps **Migrate your customers** and **Migrate your subscriptions**. The customer
   records already listed are Nathan's, so ignore them. Never start a subscription batch.
 - The `ls*` fallback readers in decision 4 and §4.4, and the "keep `ls*` readers until the last
   LS-era license renews" rule in §7 step 9. Write the neutral `subscription*` keys only.
 - The parallel `ls-webhook` period (decision 6). Delete it, `LemonSqueezyConstants.ts`, and the
   Lemon Squeezy webhooks at cutover, since no refund or renewal can arrive from a real order.
-- The counsel question in §6 about existing Enterprise customers' consent to a new merchant of
-  record. The Enterprise Terms update only has to cover new purchases.
 - The March 1 refund-window deadline in §7. The only hard date left is March 31, 2027.
 
 Still needed: the new checkout and webhook (§4), the legal updates for new buyers (§6), the live
@@ -144,8 +222,8 @@ as an end-to-end payout test and accepts the cost. No action needed.
 
 Lemon Squeezy (our checkout and merchant of record since launch) is shutting down. Its
 replacement is **Stripe Managed Payments**, a merchant-of-record mode of Stripe Checkout and
-Payment Links. The legal seller becomes **Sold through Link, LLC**, which is the renamed Lemon
-Squeezy LLC.
+Payment Links. Fuzzy Nova is the seller and licensor. **Sold through Link, LLC** is the
+merchant of record for self-serve transactions.
 
 | Date              | Event                                                                                            |
 | ----------------- | ------------------------------------------------------------------------------------------------ |
@@ -239,13 +317,10 @@ Managed Payments facts that shape the design:
 
 ## 3. Decisions
 
-1. **Checkout Sessions created server-side, not Payment Links.** Both checkouts record the
-   terms-acceptance data on the order, and for Enterprise that order _is_ the acceptance record
-   (`ENTERPRISE_TERMS.md` §2, `PRIVACY.md` §3.3). Payment Links cannot carry per-purchase
-   metadata, and a buyer can edit a query string. A new Netlify function creates the session,
-   stamps the acceptance data into `metadata`, and returns `session.url`. That moves the
-   acceptance record from a browser-supplied query string to data our server wrote, which is an
-   improvement.
+1. **Checkout Sessions created server-side, not Payment Links.** A Payment Link would let a buyer pay
+   without our acceptance step. A Netlify function checks the acceptance, creates the session, saves the
+   acceptance record in our own storage under the session id, and returns `session.url`. The record is
+   written by our server, not a browser-supplied query string, and none of it goes to Stripe.
 2. **Hosted redirect replaces the Lemon.js overlay.** Embedded Checkout is unconfirmed under
    Managed Payments, and an overlay is not worth a dependency on undocumented behavior.
    `success_url` points at `POST_PURCHASE_PATH`. Revisit embedded Checkout once Stripe documents
@@ -271,6 +346,9 @@ Managed Payments facts that shape the design:
 
 ## 4. Implementation
 
+"Work from the approved terms" above is the current design wherever it differs from this section.
+The implementation details below also record work already done in the sandbox.
+
 ### 4.1 Split the constants
 
 - Move provider-neutral pieces out of `LemonSqueezyConstants.ts` into a new
@@ -282,29 +360,21 @@ Managed Payments facts that shape the design:
 - Add `src/license/StripeConstants.ts`: the pinned API version, `STRIPE_PRODUCT` (`pro`,
   `enterprise`), `STRIPE_PRICE_IDS: Record<"live" | "sandbox", Record<product, string>>`,
   and the customer self-service URL (link.com, or our own Stripe Customer Portal link if we
-  configure one, see open question 3). None of these are credentials.
+  configure one, see §8). None of these are credentials.
 - `LemonSqueezyConstants.ts` shrinks to what `ls-webhook` still needs, and is deleted with it.
 
 ### 4.2 `netlify/functions/create-checkout.ts` (new)
 
-`POST` with `{ product: "pro" | "enterprise", acceptance: {…} }`:
+`POST` with `{ product, accepted: [statement ids], shown, acceptance?: {…} }`:
 
-1. Validate the body. Require `product`. For Pro, require `accepted === true` and reject
-   otherwise, so the server never creates a Pro session without the acceptance step (§4.5). For Enterprise, require every
-   `ENTERPRISE_CHECKOUT_REQUIRED_FIELDS` entry, non-blank, each ≤ 500 chars (the Stripe metadata
-   limit). The form enforces the same limit client-side.
-2. Overwrite `terms_accepted_at` with the server clock, and `terms_versions` with the versions
-   the deployed site serves (`acceptedVersionsRecord`). The browser's copy of either is not
-   trusted. Note: the function reads the legal archive at build time, so it must import from a
-   module bundled into the function, not from `landing/`.
-3. `POST /v1/checkout/sessions` with: `mode` (`payment` for Pro, `subscription` for Enterprise),
-   `managed_payments[enabled]=true`, the price id, `metadata[…]` (acceptance fields + `product`),
-   `subscription_data[metadata][…]` (same keys, so the subscription carries the record too),
-   `success_url`, `cancel_url`, and `customer_email` if collected. For Enterprise only, include
-   `consent_collection[terms_of_service]=required` _if_ the sandbox confirms it works (open
-   question 2). Our own checkbox stays the primary acceptance either way.
-4. Return `{ url }`. Rate-limit by IP (Netlify's built-in or a simple per-instance window) so the
-   endpoint cannot be used to spam session creation.
+1. Validate the body. Require every statement for the product, and reject with 409 when `shown` (the
+   versions and wording the page displayed) differs from what the deployed function would record. For
+   Enterprise, require the buyer fields, each ≤ 500 characters.
+2. `POST /v1/checkout/sessions` with only `mode`, `managed_payments[enabled]=true`, the price id,
+   `success_url`, and `cancel_url`. No metadata and no buyer data.
+3. Save the acceptance record in our own storage under the session id. If that fails, return an error, so
+   nobody can pay without a record.
+4. Return `{ url }`. Rate-limited by IP.
 
 Env: `STRIPE_SECRET_KEY` (restricted key: Checkout Sessions write, Prices read). Use a sandbox
 key in preview deploys and `astro dev`, and the live key in production. This replaces the
@@ -315,17 +385,17 @@ key in preview deploys and `astro dev`, and the live key in production. This rep
 Extract the provider-agnostic license operations from `ls-webhook.ts` into
 `netlify/lib/license-fulfillment.ts` first, so both webhooks call one implementation (DRY):
 `issueLicense`, `revokeRefundedLicense`, `recordSubscriptionState`, `renewLicense`, the three
-emails, and the missing-acceptance alert. Then `ls-webhook.ts` becomes a thin LS adapter, and
+emails, and the internal alerts. Then `ls-webhook.ts` becomes a thin LS adapter, and
 `stripe-webhook.ts` becomes a thin Stripe adapter.
 
-| Stripe event                                              | Action                                                                                                                                                                                                                                                                                                                                                                                         |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `checkout.session.completed`                              | If `payment_status === "paid"`, issue the license, idempotent on `stripeCheckoutSessionId`. Route by price id, alert sales@ on a missing Enterprise acceptance record, and store customer, payment intent and subscription ids.                                                                                                                                                                |
-| `checkout.session.async_payment_succeeded`                | Same as above (delayed payment methods).                                                                                                                                                                                                                                                                                                                                                       |
-| `customer.subscription.created` / `.updated` / `.deleted` | Record status and renewal date. Under API `basil`, `current_period_end` lives on the **subscription item**, not the subscription. Ignore events older than `subscriptionUpdatedAt`. Never suspend (Restrict Access expiration already handles term end).                                                                                                                                       |
-| `invoice.paid`                                            | Only when `billing_reason === "subscription_cycle"`, renew the license, idempotent on the invoice id (`lastRenewedInvoiceId`, reused). Under `basil` the subscription id is at `invoice.parent.subscription_details.subscription`.                                                                                                                                                             |
-| `charge.refunded`                                         | Only when the charge is fully refunded (`charge.refunded === true`), suspend the license and send the refund email. Resolve the license by `stripePaymentIntentId` (Pro and initial Enterprise). For a renewal charge, resolve payment intent → invoice payment → invoice → subscription → license. **Verify the exact lookup path in the sandbox.** Stripe-initiated refunds arrive here too. |
-| `charge.dispute.created` (new)                            | Email billing@ with the license id. Don't auto-suspend: EULA §6(e) allows it, but a human decides. Lemon Squeezy gave us no dispute signal, so this is new coverage.                                                                                                                                                                                                                           |
+| Stripe event                                              | Action                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checkout.session.completed`                              | If `payment_status === "paid"`, issue the license, idempotent on `stripeCheckoutSessionId`. Route by price id, email the acceptance record to billing@ (or alert billing@ if there is none), and store customer, payment intent and subscription ids.                                                                                                                                                                  |
+| `checkout.session.async_payment_succeeded`                | Same as above (delayed payment methods).                                                                                                                                                                                                                                                                                                                                                                               |
+| `customer.subscription.created` / `.updated` / `.deleted` | Record status and renewal date. Under API `basil`, `current_period_end` lives on the **subscription item**, not the subscription. Ignore events older than `subscriptionUpdatedAt`. Never suspend (Restrict Access expiration already handles term end).                                                                                                                                                               |
+| `invoice.paid`                                            | Only when `billing_reason === "subscription_cycle"`, renew the license, idempotent on the invoice id (`lastRenewedInvoiceId`, reused). Under `basil` the subscription id is at `invoice.parent.subscription_details.subscription`.                                                                                                                                                                                     |
+| `charge.refunded`                                         | Only when the charge is fully refunded (`charge.refunded === true`), suspend the license and send the refund email if the charge paid for the current term. Resolve the license by `stripePaymentIntentId` (Pro). For any subscription charge, resolve payment intent → invoice payment → invoice → subscription → license. **Verify the exact lookup path in the sandbox.** Stripe-initiated refunds arrive here too. |
+| `charge.dispute.created` (new)                            | Email billing@ with the license id. Never suspend for an open dispute (EULA §6(e)). Lemon Squeezy gave us no dispute signal, so this is new coverage.                                                                                                                                                                                                                                                                  |
 
 Test-mode guard: replace the `test_mode` argument with `!event.livemode`, keep the
 `ALLOW_TEST_MODE_ORDERS` opt-in, and rename the helper (e.g. `shouldIssueNonLiveLicense`) with its
@@ -346,7 +416,7 @@ to sessions, line items, invoices and charges), plus the existing `KEYGEN_ADMIN_
   self-service URL. Its wording must match the new `ENTERPRISE_TERMS.md` text (§6).
 - `keygen-webhook.ts`: print the Stripe checkout session or customer id when present, and
   update the "it holds the legal name and address" wording. Under Stripe, the legal name and
-  address live in the Checkout Session metadata (Dashboard → payment → metadata).
+  address are in the acceptance record emailed to billing@.
 
 ### 4.5 Landing site
 
@@ -359,27 +429,23 @@ to sessions, line items, invoices and charges), plus the existing `KEYGEN_ADMIN_
   a `303` redirect to the session URL.
 - **Pro acceptance moves off the pricing card.** Today `pricing.astro` puts the EULA and Privacy
   checkbox on the card itself, because Lemon Squeezy's hosted checkout has no terms checkbox or
-  custom fields and the Lemon.js overlay left no other place we control (commit `9db4ff61b`,
-  counsel memo Q10). Stripe does not remove that need. `consent_collection[terms_of_service]`
-  is unconfirmed under Managed Payments (open question 2), and even if it works it records
-  consent against one Dashboard-configured URL, not which EULA and Privacy versions were
-  accepted. So the checkbox and its wording stay exactly as counsel approved them, and only
-  their position changes:
+  custom fields and the Lemon.js overlay left no other place we control (commit `9db4ff61b`).
+  Stripe does not remove that need: `consent_collection[terms_of_service]` is unconfirmed under
+  Managed Payments, and it records consent against one Dashboard-configured URL, not the exact
+  versions and wording accepted. So we keep our own checkboxes:
   - The Pro card shows a plain **Buy Pro — $59** button, with no checkbox, to keep the card
     focused on what the tier is.
   - Clicking it opens a small required step on our site (a `<dialog>`, before any Stripe
     redirect). It holds the same checkbox and links to the current EULA and Privacy versions,
     plus a **Continue to checkout** button that stays disabled until the box is checked.
-  - Continue POSTs `{ product: "pro", accepted: true }` to `create-checkout` (§4.2) and
+  - Continue POSTs the ticked statements to `create-checkout` (§4.2) and
     `location.assign`s the returned Stripe URL. Closing the dialog abandons the purchase and
     creates no session.
   - No-JavaScript fallback: the button links to a minimal `/pricing/accept/` page with the same
     checkbox in a form that POSTs to the function and gets a `303` redirect. The current GET
     fallback records nothing, so this closes that gap.
-  - The Enterprise checkout page already collects acceptance before the handoff, so it does
-    not change.
-  - No new counsel review is needed: the acceptance text, links, and recorded data are
-    unchanged, and the buyer still cannot reach Stripe without accepting.
+  - The Enterprise checkout page already collects acceptance before the handoff. Update its
+    terms links and disclosures to the approved wording.
 - Copy: pricing FAQ ("Checkout is handled by Stripe, our merchant of record is Link…"), the
   Enterprise checkout bullets (≈ lines 46 and 134), `docs/pro/index.md`, and `TRUST_PAGE.md`.
   Mention that receipts and the card statement show **Link / LINK.COM**, so buyers don't
@@ -400,71 +466,20 @@ to sessions, line items, invoices and charges), plus the existing `KEYGEN_ADMIN_
 - Sandbox end to end (manual, recorded in the release checklist, as in LS Phase 5.3):
   - A Pro purchase gives exactly one license, a retried event gives no duplicate, and a full
     refund suspends it and sends the email.
-  - An Enterprise purchase carries the acceptance metadata on the session and subscription, a
-    missing-field purchase alerts sales@, and a test-clock-advanced renewal extends the expiry
-    exactly once.
+  - An Enterprise purchase links the recorded assent to payment using the order reference.
+    Missing records alert sales@. Exercise the renewal path with a representative paid invoice
+    event and reconcile the first controlled live renewal.
   - Cancellation records the status, and the reminder skips that license.
   - A dispute sends an alert.
 
 ## 5. Migrating existing Enterprise subscriptions
 
-> **Not needed as of December 20, 2026.** There are no real customers or live subscriptions
-> (see "Scope reduction" in Progress). Kept in case a real buyer appears before cutover.
+The existing orders and canceled subscription are internal tests. Cutover covers new purchases.
 
-The Lemon Squeezy tooling migrates eligible card subscriptions and produces a report that maps
-Lemon Squeezy customer ids to Stripe ids. The webhook finds a license by Stripe subscription id,
-so **every migrated subscription's license needs `stripeSubscriptionId` (and the neutral status
-and renewal keys) stamped onto it before its first Stripe renewal.** Otherwise `invoice.paid`
-throws "No Keygen license found" and the renewal charges without extending the license.
+## 6. Legal documents
 
-- Write a one-off script, `scripts/backfill-stripe-subscription-ids.mjs`, that reads the
-  tooling's mapping report. For each migrated subscription it finds the Keygen license by
-  `lsSubscriptionId` and merges in the Stripe ids (`updateLicenseMetadata` already merges). Dry
-  run by default, `--apply` to write. Run it once, and keep it in `scripts/` until the last
-  migrated subscription has renewed once on Stripe.
-- Belt and braces: in `invoice.paid` and `customer.subscription.*`, when no license matches the
-  Stripe subscription id, fall back to the subscription's metadata or the tooling's own
-  `lemon_squeezy_*` reference if one exists (check the report format). Failing that, throw so
-  Stripe retries for up to 3 days, which leaves time to run the backfill.
-- Before confirming in the Migration Hub, check for any Enterprise subscription paid by PayPal
-  (it cannot migrate, so contact that customer to re-purchase) or by an India-issued card (it
-  needs re-authorization).
-- **Enterprise customer notice.** The DPA's 30-day prior-notice clause (§9) covers
-  Sub-processors. Lemon Squeezy and Link are framed as independent MoR controllers, not
-  Sub-processors, so it may not strictly apply. Even so, email each Enterprise billing contact
-  at least 30 days before their subscription moves. Say what changes: the MoR name, the portal
-  (link.com), the receipts, and the statement descriptor. Say what doesn't: the license, the
-  price, and the renewal date. Stripe's own 14-day notice comes on top of ours.
-
-## 6. Legal documents (counsel)
-
-These are versioned documents, so follow "Releasing a new version" in `legal/README.md`. Draft
-in `dev/active/`, get counsel's approval, then adopt in one commit. **Bundle this with
-`dev/backlog/PRIVACY_1.9_THIRD_PARTY_REQUESTS.md`** so Privacy 1.9 goes through counsel once.
-
-- **`PRIVACY.md` 1.8 → 1.9.** §(purchases) and the vendor table: Lemon Squeezy becomes Stripe
-  (processor and platform) and Sold through Link, LLC / Link (MoR, customer account). The
-  Netlify function paragraph: events now come from Stripe, and the function now _sends_
-  purchaser data to Stripe (session creation), not only receives it.
-- **`ENTERPRISE_TERMS.md` 1.1 → 1.2.** Rewrite every Lemon Squeezy reference in the preamble, §4,
-  §5 and §6: "buyer terms" become Link's terms, the "Lemon Squeezy customer portal" becomes
-  Link, the charge authorization names the new MoR, and refunds and dunning follow Link's
-  process. Check the renewal-reminder sentence still holds ("Licensor or the merchant of record
-  will send … at least thirty days" — our function guarantees it).
-- **`DPA.md` 1.0 → 1.1.** §2 (MoR not a Sub-processor), Annex III clarifications, and Annex
-  (security): "Lemon Squeezy webhook signatures" become Stripe signatures, "Lemon Squeezy
-  webhook secrets" become Stripe webhook secrets and API keys. Ask counsel whether Stripe, as
-  the API our server calls, is now a Sub-processor for Enterprise data. If so, add it to Annex
-  II and give the 30-day notice.
-- **`LICENSE.md` (EULA)** does not mention Lemon Squeezy. No change, unless counsel wants the
-  refund language aligned with Stripe's ability to refund on its own.
-- Counsel question: existing Enterprise customers accepted Enterprise Terms 1.0/1.1, which name
-  Lemon Squeezy. Does moving their subscription to a new MoR need their consent, or is notice
-  under the existing terms enough? The MoR is the same legal entity, renamed. The answer decides
-  whether §5's email is a notice or a request.
-
-Adopt the new versions **on cutover day** (§7, step 6), not before. The pages must describe the
-checkout buyers actually see.
+The approved texts are in the business Drive. The build work they create is listed under Progress. Adopt
+them on cutover day following [the legal release process](../../legal/README.md).
 
 ## 7. Sequence
 
@@ -485,7 +500,7 @@ After that date every LS Pro order's 30-day guarantee expires before March 31.
 3. **December–January:** build §4.1–4.6 against the sandbox. Ship them behind the
    `CHECKOUT_PROVIDER` flag, with Lemon Squeezy still the live provider.
 4. **By mid-January 2027:** start the Migration Hub flow for real. That means the live products
-   and prices (record live price ids), customer migration, and the mapping report.
+   and prices (record live price ids).
 5. Live-mode smoke test: a real Pro purchase and refund, and a real Enterprise purchase
    (refund it afterwards), the same checklist as LS Phase 5.3 step 6.
 6. **Cutover day (target: early February 2027, no later than March 1):** flip
@@ -493,9 +508,7 @@ After that date every LS Pro order's 30-day guarantee expires before March 31.
    trust page copy, and unpublish the Lemon Squeezy storefront and products. The storefront is
    directly purchasable (`RELEASE_CHECKLIST.md` header) and would otherwise keep taking LS
    orders.
-7. Send the Enterprise customer notices (§5), then confirm subscription migration in the
-   Migration Hub (≥ 14 days' Stripe notice). Run the backfill script and verify every migrated
-   license carries a `stripeSubscriptionId`.
+7. No customer notices or subscription batch are needed. The store has only internal test orders.
 8. **Before March 31:** export Lemon Squeezy orders, subscriptions and customers. Download the
    historical tax documents from the Lemon Squeezy payout account. Archive the Enterprise
    acceptance records: the LS order custom data **is** the acceptance record for every
@@ -510,48 +523,19 @@ After that date every LS Pro order's 30-day guarantee expires before March 31.
 
 ## 8. Open questions
 
-1. **Subscription eligibility contradiction.** Stripe's docs say "Existing subscriptions aren't
-   eligible" for Managed Payments; only new subscriptions bought through a Managed Payments
-   Checkout are. The Lemon Squeezy docs say eligible card subscriptions migrate automatically.
-   This probably refers to existing _Stripe_ subscriptions, with the Lemon Squeezy tooling as a
-   separate path, but confirm in the Migration Hub before step 7.
-   _Update, December 20, 2026:_ Lemon Squeezy's guide describes a Toolkit batch flow that moves
-   eligible card subscriptions, so this looks resolved in favor of "they can move". The Hub also
-   offers a subscription mapping report. Still confirm each Enterprise subscription's status
-   (Eligible, Action required, Ineligible) before step 7. If LS subscriptions cannot
-   move, Enterprise customers re-purchase through the new checkout before renewal. Then the
-   backfill becomes "link a new checkout to an existing license", which needs a re-purchase
-   flow that extends the existing license instead of minting a new one.
-2. Does `consent_collection.terms_of_service` work with `managed_payments[enabled]`? Do
-   `custom_fields` work? (Neither is documented.) If custom fields work, the legal name and
-   address could be collected on Stripe's page, but our own acceptance form should stay the
-   record either way.
-3. Can we link Enterprise customers to a **Stripe Customer Portal** session for Managed
-   Payments subscriptions, or only to link.com? This affects the renewal email and the
-   Enterprise Terms wording.
-4. B2B gaps: `tax_id_collection` is removed, and purchase orders, reverse charge, and invoices in
-   the customer's legal name are undocumented. Do EU business buyers get VAT reverse-charge
-   invoices from Link? Ask Stripe support. Enterprise-by-PO (`mailto:sales@`) stays a manual
-   invoice path either way. Decide how those invoices are issued: Stripe Invoicing is outside
-   Managed Payments, so Fuzzy Nova would be the merchant of record (and owe the tax) on them.
-5. How many live Enterprise subscriptions exist, and what are their renewal dates? If one
-   renews before the Stripe path is live, it renews on Lemon Squeezy as usual, which is fine
-   until March 31.
-   _Answered, December 20, 2026:_ one subscription exists. It is Nathan's smoke test and is
-   already canceled in Lemon Squeezy. There are no real customers (see "Scope reduction" in
-   Progress).
-6. Does the Lemon Squeezy mapping report include subscription ids, or only customer ids? This
-   decides how the backfill script matches licenses.
-   _Answered, December 20, 2026:_ the subscription mapping report has both `ls_subscription_id`
-   and `stripe_subscription_id` (blank until the subscription migrates), plus
-   `stripe_customer_id`. The backfill script can match licenses on `lsSubscriptionId`. Re-download
-   the report after the batch runs, because the Stripe subscription ids appear only then.
-7. Should the Pro price stay $59 given the different fee structure (about 3.5% + 2.9% + 30¢ after
-   2027, against 5% + 50¢ now)? This is a business decision and doesn't block anything.
-   _Data point, December 20, 2026:_ the one real Lemon Squeezy payout was **$51.62** into Mercury
-   (paid November 14) for a **$63.72** charge, which is the $59 price plus about $4.72 of sales
-   tax. That is roughly 12.5% below the $59 list price. Compare it with the Stripe Managed
-   Payments payout on the live smoke test (§7 step 5) before deciding anything.
+- **Enterprise tax and invoicing.** VAT ID entry and reverse charge work in the sandbox
+  checkout (December 21, 2026: German address, "I'm purchasing as a business", test VAT
+  number, tax $0). The resulting Link "Tax Invoice" PDF shows Sold through Link, LLC with its
+  EU OSS VAT number as seller, the buyer's business name and VAT ID, and a reverse-charge
+  footnote. Stripe support says Managed Payments has no purchase-order field and no invoice or
+  bank-transfer payment, so those buyers go to sales as direct sales. Ask the accountant
+  to confirm how Fuzzy Nova would issue direct invoices and handle applicable taxes.
+- **Customer Portal.** Stripe documents the portal as an additional self-service option for
+  Managed Payments. Use Link as the default. Test the portal against the live account before
+  offering it to buyers.
+- **Pro pricing.** Compare the controlled live Stripe order's payout with the existing Lemon
+  Squeezy test payout and confirm the rate shown in the Stripe account before deciding whether
+  to change the $59 price.
 
 ## Sources
 
