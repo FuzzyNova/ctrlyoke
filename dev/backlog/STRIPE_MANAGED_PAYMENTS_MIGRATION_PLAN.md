@@ -169,12 +169,17 @@ only at launch. The Cyber Resilience Act work is tracked in `RELEASE_CHECKLIST.m
 5. [x] Create the live webhook destination (`ctrlyoke-live-fulfillment`) with the same eight events and API version as the sandbox one.
 6. [x] Nathan: create the live restricted key, and put it and the webhook secret in Netlify, Production scope only.
 7. [x] Put the live price ids in `STRIPE_PRICE_IDS` and deploy.
-8. [ ] Buy one live Pro license, check the emails, and refund it.
+8. [x] Check live mode without paying (December 22, 2026). Stripe's Services Agreement prohibits testing in live
+       mode with real payment details, so there is no live test purchase. The site created live Pro ($59) and
+       Enterprise ($4,499 a year) checkouts, and a $0 invoice's `invoice.paid` event was signed correctly and
+       returned 200. The first real order is the first full live run: check its webhooks, license, and emails.
 9. [ ] Cutover, following `CUTOVER.md` in the business Drive.
 10. [ ] Unpublish the Lemon Squeezy products, then export its records before March 31, 2027.
 
 - Live products and prices were copied December 22, 2026 with the Toolkit's one-time **Copy products**.
   The copy also created two live payment links, which are now deactivated.
+- Live refund requests are set to **Email me for approval** (December 22, 2026). Stripe refunds eligible
+  payments anyway if nobody answers its email within 48 hours.
 - Live Toolkit steps not run yet: **Migrate your customers** (the customer report already lists
   records as "In Progress"), **Route new payments**, and
   **Migrate your subscriptions**. The Toolkit is installed in live mode, which should have
