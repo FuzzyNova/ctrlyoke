@@ -85,7 +85,7 @@ export const BUYER_INFORMATION_PATH = "/buyer-information/";
  * The seller's phone number on the Buyer Information page. The site refuses to
  * build with Stripe checkout on until it is set.
  */
-export const SELLER_PHONE: string | null = null;
+export const SELLER_PHONE: string | null = "+1 512 588 3129";
 
 /** The merchant of record's terms for a payment. */
 export const LINK_TERMS_URL = "https://link.com/terms#sold-through-link-terms";

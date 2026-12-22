@@ -135,7 +135,7 @@ with the approved texts in the business Drive. The rehearsal adopted all five do
 
 **Operations (Nathan)**
 
-- [ ] Choose a phone number for the Buyer Information page (`SELLER_PHONE`).
+- [x] Choose a phone number for the Buyer Information page (`SELLER_PHONE`): a Google Voice business line.
 
 - [ ] Ask Stripe Support to block countries where Managed Payments does not handle tax.
 - [ ] Turn off or archive every live Payment Link, since those skip the acceptance step.
