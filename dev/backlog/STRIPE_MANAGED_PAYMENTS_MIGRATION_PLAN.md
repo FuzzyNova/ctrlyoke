@@ -143,13 +143,13 @@ with the approved texts in the business Drive. The rehearsal adopted all five do
       missing or not among the 82 on [Stripe's list](https://docs.stripe.com/payments/managed-payments/tax-compliance).
       Update the rule when that list changes. In the sandbox, the same rule blocked Brazil and let Germany pay.
       The buyer declares the billing country, so this is not a guarantee: check the country on each order, and
-      refund any that slip through. Billing address updates are off in the live Customer Portal settings.
+      refund any that slip through, until the automatic checks in `STRIPE_RADAR_LITE_SWITCH_BACK.md` do it. Billing address updates are off in the live Customer Portal settings.
 - [ ] Get Stripe Support to turn on its own country block too (asked December 22, 2026). Cutover does not wait for it.
 - [ ] Turn off or archive every live Payment Link, since those skip the acceptance step.
 - [ ] Add a billing@ filter that labels `[acceptance record]` and `[refund request]` emails and keeps them
       out of spam and cleanup. Acceptance records stay for the life of the license plus four years.
 - [ ] Save copies of the current Stripe, Keygen, Netlify, and Resend data-protection terms.
-- [ ] Adopt all documents together through [the legal release process](../../legal/README.md).
+- [x] Adopt all documents together through [the legal release process](../../legal/README.md).
 
 **Handled by hand, on purpose**
 
@@ -180,7 +180,8 @@ only at launch. The Cyber Resilience Act work is tracked in `RELEASE_CHECKLIST.m
        mode with real payment details, so there is no live test purchase. The site created live Pro ($59) and
        Enterprise ($4,499 a year) checkouts, and a $0 invoice's `invoice.paid` event was signed correctly and
        returned 200. The first real order is the first full live run: check its webhooks, license, and emails.
-9. [ ] Cutover, following `CUTOVER.md` in the business Drive.
+9. [x] Cutover (December 22, 2026, commit `1be6a4b65`), after a full rehearsal on the preview site with one Pro and one
+       Enterprise sandbox order. Still to do by hand: paste `legal/cla-intake/Code.gs` into the Apps Script editor.
 10. [ ] Unpublish the Lemon Squeezy products, then export its records before March 31, 2027.
 
 - Live products and prices were copied December 22, 2026 with the Toolkit's one-time **Copy products**.
@@ -192,7 +193,7 @@ only at launch. The Cyber Resilience Act work is tracked in `RELEASE_CHECKLIST.m
   **Migrate your subscriptions**. The Toolkit is installed in live mode, which should have
   started the 1.5% promotional rate. Confirm that in Stripe's Managed Payments pricing page.
 - The core checkout and webhook are built and sandbox-tested as described above. "Work from the approved terms" lists what is left.
-- Lemon Squeezy is untouched and still the live checkout. Do **not** use the Hub step that closes
+- The site no longer sends buyers to Lemon Squeezy, but its products are still published. Do **not** use the Hub step that closes
   Lemon Squeezy to new orders. It cannot be undone.
 
 **Migration reports** (downloaded December 20, 2026; they hold customer data, so keep them out
