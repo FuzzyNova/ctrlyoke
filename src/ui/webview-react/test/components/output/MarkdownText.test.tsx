@@ -4,6 +4,8 @@
  * Streamdown and the shared syntax highlighter run normally here so fenced
  * code blocks exercise the real refractor rendering path.
  */
+import { readFileSync } from "fs";
+import { resolve } from "path";
 import { describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -140,6 +142,18 @@ describe("MarkdownText", () => {
     render(<MarkdownText>**bold text**</MarkdownText>);
     const bold = await screen.findByText("bold text");
     expect(bold.tagName).toBe("STRONG");
+  });
+
+  // jsdom has no table layout, so this pins the rule itself. The `anywhere`
+  // inherited from output rows lets a column shrink to one character.
+  it("overrides inherited overflow-wrap: anywhere in table cells", () => {
+    const css = readFileSync(
+      resolve(__dirname, "../../../styles/globals.css"),
+      "utf8"
+    );
+    expect(css).toMatch(
+      /\.markdown-text table td \{[^}]*overflow-wrap: break-word;/
+    );
   });
 
   it("does not cap table height, so tables never scroll vertically", async () => {

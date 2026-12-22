@@ -1746,6 +1746,17 @@ button .cy-lucide-icon {
   border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
 }
 
+/* Output rows set `overflow-wrap: anywhere`, which counts every character as a
+   break when a column's minimum width is computed, so a column beside wide
+   nowrap headers collapsed to one character. `break-word` keeps the longest
+   word as the minimum; the table scrolls horizontally if that doesn't fit.
+   The cap makes a long unbroken URL or path wrap instead of stretching its
+   column to full length. */
+.markdown-text table td {
+  overflow-wrap: break-word;
+  max-width: 60ch;
+}
+
 /* Table header accent — match the md-strong-fg symbol colour used elsewhere. */
 .markdown-text table thead th {
   color: var(--vscode-symbolIcon-interfaceForeground, #75beff);
