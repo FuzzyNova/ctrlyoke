@@ -71,6 +71,7 @@ import {
 } from "../../license/LicenseService";
 import type { LicenseActionService } from "../../ui/LicenseSettingsHandlers";
 import { snapshotProperty } from "../helpers/propertySnapshot";
+import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 
 function buildRouter(
   orchestrator: unknown,
@@ -896,6 +897,108 @@ suite("DashboardMessageRouter — Stop skips the route queue", () => {
     await router.route({ type: MESSAGE_TYPES.STOP_RUN, address: runB });
     assert.deepStrictEqual(calls.at(-1), "stop:run-b");
     await release();
+  });
+});
+
+suite("DashboardMessageRouter — external file access", () => {
+  const originalOpenable = ConfigurationUtils.getUserOpenableExternalRoots;
+  const originalOffer =
+    ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks;
+  let temp: string;
+  let file: string;
+
+  setup(async () => {
+    temp = await fs.mkdtemp(path.join(os.tmpdir(), "cy-route-file-"));
+    file = path.join(temp, "scratch.txt");
+    await fs.writeFile(file, "scratch");
+    ConfigurationUtils.getUserOpenableExternalRoots = () => [];
+    ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = () => true;
+  });
+
+  teardown(async () => {
+    ConfigurationUtils.getUserOpenableExternalRoots = originalOpenable;
+    ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = originalOffer;
+    await fs.rm(temp, { recursive: true, force: true });
+  });
+
+  type Reply = { type: string; request?: { id: string } };
+
+  function buildFileRouter(replies: Reply[]) {
+    const router = buildRouter(
+      {
+        isInitialized: () => true,
+        getWorkspaceStatsService: () => ({ getSnapshot: async () => ({}) }),
+        refreshWorkspaceStats: async () => undefined,
+      },
+      () => {},
+      undefined,
+      undefined,
+      () => [{ name: "workspace", fsPath: path.join(temp, "workspace") }]
+    );
+    const send = (
+      clientTag: string,
+      message: unknown,
+      inbox: Reply[] = replies
+    ) =>
+      router.route(message, {
+        clientTag,
+        postMessage: (reply) => void inbox.push(reply as Reply),
+      });
+    const request = () =>
+      send("browser:1", {
+        type: MESSAGE_TYPES.REQUEST_EXTERNAL_FILE_ACCESS,
+        requestId: "r1",
+        path: file,
+      });
+    return { send, request };
+  }
+
+  const result = (granted: boolean) => ({
+    type: MESSAGE_TYPES.EXTERNAL_FILE_ACCESS_RESULT,
+    requestId: "r1",
+    granted,
+  });
+
+  test("handles a second client while the first one's dialog is open", async () => {
+    const replies: Reply[] = [];
+    const secondReplies: Reply[] = [];
+    const { send, request } = buildFileRouter(replies);
+
+    const first = request();
+    let dialog: Reply | undefined;
+    while (!dialog) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      dialog = replies.find(
+        (reply) => reply.type === MESSAGE_TYPES.SHOW_CHOICE_REQUEST
+      );
+    }
+    await send(
+      "browser:2",
+      { type: MESSAGE_TYPES.REQUEST_WORKSPACE_STATS },
+      secondReplies
+    );
+    assert.ok(secondReplies.length > 0);
+    assert.strictEqual(replies.length, 1);
+
+    await send("browser:1", {
+      type: MESSAGE_TYPES.CHOICE_RESPONSE,
+      id: dialog.request?.id,
+      value: null,
+    });
+    await first;
+
+    assert.deepStrictEqual(replies.at(-1), result(false));
+  });
+
+  test("sends a result when the offer fails", async () => {
+    ConfigurationUtils.getUserOpenableExternalRoots = () => {
+      throw new Error("settings unreadable");
+    };
+    const replies: Reply[] = [];
+
+    await buildFileRouter(replies).request();
+
+    assert.deepStrictEqual(replies, [result(false)]);
   });
 });
 

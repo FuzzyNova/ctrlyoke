@@ -11,6 +11,11 @@ export interface OneTimeFileGrants {
   has(realPath: string): boolean;
 }
 
+export interface ExternalFileAccessOptions {
+  openableRoots: readonly string[];
+  grants: OneTimeFileGrants;
+}
+
 export interface ExternalFileAccess {
   kind: ExternalFileAccessKind;
   /** The path with every link resolved. Open this one, not the one asked for. */
@@ -27,24 +32,35 @@ export interface ExternalFileAccess {
  */
 export function evaluateExternalFileAccess(
   absolutePath: string,
-  options: {
-    openableRoots: readonly string[];
-    grants: OneTimeFileGrants;
-  }
+  options: ExternalFileAccessOptions
 ): ExternalFileAccess {
-  const realPath = resolveRealPath(path.resolve(absolutePath));
-  // A relative entry would depend on the process's working directory.
-  const realRoots = options.openableRoots
-    .filter((root) => path.isAbsolute(root))
-    .map((root) => resolveRealPath(path.resolve(root)));
+  return createExternalFileAccessCheck(options)(absolutePath);
+}
 
-  let kind: ExternalFileAccessKind = EXTERNAL_FILE_ACCESS_KINDS.UNTRUSTED;
-  if (isPathWithinAnyDirectory(realPath, realRoots)) {
-    kind = EXTERNAL_FILE_ACCESS_KINDS.TRUSTED_FOLDER;
-  } else if (options.grants.has(realPath)) {
-    kind = EXTERNAL_FILE_ACCESS_KINDS.OPENED_ONCE;
-  }
-  return { kind, realPath };
+/**
+ * {@link evaluateExternalFileAccess} for several paths: the roots are resolved
+ * once, on first use.
+ */
+export function createExternalFileAccessCheck({
+  openableRoots,
+  grants,
+}: ExternalFileAccessOptions): (absolutePath: string) => ExternalFileAccess {
+  let realRoots: string[] | undefined;
+  return (absolutePath) => {
+    const realPath = resolveRealPath(path.resolve(absolutePath));
+    // A relative entry would depend on the process's working directory.
+    realRoots ??= openableRoots
+      .filter((root) => path.isAbsolute(root))
+      .map((root) => resolveRealPath(path.resolve(root)));
+
+    let kind: ExternalFileAccessKind = EXTERNAL_FILE_ACCESS_KINDS.UNTRUSTED;
+    if (isPathWithinAnyDirectory(realPath, realRoots)) {
+      kind = EXTERNAL_FILE_ACCESS_KINDS.TRUSTED_FOLDER;
+    } else if (grants.has(realPath)) {
+      kind = EXTERNAL_FILE_ACCESS_KINDS.OPENED_ONCE;
+    }
+    return { kind, realPath };
+  };
 }
 
 /** `realpath` that also resolves the links above a path that does not exist. */

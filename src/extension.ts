@@ -1384,10 +1384,9 @@ function registerCommands(
     }
   );
 
-  // Confirm External File Trust command — shared "Trust Parent Folder" /
-  // Cancel flow for file links (editor Ctrl+click and dashboard output
-  // links) that resolve outside the workspace and outside every currently
-  // trusted external root. See dev/backlog/ALLOWED_EXTERNAL_FILE_ROOTS_PLAN.md.
+  // Confirm External File Trust command — the "Open external file" dialog for
+  // editor Ctrl+click on a link that resolves outside the workspace and outside
+  // every currently trusted external root. See dev/backlog/ALLOWED_EXTERNAL_FILE_ROOTS_PLAN.md.
   const confirmExternalFileTrustCommand = vscode.commands.registerCommand(
     VSCODE_COMMANDS.CONFIRM_EXTERNAL_FILE_TRUST,
     async (target: FileOpenTarget) => {
@@ -1396,7 +1395,6 @@ function registerCommands(
       await confirmExternalFileTrustAndOpen(target, {
         port: webviewProvider.getUserInteractionPort(),
         workspaceRoot: getWorkspaceRoot(),
-        workflowSourcePath: target.workflowSourcePath,
       });
     }
   );

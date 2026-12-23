@@ -38,9 +38,13 @@ export function ChoiceModal() {
       }
     >
       <div className="space-y-3">
-        <p className="text-sm text-description-fg">{request.detail}</p>
-        <fieldset className="space-y-2">
-          <legend className="sr-only">Choose a trust scope</legend>
+        {/* Details hold paths and use line breaks to separate them. */}
+        <p className="whitespace-pre-wrap wrap-break-word text-sm text-description-fg">
+          {request.detail}
+        </p>
+        {/* A fieldset is as wide as its content unless told otherwise. */}
+        <fieldset className="min-w-0 space-y-2">
+          <legend className="sr-only">{request.title}</legend>
           {request.choices.map((choice) => (
             <label
               key={choice.value}
@@ -54,7 +58,7 @@ export function ChoiceModal() {
                 onChange={() => setSelectedValue(choice.value)}
                 className="h-3.5 w-3.5 shrink-0 accent-focus-border"
               />
-              <span>{choice.label}</span>
+              <span className="min-w-0 wrap-break-word">{choice.label}</span>
             </label>
           ))}
         </fieldset>

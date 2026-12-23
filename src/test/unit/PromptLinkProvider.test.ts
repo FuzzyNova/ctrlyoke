@@ -8,6 +8,12 @@ import { SkillDiscovery, type SkillInfo } from "../../utils/SkillDiscovery";
 import { pathsEqual } from "../../utils/PathCasing";
 import { PromptDocumentStub } from "../helpers/PromptDocumentStub";
 import { snapshotProperty } from "../helpers/propertySnapshot";
+import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
+import {
+  makeLinkedTrustedFolder,
+  type LinkedTrustedFolder,
+} from "../helpers/linkedTrustedFolder";
+import { removeTempDir } from "../helpers/tempWorkspace";
 
 suite("PromptLinkProvider slash-token links", () => {
   const restoreWorkspaceFolders = snapshotProperty(
@@ -315,6 +321,68 @@ suite("PromptLinkProvider slash-token links", () => {
     );
 
     assert.deepStrictEqual(links, []);
+  });
+
+  suite("outside paths through links", () => {
+    const originalOpenable = ConfigurationUtils.getUserOpenableExternalRoots;
+    let folder: LinkedTrustedFolder | undefined;
+
+    teardown(() => {
+      ConfigurationUtils.getUserOpenableExternalRoots = originalOpenable;
+      removeTempDir(folder?.temp);
+      folder = undefined;
+    });
+
+    async function linkFor(text: string) {
+      const links = await new PromptLinkProvider().provideDocumentLinks(
+        new PromptDocumentStub(
+          path.join(workspaceRoot, "prompt.prompt.md"),
+          "markdown",
+          text
+        ).asDocument(),
+        {} as vscode.CancellationToken
+      );
+      assert.strictEqual(links?.length, 1);
+      return links[0];
+    }
+
+    async function setUpLinks(context: Mocha.Context) {
+      const links = await makeLinkedTrustedFolder(context);
+      folder = links;
+      ConfigurationUtils.getUserOpenableExternalRoots = () => [links.trusted];
+      return links;
+    }
+
+    // An `@` reference, and a prompt that is nothing but a file path.
+    for (const [kind, prefix] of [
+      ["a reference", "@"],
+      ["a prompt file path", ""],
+    ]) {
+      test(`links ${kind} through a linked parent of a trusted folder`, async function () {
+        const links = await setUpLinks(this);
+
+        const link = await linkFor(prefix + links.aliasedFile);
+
+        assert.strictEqual(link.target?.scheme, "file");
+        assert.ok(
+          pathsEqual(
+            link.target.fsPath,
+            path.join(links.trusted, "note.prompt.md")
+          )
+        );
+      });
+
+      test(`asks for trust when ${kind} leads out of a trusted folder`, async function () {
+        const links = await setUpLinks(this);
+
+        const link = await linkFor(prefix + links.escapingFile);
+
+        assert.strictEqual(
+          link.target?.path,
+          "ctrlyoke.confirmExternalFileTrust"
+        );
+      });
+    }
   });
 
   suite("references inside code", () => {

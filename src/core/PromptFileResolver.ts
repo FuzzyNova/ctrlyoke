@@ -31,6 +31,8 @@ export interface PromptFileResolverOptions {
   /** Source checkout used for ignored runtime-artifact reads during execution. */
   sourceCheckoutRoot?: string;
   approvedExternalRoots?: readonly string[];
+  /** Replaces the textual root comparison for hosts that compare real paths. */
+  isCandidateAllowed?: (candidate: string) => boolean;
   /** Disable workflow-relative refs when the authored definition is unmappable. */
   allowWorkflowRelativeReferences?: boolean;
 }
@@ -107,6 +109,7 @@ export class PromptFileResolver {
   private readonly ownStateRoots?: readonly string[];
   private readonly sourceCheckoutRoot?: string;
   private readonly approvedExternalRoots?: readonly string[];
+  private readonly candidateCheck?: (candidate: string) => boolean;
   private readonly allowWorkflowRelativeReferences: boolean;
   private readonly containmentChecker?: RealpathContainmentChecker;
   private readonly sourceRuntimeContainmentChecker?: RealpathContainmentChecker;
@@ -118,6 +121,7 @@ export class PromptFileResolver {
     this.ownStateRoots = options.ownStateRoots;
     this.sourceCheckoutRoot = options.sourceCheckoutRoot;
     this.approvedExternalRoots = options.approvedExternalRoots;
+    this.candidateCheck = options.isCandidateAllowed;
     const containmentRoots = [
       ...(options.trustedRoots ?? []),
       ...(options.approvedExternalRoots ?? []),
@@ -543,6 +547,7 @@ export class PromptFileResolver {
   }
 
   private isCandidateAllowed(candidate: string): boolean {
+    if (this.candidateCheck) return this.candidateCheck(candidate);
     if (
       this.trustedRoots === undefined &&
       this.approvedExternalRoots === undefined

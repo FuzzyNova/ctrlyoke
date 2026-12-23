@@ -73,8 +73,14 @@ class FakeInteractionPort implements UserInteractionPort {
     return undefined;
   }
 
-  async requestChoice(_request: ChoiceRequest): Promise<string | undefined> {
-    return this.choice;
+  /** Picks the scope, then the nearest folder the dialog offers. */
+  async requestChoice(request: ChoiceRequest): Promise<string | undefined> {
+    const isScopeQuestion = request.choices.some(
+      (option) => option.value === EXTERNAL_FILE_TRUST_SCOPES.USER
+    );
+    return isScopeQuestion || this.choice === undefined
+      ? this.choice
+      : request.choices[0].value;
   }
 }
 
@@ -243,11 +249,13 @@ suite("ContextMenuReferenceCommands", () => {
           ),
         ]
       );
+      // Folders are trusted by real path, and a folder offers itself first.
+      const realRoot = await fs.promises.realpath(externalRoot);
       assert.deepStrictEqual(trustedParentFolders, [
-        vscode.Uri.file(externalRoot).fsPath,
-        vscode.Uri.file(externalRoot).fsPath,
-        vscode.Uri.file(externalRoot).fsPath,
-        vscode.Uri.file(externalRoot).fsPath,
+        realRoot,
+        path.join(realRoot, "nested"),
+        realRoot,
+        realRoot,
       ]);
     } finally {
       Object.defineProperty(vscode.window, "showWarningMessage", {

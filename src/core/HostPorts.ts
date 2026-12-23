@@ -27,7 +27,6 @@ export interface WorkspaceOpenTarget {
   readonly endLine?: number;
   readonly openAsText?: boolean;
   readonly viewColumn?: number;
-  readonly workflowSourcePath?: string;
 }
 
 /** Content rendered in a host-owned preview document. */

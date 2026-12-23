@@ -46,7 +46,7 @@ import { buildPromptFileReferenceValue } from "../utils/ContextReferenceBuilder"
 import { isPathWithinAnyDirectory } from "../utils/PathSecurity";
 import { isValidLineRange } from "../utils/LineRangeUtils";
 import { splitLines } from "../utils/TextLines";
-import { evaluateFileAccess } from "../utils/FileAccessPolicy";
+import { createUserFileAccessCheck } from "../utils/UserFileAccess";
 import { type FileOpenTarget } from "./ExternalFileTrustPrompt";
 import { confirmExternalFileTrust } from "./ExternalRootsApproval";
 import { NullUserInteractionPort } from "./UserInteractionPort";
@@ -811,15 +811,24 @@ export class PromptEditorSupportService {
       if (!workspaceRoot) {
         throw new Error("No workspace folder open");
       }
+      const trustedRoots = this.getTrustedWorkspaceRoots();
       const ownStateRoots = this.getOwnStateRoots(workspaceRoot);
+      const approvedExternalRoots =
+        ConfigurationUtils.getUserOpenableExternalRoots(
+          ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
+        );
+      const checkAccess = createUserFileAccessCheck({
+        workspaceRoots: trustedRoots,
+        ownStateRoots,
+        openableRoots: approvedExternalRoots,
+      });
       const resolver = new PromptFileResolver({
         workspaceRoot,
         namedRoots: this.getNamedRoots(),
-        trustedRoots: this.getTrustedWorkspaceRoots(),
+        trustedRoots,
         ownStateRoots,
-        approvedExternalRoots: ConfigurationUtils.getUserOpenableExternalRoots(
-          ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
-        ),
+        approvedExternalRoots,
+        isCandidateAllowed: (candidate) => checkAccess(candidate).allowed,
       });
       const resolution = await resolver.resolve(filePath.trim());
       if (
@@ -830,11 +839,6 @@ export class PromptEditorSupportService {
       }
 
       const resolvedPath = await fs.promises.realpath(resolution.path);
-      const trustedRoots = this.getTrustedWorkspaceRoots();
-      const workspaceIdentity =
-        ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
-      const approvedExternalRoots =
-        ConfigurationUtils.getUserOpenableExternalRoots(workspaceIdentity);
       const target: FileOpenTarget = {
         path: resolvedPath,
         openAsText: true,
@@ -842,12 +846,7 @@ export class PromptEditorSupportService {
           ? 2
           : undefined,
       };
-      const decision = evaluateFileAccess(resolvedPath, {
-        workspaceRoots: trustedRoots,
-        ownStateRoots,
-        approvedExternalRoots,
-      });
-      if (!decision.allowed) {
+      if (!checkAccess(resolvedPath).allowed) {
         const approved = await confirmExternalFileTrust(target.path, {
           allowOpenOnce: !target.isDirectory,
           openOnceLabel: "Open once",
@@ -1456,14 +1455,14 @@ export class PromptEditorSupportService {
 
       const workspaceIdentity =
         ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
-      const ownStateRoots = this.getOwnStateRoots(workspaceRoot);
-      const approvedExternalRoots =
-        ConfigurationUtils.getUserOpenableExternalRoots(workspaceIdentity);
-      const decision = evaluateFileAccess(resolvedFsPath, {
+      // Resolved before any dialog, so a link changed while it is open cannot
+      // change what opens.
+      const access = createUserFileAccessCheck({
         workspaceRoots: trustedRoots,
-        ownStateRoots,
-        approvedExternalRoots,
-      });
+        ownStateRoots: this.getOwnStateRoots(workspaceRoot),
+        openableRoots:
+          ConfigurationUtils.getUserOpenableExternalRoots(workspaceIdentity),
+      })(resolvedFsPath);
       const target: FileOpenTarget = {
         path: resolvedFsPath,
         isDirectory,
@@ -1471,7 +1470,7 @@ export class PromptEditorSupportService {
         endLine: lineEnd,
       };
 
-      if (!decision.allowed) {
+      if (!access.allowed) {
         Log.warn(
           `[PromptEditorSupportService] Blocked dashboard request to open path outside every trusted root: ${relativePath}`
         );
@@ -1482,11 +1481,11 @@ export class PromptEditorSupportService {
           workspaceRoot,
         });
         if (approved !== EXTERNAL_FILE_TRUST_RESULTS.DENIED)
-          await this.openWorkspaceTarget(target);
+          await this.openWorkspaceTarget({ ...target, path: access.openPath });
         return;
       }
 
-      await this.openWorkspaceTarget(target);
+      await this.openWorkspaceTarget({ ...target, path: access.openPath });
     } catch (error) {
       Log.error("[PromptEditorSupportService] Error opening file:", error);
       ctx.emit({

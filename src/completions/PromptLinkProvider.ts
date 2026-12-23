@@ -17,9 +17,10 @@ import {
   type ResolverWorkspaceFolder,
 } from "../platform/WorkspaceRootResolver";
 import {
-  evaluateFileAccess,
-  type FileAccessDecision,
-} from "../utils/FileAccessPolicy";
+  createUserFileAccessCheck,
+  type UserFileAccessCheck,
+  type UserFileAccessOptions,
+} from "../utils/UserFileAccess";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { createGitChangeReferencePattern } from "../utils/ReferencePatterns";
 import {
@@ -105,6 +106,10 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
             : []),
         ];
     const workspaceRoot = this.getWorkspaceRoot();
+    // One check per request: it reads each outside path from disk only once.
+    const context = workspaceRoot
+      ? this.createLinkContext(document, workspaceRoot)
+      : undefined;
 
     for (const span of spans) {
       const spanDocument = {
@@ -115,24 +120,9 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
       const promptText = span.text;
       links.push(...this.findSecretLinks(spanDocument, promptText));
 
-      if (!workspaceRoot) continue;
+      if (!workspaceRoot || !context) continue;
 
-      const namedRoots = getVsCodeNamedWorkspaceRoots();
-      const trustedRoots = [
-        ...getVsCodeTrustedWorkspaceRoots(),
-        ...runtimeTrustedRootRegistry.getRoots(),
-      ];
-      const sourceDefinitionDir = getTrustedSourceDefinitionDir(
-        document.fileName,
-        trustedRoots
-      );
-      const workspaceIdentity =
-        ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
-      const approvedExternalRoots =
-        ConfigurationUtils.getUserOpenableExternalRoots(workspaceIdentity);
-      const ownStateRoots = [
-        projectStateRoot(workspaceRoot, getFrozenRunHistoryLocation()),
-      ];
+      const { namedRoots, sourceDefinitionDir, roots, checkAccess } = context;
       const referenceMatches = findContextReferenceMatches(promptText);
 
       // A standalone prompt-file path has no @/# marker, so it needs its own
@@ -145,9 +135,8 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
           promptText,
           workspaceRoot,
           namedRoots,
-          trustedRoots,
-          approvedExternalRoots,
-          ownStateRoots
+          roots,
+          checkAccess
         )
       );
 
@@ -161,9 +150,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
           ),
           workspaceRoot,
           namedRoots,
-          trustedRoots,
-          approvedExternalRoots,
-          ownStateRoots,
+          checkAccess,
           sourceDefinitionDir
         )
       );
@@ -181,9 +168,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
           ),
           workspaceRoot,
           namedRoots,
-          trustedRoots,
-          approvedExternalRoots,
-          ownStateRoots,
+          checkAccess,
           sourceDefinitionDir
         )
       );
@@ -197,9 +182,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
           ),
           workspaceRoot,
           namedRoots,
-          trustedRoots,
-          approvedExternalRoots,
-          ownStateRoots,
+          checkAccess,
           sourceDefinitionDir
         )
       );
@@ -213,9 +196,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
           ),
           workspaceRoot,
           namedRoots,
-          trustedRoots,
-          approvedExternalRoots,
-          ownStateRoots,
+          checkAccess,
           sourceDefinitionDir
         )
       );
@@ -301,17 +282,17 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
     text: string,
     workspaceRoot: string,
     namedRoots: readonly ResolverWorkspaceFolder[],
-    trustedRoots: readonly string[],
-    approvedExternalRoots: readonly string[],
-    ownStateRoots: readonly string[]
+    roots: UserFileAccessOptions,
+    checkAccess: UserFileAccessCheck
   ): vscode.DocumentLink[] {
     const trimmedPath = text.trim();
     const resolver = new PromptFileResolver({
       workspaceRoot,
       namedRoots,
-      trustedRoots,
-      ownStateRoots,
-      approvedExternalRoots,
+      trustedRoots: roots.workspaceRoots,
+      ownStateRoots: roots.ownStateRoots,
+      approvedExternalRoots: roots.openableRoots,
+      isCandidateAllowed: (candidate) => checkAccess(candidate).allowed,
     });
     if (!resolver.looksLikePromptFilePath(trimmedPath)) {
       return [];
@@ -326,49 +307,66 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
       return [];
     }
 
-    const decision = evaluateFileAccess(resolvedPath, {
-      workspaceRoots: trustedRoots,
-      ownStateRoots,
-      approvedExternalRoots,
-    });
+    const access = checkAccess(resolvedPath);
     const start = text.indexOf(trimmedPath);
     const range = new vscode.Range(
       document.positionAt(start),
       document.positionAt(start + trimmedPath.length)
     );
 
-    const link = decision.allowed
-      ? new vscode.DocumentLink(range, vscode.Uri.file(decision.normalizedPath))
+    const link = access.allowed
+      ? new vscode.DocumentLink(range, vscode.Uri.file(access.openPath))
       : new vscode.DocumentLink(
           range,
-          this.buildTrustCommandUri({
-            path: decision.normalizedPath,
-            workflowSourcePath: document.fileName,
-          })
+          this.buildTrustCommandUri({ path: resolvedPath })
         );
-    link.tooltip = decision.allowed
+    link.tooltip = access.allowed
       ? `Open prompt file ${trimmedPath}`
       : `Trust and open prompt file ${trimmedPath}`;
     return [link];
   }
 
+  private createLinkContext(
+    document: vscode.TextDocument,
+    workspaceRoot: string
+  ) {
+    const workspaceRoots = [
+      ...getVsCodeTrustedWorkspaceRoots(),
+      ...runtimeTrustedRootRegistry.getRoots(),
+    ];
+    const roots: UserFileAccessOptions = {
+      workspaceRoots,
+      ownStateRoots: [
+        projectStateRoot(workspaceRoot, getFrozenRunHistoryLocation()),
+      ],
+      openableRoots: ConfigurationUtils.getUserOpenableExternalRoots(
+        ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
+      ),
+    };
+    return {
+      namedRoots: getVsCodeNamedWorkspaceRoots(),
+      sourceDefinitionDir: getTrustedSourceDefinitionDir(
+        document.fileName,
+        workspaceRoots
+      ),
+      roots,
+      checkAccess: createUserFileAccessCheck(roots),
+    };
+  }
+
   /**
    * Resolve a ref's path the same way every other `@`-reference is resolved
-   * (`resolveReferencePath`) and decide whether it's inside the
-   * workspace, inside a trusted external root, or neither — a folder-name
-   * prefix from a multi-root `.code-workspace` (`root2/src/index.ts`)
-   * resolves against that named root instead of always joining onto the
-   * primary root. See `FileAccessPolicy.evaluateFileAccess`.
+   * (`resolveReferencePath`), so a folder-name prefix from a multi-root
+   * `.code-workspace` (`root2/src/index.ts`) resolves against that named root,
+   * then decide whether it opens directly or needs the user's trust.
    */
   private resolveLinkAccess(
     relativePath: string,
     workspaceRoot: string,
     namedRoots: readonly ResolverWorkspaceFolder[],
-    trustedRoots: readonly string[],
-    approvedExternalRoots: readonly string[],
-    ownStateRoots: readonly string[],
+    checkAccess: UserFileAccessCheck,
     sourceDefinitionDir?: string
-  ): FileAccessDecision | undefined {
+  ) {
     let resolved: string;
     try {
       resolved = resolveReferencePath(relativePath, {
@@ -379,17 +377,13 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
     } catch {
       return undefined;
     }
-    return evaluateFileAccess(resolved, {
-      workspaceRoots: trustedRoots,
-      ownStateRoots,
-      approvedExternalRoots,
-    });
+    return { ...checkAccess(resolved), requestedPath: resolved };
   }
 
   /**
    * Build a command URI routing an untrusted reference through the shared
-   * `ctrlyoke.confirmExternalFileTrust` command (same "Trust Parent Folder"
-   * flow used by dashboard output links) instead of a raw `file:` URI.
+   * `ctrlyoke.confirmExternalFileTrust` command (the same "Open external
+   * file" dialog as dashboard output links) instead of a raw `file:` URI.
    */
   private buildTrustCommandUri(target: FileOpenTarget): vscode.Uri {
     return vscode.Uri.parse(
@@ -426,9 +420,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
     matches: readonly ContextReferenceMatch[],
     workspaceRoot: string,
     namedRoots: readonly ResolverWorkspaceFolder[],
-    trustedRoots: readonly string[],
-    approvedExternalRoots: readonly string[],
-    ownStateRoots: readonly string[],
+    checkAccess: UserFileAccessCheck,
     sourceDefinitionDir?: string
   ): vscode.DocumentLink[] {
     const links: vscode.DocumentLink[] = [];
@@ -440,9 +432,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
         relativePath,
         workspaceRoot,
         namedRoots,
-        trustedRoots,
-        approvedExternalRoots,
-        ownStateRoots,
+        checkAccess,
         sourceDefinitionDir
       );
       if (!decision) {
@@ -453,7 +443,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
       const range = new vscode.Range(startPos, endPos);
 
       if (decision.allowed) {
-        const fileUri = vscode.Uri.file(decision.normalizedPath);
+        const fileUri = vscode.Uri.file(decision.openPath);
         const link = new vscode.DocumentLink(range, fileUri);
         link.tooltip = `Open ${relativePath}`;
         links.push(link);
@@ -461,8 +451,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
       }
 
       const commandUri = this.buildTrustCommandUri({
-        path: decision.normalizedPath,
-        workflowSourcePath: document.fileName,
+        path: decision.requestedPath,
       });
       const link = new vscode.DocumentLink(range, commandUri);
       link.tooltip = `Trust and open ${relativePath}`;
@@ -480,9 +469,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
     matches: readonly ContextReferenceMatch[],
     workspaceRoot: string,
     namedRoots: readonly ResolverWorkspaceFolder[],
-    trustedRoots: readonly string[],
-    approvedExternalRoots: readonly string[],
-    ownStateRoots: readonly string[],
+    checkAccess: UserFileAccessCheck,
     sourceDefinitionDir?: string
   ): vscode.DocumentLink[] {
     const links: vscode.DocumentLink[] = [];
@@ -494,9 +481,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
         relativePath,
         workspaceRoot,
         namedRoots,
-        trustedRoots,
-        approvedExternalRoots,
-        ownStateRoots,
+        checkAccess,
         sourceDefinitionDir
       );
       if (!decision) {
@@ -509,7 +494,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
       if (decision.allowed) {
         const commandUri = vscode.Uri.parse(
           `command:${VSCODE_COMMANDS.REVEAL_DIRECTORY}?${encodeURIComponent(
-            JSON.stringify({ path: decision.normalizedPath })
+            JSON.stringify({ path: decision.openPath })
           )}`
         );
         const link = new vscode.DocumentLink(range, commandUri);
@@ -519,9 +504,8 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
       }
 
       const trustCommandUri = this.buildTrustCommandUri({
-        path: decision.normalizedPath,
+        path: decision.requestedPath,
         isDirectory: true,
-        workflowSourcePath: document.fileName,
       });
       const link = new vscode.DocumentLink(range, trustCommandUri);
       link.tooltip = `Trust and reveal ${relativePath} in File Explorer`;
@@ -538,9 +522,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
     matches: readonly ContextReferenceMatch[],
     workspaceRoot: string,
     namedRoots: readonly ResolverWorkspaceFolder[],
-    trustedRoots: readonly string[],
-    approvedExternalRoots: readonly string[],
-    ownStateRoots: readonly string[],
+    checkAccess: UserFileAccessCheck,
     sourceDefinitionDir?: string
   ): vscode.DocumentLink[] {
     const links: vscode.DocumentLink[] = [];
@@ -563,9 +545,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
         relativePath,
         workspaceRoot,
         namedRoots,
-        trustedRoots,
-        approvedExternalRoots,
-        ownStateRoots,
+        checkAccess,
         sourceDefinitionDir
       );
       if (!decision) {
@@ -576,7 +556,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
       const range = new vscode.Range(startPos, endPos);
 
       if (decision.allowed) {
-        const fileUri = vscode.Uri.file(decision.normalizedPath);
+        const fileUri = vscode.Uri.file(decision.openPath);
         const commandUri = vscode.Uri.parse(
           `command:${VSCODE_COMMANDS.OPEN_FILE_WITH_SELECTION}?${encodeURIComponent(
             JSON.stringify({ uri: fileUri.toString(), startLine, endLine })
@@ -589,10 +569,9 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
       }
 
       const trustCommandUri = this.buildTrustCommandUri({
-        path: decision.normalizedPath,
+        path: decision.requestedPath,
         startLine,
         endLine,
-        workflowSourcePath: document.fileName,
       });
       const link = new vscode.DocumentLink(range, trustCommandUri);
       link.tooltip = `Trust and open ${relativePath} at lines ${startLine}-${endLine}`;
@@ -650,9 +629,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
     matches: readonly ContextReferenceMatch[],
     workspaceRoot: string,
     namedRoots: readonly ResolverWorkspaceFolder[],
-    trustedRoots: readonly string[],
-    approvedExternalRoots: readonly string[],
-    ownStateRoots: readonly string[],
+    checkAccess: UserFileAccessCheck,
     sourceDefinitionDir?: string
   ): vscode.DocumentLink[] {
     const links: vscode.DocumentLink[] = [];
@@ -677,9 +654,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
         relativePath,
         workspaceRoot,
         namedRoots,
-        trustedRoots,
-        approvedExternalRoots,
-        ownStateRoots,
+        checkAccess,
         sourceDefinitionDir
       );
       if (!decision) {
@@ -690,7 +665,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
       const range = new vscode.Range(startPos, endPos);
 
       if (decision.allowed) {
-        const fileUri = vscode.Uri.file(decision.normalizedPath);
+        const fileUri = vscode.Uri.file(decision.openPath);
         const commandUri = vscode.Uri.parse(
           `command:${VSCODE_COMMANDS.OPEN_FILE_WITH_SELECTION}?${encodeURIComponent(
             JSON.stringify({
@@ -707,10 +682,9 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
       }
 
       const trustCommandUri = this.buildTrustCommandUri({
-        path: decision.normalizedPath,
+        path: decision.requestedPath,
         startLine,
         endLine,
-        workflowSourcePath: document.fileName,
       });
       const link = new vscode.DocumentLink(range, trustCommandUri);
       link.tooltip = `Trust and go to ${symbolName} in ${relativePath}:${startLine}-${endLine}`;

@@ -2367,7 +2367,12 @@ export const TRUST_DECISIONS = {
 export const EXTERNAL_FILE_TRUST_SCOPES = {
   USER: "user",
   WORKSPACE: "workspace",
-  WORKFLOW: "workflow",
+} as const;
+
+/** Answers to the warning before trusting a root or home folder. */
+export const EXTERNAL_FILE_TRUST_WARNING_ANSWERS = {
+  CANCEL: "cancel",
+  CONFIRM: "confirm",
 } as const;
 
 /** What the user decided in the "Open external file" dialog. */
