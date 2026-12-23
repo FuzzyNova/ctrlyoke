@@ -166,10 +166,7 @@ suite("ConfigurationUtils — allowed external file roots", () => {
     const identity = ExternalRootsTrustStore.canonicalizeRoot(stateRoot);
     const deniedStore = makeFakeTrustStore({});
     assert.deepStrictEqual(
-      ConfigurationUtils.getUserOpenableExternalRoots(
-        identity,
-        deniedStore
-      ),
+      ConfigurationUtils.getUserOpenableExternalRoots(identity, deniedStore),
       []
     );
 
@@ -177,10 +174,7 @@ suite("ConfigurationUtils — allowed external file roots", () => {
       [`${identity}::${identity}`]: "allow",
     });
     assert.deepStrictEqual(
-      ConfigurationUtils.getUserOpenableExternalRoots(
-        identity,
-        approvedStore
-      ),
+      ConfigurationUtils.getUserOpenableExternalRoots(identity, approvedStore),
       [identity]
     );
   });
@@ -206,12 +200,16 @@ suite("ConfigurationUtils — allowed external file roots", () => {
   });
 
   test("getUserOpenableExternalRoots returns the approved base set without a workflow", () => {
-    configService.setUserBackend(makeBackend({
-      permissions: { trustedExternalRoots: ["/user/openable"] },
-    }));
-    configService.setWorkspaceBackend(makeBackend({
-      permissions: { trustedExternalRoots: ["/workspace/approved"] },
-    }));
+    configService.setUserBackend(
+      makeBackend({
+        permissions: { trustedExternalRoots: ["/user/openable"] },
+      })
+    );
+    configService.setWorkspaceBackend(
+      makeBackend({
+        permissions: { trustedExternalRoots: ["/workspace/approved"] },
+      })
+    );
     const store = makeFakeTrustStore({
       "workspace-id::/workspace/approved": "allow",
     });
@@ -305,15 +303,14 @@ suite("ConfigurationUtils — allowed external file roots", () => {
     );
     assert.strictEqual(inherited.length, 1);
 
-    const workflowRoots =
-      ConfigurationUtils.getAgentExternalRoots(
-        "workspace-id",
-        {
-          identity: "workflow-id",
-          declaredRoots: [workflowRoot, equivalentWorkflowRoot],
-        },
-        fakeStore
-      );
+    const workflowRoots = ConfigurationUtils.getAgentExternalRoots(
+      "workspace-id",
+      {
+        identity: "workflow-id",
+        declaredRoots: [workflowRoot, equivalentWorkflowRoot],
+      },
+      fakeStore
+    );
     assert.strictEqual(workflowRoots.length, 1);
   });
 

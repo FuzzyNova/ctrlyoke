@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import type { WorkspaceOpenTarget } from "../core/HostPorts";
+import { EXTERNAL_FILE_TRUST_RESULTS } from "../types/DashboardConstants";
 import {
   confirmExternalFileTrust,
   type ExternalFileTrustContext,
@@ -55,6 +56,11 @@ export async function confirmExternalFileTrustAndOpen(
   target: FileOpenTarget,
   context: ExternalFileTrustContext
 ): Promise<void> {
-  const result = await confirmExternalFileTrust(target.path, { ...context, allowOpenOnce: !target.isDirectory, openOnceLabel: "Open once" });
-  if (result !== "denied") await openResolvedTarget(target);
+  const result = await confirmExternalFileTrust(target.path, {
+    ...context,
+    allowOpenOnce: !target.isDirectory,
+    openOnceLabel: "Open once",
+  });
+  if (result !== EXTERNAL_FILE_TRUST_RESULTS.DENIED)
+    await openResolvedTarget(target);
 }

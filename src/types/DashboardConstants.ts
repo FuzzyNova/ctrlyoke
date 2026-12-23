@@ -2370,6 +2370,17 @@ export const EXTERNAL_FILE_TRUST_SCOPES = {
   WORKFLOW: "workflow",
 } as const;
 
+/** What the user decided in the "Open external file" dialog. */
+export const EXTERNAL_FILE_TRUST_RESULTS = {
+  DENIED: "denied",
+  /** Open this file now; also the value of the dialog's Open once choice. */
+  OPEN_ONCE: "openOnce",
+  TRUSTED: "trusted",
+} as const;
+
+export type ExternalFileTrustResult =
+  (typeof EXTERNAL_FILE_TRUST_RESULTS)[keyof typeof EXTERNAL_FILE_TRUST_RESULTS];
+
 /** How a path outside the workspace may be opened (`ExternalFileAccess.ts`). */
 export const EXTERNAL_FILE_ACCESS_KINDS = {
   TRUSTED_FOLDER: "trustedFolder",

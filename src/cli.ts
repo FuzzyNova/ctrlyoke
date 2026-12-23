@@ -2375,10 +2375,9 @@ async function resolveCliJsonOutputProjection(
   const resolver = instance.getOutputHistoryManager().getRunOutputResolver();
   const projectionOptions = {
     workspaceRoot,
-    approvedExternalRoots:
-      ConfigurationUtils.getAgentExternalRoots(
-        ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
-      ),
+    approvedExternalRoots: ConfigurationUtils.getAgentExternalRoots(
+      ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
+    ),
   };
   return {
     projection: await resolver.resolveAttemptProjection(

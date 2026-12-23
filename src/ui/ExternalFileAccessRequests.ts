@@ -4,7 +4,10 @@ import {
   fromViewerPath,
   type ResolverWorkspaceFolder,
 } from "../platform/WorkspaceViewerPath";
-import { EXTERNAL_FILE_ACCESS_KINDS } from "../types/DashboardConstants";
+import {
+  EXTERNAL_FILE_ACCESS_KINDS,
+  EXTERNAL_FILE_TRUST_RESULTS,
+} from "../types/DashboardConstants";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { evaluateExternalFileAccess } from "../utils/ExternalFileAccess";
 import { Log } from "../utils/Log";
@@ -75,7 +78,8 @@ export class ExternalFileAccessRequests {
       workspaceRoot,
       allowOpenOnce: true,
     });
-    if (result === "openOnce") oneTimeFileGrantRegistry.grant(realPath);
-    return result !== "denied";
+    if (result === EXTERNAL_FILE_TRUST_RESULTS.OPEN_ONCE)
+      oneTimeFileGrantRegistry.grant(realPath);
+    return result !== EXTERNAL_FILE_TRUST_RESULTS.DENIED;
   }
 }

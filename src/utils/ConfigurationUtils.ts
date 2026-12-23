@@ -145,7 +145,8 @@ function getBaseExternalRoots(
   workspaceIdentity: string,
   trustStore: ExternalRootsTrustStoreLike
 ): string[] {
-  const { user, workspace } = ConfigurationUtils.getTrustedExternalRootsByScope();
+  const { user, workspace } =
+    ConfigurationUtils.getTrustedExternalRootsByScope();
   const approvedWorkspaceRoots = trustStore.getApprovedRoots(
     workspaceIdentity,
     workspace

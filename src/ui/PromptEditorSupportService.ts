@@ -13,6 +13,7 @@ import {
   HARNESS_IDS,
   type HarnessId,
   PANEL_CLIENT_ID,
+  EXTERNAL_FILE_TRUST_RESULTS,
   PARENT_OUTPUT_PREVIEW_NOTE,
   MAX_PASTED_IMAGE_BYTES,
   mimeTypeToImageExtension,
@@ -725,9 +726,7 @@ export class PromptEditorSupportService {
       trustedRoots,
       ownStateRoots,
       approvedExternalRoots: workspaceIdentity
-        ? ConfigurationUtils.getAgentExternalRoots(
-            workspaceIdentity
-          )
+        ? ConfigurationUtils.getAgentExternalRoots(workspaceIdentity)
         : undefined,
     });
     const sourceDefinitionPath =
@@ -816,10 +815,9 @@ export class PromptEditorSupportService {
         namedRoots: this.getNamedRoots(),
         trustedRoots: this.getTrustedWorkspaceRoots(),
         ownStateRoots,
-        approvedExternalRoots:
-          ConfigurationUtils.getUserOpenableExternalRoots(
-            ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
-          ),
+        approvedExternalRoots: ConfigurationUtils.getUserOpenableExternalRoots(
+          ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
+        ),
       });
       const resolution = await resolver.resolve(filePath.trim());
       if (
@@ -834,9 +832,7 @@ export class PromptEditorSupportService {
       const workspaceIdentity =
         ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
       const approvedExternalRoots =
-        ConfigurationUtils.getUserOpenableExternalRoots(
-          workspaceIdentity
-        );
+        ConfigurationUtils.getUserOpenableExternalRoots(workspaceIdentity);
       const target: FileOpenTarget = {
         path: resolvedPath,
         openAsText: true,
@@ -851,11 +847,13 @@ export class PromptEditorSupportService {
       });
       if (!decision.allowed) {
         const approved = await confirmExternalFileTrust(target.path, {
-          allowOpenOnce: !target.isDirectory, openOnceLabel: "Open once",
+          allowOpenOnce: !target.isDirectory,
+          openOnceLabel: "Open once",
           port: ctx.interactionPort ?? new NullUserInteractionPort(),
           workspaceRoot,
         });
-        if (approved !== "denied") await this.openWorkspaceTarget(target);
+        if (approved !== EXTERNAL_FILE_TRUST_RESULTS.DENIED)
+          await this.openWorkspaceTarget(target);
         return;
       }
       await this.openWorkspaceTarget(target);
@@ -1458,9 +1456,7 @@ export class PromptEditorSupportService {
         ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
       const ownStateRoots = this.getOwnStateRoots(workspaceRoot);
       const approvedExternalRoots =
-        ConfigurationUtils.getUserOpenableExternalRoots(
-          workspaceIdentity
-        );
+        ConfigurationUtils.getUserOpenableExternalRoots(workspaceIdentity);
       const decision = evaluateFileAccess(resolvedFsPath, {
         workspaceRoots: trustedRoots,
         ownStateRoots,
@@ -1478,11 +1474,13 @@ export class PromptEditorSupportService {
           `[PromptEditorSupportService] Blocked dashboard request to open path outside every trusted root: ${relativePath}`
         );
         const approved = await confirmExternalFileTrust(target.path, {
-          allowOpenOnce: !target.isDirectory, openOnceLabel: "Open once",
+          allowOpenOnce: !target.isDirectory,
+          openOnceLabel: "Open once",
           port: ctx.interactionPort ?? new NullUserInteractionPort(),
           workspaceRoot,
         });
-        if (approved !== "denied") await this.openWorkspaceTarget(target);
+        if (approved !== EXTERNAL_FILE_TRUST_RESULTS.DENIED)
+          await this.openWorkspaceTarget(target);
         return;
       }
 
@@ -1732,9 +1730,7 @@ export class PromptEditorSupportService {
         ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
       const trustedRoots = [
         ...this.getTrustedWorkspaceRoots(),
-        ...ConfigurationUtils.getAgentExternalRoots(
-          workspaceIdentity
-        ),
+        ...ConfigurationUtils.getAgentExternalRoots(workspaceIdentity),
       ];
       const namedRoots = [...this.getNamedRoots()];
       // A requested base outside the trusted roots yields no base at all (its

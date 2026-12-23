@@ -129,9 +129,7 @@ export class PromptLinkProvider implements vscode.DocumentLinkProvider {
       const workspaceIdentity =
         ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
       const approvedExternalRoots =
-        ConfigurationUtils.getUserOpenableExternalRoots(
-          workspaceIdentity
-        );
+        ConfigurationUtils.getUserOpenableExternalRoots(workspaceIdentity);
       const ownStateRoots = [
         projectStateRoot(workspaceRoot, getFrozenRunHistoryLocation()),
       ];

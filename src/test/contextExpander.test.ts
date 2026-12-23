@@ -1569,15 +1569,14 @@ suite("ContextExpander.expandContextSplit", () => {
       });
 
       try {
-        const approvedRoots =
-          ConfigurationUtils.getAgentExternalRoots(
-            workspaceIdentity,
-            {
-              identity: workflowIdentity,
-              declaredRoots: [externalRoot],
-            },
-            fakeTrustStore
-          );
+        const approvedRoots = ConfigurationUtils.getAgentExternalRoots(
+          workspaceIdentity,
+          {
+            identity: workflowIdentity,
+            declaredRoots: [externalRoot],
+          },
+          fakeTrustStore
+        );
         const approvedExpander = new ContextExpander({
           workspaceRoot: root,
           additionalTrustedRoots: approvedRoots,
@@ -1591,12 +1590,11 @@ suite("ContextExpander.expandContextSplit", () => {
           deniedWorkflowIdentity,
           pendingWorkflowIdentity,
         ]) {
-          const blockedRoots =
-            ConfigurationUtils.getAgentExternalRoots(
-              workspaceIdentity,
-              { identity, declaredRoots: [externalRoot] },
-              fakeTrustStore
-            );
+          const blockedRoots = ConfigurationUtils.getAgentExternalRoots(
+            workspaceIdentity,
+            { identity, declaredRoots: [externalRoot] },
+            fakeTrustStore
+          );
           const blockedExpander = new ContextExpander({
             workspaceRoot: root,
             additionalTrustedRoots: blockedRoots,

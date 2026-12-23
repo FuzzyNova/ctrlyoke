@@ -8,6 +8,7 @@ import {
 } from "../utils/ContextReferenceBuilder";
 import { toWorkspaceRelativeReferencePath } from "./WorkspaceReferencePaths";
 import {
+  EXTERNAL_FILE_TRUST_RESULTS,
   PROMPT_EDITOR_INSERT_MODES,
   VSCODE_URI_SCHEMES,
 } from "../types/DashboardConstants";
@@ -256,9 +257,7 @@ export class ContextMenuReferenceCommands {
     const decision = evaluateFileAccess(uri.fsPath, {
       workspaceRoots: getVsCodeTrustedWorkspaceRoots(),
       approvedExternalRoots:
-        ConfigurationUtils.getAgentExternalRoots(
-          workspaceIdentity
-        ),
+        ConfigurationUtils.getAgentExternalRoots(workspaceIdentity),
     });
     if (decision.allowed) {
       return uri.fsPath;
@@ -268,7 +267,7 @@ export class ContextMenuReferenceCommands {
     return (await confirmExternalFileTrust(uri.fsPath, {
       port,
       workspaceRoot,
-    })) === "trusted"
+    })) === EXTERNAL_FILE_TRUST_RESULTS.TRUSTED
       ? uri.fsPath
       : undefined;
   }
