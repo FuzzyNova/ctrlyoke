@@ -1,0 +1,59 @@
+---
+// A one-line shell command with a copy button. The command stays selectable, so
+// it still works without JavaScript or clipboard access.
+interface Props {
+  command: string;
+  /** Small text that wraps instead of scrolling, for narrow cards. */
+  compact?: boolean;
+}
+
+const { command, compact = false } = Astro.props;
+---
+
+<div
+  class="inline-flex max-w-full items-center gap-2 rounded-lg border border-white/10 bg-brand-900 py-1.5 pl-3 sm:pl-4 pr-1.5 text-left"
+  data-copy-command={command}
+>
+  <code class:list={[
+      "font-mono text-xs text-slate-200",
+      compact ? "min-w-0 flex-1" : "overflow-x-auto whitespace-nowrap sm:text-sm",
+    ]}
+    ><span class="select-none text-slate-500" aria-hidden="true">$ </span>{command}</code
+  >
+  <button
+    type="button"
+    aria-label={`Copy command: ${command}`}
+    class="w-16 shrink-0 cursor-pointer rounded-md bg-white/5 px-2 py-1.5 text-center text-xs font-medium text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
+  >
+    <span data-copy-label aria-live="polite">Copy</span>
+  </button>
+</div>
+
+<script>
+  const LABEL_RESET_MS = 2000;
+
+  for (const root of document.querySelectorAll<HTMLElement>("[data-copy-command]")) {
+    const button = root.querySelector("button");
+    const label = root.querySelector<HTMLElement>("[data-copy-label]");
+    const code = root.querySelector("code");
+    const command = root.dataset.copyCommand;
+    if (!button || !label || !code || !command) continue;
+
+    let resetTimer: number | undefined;
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(command);
+        label.textContent = "Copied";
+      } catch {
+        // Clipboard access can be denied; select the command for a manual copy.
+        // The "$ " prompt is select-none, so it stays out of what gets copied.
+        window.getSelection()?.selectAllChildren(code);
+        label.textContent = "Selected";
+      }
+      window.clearTimeout(resetTimer);
+      resetTimer = window.setTimeout(() => {
+        label.textContent = "Copy";
+      }, LABEL_RESET_MS);
+    });
+  }
+</script>

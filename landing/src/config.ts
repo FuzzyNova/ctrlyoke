@@ -55,6 +55,12 @@ export const LAUNCHED = true;
 export const MARKETPLACE_URL =
   "https://marketplace.visualstudio.com/items?itemName=fuzzynova.ctrlyoke";
 
+/** Opens the dashboard in a browser without VS Code; run from a project folder. */
+export const SERVER_COMMAND = "npx ctrlyoke server --open";
+
+/** Homepage section showing every way to install; the header button links here. */
+export const INSTALL_SECTION_ID = "install";
+
 /**
  * `astro dev` uses Lemon Squeezy's test-mode checkouts so purchases can be
  * exercised end to end with a test card; every built site uses live mode.

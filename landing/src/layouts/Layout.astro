@@ -1,7 +1,6 @@
 ---
 import Cta from "../components/Cta.astro";
-import VsCodeIcon from "../components/VsCodeIcon.astro";
-import { LAUNCHED, MARKETPLACE_URL, USE_STRIPE_CHECKOUT } from "../config";
+import { INSTALL_SECTION_ID, LAUNCHED, USE_STRIPE_CHECKOUT } from "../config";
 import socialPreview from "../../../images/social-preview.png";
 import "../styles/global.css";
 
@@ -59,12 +58,10 @@ const {
           <a href="https://github.com/FuzzyNova/ctrlyoke" class="hover:text-white transition-colors">GitHub</a>
         </div>
         <Cta
-          href={MARKETPLACE_URL}
-          class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-sky-400 px-3 py-1.5 text-sm font-semibold text-brand-950 hover:bg-sky-300 transition-colors sm:px-4"
+          href={`/#${INSTALL_SECTION_ID}`}
+          class="inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-sky-400 px-3 py-1.5 text-sm font-semibold text-brand-950 hover:bg-sky-300 transition-colors sm:px-4"
         >
-          <VsCodeIcon class="h-4 w-4" />
-          <span class="sm:hidden">Install</span>
-          <span class="hidden sm:inline">Install for VS Code</span>
+          Get started
         </Cta>
       </nav>
     </header>
