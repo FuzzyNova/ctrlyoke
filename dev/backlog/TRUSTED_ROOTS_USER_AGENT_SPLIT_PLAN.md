@@ -1,0 +1,336 @@
+# Separate the Folders You Can Open from the Folders Agents Get
+
+**Status:** Not started. Written 2026-12-23 against current code.
+**Priority:** P2
+
+**Builds on:**
+
+- [`ALLOWED_EXTERNAL_FILE_ROOTS_PLAN.md`](../implemented/ALLOWED_EXTERNAL_FILE_ROOTS_PLAN.md)
+- [`TRUSTED_ROOTS_SCOPE_REFACTOR_PLAN.md`](../implemented/TRUSTED_ROOTS_SCOPE_REFACTOR_PLAN.md).
+  This plan reverses its 2026-09-02 decision not to add
+  `defaults.trustedExternalRoots`. See "Why the earlier decision changes".
+
+## Problem
+
+### 1. The browser viewer cannot open any file outside the workspace
+
+Agents often write scratch files, such as screenshots, to a private temp
+folder and then read them. Clicking that file's chip in the browser dashboard
+fails with "Path not allowed":
+
+- `HostedWorkspaceViewerService.trustedRoots` holds only the workspace roots
+  and ctrlyoke's own runtime worktrees. It never reads
+  `permissions.trustedExternalRoots`, so trusting the folder does not help.
+- The viewer never offers to trust a folder. The VS Code panel does, through
+  `PromptEditorSupportService.handleOpenFile`.
+- `WorkspaceViewerHeader.getWorkspaceFilePath` strips the leading slash and
+  adds the workspace name, so `/private/tmp/x.png` is shown as
+  `ctrlyoke/private/tmp/x.png`. The path itself is resolved correctly as
+  absolute; only the label is wrong.
+- Back goes to the file's parent folder, which is rejected too
+  ("Path is not allowed").
+
+### 2. One list answers two different questions
+
+`permissions.trustedExternalRoots` decides both what the user can open from the
+dashboard and what every Inherit workflow gives its harness (`--add-dir`, or
+OpenCode's `external_directory`). Those sets differ in practice:
+
+- **To open:** many folders, such as `~/.claude`, `~/.copilot`, and scratch
+  folders.
+- **To give agents:** few, such as one shared documents folder.
+
+Harness config folders show why this matters. An agent that can edit
+`~/.claude` can change the hooks and settings of later sessions, so wanting to
+read those files yourself should not hand them to every agent.
+
+## Goals
+
+- Open, view, and edit files in trusted external folders from the browser.
+- Open a one-off external file without permanently trusting its folder.
+- Keep a long list of folders to open and a short default list for agents.
+- Keep current behavior for anyone who does not set the new default.
+
+## Non-goals
+
+- **Containment.** With `sandbox` off (the shipped default), an agent's shell
+  can reach anything the user's account can. These settings control what
+  ctrlyoke hands to the harness. The docs and UI text must say so.
+- Per-step roots. They stay workflow-level, for the reasons in the scope
+  refactor plan.
+- Git, search, or language servers in external folders.
+
+## Design
+
+### Two settings
+
+| Setting                            | Question it answers                               |
+| ---------------------------------- | ------------------------------------------------- |
+| `permissions.trustedExternalRoots` | Which external folders can I open?                |
+| `defaults.trustedExternalRoots`    | Which do agents get when a workflow sets no list? |
+
+`defaults.trustedExternalRoots` (new) accepts:
+
+| Value             | UI label            | An Inherit workflow gets       |
+| ----------------- | ------------------- | ------------------------------ |
+| `"all"` (default) | All folders I trust | Every trusted folder, as today |
+| `["/path", …]`    | Custom              | Exactly this list              |
+| `null`            | None                | No external folders            |
+
+Example: open many folders, give agents one.
+
+```json
+{
+  "permissions": {
+    "trustedExternalRoots": ["/Users/me/.claude", "/Users/me/.copilot"]
+  },
+  "defaults": {
+    "trustedExternalRoots": ["/Users/me/Shared Documents"]
+  }
+}
+```
+
+Rules:
+
+- A list or `null` means the same as that value written in a workflow file. A
+  list replaces the trusted list; it does not add to it.
+- **Everything given to agents by default can also be opened by the user.** The
+  openable set is the trusted list plus an effective default list, so a folder
+  never has to be entered twice.
+- The workflow field is unchanged: omitted is Inherit, a list is Custom, and
+  `null` is None. The workflow schema needs no change.
+
+### Inherit is resolved live, not copied into the run
+
+Most defaults are copied into a run when it is created
+(`populateSettingsDefaults`). This one should not be:
+
+- Removing a folder should take effect at the next step, including in runs that
+  already exist.
+- A copied list would look like a list the workflow requested. It would need
+  approval under the workflow's identity, and would become pending again if the
+  default later changed.
+
+Inherit already resolves live today, so an omitted field stays omitted in the
+run file and the resolver applies the default. Do not add this setting to
+`RUN_SETTINGS_SNAPSHOT_FIELDS`. As a result, changing the default also changes
+existing Inherit workflows; the setting's description must say this.
+
+### Split the resolver
+
+Replace `ConfigurationUtils.getEffectiveApprovedExternalFileRoots` with two
+functions, so every caller has to choose:
+
+- `getUserOpenableExternalRoots(workspaceIdentity)`
+- `getAgentExternalRoots(workspaceIdentity, workflow?)`
+
+| Call site                                                         | Uses                        |
+| ----------------------------------------------------------------- | --------------------------- |
+| `PromptEditorSupportService.handleOpenFile`, opening prompt files | User                        |
+| `PromptLinkProvider`                                              | User                        |
+| `HostedWorkspaceViewerService` (new)                              | User                        |
+| `HarnessAdapterUtils.getWorkspaceDirs`                            | Agent                       |
+| `HarnessIntegration.getApprovedExternalRoots`                     | Agent                       |
+| `PlatformAdapter.getApprovedExternalFileRoots` (both hosts)       | Agent                       |
+| `cli.ts` and execution preview                                    | Agent                       |
+| Attachment token counts and prompt-file validation                | Agent                       |
+| `ContextMenuReferenceCommands` ("Add … to prompt")                | Agent                       |
+| `WorkflowLibraryHandlers`                                         | Check during implementation |
+
+Two details:
+
+- `HarnessAdapterUtils.getWorkflowExternalRootsContext` returns `undefined`
+  when a workflow has no usable source path, and callers then fall back to the
+  base set. That fallback must apply the default too, or None leaks there.
+- Token counts and validation must match execution. An `@` reference to a
+  folder the user can open but the agent does not get must not look attached.
+
+### Approval rules
+
+**A workflow's list.** Today a listed folder skips approval if the user already
+trusts it. That is unsafe once the trusted list means "folders I can open": a
+downloaded workflow could list `~/.claude` and get it without a prompt. New
+rule: **a listed folder skips approval only if the default already gives it to
+agents.**
+
+| Default | Listed folders that skip approval                  |
+| ------- | -------------------------------------------------- |
+| `"all"` | Any folder in the approved trusted list (as today) |
+| A list  | Folders in that list                               |
+| `null`  | None                                               |
+
+Recorded workflow decisions stay valid. Apply the rule in both
+`getPendingWorkflowExternalFileRoots` and the approved-set filter of the agent
+resolver, or one will prompt while the other grants.
+
+**A workspace's default.** A committed `.ctrlyoke/settings.json` must not widen
+what the user gives agents. Add the setting to `SENSITIVE_WORKSPACE_SETTINGS`
+as a `value` entry:
+
+- `null` never needs approval.
+- A list is covered when the user's effective default already gives agents every
+  folder in it.
+- `"all"` is covered only when the user's effective default is `"all"`.
+- Anything else waits for approval, and the user's value applies until then.
+
+This reuses the existing VS Code prompt, `ctrlyoke trust-workspace-settings`,
+and the CLI gate. The prompt must show each path in full, escaped with
+`escapeUntrustedDisplayText`.
+
+### Opening external files in the browser
+
+**Server.** Resolve external paths separately from `trustedRoots`. Widening
+that getter would also enable delete, move, search, and git.
+
+| Operation                     | Workspace | Trusted folder | Opened once |
+| ----------------------------- | --------- | -------------- | ----------- |
+| View file, raw media          | Yes       | Yes            | Yes         |
+| Watch for changes             | Yes       | Yes            | Yes         |
+| Edit and save                 | Yes       | Yes            | No          |
+| List folder                   | Yes       | Yes            | No          |
+| Create, delete, move, copy    | Yes       | No             | No          |
+| Search, git, language servers | Yes       | No             | No          |
+
+- Compare real paths, so a symlink cannot leave a trusted folder and `/tmp`
+  matches `/private/tmp` on macOS.
+- Accept only regular files. `readFile` does not check this today, and reading
+  a FIFO would hang.
+- Keep secret redaction: a file with detected secrets stays read-only. This
+  matters for harness config folders, which can hold credentials.
+- Keep the save conflict check (`baseModifiedAt`).
+- Return `external: true` and whether the file is editable. The server decides
+  this; a client flag never grants access.
+
+**The offer.** For an untrusted path, use the existing `UserInteractionPort`
+choice dialog, showing the absolute path:
+
+1. **Open once (read-only).** Grants this exact real path, in memory, until the
+   server stops. Listed first because scratch folders are per session, and
+   trusting each one fills settings with dead paths.
+2. **Trust folder for me.**
+3. **Trust folder for this workspace.**
+
+For the trust choices, let the user pick the parent folder or one of its
+ancestors. Warn before trusting a filesystem root or the home folder. Say
+whether agents will also get the folder, which depends on the default.
+
+Use the same dialog in the VS Code panel, where Open once simply opens the file
+in the editor. `ui.offerTrustForUntrustedFileLinks: false` hides the whole
+offer, as it does today.
+
+Remove **Trust for this workflow** from this dialog. File opens never read a
+workflow's roots, so the same link asks again next time. On an Inherit workflow
+it also copies the user's whole trusted list into the file. Workflow Properties
+remains the place to give one workflow a folder.
+
+**"Add … to prompt" needs a different offer.** `ContextMenuReferenceCommands`
+shares this dialog today, but there the folder has to reach the agent. Trusting
+it only for opening would leave the reference unresolved and ask again next
+time. When the default is a list or `null`, that flow offers **Give agents this
+folder by default** (adds it to the user's default list) and, when a workflow is
+active, **Give this workflow the folder** (starts from the agent default). It
+never offers Open once. Under `"all"`, trusting the folder is enough, as today.
+
+**Client.**
+
+- Show the absolute path, without the workspace name, for external files.
+- Back lists the parent folder if it is trusted, and otherwise returns to the
+  last workspace folder.
+- Hide the actions the server refuses.
+- Browser URLs that name an external file go through the same server check.
+  Reloading one after an Open once grant has ended shows the offer again.
+
+### Settings and Workflow Properties
+
+- **Settings → Workflow Defaults → Permissions:** rename the current list
+  **Folders you can open**. Below it, add **Folders agents get by default**
+  with All folders I trust, None, and Custom. Custom uses
+  `TrustedRootsListEditor`.
+- **Workflow Properties:** the Inherit label shows the resolved default, such as
+  "Inherit (1 folder)" or "Inherit (None)". Switching to Custom starts from the
+  folders agents get by default, not the whole trusted list. Apply this to
+  `liveTrustedExternalRoots` in `WorkflowPropertiesPanel.tsx` and to
+  `DashboardSettingsSync.handleBrowseAndAddExternalRoot`.
+- Add the usual **Set as default** button for the workflow field.
+
+## Security notes
+
+- A connected dashboard client can already start a shell, so opening external
+  files adds little access. A click is still required, because agents write
+  these links and a misleading one should not open or change a file silently.
+- The current default is the widest one. It stays because changing it would
+  break released workflows that rely on inherited folders.
+
+## Why the earlier decision changes
+
+The scope refactor plan rejected `defaults.trustedExternalRoots` because
+`permissions.trustedExternalRoots` already served as the inherited value, so a
+second setting would edit the same thing twice. That holds only if the user
+wants to open and share the same folders. They are different sets, so they need
+different settings.
+
+## Compatibility
+
+- No behavior change while the default is unset (`"all"`), except the changed
+  file-open dialog.
+- The settings schema gains one optional field. Follow "Changing the schemas"
+  in `CONTRIBUTING.md` and run `npm run schema:update`.
+- Update the description of `permissions.trustedExternalRoots`, which says its
+  folders are passed to the harness. That becomes true only under `"all"`.
+- An older ctrlyoke ignores the new setting and gives agents the whole trusted
+  list. Mention this in the docs for people who share settings across versions.
+
+## Stages
+
+1. **Browser opening.** Separate external resolution on the server, the new
+   dialog, the header and Back fixes, and editing in trusted folders. Ships on
+   its own.
+2. **Split the resolver.** No behavior change; every caller picks user or agent.
+3. **The new default.** Schema, resolver, approval rules, sensitive workspace
+   setting, CLI, and UI. Ship these together: the default without the approval
+   rules has the leak described above.
+
+Update `docs/workflows/permissions.md`, `docs/guide/workspace-viewer.md`, the
+instruction files that describe trusted roots, and `CHANGELOG.md` with the stage
+that changes each behavior.
+
+## Tests
+
+**Opening**
+
+- The server refuses an untrusted file, and opens and saves one in a trusted
+  folder.
+- Delete, move, copy, search, and git are refused in a trusted external folder.
+- A symlink inside a trusted folder that points outside it is refused.
+- `/tmp/x` opens when `/private/tmp` is trusted (macOS).
+- Open once covers only that file, is read-only, and ends with the server.
+- A FIFO or folder requested as a file is refused without hanging.
+- The header shows the absolute path, and Back never lands on a refused folder.
+
+**Agent folders**
+
+- For `"all"`, a list, and `null`: the harness arguments, `@` expansion, token
+  counts, and dry run all agree.
+- With a long trusted list and a one-folder default, the harness gets one
+  folder and the user can open all of them.
+- A workflow with no usable source path still follows the default.
+- Changing the default affects the next step of an existing Inherit run.
+
+- "Add … to prompt" for an outside file adds the folder to the agent list, and
+  the reference then resolves in a run.
+
+**Approval**
+
+- With a list or `null` default, a workflow that lists a trusted folder is
+  pending in the dashboard and stops `ctrlyoke run`.
+- With `"all"`, the same workflow behaves as it does today.
+- A workspace value that widens the user's default is withheld until approved;
+  one that narrows it applies at once.
+- Switching Inherit to Custom starts from the agent default.
+
+## Open questions
+
+- Should a trusted folder allow creating files? This plan says no until someone
+  needs it.
+- Should the dialog offer to add the folder to the agent default as well? Left
+  out to keep opening a file separate from sharing it.
