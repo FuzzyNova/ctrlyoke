@@ -3170,7 +3170,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       aria-label="Enable Quota Guard"
                       checked={effectiveUsageGuard != null}
                       onChange={(e) => handleUsageGuardToggle(e.target.checked)}
-                      className="w-4 h-4 accent-focus-border cursor-pointer mt-1"
                     />
                     Quota Guard
                   </label>

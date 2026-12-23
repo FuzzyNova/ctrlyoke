@@ -1029,7 +1029,6 @@ function SkillInstallReviewModal({
               type="checkbox"
               checked={acknowledged}
               onChange={(event) => setAcknowledged(event.target.checked)}
-              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-focus-border"
             />
             <span>
               This skill has audit warnings or has not been audited. I have
@@ -1044,7 +1043,6 @@ function SkillInstallReviewModal({
               type="checkbox"
               checked={discardLocalChanges}
               onChange={(event) => setDiscardLocalChanges(event.target.checked)}
-              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-focus-border"
             />
             <span>Replace my local changes.</span>
           </label>

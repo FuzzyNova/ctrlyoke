@@ -121,14 +121,12 @@ function isDrawerEscape(event: KeyboardEvent): boolean {
   );
 }
 
-// Touchscreens (pointer: coarse) get taller rows, larger checkboxes and
-// always-visible Only buttons: a hover-revealed button only appears there
+// Touchscreens (pointer: coarse) get taller rows and always-visible
+// Only buttons: a hover-revealed button only appears there
 // after a first tap on its row. The drawer is a `cy-touch-text` scope, so its
 // text is already one size larger.
 const ROW_CLASS =
   "flex min-h-6 items-center gap-1.5 pointer-coarse:min-h-(--cy-touch-target) pointer-coarse:gap-2.5";
-
-const CHECKBOX_CLASS = "shrink-0 pointer-coarse:size-5";
 
 const SECONDARY_BUTTON_CLASS =
   "shrink-0 rounded-sm border border-btn-border bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover";
@@ -170,7 +168,6 @@ function CheckRow({
         aria-label={label}
         disabled={disabled}
         title={title}
-        className={CHECKBOX_CLASS}
       />
       {children}
     </div>
@@ -201,7 +198,6 @@ function GroupCheckbox({
       checked={checkedCount === total}
       onChange={onChange}
       aria-label={label}
-      className={CHECKBOX_CLASS}
     />
   );
 }
@@ -402,7 +398,6 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                           onChange={() => toggle(option.value)}
                           aria-label={option.label}
                           aria-describedby={`${id}-count`}
-                          className={CHECKBOX_CLASS}
                         />
                         <label
                           htmlFor={id}
@@ -590,7 +585,6 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                         toggleHiddenChildOutput(addressKey, attempt.key)
                       }
                       aria-label={`Show output of ${attempt.name}, ${attempt.stepHandle}, attempt ${attempt.attempt}`}
-                      className={CHECKBOX_CLASS}
                     />
                     <span
                       role="img"
@@ -630,7 +624,6 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                         toggleHiddenOutputTarget(addressKey, step.key)
                       }
                       aria-label={`Show ${step.label}`}
-                      className={CHECKBOX_CLASS}
                     />
                     <label
                       htmlFor={id}

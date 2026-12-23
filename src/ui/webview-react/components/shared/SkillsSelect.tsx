@@ -309,7 +309,6 @@ export const SkillsSelect: React.FC<SkillsSelectProps> = ({
                     checked={isChecked}
                     onChange={() => {}}
                     aria-hidden={true}
-                    className="mt-0.5 w-3 h-3 shrink-0 accent-focus-border cursor-pointer"
                     tabIndex={-1}
                   />
                   <span className="flex flex-col min-w-0">

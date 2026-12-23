@@ -84,7 +84,6 @@ export function PresetMcpCheckbox<T extends McpFlagged>({
         checked={preset.mcp !== false}
         disabled={readOnly}
         onChange={(event) => onChange(withMcp(preset, event.target.checked))}
-        className="w-4 h-4 accent-focus-border"
       />
       Available to agents (MCP)
     </label>

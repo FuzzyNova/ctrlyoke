@@ -59,7 +59,6 @@ export const WorkspaceFileDeleteConfirmModal: React.FC<
           checked={dontWarnAgain ?? false}
           onChange={(event) => onDontWarnAgainChange(event.target.checked)}
           aria-label={dontWarnAgainLabel}
-          className="h-3.5 w-3.5 cursor-pointer accent-button-bg"
         />
         Don't warn me again
       </label>

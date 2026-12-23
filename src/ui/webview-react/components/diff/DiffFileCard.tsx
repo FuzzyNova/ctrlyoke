@@ -483,7 +483,6 @@ export const DiffFileCard: React.FC<DiffFileCardProps> = ({
                 checked={selection.checked}
                 onChange={(event) => selection.onChange(event.target.checked)}
                 aria-label={`Select ${path}`}
-                className="shrink-0"
               />
             ))}
           <Icon

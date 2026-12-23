@@ -51,7 +51,6 @@ export function PresetDefaultCheckbox({
               : checked.filter((item) => item !== name)
           )
         }
-        className="w-4 h-4 shrink-0 accent-focus-border cursor-pointer"
       />
     </InheritedDim>
   );

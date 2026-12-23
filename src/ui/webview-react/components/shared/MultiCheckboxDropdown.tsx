@@ -197,7 +197,6 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
             disabled={isLocked}
             onChange={() => {}}
             aria-hidden={true}
-            className="mt-0.5 w-3 h-3 shrink-0 accent-focus-border cursor-pointer"
             tabIndex={-1}
           />
           <span className="flex flex-col min-w-0">
@@ -399,7 +398,6 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
                 onChange={() => {}}
                 aria-hidden={true}
                 tabIndex={-1}
-                className="w-3 h-3 shrink-0 accent-focus-border cursor-pointer"
               />
               <span className="font-medium truncate flex-1">All</span>
               <span className="text-xxs text-description-fg shrink-0">
@@ -470,7 +468,6 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
                         onChange={() => {}}
                         aria-hidden={true}
                         tabIndex={-1}
-                        className="w-3 h-3 shrink-0 accent-focus-border cursor-pointer"
                       />
                       <span className="font-medium truncate flex-1">
                         {group.group}
@@ -524,7 +521,6 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
                         checked={isSelected}
                         onChange={() => {}}
                         aria-hidden={true}
-                        className="mt-0.5 w-3 h-3 shrink-0 accent-focus-border cursor-pointer"
                         tabIndex={-1}
                       />
                       <span className="flex flex-col min-w-0">

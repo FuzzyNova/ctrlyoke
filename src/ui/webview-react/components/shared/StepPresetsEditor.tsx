@@ -234,7 +234,6 @@ const ParamRow: React.FC<{
                 )
               )
             }
-            className="w-4 h-4 accent-focus-border"
           />
           Multiline
         </label>

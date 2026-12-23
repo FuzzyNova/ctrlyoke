@@ -389,7 +389,6 @@ export function CommunityTemplatesPage({ activeScope, onSetDefaults }: Props) {
                 type="checkbox"
                 checked={clearSavedValues}
                 onChange={(event) => setClearSavedValues(event.target.checked)}
-                className="h-4 w-4 shrink-0 accent-focus-border cursor-pointer"
               />
               Also clear its saved values
             </label>

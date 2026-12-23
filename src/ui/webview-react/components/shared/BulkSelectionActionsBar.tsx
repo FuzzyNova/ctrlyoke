@@ -153,7 +153,6 @@ export function BulkSelectionActionsBar({
           checked={selectAllState === "all"}
           onChange={onToggleSelectAll}
           aria-label="Select all rows"
-          className="mt-0.5 h-4 w-4 shrink-0 accent-focus-border cursor-pointer"
         />
         <span className="truncate">
           Select all ({selectedCount}/{totalCount})

@@ -550,7 +550,6 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
                       onChange={(event) =>
                         commitField("keep", event.target.checked)
                       }
-                      className="accent-button-bg"
                     />
                     Keep managed worktree for review and undo
                   </label>
@@ -571,7 +570,6 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
                       onChange={(event) =>
                         commitField("merge", event.target.checked)
                       }
-                      className="accent-button-bg"
                     />
                     Merge into the working checkout after every run
                   </label>

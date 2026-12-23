@@ -29,7 +29,6 @@ export const DontAskAgainCheckbox: React.FC<DontAskAgainCheckboxProps> = ({
       checked={checked}
       onChange={(event) => onChange(event.target.checked)}
       aria-label={label}
-      className="w-3.5 h-3.5 accent-button-bg cursor-pointer"
     />
     {label}
   </label>

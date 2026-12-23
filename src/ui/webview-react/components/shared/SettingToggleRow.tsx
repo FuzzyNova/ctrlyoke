@@ -75,7 +75,7 @@ export function SettingToggleRow({
             : undefined
         }
         title={resolvedPath ? schemaTitle(resolvedPath) : undefined}
-        className={`mt-0.5 w-4 h-4 accent-focus-border shrink-0 ${disabled ? "cursor-not-allowed" : "cursor-pointer"}${inherited ? " opacity-50" : ""}`}
+        className={`mt-0.5${disabled ? " cursor-not-allowed" : ""}${inherited ? " opacity-50" : ""}`}
       />
       <span className="flex flex-col flex-1 min-w-0">
         <span className="flex items-center gap-1.5 flex-wrap">

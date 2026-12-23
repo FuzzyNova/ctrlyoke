@@ -975,7 +975,6 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                           checked={selectedIds.has(server.id)}
                           onChange={() => handleToggleSelected(server.id)}
                           aria-label={`Select ${server.displayName}`}
-                          className="h-4 w-4 shrink-0 accent-focus-border cursor-pointer"
                         />
 
                         <button

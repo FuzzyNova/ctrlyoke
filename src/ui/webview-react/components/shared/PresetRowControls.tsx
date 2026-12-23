@@ -48,7 +48,6 @@ export function PresetIncludeCheckbox<T>({
           if (!e.target.checked && uses > 0) setConfirming(true);
           else onToggleInclude(e.target.checked);
         }}
-        className="w-4 h-4 shrink-0 accent-focus-border cursor-pointer"
       />
       {confirming && (
         <ManagerConfirmModal

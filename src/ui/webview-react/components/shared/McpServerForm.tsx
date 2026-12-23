@@ -388,7 +388,6 @@ export function McpServerForm({
               autoApproveTouched: true,
             })
           }
-          className="h-3 w-3 accent-focus-border"
         />
         <span className="text-xs text-description-fg">
           Auto-approve all tools

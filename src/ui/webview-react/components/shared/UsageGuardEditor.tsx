@@ -127,7 +127,6 @@ export function UsageGuardEditor({
               event.target.checked ? rest : { ...rest, resumeAtReset: false }
             );
           }}
-          className="w-4 h-4 accent-focus-border cursor-pointer"
         />
         Resume automatically after the window resets
       </label>
@@ -392,7 +391,6 @@ function FallbackRowBody({
         type="checkbox"
         checked={checked}
         onChange={onToggle}
-        className="w-4 h-4 shrink-0 accent-focus-border cursor-pointer"
         aria-label={`Use ${name} as a fallback`}
       />
       <label

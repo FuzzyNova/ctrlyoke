@@ -249,7 +249,6 @@ export function DefaultsValidationPage({
             aria-label="Enable Default Quota Guard"
             checked={wf.usageGuard != null}
             onChange={(e) => handleUsageGuardToggle(e.target.checked)}
-            className="w-4 h-4 accent-focus-border cursor-pointer"
           />
           <ObjectSettingHeader
             path="defaults.usageGuard"

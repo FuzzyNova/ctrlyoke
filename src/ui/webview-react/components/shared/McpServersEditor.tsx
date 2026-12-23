@@ -400,7 +400,7 @@ function McpServersPanel({
               checked={ctrlyokeEnabled}
               readOnly
               aria-label="ctrlyoke enabled"
-              className="mt-0.5 h-3 w-3 shrink-0 accent-focus-border pointer-events-none"
+              className="pointer-events-none"
               tabIndex={-1}
             />
             <span className="flex min-w-0 flex-col">
@@ -447,7 +447,7 @@ function McpServersPanel({
                           type="checkbox"
                           checked={!denied}
                           readOnly
-                          className="h-3 w-3 shrink-0 accent-focus-border pointer-events-none"
+                          className="pointer-events-none"
                           tabIndex={-1}
                         />
                         <span className="text-xxs font-medium text-foreground">
@@ -511,7 +511,7 @@ function McpServersPanel({
                         readOnly ? undefined : () => onToggleServer?.(server.id)
                       }
                       disabled={readOnly}
-                      className="flex shrink-0 items-center"
+                      className="-my-1.5 -ml-2 -mr-1 flex shrink-0 items-center self-stretch py-1.5 pl-2 pr-1"
                       aria-label={
                         isServerEnabled
                           ? `Disable ${server.id}`
@@ -527,7 +527,7 @@ function McpServersPanel({
                         type="checkbox"
                         checked={isServerEnabled}
                         readOnly
-                        className="h-3 w-3 accent-focus-border pointer-events-none"
+                        className="pointer-events-none"
                         tabIndex={-1}
                       />
                     </button>

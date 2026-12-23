@@ -45,6 +45,7 @@ Most components are thin renderers over Zustand selectors and message senders. K
 
 <styling>
 - Use semantic Tailwind token classes from `styles/globals.css`; raw VS Code CSS vars should stay in token-definition or low-level theme code.
+- **Checkboxes are native `<input type="checkbox">` elements styled only by the base rule in `styles/globals.css`** (VS Code's `settings.checkbox*` box colors, a mark in `foreground`, `--cy-checkbox-size`, larger on touchscreens). Never give one a `w-*`/`h-*`/`accent-*` class: `appearance: none` makes `accent-color` do nothing, and a size class breaks the touch size. Settings stay checkboxes rather than toggle switches, matching VS Code's Settings editor.
 - Browser-hosted and VS Code panel UIs share the same bundle, so host-specific behavior must go through the existing standalone/vscode helpers.
 - **A bare `<code>` already carries a themed background in a VS Code webview.** VS Code's injected default stylesheet gives it `textPreformat` foreground *and* background as a matched pair. Overriding only the text colour (`text-description-fg`, `text-foreground`) leaves that background in place, which is fine in the dark/light themes and unreadable in High Contrast Light (dark text on a navy fill — the harness-preflight install commands). When a `<code>` needs its own text colour, set a themed background with it (`bg-code-block`, as `MarkdownText` does for inline code).
 </styling>

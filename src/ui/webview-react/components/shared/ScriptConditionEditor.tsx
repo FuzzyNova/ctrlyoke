@@ -700,7 +700,6 @@ const CustomScriptConditionEditor: React.FC<
                     update({ ignoreCase: e.target.checked ? true : undefined })
                   }
                   disabled={disabled}
-                  className="w-4 h-4 accent-focus-border cursor-pointer"
                 />
                 <label
                   htmlFor={`${idPrefix}-ignore-case`}
@@ -1041,7 +1040,6 @@ const CustomScriptConditionEditor: React.FC<
                 update({ resumeSessionOnRetry: e.target.checked })
               }
               disabled={disabled}
-              className="w-4 h-4 accent-focus-border cursor-pointer"
             />
             <label
               htmlFor={`${idPrefix}-resume-session-on-retry`}

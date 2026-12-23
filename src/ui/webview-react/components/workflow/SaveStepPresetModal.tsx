@@ -348,7 +348,6 @@ const SaveStepPresetForm: React.FC<SaveStepPresetFormProps> = ({
                               : null
                           )
                         }
-                        className="h-3.5 w-3.5 shrink-0 accent-focus-border"
                       />
                       <code>{`{${param}}`}</code>
                     </label>
@@ -392,7 +391,6 @@ const SaveStepPresetForm: React.FC<SaveStepPresetFormProps> = ({
                 type="checkbox"
                 checked={linkStep}
                 onChange={(e) => setLinkStep(e.target.checked)}
-                className="h-3.5 w-3.5 shrink-0 accent-focus-border"
               />
               <span>Link this step to the new preset</span>
             </label>
@@ -403,7 +401,6 @@ const SaveStepPresetForm: React.FC<SaveStepPresetFormProps> = ({
               type="checkbox"
               checked={mcp}
               onChange={(e) => setMcp(e.target.checked)}
-              className="h-3.5 w-3.5 shrink-0 accent-focus-border"
             />
             <span>Available to agents (MCP)</span>
           </label>

@@ -1253,6 +1253,56 @@ body.vscode-high-contrast-light {
     cursor: pointer;
   }
 
+  /* Checkboxes: drawn here, not by the OS, so they look the same on every
+     platform and match VS Code's Settings editor. This rule is the only place
+     that sets a checkbox's size and color; components add only a margin. The
+     marks are the codicons `check` and `dash`, in the theme's text color and
+     thickened: its checkbox foreground is a faint gray in Default Dark. */
+  input[type="checkbox"] {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex-shrink: 0;
+    width: var(--cy-checkbox-size);
+    height: var(--cy-checkbox-size);
+    border: 1px solid
+      var(--vscode-settings-checkboxBorder, var(--vscode-checkbox-border));
+    border-radius: 3px;
+    background-color: var(
+      --vscode-settings-checkboxBackground,
+      var(--vscode-checkbox-background)
+    );
+    color: var(--vscode-foreground);
+    vertical-align: middle;
+  }
+
+  input[type="checkbox"]::before {
+    font: normal calc(var(--cy-checkbox-size) - 2px) / 1 codicon;
+    -webkit-font-smoothing: antialiased;
+    -webkit-text-stroke: 0.75px currentColor;
+  }
+
+  input[type="checkbox"]:checked::before {
+    content: "\eab2";
+  }
+
+  /* After :checked: a checkbox can be both, and the dash wins. */
+  input[type="checkbox"]:indeterminate::before {
+    content: "\eacc";
+  }
+
+  input[type="checkbox"]:enabled {
+    cursor: pointer;
+  }
+
+  input[type="checkbox"]:disabled {
+    opacity: 0.6;
+  }
+
+  input[type="checkbox"]:focus-visible {
+    outline-offset: 1px;
+  }
+
   /* Disabled controls drop the pointer above (Tailwind 3's Preflight did
      this; Tailwind 4's does not). */
   :disabled {
@@ -1356,7 +1406,7 @@ body.vscode-high-contrast-light {
    is --cy-select-trigger-height. A fixed-height text, number or date field
    (`h-(--cy-input-height)`, and SingleLineCompletionEditor) is
    --cy-input-height, the same as a closed select, so a row of fields and
-   selects stays one height. Text grows with its container: inside a
+   selects stays one height. Every checkbox is --cy-checkbox-size. Text grows with its container: inside a
    touch-text scope (see "Touch typography" below) text-xxs/xs/sm are one
    step larger.
    ============================================================================ */
@@ -1372,6 +1422,7 @@ body.vscode-high-contrast-light {
   --cy-exit-button-size: var(--cy-section-header-button);
   --cy-select-trigger-height: 1.75rem;
   --cy-input-height: var(--cy-select-trigger-height);
+  --cy-checkbox-size: 16px;
 }
 
 @media (pointer: coarse) {
@@ -1389,6 +1440,7 @@ body.vscode-high-contrast-light {
     --cy-editor-footer-icon: 20px;
     --cy-toolbar-icon: 20px;
     --cy-select-trigger-height: calc(var(--cy-touch-target) - 4px);
+    --cy-checkbox-size: 20px;
   }
 
   /* Touchscreen icon sizes. Every icon in a button of a section header or
@@ -1709,8 +1761,9 @@ button .cy-lucide-icon {
 }
 
 .markdown-text input[type="checkbox"] {
+  /* Sized to the text, so a task list row is no taller than its line. */
+  --cy-checkbox-size: 1em;
   margin-right: 0.4em;
-  accent-color: var(--vscode-checkbox-selectBackground, #007acc);
 }
 
 .markdown-text blockquote {

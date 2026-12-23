@@ -337,7 +337,6 @@ function FileRow({
           checked={selected}
           onChange={() => onToggleSelected(file.name)}
           aria-label={`Select ${file.displayName}`}
-          className="h-4 w-4 shrink-0 accent-focus-border cursor-pointer"
         />
 
         <span className="min-w-28 flex-1 truncate text-sm font-medium text-foreground">

@@ -87,7 +87,7 @@ export const ExportOutputModal: React.FC<ExportOutputModalProps> = ({
           aria-label="Include CLI command"
           checked={includeCommand}
           onChange={(event) => onIncludeCommandChange(event.target.checked)}
-          className="mt-0.5 accent-btn-bg"
+          className="mt-0.5"
         />
         <span className="text-sm">
           <span className="text-foreground font-medium">
@@ -106,7 +106,7 @@ export const ExportOutputModal: React.FC<ExportOutputModalProps> = ({
           aria-label="Include metadata"
           checked={includeMetadata}
           onChange={(event) => onIncludeMetadataChange(event.target.checked)}
-          className="mt-0.5 accent-btn-bg"
+          className="mt-0.5"
         />
         <span className="text-sm">
           <span className="text-foreground font-medium">Include metadata</span>
@@ -126,7 +126,7 @@ export const ExportOutputModal: React.FC<ExportOutputModalProps> = ({
             onChange={(event) =>
               onApplyOutputFiltersChange(event.target.checked)
             }
-            className="mt-0.5 accent-btn-bg"
+            className="mt-0.5"
           />
           <span className="text-sm">
             <span className="text-foreground font-medium">

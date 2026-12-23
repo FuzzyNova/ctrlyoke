@@ -301,7 +301,6 @@ export function StatusLineTrackingControls({
                   onChange={(event) =>
                     setRestoreCustomCommand(event.target.checked)
                   }
-                  className="w-3.5 h-3.5 accent-focus-border cursor-pointer shrink-0"
                 />
                 <span className="truncate">{restoreLabel.label}</span>
               </label>

@@ -78,7 +78,6 @@ export function BatchApprovalModal() {
                 type="checkbox"
                 checked={checkedValues.has(item.value)}
                 onChange={() => toggle(item.value)}
-                className="h-3.5 w-3.5 shrink-0 accent-focus-border"
               />
               <div className="min-w-0">
                 <code className="break-all text-sm text-foreground">

@@ -286,7 +286,7 @@ export const ParallelGroupPanel: React.FC<ParallelGroupPanelProps> = ({
             title={schemaTitle(SCHEMA_FIELD_META.failFast.path)}
             disabled={dragDisabled}
             onChange={(event) => onFailFastChange(group, event.target.checked)}
-            className={`w-3 h-3 accent-focus-border ${dragDisabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+            className={dragDisabled ? "cursor-not-allowed" : undefined}
           />
           fail fast
         </label>
