@@ -22,8 +22,8 @@ export type UserFileAccessCheck = (absolutePath: string) => UserFileAccess;
 
 /**
  * Whether VS Code may open a file for the user without asking. Workspace and
- * own-state paths are compared as written; anything else is compared by real
- * path. Results are remembered, so make a new check for each request.
+ * own-state paths are compared as written, then anything else by real path.
+ * Results are remembered, so make a new check for each request.
  */
 export function createUserFileAccessCheck({
   workspaceRoots,
@@ -32,7 +32,8 @@ export function createUserFileAccessCheck({
 }: UserFileAccessOptions): UserFileAccessCheck {
   // "Open once" in VS Code opens the file at once, so nothing is remembered.
   const checkExternal = createExternalFileAccessCheck({
-    openableRoots,
+    // A link outside that leads back into the workspace opens like any other.
+    openableRoots: [...openableRoots, ...workspaceRoots, ...ownStateRoots],
     grants: { has: () => false },
   });
   const results = new Map<string, UserFileAccess>();

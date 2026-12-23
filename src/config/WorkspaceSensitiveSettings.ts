@@ -262,52 +262,44 @@ function sandboxCoveredByUser(workspace: unknown, user: unknown): boolean {
   return workspaceRank >= 0 && userRank >= 0 && workspaceRank <= userRank;
 }
 
+/**
+ * Whether the user's own settings already give agents every folder `workspace`
+ * asks for. Folders approved only for the workspace don't count.
+ */
 function trustedExternalRootsCoveredByUser(
   workspace: unknown,
   user: unknown,
   userSettings: PartialCtrlYokeSettings
 ): boolean {
   if (workspace === null) return true;
-  const userDefault = user;
-  if (workspace === TRUSTED_EXTERNAL_ROOTS_ALL)
-    return (
-      userDefault === undefined || userDefault === TRUSTED_EXTERNAL_ROOTS_ALL
-    );
+  const userGivesAll =
+    user === undefined || user === TRUSTED_EXTERNAL_ROOTS_ALL;
+  if (workspace === TRUSTED_EXTERNAL_ROOTS_ALL) return userGivesAll;
   if (
     !Array.isArray(workspace) ||
     !workspace.every((root) => typeof root === "string")
   )
     return false;
-  if (workspace.length === 0) return true;
-  if (Array.isArray(userDefault)) {
-    const granted = new Set(
-      userDefault
-        .filter((root): root is string => typeof root === "string")
-        .map(ExternalRootsTrustStore.canonicalizeRoot)
-    );
-    return workspace.every((root) =>
-      granted.has(ExternalRootsTrustStore.canonicalizeRoot(root))
-    );
-  }
-  if (userDefault !== undefined && userDefault !== TRUSTED_EXTERNAL_ROOTS_ALL)
-    return false;
-  const permissions = userSettings.permissions?.trustedExternalRoots;
-  if (!Array.isArray(permissions)) return false;
-  const granted = new Set(
-    permissions
+  const given: unknown = userGivesAll
+    ? userSettings.permissions?.trustedExternalRoots
+    : user;
+  const givenRoots = new Set(
+    (Array.isArray(given) ? given : [])
       .filter((root): root is string => typeof root === "string")
-      .map(ExternalRootsTrustStore.canonicalizeRoot)
+      .map((root) => ExternalRootsTrustStore.canonicalizeRoot(root))
   );
   return workspace.every((root) =>
-    granted.has(ExternalRootsTrustStore.canonicalizeRoot(root))
+    givenRoots.has(ExternalRootsTrustStore.canonicalizeRoot(root))
   );
 }
 
 function summarizeTrustedExternalRoots(value: unknown): string {
   if (value === TRUSTED_EXTERNAL_ROOTS_ALL) return "all trusted folders";
-  if (Array.isArray(value))
-    return `folder paths: ${value.map(String).join(", ")}`;
-  return summarizeValue(value);
+  return summarizeValue(
+    Array.isArray(value)
+      ? `folder paths: ${value.map(String).join(", ")}`
+      : value
+  );
 }
 
 /** Lead with the command; the generic sorted JSON can truncate it away. */
@@ -541,16 +533,17 @@ const PROGRAM_FIELD_ORDER = ["command", "args", PROGRAM_ENV_FIELD] as const;
 
 /** Pretty-print complete values, putting executable details before metadata. */
 function formatSensitiveValue(value: unknown): string {
-  if (Array.isArray(value) && value.every((root) => typeof root === "string")) {
-    return value.length === 0
-      ? "[]"
-      : value
-          .map(
-            (root) =>
-              `- ${escapeUntrustedDisplayText(root, { escapeNewlines: true })}`
-          )
-          .join("\n");
-  }
+  if (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((item) => typeof item === "string")
+  )
+    return value
+      .map(
+        (item) =>
+          `- ${escapeUntrustedDisplayText(item, { escapeNewlines: true })}`
+      )
+      .join("\n");
   if (typeof value === "string")
     return escapeUntrustedDisplayText(value, { escapeNewlines: true });
   if (!isPlainObject(value))

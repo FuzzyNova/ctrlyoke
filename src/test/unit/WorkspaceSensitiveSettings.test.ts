@@ -28,6 +28,37 @@ function settings(value: unknown): PartialCtrlYokeSettings {
 
 suite("WorkspaceSensitiveSettings", () => {
   suite("defaults.trustedExternalRoots", () => {
+    const a = "/trusted/a";
+    const b = "/trusted/b";
+    // The user trusts `a` for opening; `given` is their default for agents.
+    const cases: Array<{
+      given: "all" | string[] | null | undefined;
+      covered: unknown[];
+      pending: unknown[];
+    }> = [
+      { given: undefined, covered: ["all", [a], null], pending: [[a, b], "x"] },
+      { given: "all", covered: ["all", [a], [], null], pending: [[b], [a, 3]] },
+      { given: [b], covered: [[b], [], null], pending: ["all", [a], [a, b]] },
+      { given: null, covered: [[], null], pending: ["all", [a], "x", {}] },
+    ];
+    for (const { given, covered, pending } of cases) {
+      test(`asks only for more than the user gives (${JSON.stringify(given) ?? "unset"})`, () => {
+        const user = settings({
+          permissions: { trustedExternalRoots: [a] },
+          defaults: given === undefined ? {} : { trustedExternalRoots: given },
+        });
+        const requestCount = (value: unknown) =>
+          collectWorkspaceSensitiveSettingRequests(
+            settings({ defaults: { trustedExternalRoots: value } }),
+            user
+          ).length;
+        for (const value of covered)
+          assert.strictEqual(requestCount(value), 0, JSON.stringify(value));
+        for (const value of pending)
+          assert.strictEqual(requestCount(value), 1, JSON.stringify(value));
+      });
+    }
+
     test("applies narrow values, withholds widening values, and escapes full paths", () => {
       const pathA = "/trusted/\nother folder";
       const pathB = "/trusted/\u202Ehidden";
