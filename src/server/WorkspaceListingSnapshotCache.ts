@@ -31,6 +31,8 @@ export interface WorkspaceListingSnapshotInput {
   order: WorkspaceEntrySort;
   pageSize: number;
   entries: readonly WorkspaceTreeEntry[];
+  /** The directory is outside the workspace. */
+  external?: boolean;
   /** Optional estimate supplied by the server; otherwise JSON metadata is estimated. */
   estimatedMetadataBytes?: number;
 }

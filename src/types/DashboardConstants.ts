@@ -2368,6 +2368,16 @@ export const EXTERNAL_FILE_TRUST_SCOPES = {
   WORKFLOW: "workflow",
 } as const;
 
+/** How a path outside the workspace may be opened (`ExternalFileAccess.ts`). */
+export const EXTERNAL_FILE_ACCESS_KINDS = {
+  TRUSTED_FOLDER: "trustedFolder",
+  OPENED_ONCE: "openedOnce",
+  UNTRUSTED: "untrusted",
+} as const;
+
+export type ExternalFileAccessKind =
+  (typeof EXTERNAL_FILE_ACCESS_KINDS)[keyof typeof EXTERNAL_FILE_ACCESS_KINDS];
+
 export const PREVIEW_PERMISSION_RULE_STATUSES = {
   APPLIED: "applied",
   IGNORED: "ignored",

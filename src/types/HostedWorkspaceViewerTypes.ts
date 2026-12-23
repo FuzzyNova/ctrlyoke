@@ -110,6 +110,8 @@ export interface WorkspaceTreePageResponse {
   /** Virtual index of the first entry in `entries`. */
   offset: number;
   entries: WorkspaceTreeEntry[];
+  /** True for a folder outside the workspace; its paths are absolute. */
+  external?: boolean;
 }
 
 export interface WorkspaceFileResponse {
@@ -125,6 +127,15 @@ export interface WorkspaceFileResponse {
   reason?: string;
   /** Present for known media types; bytes are loaded through the raw route. */
   media?: { kind: WorkspaceMediaKind; mimeType: string };
+  /** True for a file outside the workspace, including user settings. */
+  external?: boolean;
+  /** Set with `external`: whether the file's folder can be listed. */
+  parentListable?: boolean;
+  /**
+   * Set on a refusal when the path is an existing external file that the user
+   * has neither trusted nor opened once.
+   */
+  approvalRequired?: boolean;
 }
 
 export interface WorkspaceFileSaveRequest {

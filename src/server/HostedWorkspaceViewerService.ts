@@ -50,6 +50,8 @@ import {
   GIT_REF_LABEL_TYPES,
   workspaceMediaInfoForPath,
   WORKSPACE_MEDIA_GIT_INDEX_REF,
+  EXTERNAL_FILE_ACCESS_KINDS,
+  type ExternalFileAccessKind,
   type WorkspaceMediaInfo,
   NODE_ERROR_CODES,
 } from "../types/DashboardConstants";
@@ -77,6 +79,8 @@ import {
   type ViewerRootContext,
 } from "../platform/WorkspaceViewerPath";
 import { safeResolveWorkspacePath } from "./lsp/WorkspacePathContainment";
+import { evaluateExternalFileAccess } from "../utils/ExternalFileAccess";
+import { oneTimeFileGrantRegistry } from "../utils/OneTimeFileGrantRegistry";
 import { IdleLruSnapshotStore } from "./IdleLruSnapshotStore";
 import {
   discoverReposCached,
@@ -176,6 +180,11 @@ export const MAX_FILE_SIZE = 2 * 1024 * 1024; // 2 MB
 export const MAX_MEDIA_FILE_SIZE = 512 * 1024 * 1024;
 export const MAX_MEDIA_BLOB_SIZE = 50 * 1024 * 1024;
 export const WORKSPACE_VIEWER_PATH_NOT_ALLOWED = "Path not allowed";
+const OPENED_ONCE_READ_ONLY_REASON =
+  "This file was opened once and is read-only";
+const REDACTED_READ_ONLY_REASON =
+  "File contains secrets and cannot be edited in the hosted viewer";
+const NOT_REGULAR_FILE_REASON = "Not a regular file";
 const DIFF_SIDE_TOO_LARGE = Symbol("diff-side-too-large");
 const BINARY_CHECK_BYTES = 8192;
 const WORKSPACE_TREE_STAT_CONCURRENCY = 8;
@@ -297,7 +306,7 @@ async function mapWithBoundedConcurrency<T, R>(
   return results;
 }
 
-/** Convert OS path separators to forward slashes for git commands. */
+/** Forward slashes, as git commands and absolute viewer paths expect. */
 function toGitPath(p: string): string {
   return p.split(path.sep).join("/");
 }
@@ -389,6 +398,14 @@ export class WorkspaceFileConflictError extends Error {
   }
 }
 
+/** A save the server will not perform; the route answers 403. */
+export class WorkspaceViewerRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WorkspaceViewerRefusedError";
+  }
+}
+
 export class WorkspaceMediaError extends Error {
   constructor(
     message: string,
@@ -417,6 +434,15 @@ export const WORKSPACE_RAW_MEDIA_SOURCE_KINDS = {
   WORKING_TREE: "working-tree",
   BLOB: "blob",
 } as const;
+
+/** Where a path the viewer may show, save, or watch resolved to. */
+interface ViewingResolution {
+  /** Real path for anything outside the workspace. */
+  path: string;
+  external: boolean;
+  /** Set only for paths that neither the workspace nor user settings own. */
+  access?: ExternalFileAccessKind;
+}
 
 /** A full SHA-1 or SHA-256 git object id. */
 const GIT_OBJECT_ID_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
@@ -456,7 +482,9 @@ export class HostedWorkspaceViewerService {
   constructor(
     private readonly workspaceRoot: string,
     private readonly namedRoots: ResolverWorkspaceFolder[] = [],
-    runnerHostIdentity?: RunnerHostIdentity
+    runnerHostIdentity?: RunnerHostIdentity,
+    /** Read on every request, so removing a folder takes effect at once. */
+    private readonly getOpenableExternalRoots: () => readonly string[] = () => []
   ) {
     this.commitGenerator = new CommitMessageGenerator(
       undefined,
@@ -465,7 +493,10 @@ export class HostedWorkspaceViewerService {
   }
 
   resolveWorkspacePath(requestedPath: string): string | undefined {
-    return this.safeResolveForSettingsEdit(requestedPath) ?? undefined;
+    const resolution = this.resolveForViewing(requestedPath);
+    return resolution.access === EXTERNAL_FILE_ACCESS_KINDS.UNTRUSTED
+      ? undefined
+      : resolution.path;
   }
 
   async getRawMedia(
@@ -481,10 +512,12 @@ export class HostedWorkspaceViewerService {
       throw new WorkspaceMediaError("Invalid ref", 400);
     }
 
-    const resolved =
-      ref === undefined
-        ? this.safeResolveForSettingsEdit(requestedPath)
-        : this.safeResolve(requestedPath, { preserveLexicalPath: true });
+    let resolved: string | null | undefined;
+    if (ref === undefined) {
+      resolved = this.resolveWorkspacePath(requestedPath);
+    } else {
+      resolved = this.safeResolve(requestedPath, { preserveLexicalPath: true });
+    }
     if (!resolved) {
       throw new WorkspaceMediaError(WORKSPACE_VIEWER_PATH_NOT_ALLOWED, 403);
     }
@@ -783,27 +816,31 @@ export class HostedWorkspaceViewerService {
    * `USER_SETTINGS_VIEWER_SENTINEL_PATH` sentinel to request it (never a real
    * path the client constructs itself); a subsequent save/refresh instead
    * sends back whatever `relativePath()` produced when the file was first
-   * read (an absolute path, or one with `../` segments in single-root mode),
-   * which is matched here by resolved identity against the real file. Keep
+   * read (its absolute real path), which is matched here by resolved identity
+   * against the settings file. Keep
    * this exception limited to reading, saving, and watching the editor file.
    */
   private resolveOwnedUserSettingsFile(requestedPath: string): string | null {
     const userSettingsPath = configService.getUserFilePath();
     if (!userSettingsPath) return null;
     const resolvedUserSettingsPath = path.resolve(userSettingsPath);
+    // The real path, so that a save replaces a symlinked file's target.
+    const realUserSettingsPath = realpathOrSelf(resolvedUserSettingsPath);
 
     if (requestedPath === USER_SETTINGS_VIEWER_SENTINEL_PATH) {
-      return resolvedUserSettingsPath;
+      return realUserSettingsPath;
     }
 
     const candidates = [
       path.resolve(requestedPath),
       path.resolve(this.workspaceRoot, requestedPath),
     ];
-    return candidates.some((candidate) =>
-      pathsEqual(candidate, resolvedUserSettingsPath)
+    return candidates.some(
+      (candidate) =>
+        pathsEqual(candidate, resolvedUserSettingsPath) ||
+        pathsEqual(candidate, realUserSettingsPath)
     )
-      ? resolvedUserSettingsPath
+      ? realUserSettingsPath
       : null;
   }
 
@@ -822,27 +859,73 @@ export class HostedWorkspaceViewerService {
     );
   }
 
-  private safeResolveForSettingsEdit(
-    requestedPath: string,
-    options: { preserveLexicalPath?: boolean } = {}
-  ): string | null {
-    return (
-      this.resolveOwnedUserSettingsFile(requestedPath) ??
-      this.safeResolve(requestedPath, options)
+  /**
+   * The resolver for reading, saving, watching, and listing, which may leave
+   * the workspace. Never use it for any other operation, and never widen
+   * `trustedRoots` instead: delete, copy, move, search, git, and language
+   * servers all rely on those refusing external paths.
+   */
+  private resolveForViewing(requestedPath: string): ViewingResolution {
+    const settingsFile = this.resolveOwnedUserSettingsFile(requestedPath);
+    if (settingsFile) {
+      return {
+        path: settingsFile,
+        external: !this.isInWorkspace(settingsFile),
+      };
+    }
+    const workspacePath = this.safeResolve(requestedPath);
+    if (workspacePath) return { path: workspacePath, external: false };
+
+    const { kind, realPath } = this.evaluateExternalAccess(
+      this.resolveAgainstRoots(requestedPath)
     );
+    // Another spelling of a workspace file, such as through a linked parent.
+    if (
+      isPathWithinAnyDirectory(realPath, this.realpathsOf(this.trustedRoots))
+    ) {
+      return { path: realPath, external: false };
+    }
+    return { path: realPath, external: true, access: kind };
+  }
+
+  private evaluateExternalAccess(absolutePath: string) {
+    return evaluateExternalFileAccess(absolutePath, {
+      openableRoots: this.getOpenableExternalRoots(),
+      grants: oneTimeFileGrantRegistry,
+    });
+  }
+
+  private isInTrustedExternalFolder(absolutePath: string): boolean {
+    return (
+      this.evaluateExternalAccess(absolutePath).kind ===
+      EXTERNAL_FILE_ACCESS_KINDS.TRUSTED_FOLDER
+    );
+  }
+
+  private isInWorkspace(absolutePath: string): boolean {
+    const lexicalPath = this.toLexicalViewerPath(absolutePath);
+    return isPathWithinAnyDirectory(lexicalPath, this.workspaceRootPaths);
+  }
+
+  private get workspaceRootPaths(): string[] {
+    return this.isMultiRoot
+      ? this.namedRoots.map((root) => path.resolve(root.fsPath))
+      : [path.resolve(this.workspaceRoot)];
   }
 
   /**
    * Returns the viewer-relative path for an absolute filesystem path: plain
    * workspace-relative in single-root, folder-name-prefixed
    * (`root2/src/index.ts`) in multi-root — the inverse of
-   * `resolveAgainstRoots`.
+   * `resolveAgainstRoots`. A path outside every workspace root is returned as
+   * its absolute real path with forward slashes.
    */
   private relativePath(absolutePath: string): string {
-    return toViewerPath(
-      this.toLexicalViewerPath(absolutePath),
-      this.viewerContext
-    );
+    const lexicalPath = this.toLexicalViewerPath(absolutePath);
+    if (!isPathWithinAnyDirectory(lexicalPath, this.workspaceRootPaths)) {
+      return toGitPath(realpathOrSelf(lexicalPath));
+    }
+    return toViewerPath(lexicalPath, this.viewerContext);
   }
 
   /**
@@ -851,9 +934,7 @@ export class HostedWorkspaceViewerService {
    * the viewer, whose paths must round-trip through resolveAgainstRoots().
    */
   private toLexicalViewerPath(absolutePath: string): string {
-    const viewerRoots = this.isMultiRoot
-      ? this.namedRoots.map((root) => path.resolve(root.fsPath))
-      : [path.resolve(this.workspaceRoot)];
+    const viewerRoots = this.workspaceRootPaths;
 
     // Prefer the narrowest matching root in case roots are nested.
     const rootsBySpecificity = [...viewerRoots].sort(
@@ -1185,7 +1266,15 @@ export class HostedWorkspaceViewerService {
     pageSize: number
   ) {
     const sort = normalizeWorkspaceEntrySort(request.sort);
-    const resolved = this.safeResolve(request.path);
+    let resolved = this.safeResolve(request.path);
+    let external = false;
+    if (!resolved) {
+      const view = this.resolveForViewing(request.path);
+      if (view.access === EXTERNAL_FILE_ACCESS_KINDS.TRUSTED_FOLDER) {
+        resolved = view.path;
+        external = true;
+      }
+    }
     if (!resolved) {
       Log.warn(
         `[HostedWorkspaceViewerService] Path escape attempt rejected: ${request.path}`
@@ -1233,13 +1322,21 @@ export class HostedWorkspaceViewerService {
       ? "workspace"
       : path.basename(this.workspaceRoot);
 
-    const relDir = this.relativePath(resolved);
-    const parentPath =
-      relDir === ""
-        ? null
-        : this.isMultiRoot && !relDir.includes("/")
-          ? ""
-          : this.relativePath(path.dirname(resolved));
+    const relDir = external ? toGitPath(resolved) : this.relativePath(resolved);
+    let parentPath: string | null;
+    if (external) {
+      const parent = path.dirname(resolved);
+      parentPath =
+        parent !== resolved && this.isInTrustedExternalFolder(parent)
+          ? toGitPath(parent)
+          : null;
+    } else if (relDir === "") {
+      parentPath = null;
+    } else if (this.isMultiRoot && !relDir.includes("/")) {
+      parentPath = "";
+    } else {
+      parentPath = this.relativePath(path.dirname(resolved));
+    }
     let dirents: fs.Dirent[];
     try {
       dirents = await fs.promises.readdir(resolved, { withFileTypes: true });
@@ -1253,16 +1350,18 @@ export class HostedWorkspaceViewerService {
     const containingRoot = this.isMultiRoot
       ? (this.findRootFor(resolved)?.fsPath ?? this.workspaceRoot)
       : this.workspaceRoot;
-    const rootRelativeDir = this.isMultiRoot
-      ? path
-          .relative(path.resolve(containingRoot), resolved)
-          .split(path.sep)
-          .join("/")
-      : relDir;
-    const ignoredNames = await getIgnoredEntryNames(
-      containingRoot,
-      rootRelativeDir
-    );
+    // Git is not offered outside the workspace, so ignored names are not read.
+    const ignoredNames = external
+      ? null
+      : await getIgnoredEntryNames(
+          containingRoot,
+          toGitPath(
+            path.relative(
+              path.resolve(containingRoot),
+              this.isMultiRoot ? resolved : this.toLexicalViewerPath(resolved)
+            )
+          )
+        );
     const isGitRepo = ignoredNames !== null;
     const directoryIsIgnored =
       ignoredNames?.has("./") === true || ignoredNames?.has("") === true;
@@ -1278,7 +1377,9 @@ export class HostedWorkspaceViewerService {
                 : (ignoredNames?.has(dirent.name) ?? false));
         return {
           name: dirent.name,
-          path: this.relativePath(path.join(resolved, dirent.name)),
+          path: external
+            ? toGitPath(path.join(resolved, dirent.name))
+            : this.relativePath(path.join(resolved, dirent.name)),
           kind: dirent.isDirectory()
             ? WORKSPACE_ENTRY_KINDS.DIRECTORY
             : WORKSPACE_ENTRY_KINDS.FILE,
@@ -1312,6 +1413,7 @@ export class HostedWorkspaceViewerService {
         order: sort,
         pageSize,
         entries: orderedEntries,
+        ...(external ? { external } : {}),
       },
       initialMetadata
     );
@@ -1367,6 +1469,13 @@ export class HostedWorkspaceViewerService {
     }
     const snapshot = this.listingSnapshotCache.get(request.listingId);
     if (!snapshot) throw new WorkspaceTreeExpiredError();
+    // The folder may have been removed from the trusted list since.
+    if (
+      snapshot.external &&
+      !this.isInTrustedExternalFolder(snapshot.resolvedDirectory)
+    ) {
+      throw new WorkspaceTreeExpiredError();
+    }
     if (request.offset % snapshot.pageSize !== 0) {
       throw new WorkspaceTreeBadRequestError(
         "offset must be aligned to pageSize"
@@ -1426,6 +1535,7 @@ export class HostedWorkspaceViewerService {
         ...entry,
         ...metadata[index],
       })),
+      ...(snapshot.external ? { external: true } : {}),
     };
   }
 
@@ -1440,26 +1550,41 @@ export class HostedWorkspaceViewerService {
   // ── File read ────────────────────────────────────────────────────────────
 
   async readFile(requestedPath: string): Promise<WorkspaceFileResponse> {
-    const resolved = this.safeResolveForSettingsEdit(requestedPath);
-    if (!resolved) {
-      return this.rejectedFileResponse(
-        requestedPath,
-        WORKSPACE_VIEWER_PATH_NOT_ALLOWED
-      );
-    }
+    const view = this.resolveForViewing(requestedPath);
+    const resolved = view.path;
+    const untrusted = view.access === EXTERNAL_FILE_ACCESS_KINDS.UNTRUSTED;
 
+    // Stat before anything opens the path: opening a FIFO blocks.
     let stat: fs.Stats;
     try {
       stat = await fs.promises.stat(resolved);
     } catch {
       return this.rejectedFileResponse(requestedPath, "File not found");
     }
+    if (untrusted) {
+      return this.rejectedFileResponse(
+        requestedPath,
+        WORKSPACE_VIEWER_PATH_NOT_ALLOWED,
+        stat.isFile() ? { external: true, approvalRequired: true } : {}
+      );
+    }
+
+    const openedOnce = view.access === EXTERNAL_FILE_ACCESS_KINDS.OPENED_ONCE;
+    const externalFields = view.external
+      ? {
+          external: true,
+          parentListable: this.isInTrustedExternalFolder(
+            path.dirname(resolved)
+          ),
+        }
+      : {};
+    const reject = (reason: string): WorkspaceFileResponse =>
+      this.rejectedFileResponse(requestedPath, reason, externalFields);
+    if (!stat.isFile()) return reject(NOT_REGULAR_FILE_REASON);
 
     const mediaInfo = workspaceMediaInfoForPath(resolved);
     if (mediaInfo) {
-      if (stat.size > MAX_MEDIA_FILE_SIZE) {
-        return this.rejectedFileResponse(requestedPath, "File too large");
-      }
+      if (stat.size > MAX_MEDIA_FILE_SIZE) return reject("File too large");
       return {
         path: this.relativePath(resolved),
         name: path.basename(resolved),
@@ -1468,46 +1593,43 @@ export class HostedWorkspaceViewerService {
         content: "",
         modifiedAt: stat.mtimeMs,
         readOnly: true,
+        ...(openedOnce ? { reason: OPENED_ONCE_READ_ONLY_REASON } : {}),
         media: { kind: mediaInfo.mediaKind, mimeType: mediaInfo.mimeType },
+        ...externalFields,
       };
     }
 
-    if (stat.size > MAX_FILE_SIZE) {
-      return this.rejectedFileResponse(requestedPath, "File too large");
-    }
+    if (stat.size > MAX_FILE_SIZE) return reject("File too large");
 
-    if (await this.isBinaryFile(resolved)) {
-      return this.rejectedFileResponse(requestedPath, "Binary file");
-    }
+    if (await this.isBinaryFile(resolved)) return reject("Binary file");
 
     const raw = await fs.promises.readFile(resolved, "utf8");
     const eol = raw.includes("\r\n") ? LINE_ENDINGS.CRLF : LINE_ENDINGS.LF;
-    const relPath = this.relativePath(resolved);
-
     const redactedContent = secretRedactionService.redactText(raw);
-    const wasRedacted = redactedContent !== raw;
+    let readOnlyReason: string | undefined;
+    if (redactedContent !== raw) readOnlyReason = REDACTED_READ_ONLY_REASON;
+    else if (openedOnce) readOnlyReason = OPENED_ONCE_READ_ONLY_REASON;
 
     return {
-      path: relPath,
+      path: this.relativePath(resolved),
       name: path.basename(resolved),
       language: languageFromPath(resolved),
       size: stat.size,
       eol,
       content: redactedContent,
       modifiedAt: stat.mtimeMs,
-      ...(wasRedacted
-        ? {
-            readOnly: true,
-            reason:
-              "File contains secrets and cannot be edited in the hosted viewer",
-          }
-        : {}),
+      ...(readOnlyReason ? { readOnly: true, reason: readOnlyReason } : {}),
+      ...externalFields,
     };
   }
 
   private rejectedFileResponse(
     requestedPath: string,
-    reason: string
+    reason: string,
+    extra: Pick<
+      WorkspaceFileResponse,
+      "external" | "parentListable" | "approvalRequired"
+    > = {}
   ): WorkspaceFileResponse {
     return {
       path: requestedPath,
@@ -1517,6 +1639,7 @@ export class HostedWorkspaceViewerService {
       content: "",
       readOnly: true,
       reason,
+      ...extra,
     };
   }
 
@@ -1540,9 +1663,22 @@ export class HostedWorkspaceViewerService {
   // ── File save ────────────────────────────────────────────────────────────
 
   async saveFile(req: WorkspaceFileSaveRequest): Promise<number> {
-    const resolved = this.safeResolveForSettingsEdit(req.path);
-    if (!resolved) {
+    const view = this.resolveForViewing(req.path);
+    if (view.access === EXTERNAL_FILE_ACCESS_KINDS.UNTRUSTED) {
       throw new Error(WORKSPACE_VIEWER_PATH_NOT_ALLOWED);
+    }
+    if (view.access === EXTERNAL_FILE_ACCESS_KINDS.OPENED_ONCE) {
+      throw new WorkspaceViewerRefusedError(OPENED_ONCE_READ_ONLY_REASON);
+    }
+    const resolved = view.path;
+    const target = await fs.promises.stat(resolved).catch(() => undefined);
+    if (target && !target.isFile()) {
+      throw new WorkspaceViewerRefusedError(NOT_REGULAR_FILE_REASON);
+    }
+    if (!target && view.external) {
+      throw new WorkspaceViewerRefusedError(
+        "Files cannot be created outside the workspace"
+      );
     }
 
     // Check if existing file is binary — refuse to overwrite
@@ -1576,6 +1712,15 @@ export class HostedWorkspaceViewerService {
         throw new WorkspaceFileConflictError();
       }
       // File doesn't exist yet — new file, keep LF
+    }
+
+    // The client's read-only state is not a guard.
+    if (
+      view.external &&
+      existingContent !== undefined &&
+      secretRedactionService.redactText(existingContent) !== existingContent
+    ) {
+      throw new WorkspaceViewerRefusedError(REDACTED_READ_ONLY_REASON);
     }
 
     if (
@@ -2148,10 +2293,10 @@ export class HostedWorkspaceViewerService {
     }
 
     const entry = {
-      path: normalizeViewerPath(this.relativePath(absolutePath)),
+      path: this.relativePath(absolutePath),
       ...(includeOldPath
         ? {
-            oldPath: normalizeViewerPath(this.relativePath(oldAbsolutePath)),
+            oldPath: this.relativePath(oldAbsolutePath),
           }
         : {}),
       changeType,
@@ -2436,7 +2581,7 @@ export class HostedWorkspaceViewerService {
     if (!resolved) throw new Error(WORKSPACE_VIEWER_PATH_NOT_ALLOWED);
     const { repoRoot, lexicalPath } =
       await this.requireRepoRootForPath(resolved);
-    const viewerPath = normalizeViewerPath(this.relativePath(resolved));
+    const viewerPath = this.relativePath(resolved);
     void repoId;
 
     if (historyId !== undefined) {
@@ -2565,14 +2710,14 @@ export class HostedWorkspaceViewerService {
       const commitInfo = await getCommitInfo(repoRoot, resolvedCommit);
       const entry: WorkspaceGitRefDiffEntry = media.tooLarge
         ? {
-            path: normalizeViewerPath(this.relativePath(commitAbsolutePath)),
-            oldPath: normalizeViewerPath(this.relativePath(parentAbsolutePath)),
+            path: this.relativePath(commitAbsolutePath),
+            oldPath: this.relativePath(parentAbsolutePath),
             changeType,
             payloadKind: DIFF_PAYLOAD_KINDS.TOO_LARGE,
           }
         : {
-            path: normalizeViewerPath(this.relativePath(commitAbsolutePath)),
-            oldPath: normalizeViewerPath(this.relativePath(parentAbsolutePath)),
+            path: this.relativePath(commitAbsolutePath),
+            oldPath: this.relativePath(parentAbsolutePath),
             changeType,
             payloadKind: DIFF_PAYLOAD_KINDS.MEDIA,
             media: media.media!,
@@ -2580,7 +2725,7 @@ export class HostedWorkspaceViewerService {
       return {
         ...commitInfo,
         ...entry,
-        oldPath: normalizeViewerPath(this.relativePath(parentAbsolutePath)),
+        oldPath: this.relativePath(parentAbsolutePath),
       };
     }
 
@@ -2605,7 +2750,7 @@ export class HostedWorkspaceViewerService {
     return {
       ...commitInfo,
       ...entry,
-      oldPath: normalizeViewerPath(this.relativePath(parentAbsolutePath)),
+      oldPath: this.relativePath(parentAbsolutePath),
     };
   }
 
@@ -2717,8 +2862,8 @@ export class HostedWorkspaceViewerService {
         refs: classifyRefNames(row.refNames),
         isMerge: row.parentHashes.length > 1,
         parentHashes: row.parentHashes,
-        path: normalizeViewerPath(this.relativePath(newAbsolute)),
-        oldPath: normalizeViewerPath(this.relativePath(oldAbsolute)),
+        path: this.relativePath(newAbsolute),
+        oldPath: this.relativePath(oldAbsolute),
       } satisfies WorkspaceFileHistoryEntry;
     });
     const unpushedHashes = await this.getUnpushedHistoryHashes(
@@ -3377,9 +3522,9 @@ export class HostedWorkspaceViewerService {
       const absolutePath = path.resolve(repoRoot, file.path);
       const oldAbsolutePath = path.resolve(repoRoot, oldGitPath);
       const entryBase = {
-        path: normalizeViewerPath(this.relativePath(absolutePath)),
+        path: this.relativePath(absolutePath),
         ...(file.oldPath !== undefined
-          ? { oldPath: normalizeViewerPath(this.relativePath(oldAbsolutePath)) }
+          ? { oldPath: this.relativePath(oldAbsolutePath) }
           : {}),
         changeType,
       };

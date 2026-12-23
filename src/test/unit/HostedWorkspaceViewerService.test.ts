@@ -10,6 +10,8 @@ import {
   HostedWorkspaceViewerService,
   WorkspaceFileConflictError,
   WorkspaceMediaError,
+  WorkspaceViewerRefusedError,
+  WORKSPACE_RAW_MEDIA_SOURCE_KINDS,
   MAX_MEDIA_BLOB_SIZE,
   MAX_MEDIA_FILE_SIZE,
 } from "../../server/HostedWorkspaceViewerService";
@@ -42,6 +44,12 @@ import {
 import { configService } from "../../config/CtrlYokeConfigService";
 import { USER_SETTINGS_VIEWER_SENTINEL_PATH } from "../../types/DashboardConstants";
 import { Log } from "../../utils/Log";
+import { oneTimeFileGrantRegistry } from "../../utils/OneTimeFileGrantRegistry";
+import {
+  RunSecretRedactor,
+  secretRedactionService,
+} from "../../utils/SecretRedactionService";
+import { symlinkOrSkip } from "../helpers/symlinks";
 
 /**
  * Small enough that "budget exceeded" is a handful of files rather than the
@@ -4427,5 +4435,345 @@ suite("HostedWorkspaceViewerService", function () {
       assert.ok(maxActiveReads > 1);
       assert.ok(maxActiveReads <= 8);
     });
+  });
+});
+
+suite("HostedWorkspaceViewerService external files", () => {
+  const tempRoots: string[] = [];
+  let releaseRedactor: (() => void) | undefined;
+
+  teardown(() => {
+    releaseRedactor?.();
+    releaseRedactor = undefined;
+    oneTimeFileGrantRegistry.clear();
+    for (const root of tempRoots.splice(0)) removeTempDir(root);
+  });
+
+  /** A workspace, plus a separate folder that only `trusted` makes openable. */
+  function setupFolders() {
+    const workspace = makeTempDir("cy-ws-viewer-");
+    const outside = fs.realpathSync(makeTempDir("cy-ws-external-"));
+    tempRoots.push(workspace, outside);
+    const trusted: string[] = [];
+    const service = new HostedWorkspaceViewerService(
+      workspace,
+      [],
+      undefined,
+      () => trusted
+    );
+    return { workspace, outside, trusted, service };
+  }
+
+  function writeFile(directory: string, name: string, content = "hello") {
+    const filePath = path.join(directory, name);
+    fs.writeFileSync(filePath, content);
+    return filePath;
+  }
+
+  const viewerPathOf = (absolutePath: string) =>
+    absolutePath.split(path.sep).join("/");
+
+  function list(service: HostedWorkspaceViewerService, directory: string) {
+    return service.listDirectory({
+      path: directory,
+      includeGitIgnored: false,
+    });
+  }
+
+  test("refuses an untrusted file and marks only an existing one", async () => {
+    const { outside, service } = setupFolders();
+    const file = writeFile(outside, "note.txt");
+
+    const refused = await service.readFile(file);
+    assert.strictEqual(refused.reason, "Path not allowed");
+    assert.strictEqual(refused.approvalRequired, true);
+    assert.strictEqual(refused.external, true);
+    assert.strictEqual(refused.content, "");
+    assert.strictEqual(service.resolveWorkspacePath(file), undefined);
+    await assert.rejects(
+      service.saveFile({ path: file, content: "x", baseModifiedAt: null }),
+      /Path not allowed/
+    );
+
+    const missing = await service.readFile(path.join(outside, "missing.txt"));
+    assert.strictEqual(missing.reason, "File not found");
+    assert.strictEqual(missing.approvalRequired, undefined);
+
+    const folder = await service.readFile(outside);
+    assert.strictEqual(folder.reason, "Path not allowed");
+    assert.strictEqual(folder.approvalRequired, undefined);
+  });
+
+  test("opens and saves a file in a trusted folder until the folder is removed", async () => {
+    const { outside, trusted, service } = setupFolders();
+    const file = writeFile(outside, "note.txt");
+    trusted.push(outside);
+
+    const opened = await service.readFile(file);
+    assert.strictEqual(opened.content, "hello");
+    assert.strictEqual(opened.path, viewerPathOf(file));
+    assert.strictEqual(opened.external, true);
+    assert.strictEqual(opened.parentListable, true);
+    assert.strictEqual(opened.readOnly, undefined);
+    assert.strictEqual(service.resolveWorkspacePath(opened.path), file);
+
+    await service.saveFile({
+      path: opened.path,
+      content: "changed",
+      baseModifiedAt: opened.modifiedAt!,
+    });
+    assert.strictEqual(fs.readFileSync(file, "utf8"), "changed");
+    await assert.rejects(
+      service.saveFile({ path: file, content: "x", baseModifiedAt: 1 }),
+      WorkspaceFileConflictError
+    );
+
+    trusted.length = 0;
+    assert.strictEqual((await service.readFile(file)).approvalRequired, true);
+    assert.strictEqual(service.resolveWorkspacePath(file), undefined);
+  });
+
+  test("never creates a file outside the workspace", async () => {
+    const { outside, trusted, service } = setupFolders();
+    trusted.push(outside);
+    const file = path.join(outside, "new.txt");
+
+    await assert.rejects(
+      service.saveFile({ path: file, content: "x", baseModifiedAt: null }),
+      WorkspaceViewerRefusedError
+    );
+    assert.strictEqual(fs.existsSync(file), false);
+  });
+
+  test("refuses every other operation in a trusted folder", async () => {
+    const { workspace, outside, trusted, service } = setupFolders();
+    const file = writeFile(outside, "note.txt", "findable-external-text");
+    writeFile(workspace, "local.txt");
+    execFileSync("git", ["-C", outside, "init"], { stdio: "ignore" });
+    trusted.push(outside);
+    const refused = /Path not allowed/;
+
+    await assert.rejects(service.deleteEntry(file), refused);
+    await assert.rejects(
+      service.copyEntry({ sourcePath: file, destDir: "" }),
+      refused
+    );
+    await assert.rejects(
+      service.copyEntry({ sourcePath: "local.txt", destDir: outside }),
+      refused
+    );
+    await assert.rejects(
+      service.moveEntry({ sourcePath: file, destDir: "" }),
+      refused
+    );
+    await assert.rejects(
+      service.moveEntry({ sourcePath: "local.txt", destDir: outside }),
+      refused
+    );
+    await assert.rejects(service.getDiff(file), refused);
+    await assert.rejects(service.stageFile(file), refused);
+    await assert.rejects(service.unstageFile(file), refused);
+    await assert.rejects(service.discardFile(file), refused);
+    await assert.rejects(service.getFileHistory(file), refused);
+    const search = await service.searchWorkspace({
+      query: "findable-external-text",
+      scope: "both",
+    });
+    assert.deepStrictEqual(search.results, []);
+    assert.deepStrictEqual(fs.readdirSync(outside).sort(), [
+      ".git",
+      "note.txt",
+    ]);
+  });
+
+  test("refuses a link in a trusted folder that points outside it", async function () {
+    const { outside, trusted, service } = setupFolders();
+    const folder = path.join(outside, "trusted");
+    const elsewhere = path.join(outside, "elsewhere");
+    fs.mkdirSync(folder);
+    fs.mkdirSync(elsewhere);
+    writeFile(elsewhere, "secret.txt");
+    const link = path.join(folder, "link");
+    await symlinkOrSkip(this, elsewhere, link, "dir");
+    trusted.push(folder);
+
+    const result = await service.readFile(path.join(link, "secret.txt"));
+    assert.strictEqual(result.reason, "Path not allowed");
+    assert.strictEqual(result.content, "");
+    await assert.rejects(list(service, link), WorkspaceTreeBadRequestError);
+    assert.deepStrictEqual((await list(service, folder)).entries, []);
+  });
+
+  test("compares real paths through a linked parent", async function () {
+    const { outside, trusted, service } = setupFolders();
+    const real = path.join(outside, "private");
+    const folder = path.join(real, "scratch");
+    fs.mkdirSync(folder, { recursive: true });
+    const file = writeFile(folder, "note.txt");
+    const alias = path.join(outside, "alias");
+    await symlinkOrSkip(this, real, alias, "dir");
+
+    for (const [root, requested] of [
+      [folder, path.join(alias, "scratch", "note.txt")],
+      [path.join(alias, "scratch"), file],
+    ]) {
+      trusted.splice(0, trusted.length, root);
+      const result = await service.readFile(requested);
+      assert.strictEqual(result.content, "hello");
+      assert.strictEqual(result.path, viewerPathOf(file));
+    }
+  });
+
+  test("opens a file granted once read-only, and nothing else", async () => {
+    const { outside, service } = setupFolders();
+    const file = writeFile(outside, "note.txt");
+    const sibling = writeFile(outside, "sibling.txt");
+    const image = writeFile(outside, "shot.png");
+    await assert.rejects(service.getRawMedia(image), { statusCode: 403 });
+    oneTimeFileGrantRegistry.grant(file);
+    oneTimeFileGrantRegistry.grant(image);
+
+    const opened = await service.readFile(file);
+    assert.strictEqual(opened.content, "hello");
+    assert.strictEqual(opened.readOnly, true);
+    assert.strictEqual(
+      opened.reason,
+      "This file was opened once and is read-only"
+    );
+    assert.strictEqual(opened.external, true);
+    assert.strictEqual(opened.parentListable, false);
+    assert.strictEqual(service.resolveWorkspacePath(file), file);
+    assert.strictEqual(
+      (await service.getRawMedia(image)).kind,
+      WORKSPACE_RAW_MEDIA_SOURCE_KINDS.WORKING_TREE
+    );
+    assert.strictEqual(
+      (await service.readFile(sibling)).approvalRequired,
+      true
+    );
+    await assert.rejects(list(service, outside), WorkspaceTreeBadRequestError);
+    await assert.rejects(
+      service.saveFile({
+        path: file,
+        content: "x",
+        baseModifiedAt: opened.modifiedAt!,
+      }),
+      WorkspaceViewerRefusedError
+    );
+
+    oneTimeFileGrantRegistry.clear();
+    assert.strictEqual((await service.readFile(file)).approvalRequired, true);
+    await assert.rejects(service.getRawMedia(image), { statusCode: 403 });
+  });
+
+  test("serves media from a trusted folder", async () => {
+    const { outside, trusted, service } = setupFolders();
+    const image = writeFile(outside, "shot.png");
+    trusted.push(outside);
+
+    const response = await service.readFile(image);
+    assert.ok(response.media);
+    assert.strictEqual(response.external, true);
+    assert.strictEqual(
+      (await service.getRawMedia(response.path)).kind,
+      WORKSPACE_RAW_MEDIA_SOURCE_KINDS.WORKING_TREE
+    );
+  });
+
+  test("refuses a folder requested as a file", async () => {
+    const { workspace, outside, trusted, service } = setupFolders();
+    fs.mkdirSync(path.join(workspace, "dir"));
+    fs.mkdirSync(path.join(outside, "dir"));
+    trusted.push(outside);
+
+    for (const requested of ["dir", path.join(outside, "dir")]) {
+      const result = await service.readFile(requested);
+      assert.strictEqual(result.reason, "Not a regular file");
+      await assert.rejects(
+        service.saveFile({
+          path: requested,
+          content: "x",
+          baseModifiedAt: null,
+        }),
+        WorkspaceViewerRefusedError
+      );
+    }
+  });
+
+  test("refuses a FIFO without hanging", async function () {
+    if (process.platform === "win32") this.skip();
+    const { workspace, outside, trusted, service } = setupFolders();
+    execFileSync("mkfifo", [path.join(workspace, "pipe")]);
+    execFileSync("mkfifo", [path.join(outside, "pipe")]);
+    trusted.push(outside);
+
+    for (const requested of ["pipe", path.join(outside, "pipe")]) {
+      const result = await service.readFile(requested);
+      assert.strictEqual(result.reason, "Not a regular file");
+      await assert.rejects(
+        service.saveFile({
+          path: requested,
+          content: "x",
+          baseModifiedAt: null,
+        }),
+        WorkspaceViewerRefusedError
+      );
+    }
+  });
+
+  test("keeps an external file with a secret read-only on the server", async () => {
+    const { outside, trusted, service } = setupFolders();
+    const secret = "external-viewer-secret-value";
+    const redactor = new RunSecretRedactor();
+    redactor.addResolvedValues({ API_KEY: secret });
+    releaseRedactor = secretRedactionService.register(redactor);
+    const file = writeFile(outside, "config.txt", `key=${secret}`);
+    trusted.push(outside);
+
+    const opened = await service.readFile(file);
+    assert.strictEqual(opened.readOnly, true);
+    assert.ok(!opened.content.includes(secret));
+    await assert.rejects(
+      service.saveFile({
+        path: file,
+        content: "key=other",
+        baseModifiedAt: opened.modifiedAt!,
+      }),
+      WorkspaceViewerRefusedError
+    );
+    assert.strictEqual(fs.readFileSync(file, "utf8"), `key=${secret}`);
+  });
+
+  test("lists a trusted folder with absolute paths and a trusted parent only", async () => {
+    const { outside, trusted, service } = setupFolders();
+    const folder = path.join(outside, "trusted");
+    const child = path.join(folder, "child");
+    fs.mkdirSync(child, { recursive: true });
+    writeFile(child, "note.txt");
+    trusted.push(folder);
+
+    const top = await list(service, folder);
+    assert.strictEqual(top.path, viewerPathOf(folder));
+    assert.strictEqual(top.parentPath, null);
+    assert.strictEqual(top.external, true);
+    assert.strictEqual(top.isGitRepo, false);
+    assert.deepStrictEqual(
+      top.entries.map((entry) => entry.path),
+      [viewerPathOf(child)]
+    );
+
+    const below = await list(service, child);
+    assert.strictEqual(below.parentPath, viewerPathOf(folder));
+    assert.deepStrictEqual(
+      below.entries.map((entry) => entry.path),
+      [viewerPathOf(path.join(child, "note.txt"))]
+    );
+
+    trusted.length = 0;
+    await assert.rejects(list(service, folder), WorkspaceTreeBadRequestError);
+    await assert.rejects(
+      service.listDirectory({ listingId: top.listingId, offset: 0 }),
+      WorkspaceTreeExpiredError
+    );
   });
 });

@@ -63,6 +63,7 @@ Key supporting pieces:
 `HostedWorkspaceViewerService` is the security boundary for browser file/Git access.
 
 - `safeResolve()` is symlink-aware and must reject anything outside the workspace, including transfer destinations and parent-directory escapes.
+- **External files go only through `resolveForViewing()`**, used by read, raw media without a `ref`, watch, save, and list. Never widen `trustedRoots` or `safeResolve()` for them: delete, copy, move, search, git, and language servers share those and must keep refusing. It decides with `evaluateExternalFileAccess()` (`src/utils/ExternalFileAccess.ts`, real paths on both sides) over openable roots read on every request, plus `oneTimeFileGrantRegistry`. The server, not the client, enforces read-only, no-create, and secret refusals. The LSP callbacks read through `readLanguageServerFile()`, which blanks anything `external`, so a new viewer capability does not reach language servers by default.
 - Text reads reject binary files and files over 2 MB; writes preserve the original file's EOL convention and use a sibling temp file for atomic replacement.
 - Git commands use `execFile`, never shell strings. Paths passed to Git are normalized to forward slashes with `toGitPath()`.
 - The service owns directory tree/file read-save plus delete/copy/move, SCM status/diff/stage/unstage/discard, push/pull, and browser-side commit-message generation.

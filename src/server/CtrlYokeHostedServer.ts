@@ -116,6 +116,7 @@ import {
 import { pngIconService } from "./PngIconService";
 import {
   HostedWorkspaceViewerService,
+  WorkspaceViewerRefusedError,
   MAX_FILE_SIZE,
   RedactionMarkerSaveError,
   WorkspaceFileConflictError,
@@ -160,7 +161,13 @@ import {
   noteMemoryActivity,
   registerMemoryContext,
 } from "../utils/MemoryDiagnostics";
-import { PATH_CONSTANTS } from "../utils/ConfigurationUtils";
+import {
+  ConfigurationUtils,
+  PATH_CONSTANTS,
+} from "../utils/ConfigurationUtils";
+import { ExternalRootsTrustStore } from "../config/ExternalRootsTrustStore";
+import type { WorkspaceFileResponse } from "../types/HostedWorkspaceViewerTypes";
+import { oneTimeFileGrantRegistry } from "../utils/OneTimeFileGrantRegistry";
 import {
   isLoopbackBindAddress,
   isLoopbackClientAddress,
@@ -516,7 +523,11 @@ export class CtrlYokeHostedServer
     this.viewerService = new HostedWorkspaceViewerService(
       workspaceRoot,
       namedWorkspaceRoots,
-      runnerHostIdentity
+      runnerHostIdentity,
+      () =>
+        ConfigurationUtils.getUserOpenableExternalRoots(
+          ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
+        )
     );
     if (tls) {
       const cert = fs.readFileSync(tls.certPath);
@@ -665,16 +676,16 @@ export class CtrlYokeHostedServer
               }
             },
             async (viewerPath) => {
-              const file = await this.viewerService.readFile(viewerPath);
+              const file = await this.readLanguageServerFile(viewerPath);
               return file.readOnly !== true;
             },
             {
               readFile: async (viewerPath) => {
-                const file = await this.viewerService.readFile(viewerPath);
+                const file = await this.readLanguageServerFile(viewerPath);
                 return { content: file.content, readOnly: file.readOnly };
               },
               writeFile: async (viewerPath, content) => {
-                const file = await this.viewerService.readFile(viewerPath);
+                const file = await this.readLanguageServerFile(viewerPath);
                 if (file.readOnly)
                   throw new Error(
                     `Workspace edit targets a read-only file: ${viewerPath}`
@@ -1816,8 +1827,8 @@ export class CtrlYokeHostedServer
               {
                 acceptRanges: true,
                 cacheControl: false,
-                // getRawMedia() has already confined the path to the workspace
-                // and the media allowlist. Without a `root`, send checks every
+                // getRawMedia() has already confined the path to what the
+                // viewer may open and to the media allowlist. Without a `root`, send checks every
                 // segment of the absolute path for a leading dot, including
                 // ones above the workspace, and 404s on any match.
                 dotfiles: "allow",
@@ -3003,7 +3014,12 @@ export class CtrlYokeHostedServer
       return true;
     }
     const message = getErrorMessage(error);
-    if (message !== WORKSPACE_VIEWER_PATH_NOT_ALLOWED) return false;
+    if (
+      message !== WORKSPACE_VIEWER_PATH_NOT_ALLOWED &&
+      !(error instanceof WorkspaceViewerRefusedError)
+    ) {
+      return false;
+    }
     res.status(403).json({ error: message });
     return true;
   }
@@ -3371,6 +3387,17 @@ export class CtrlYokeHostedServer
         this.noteLargeSend(message, json, ws);
       }
     }
+  }
+
+  /**
+   * Language servers stay inside the workspace, although the viewer can open
+   * trusted files outside it: those read here as empty and read-only.
+   */
+  private async readLanguageServerFile(
+    viewerPath: string
+  ): Promise<WorkspaceFileResponse> {
+    const file = await this.viewerService.readFile(viewerPath);
+    return file.external ? { ...file, content: "", readOnly: true } : file;
   }
 
   private watchWorkspaceFile(clientId: string, viewerPath: string): void {
@@ -3835,6 +3862,9 @@ export class CtrlYokeHostedServer
     this.unregisterMemoryContext();
     if (this.devServerUrlFileOwned) this.clearDevServerUrlFile();
     this.viewerService.dispose();
+    // Grants last until the running server stops. An instance that never
+    // listened must leave another server's grants alone.
+    if (this.startedAt !== undefined) oneTimeFileGrantRegistry.clear();
     void this.languageIntelligenceHost.dispose().catch((error: unknown) => {
       Log.warn(
         `[CtrlYokeHostedServer] Failed to stop language servers: ${String(error)}`

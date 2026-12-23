@@ -1,3 +1,4 @@
+import * as os from "os";
 import * as assert from "assert";
 import { execFileSync } from "child_process";
 import { EventEmitter } from "events";
@@ -52,6 +53,8 @@ import {
 } from "../../utils/SecretRedactionService";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { CodexHarnessAdapter } from "../../core/harness/codex/CodexHarnessAdapter";
+import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
+import { oneTimeFileGrantRegistry } from "../../utils/OneTimeFileGrantRegistry";
 import { NoopFileWatcherFactory } from "../helpers/NoopFileWatcherFactory";
 import { InMemoryLanguageServerBackend } from "../helpers/InMemoryLanguageServerBackend";
 import { LanguageIntelligenceHost } from "../../server/lsp/LanguageIntelligenceHost";
@@ -1612,6 +1615,92 @@ suite("CtrlYokeHostedServer WebSocket security", () => {
     } finally {
       server.dispose();
       removeTempDir(workspaceRoot);
+    }
+  });
+
+  test("keeps language-server file access inside the workspace", async () => {
+    type CreateProxyArgs = Parameters<LanguageIntelligenceHost["createProxy"]>;
+    let captured: ((args: CreateProxyArgs) => void) | undefined;
+    const callbacks = new Promise<CreateProxyArgs>((resolve) => {
+      captured = resolve;
+    });
+    class CapturingHost extends LanguageIntelligenceHost {
+      override createProxy(...args: CreateProxyArgs) {
+        captured?.(args);
+        return super.createProxy(...args);
+      }
+    }
+    const workspaceRoot = makeTempDir("ctrlyoke-hosted-lsp-external-");
+    const outside = fs.realpathSync(makeTempDir("ctrlyoke-hosted-outside-"));
+    const externalFile = path.join(outside, "external.ts");
+    fs.writeFileSync(path.join(workspaceRoot, "example.ts"), "const a = 1;\n");
+    fs.writeFileSync(externalFile, "const b = 2;\n");
+    const resolveRoots = ConfigurationUtils.getUserOpenableExternalRoots;
+    ConfigurationUtils.getUserOpenableExternalRoots = () => [outside];
+    const languageIntelligenceHost = new CapturingHost({
+      backend: new InMemoryLanguageServerBackend(workspaceRoot),
+      workspaceRoot,
+      namedWorkspaceRoots: [],
+      isWorkspaceTrusted: () => true,
+    });
+    const token = "0123456789abcdef0123456789abcdef";
+    const server = createHostedServer({
+      workspaceRoot,
+      token,
+      languageIntelligenceHost,
+    });
+    let ws: WebSocket | undefined;
+    try {
+      const lookup = await languageIntelligenceHost.lookupSession(
+        "example.ts",
+        LANGUAGE_SERVER_REQUEST_ORIGINS.EDITOR
+      );
+      assert.ok(lookup.session);
+      const serverUrl = await server.listen();
+      if (!serverUrl) throw new Error("Hosted server did not start");
+      const port = new URL(serverUrl).port;
+      ws = new WebSocket(
+        `ws://127.0.0.1:${port}/ws/lsp?server=${encodeURIComponent(lookup.session.id)}&token=${token}`
+      );
+      const [, , canOpenPath, operations] = await callbacks;
+      assert.ok(operations);
+
+      assert.strictEqual(await canOpenPath("example.ts"), true);
+      assert.strictEqual(await canOpenPath(externalFile), false);
+      assert.deepStrictEqual(await operations.readFile(externalFile), {
+        content: "",
+        readOnly: true,
+      });
+      await assert.rejects(
+        operations.writeFile(externalFile, "changed"),
+        /read-only/
+      );
+      assert.strictEqual(
+        fs.readFileSync(externalFile, "utf8"),
+        "const b = 2;\n"
+      );
+    } finally {
+      ConfigurationUtils.getUserOpenableExternalRoots = resolveRoots;
+      ws?.terminate();
+      server.dispose();
+      removeTempDir(workspaceRoot);
+      removeTempDir(outside);
+    }
+  });
+
+  test("ends one-time file grants only when a running server stops", async () => {
+    const granted = path.join(os.tmpdir(), "ctrlyoke-granted-once.txt");
+    try {
+      oneTimeFileGrantRegistry.grant(granted);
+      createHostedServer().dispose();
+      assert.strictEqual(oneTimeFileGrantRegistry.has(granted), true);
+
+      const running = createHostedServer();
+      await running.listen();
+      running.dispose();
+      assert.strictEqual(oneTimeFileGrantRegistry.has(granted), false);
+    } finally {
+      oneTimeFileGrantRegistry.clear();
     }
   });
 
