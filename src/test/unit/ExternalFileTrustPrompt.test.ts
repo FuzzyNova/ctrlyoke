@@ -2,8 +2,7 @@ import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
-import { parseDocument } from "yaml";
-import { afterEach, suite, test } from "mocha";
+import { afterEach, beforeEach, suite, test } from "mocha";
 import {
   confirmExternalFileTrust,
   type ExternalFileTrustContext,
@@ -12,18 +11,37 @@ import type {
   ChoiceRequest,
   UserInteractionPort,
 } from "../../ui/UserInteractionPort";
-import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 import {
+  CONFIG_KEYS,
+  ConfigurationUtils,
+} from "../../utils/ConfigurationUtils";
+import { configService } from "../../config/CtrlYokeConfigService";
+import {
+  EXTERNAL_FILE_TRUST_RESULTS,
   EXTERNAL_FILE_TRUST_SCOPES,
+  EXTERNAL_FILE_TRUST_WARNING_ANSWERS,
   TRUST_DECISIONS,
 } from "../../types/DashboardConstants";
 import type {
   ExternalRootTrustDecision,
   ExternalRootsTrustStore,
 } from "../../config/ExternalRootsTrustStore";
+import { useFakeUserHome } from "../helpers/fakeUserHome";
+import { symlinkOrSkip } from "../helpers/symlinks";
+import { removeTempDir } from "../helpers/tempWorkspace";
 
-class FakeInteractionPort implements UserInteractionPort {
-  constructor(private readonly choice: string | undefined) {}
+const { OPEN_ONCE, DENIED, TRUSTED } = EXTERNAL_FILE_TRUST_RESULTS;
+const { USER, WORKSPACE } = EXTERNAL_FILE_TRUST_SCOPES;
+const { CANCEL, CONFIRM } = EXTERNAL_FILE_TRUST_WARNING_ANSWERS;
+
+/** Answers each question in turn; an exhausted script dismisses the dialog. */
+class ScriptedPort implements UserInteractionPort {
+  readonly requests: ChoiceRequest[] = [];
+  private readonly answers: Array<string | undefined>;
+
+  constructor(...answers: Array<string | undefined>) {
+    this.answers = answers;
+  }
 
   canPrompt(): boolean {
     return true;
@@ -34,11 +52,13 @@ class FakeInteractionPort implements UserInteractionPort {
   }
 
   async requestChoice(request: ChoiceRequest): Promise<string | undefined> {
-    this.lastRequest = request;
-    return this.choice;
+    this.requests.push(request);
+    return this.answers.shift();
   }
 
-  lastRequest: ChoiceRequest | undefined;
+  values(index: number): string[] {
+    return this.requests[index].choices.map((choice) => choice.value);
+  }
 }
 
 class RecordingTrustStore implements Pick<
@@ -46,217 +66,302 @@ class RecordingTrustStore implements Pick<
   "setDecisions"
 > {
   readonly decisions: Array<{
-    scopeIdentity: string;
     roots: readonly string[];
     decision: ExternalRootTrustDecision;
   }> = [];
 
   async setDecisions(
-    scopeIdentity: string,
+    _scopeIdentity: string,
     roots: readonly string[],
     decision: ExternalRootTrustDecision
   ): Promise<void> {
-    this.decisions.push({ scopeIdentity, roots, decision });
+    this.decisions.push({ roots, decision });
   }
 }
 
 suite("ExternalFileTrustPrompt", () => {
-  const originalShouldOffer =
-    ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks;
-  const originalAddUser = ConfigurationUtils.addUserAllowedExternalFileRoot;
-  const originalAddWorkspace =
-    ConfigurationUtils.addWorkspaceAllowedExternalFileRoot;
-  const originalEffective = ConfigurationUtils.getAgentExternalRoots;
-  const tempPaths: string[] = [];
+  const original = {
+    offer: ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks,
+    addUser: ConfigurationUtils.addUserAllowedExternalFileRoot,
+    addWorkspace: ConfigurationUtils.addWorkspaceAllowedExternalFileRoot,
+    shared: ConfigurationUtils.areTrustedFoldersSharedWithAgents,
+  };
+  let temp: string;
+  let home: string;
+  let folder: string;
+  let file: string;
+  let workspaceRoot: string;
+  let restoreHome: () => void;
+  let userRoots: string[];
+  let workspaceRoots: string[];
+  let store: RecordingTrustStore;
+
+  beforeEach(async () => {
+    temp = await fs.realpath(
+      await fs.mkdtemp(path.join(os.tmpdir(), "cy-trust-"))
+    );
+    home = path.join(temp, "people", "me");
+    folder = path.join(temp, "outside", "nested");
+    workspaceRoot = path.join(temp, "workspace");
+    for (const dir of [home, folder, workspaceRoot])
+      await fs.mkdir(dir, { recursive: true });
+    file = path.join(folder, "scratch.txt");
+    await fs.writeFile(file, "scratch");
+    restoreHome = useFakeUserHome(home);
+    userRoots = [];
+    workspaceRoots = [];
+    store = new RecordingTrustStore();
+    ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = () => true;
+    ConfigurationUtils.areTrustedFoldersSharedWithAgents = () => true;
+    ConfigurationUtils.addUserAllowedExternalFileRoot = async (root) => {
+      userRoots.push(root);
+    };
+    ConfigurationUtils.addWorkspaceAllowedExternalFileRoot = async (root) => {
+      workspaceRoots.push(root);
+    };
+  });
 
   afterEach(async () => {
-    ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks =
-      originalShouldOffer;
-    ConfigurationUtils.addUserAllowedExternalFileRoot = originalAddUser;
+    ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = original.offer;
+    ConfigurationUtils.addUserAllowedExternalFileRoot = original.addUser;
     ConfigurationUtils.addWorkspaceAllowedExternalFileRoot =
-      originalAddWorkspace;
-    ConfigurationUtils.getAgentExternalRoots = originalEffective;
-    for (const tempPath of tempPaths.splice(0)) {
-      await fs.rm(tempPath, { recursive: true, force: true });
-    }
+      original.addWorkspace;
+    ConfigurationUtils.areTrustedFoldersSharedWithAgents = original.shared;
+    restoreHome();
+    await removeTempDir(temp);
   });
 
-  function context(
+  const context = (
     port: UserInteractionPort,
-    workspaceRoot?: string,
-    workflowSourcePath?: string,
-    trustStore?: RecordingTrustStore,
-    onWorkflowRootsUpdated?: (roots: string[]) => Promise<void>
-  ): ExternalFileTrustContext {
-    return {
-      port,
-      workspaceRoot,
-      workflowSourcePath,
-      trustStore,
-      onWorkflowRootsUpdated,
-    };
+    extra: Partial<ExternalFileTrustContext> = {}
+  ): ExternalFileTrustContext => ({
+    port,
+    workspaceRoot,
+    trustStore: store,
+    ...extra,
+  });
+
+  const assertNothingWritten = () => {
+    assert.deepStrictEqual(userRoots, []);
+    assert.deepStrictEqual(workspaceRoots, []);
+    assert.deepStrictEqual(store.decisions, []);
+  };
+
+  for (const { name, allowOpenOnce, withWorkspace, expected } of [
+    {
+      name: "Open once and a workspace",
+      allowOpenOnce: true,
+      withWorkspace: true,
+      expected: [OPEN_ONCE, USER, WORKSPACE],
+    },
+    {
+      name: "Open once only",
+      allowOpenOnce: true,
+      withWorkspace: false,
+      expected: [OPEN_ONCE, USER],
+    },
+    {
+      name: "a workspace only",
+      allowOpenOnce: false,
+      withWorkspace: true,
+      expected: [USER, WORKSPACE],
+    },
+    {
+      name: "neither",
+      allowOpenOnce: false,
+      withWorkspace: false,
+      expected: [USER],
+    },
+  ]) {
+    test(`orders the choices with ${name}`, async () => {
+      const port = new ScriptedPort(undefined);
+      await confirmExternalFileTrust(
+        file,
+        context(port, {
+          allowOpenOnce,
+          workspaceRoot: withWorkspace ? workspaceRoot : undefined,
+        })
+      );
+      assert.deepStrictEqual(port.values(0), expected);
+    });
   }
 
-  test("writes a user-scope root when the user chooses all workspaces", async () => {
-    ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = () => true;
-    const roots: string[] = [];
-    ConfigurationUtils.addUserAllowedExternalFileRoot = async (root) => {
-      roots.push(root);
-    };
-    const candidate = path.join(os.tmpdir(), "user-scope", "file.txt");
+  for (const [label, ancestor] of [
+    ["the parent", 0],
+    ["an ancestor", 1],
+  ] as const) {
+    const chosen = () => (ancestor ? path.dirname(folder) : folder);
 
-    assert.strictEqual(
-      await confirmExternalFileTrust(
-        candidate,
-        context(new FakeInteractionPort(EXTERNAL_FILE_TRUST_SCOPES.USER))
-      ),
-      true
-    );
-    assert.deepStrictEqual(roots, [path.dirname(candidate)]);
+    test(`trusts ${label} for the user`, async () => {
+      const port = new ScriptedPort(USER, chosen());
+      assert.strictEqual(
+        await confirmExternalFileTrust(file, context(port)),
+        TRUSTED
+      );
+      assert.strictEqual(port.values(1)[ancestor], chosen());
+      assert.deepStrictEqual(userRoots, [chosen()]);
+      assert.deepStrictEqual(workspaceRoots, []);
+      assert.strictEqual(port.requests.length, 2);
+    });
+
+    test(`trusts and approves ${label} for the workspace`, async () => {
+      assert.strictEqual(
+        await confirmExternalFileTrust(
+          file,
+          context(new ScriptedPort(WORKSPACE, chosen()))
+        ),
+        TRUSTED
+      );
+      assert.deepStrictEqual(workspaceRoots, [chosen()]);
+      assert.deepStrictEqual(userRoots, []);
+      assert.deepStrictEqual(store.decisions, [
+        { roots: [chosen()], decision: TRUST_DECISIONS.ALLOW },
+      ]);
+    });
+  }
+
+  for (const [label, sensitive] of [
+    ["the home folder", () => home],
+    ["a folder above home", () => path.dirname(home)],
+    ["the filesystem root", () => path.parse(home).root],
+  ] as const) {
+    const inHome = () => path.join(home, "note.txt");
+
+    test(`warns before trusting ${label}`, async () => {
+      const port = new ScriptedPort(USER, sensitive(), CONFIRM);
+      assert.strictEqual(
+        await confirmExternalFileTrust(inHome(), context(port)),
+        TRUSTED
+      );
+      assert.deepStrictEqual(port.values(2), [CANCEL, CONFIRM]);
+      assert.match(port.requests[2].detail, /open everything in/);
+      assert.match(port.requests[2].detail, /dashboard will be able to edit/);
+      assert.match(port.requests[2].detail, /to their agents too/);
+      assert.deepStrictEqual(userRoots, [sensitive()]);
+    });
+
+    test(`writes nothing when the warning for ${label} is declined`, async () => {
+      for (const answer of [CANCEL, undefined]) {
+        const port = new ScriptedPort(WORKSPACE, sensitive(), answer);
+        assert.strictEqual(
+          await confirmExternalFileTrust(inHome(), context(port)),
+          DENIED
+        );
+      }
+      assertNothingWritten();
+    });
+  }
+
+  test("writes nothing when a question is dismissed", async () => {
+    for (const port of [
+      new ScriptedPort(undefined),
+      new ScriptedPort(USER, undefined),
+      new ScriptedPort(WORKSPACE, undefined),
+    ]) {
+      assert.strictEqual(
+        await confirmExternalFileTrust(file, context(port)),
+        DENIED
+      );
+    }
+    assertNothingWritten();
   });
 
-  test("writes and immediately approves a workspace-scope root", async () => {
-    ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = () => true;
-    const roots: string[] = [];
-    ConfigurationUtils.addWorkspaceAllowedExternalFileRoot = async (root) => {
-      roots.push(root);
-    };
-    const trustStore = new RecordingTrustStore();
-    const workspaceRoot = await fs.mkdtemp(
-      path.join(os.tmpdir(), "ctrlyoke-trust-workspace-")
-    );
-    tempPaths.push(workspaceRoot);
-    const candidate = path.join(workspaceRoot, "outside", "file.txt");
-
-    assert.strictEqual(
-      await confirmExternalFileTrust(
-        candidate,
-        context(
-          new FakeInteractionPort(EXTERNAL_FILE_TRUST_SCOPES.WORKSPACE),
-          workspaceRoot,
-          undefined,
-          trustStore
-        )
-      ),
-      true
-    );
-    assert.deepStrictEqual(roots, [path.dirname(candidate)]);
-    assert.strictEqual(trustStore.decisions[0].decision, TRUST_DECISIONS.ALLOW);
-  });
-
-  test("seeds an inheriting workflow from its effective roots before appending", async () => {
-    ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = () => true;
-    ConfigurationUtils.getAgentExternalRoots = () => [
-      path.join(os.tmpdir(), "already-trusted"),
+  test("refuses an answer that was not offered", async () => {
+    const attempts: Array<[ScriptedPort, Partial<ExternalFileTrustContext>]> = [
+      [new ScriptedPort("workflow", folder), {}],
+      [new ScriptedPort(OPEN_ONCE), { allowOpenOnce: false }],
+      [new ScriptedPort(WORKSPACE, folder), { workspaceRoot: undefined }],
+      [new ScriptedPort(USER, home), {}],
+      [new ScriptedPort(USER, path.parse(home).root + "nowhere"), {}],
+      [new ScriptedPort(USER, path.dirname(home), "yes"), {}],
     ];
-    const workspaceRoot = await fs.mkdtemp(
-      path.join(os.tmpdir(), "ctrlyoke-trust-workflow-")
-    );
-    tempPaths.push(workspaceRoot);
-    const sourcePath = path.join(workspaceRoot, "workflow.ctrlyoke.json");
-    await fs.writeFile(
-      sourcePath,
-      JSON.stringify({ steps: [{ prompt: "run" }] })
-    );
-    const trustStore = new RecordingTrustStore();
-    let updatedRoots: string[] | undefined;
-    const candidate = path.join(workspaceRoot, "external", "file.txt");
-    const port = new FakeInteractionPort(EXTERNAL_FILE_TRUST_SCOPES.WORKFLOW);
+    for (const [port, extra] of attempts) {
+      const target = port === attempts[5][0] ? path.join(home, "a") : file;
+      assert.strictEqual(
+        await confirmExternalFileTrust(target, context(port, extra)),
+        DENIED
+      );
+    }
+    assertNothingWritten();
+  });
 
+  test("offers the folders of a link's target and shows both paths", async function () {
+    const linkFolder = path.join(temp, "links");
+    await fs.mkdir(linkFolder);
+    const link = path.join(linkFolder, "link.txt");
+    await symlinkOrSkip(this, file, link);
+    const port = new ScriptedPort(USER, folder);
+
+    await confirmExternalFileTrust(link, context(port));
+
+    assert.strictEqual(
+      port.requests[0].detail,
+      `Link path: ${link}\nReal path: ${file}`
+    );
+    assert.strictEqual(port.values(1)[0], folder);
+    assert.ok(!port.values(1).includes(linkFolder));
+    assert.deepStrictEqual(userRoots, [folder]);
+  });
+
+  test("starts a folder target with itself and offers no Open once", async () => {
+    const port = new ScriptedPort(USER, folder);
+    await confirmExternalFileTrust(
+      folder,
+      context(port, { allowOpenOnce: true })
+    );
+    assert.deepStrictEqual(port.values(0), [USER, WORKSPACE]);
+    assert.strictEqual(port.values(1)[0], folder);
+  });
+
+  test("writes no setting for Open once", async () => {
+    const port = new ScriptedPort(OPEN_ONCE);
     assert.strictEqual(
       await confirmExternalFileTrust(
-        candidate,
-        context(port, workspaceRoot, sourcePath, trustStore, async (roots) => {
-          updatedRoots = roots;
-        })
+        file,
+        context(port, { allowOpenOnce: true })
       ),
-      true
+      OPEN_ONCE
     );
-    const written = JSON.parse(await fs.readFile(sourcePath, "utf8"));
-    assert.deepStrictEqual(written.trustedExternalRoots, [
-      path.join(os.tmpdir(), "already-trusted"),
-      path.dirname(candidate),
-    ]);
-    assert.deepStrictEqual(updatedRoots, written.trustedExternalRoots);
+    assert.strictEqual(port.requests.length, 1);
+    assertNothingWritten();
+  });
+
+  test("asks nothing when the offer is turned off", async () => {
+    ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = () => false;
+    const port = new ScriptedPort(USER, folder);
     assert.strictEqual(
-      trustStore.decisions[0].scopeIdentity.startsWith("workflow:"),
-      true
+      await confirmExternalFileTrust(file, context(port)),
+      DENIED
     );
+    assert.strictEqual(port.requests.length, 0);
+    assertNothingWritten();
   });
 
-  test("appends to an existing explicit workflow root list", async () => {
-    ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = () => true;
-    const workspaceRoot = await fs.mkdtemp(
-      path.join(os.tmpdir(), "ctrlyoke-trust-explicit-")
-    );
-    tempPaths.push(workspaceRoot);
-    const existingRoot = path.join(workspaceRoot, "existing");
-    const sourcePath = path.join(workspaceRoot, "workflow.ctrlyoke.json");
-    await fs.writeFile(
-      sourcePath,
-      JSON.stringify({
-        steps: [{ prompt: "run" }],
-        trustedExternalRoots: [existingRoot],
-      })
-    );
-    const candidate = path.join(workspaceRoot, "external", "file.txt");
-    const trustStore = new RecordingTrustStore();
-
-    await confirmExternalFileTrust(
-      candidate,
-      context(
-        new FakeInteractionPort(EXTERNAL_FILE_TRUST_SCOPES.WORKFLOW),
-        workspaceRoot,
-        sourcePath,
-        trustStore
-      )
-    );
-    const written = JSON.parse(await fs.readFile(sourcePath, "utf8"));
-    assert.deepStrictEqual(written.trustedExternalRoots, [
-      existingRoot,
-      path.dirname(candidate),
-    ]);
-  });
-
-  test("preserves YAML source when adding workflow-scoped trust", async () => {
-    ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = () => true;
-    const existingRoot = path.join(os.tmpdir(), "existing-workflow-root");
-    ConfigurationUtils.getAgentExternalRoots = () => [existingRoot];
-    const workspaceRoot = await fs.mkdtemp(
-      path.join(os.tmpdir(), "ctrlyoke-trust-workflow-yaml-")
-    );
-    tempPaths.push(workspaceRoot);
-    const sourcePath = path.join(workspaceRoot, "workflow.ctrlyoke.yaml");
-    const source = [
-      "# Keep the author's comment.",
-      "defaults: &defaults",
-      "  model: fast-model",
-      "  prompt: |",
-      "    This long prompt line should remain byte-for-byte the same after trusting a folder.",
-      "steps:",
-      "  - <<: *defaults",
-      "    prompt: Run this workflow.",
-      "",
-    ].join("\n");
-    await fs.writeFile(sourcePath, source, "utf8");
-    const candidate = path.join(workspaceRoot, "external", "file.txt");
-    const roots = [existingRoot, path.dirname(candidate)];
-
-    await confirmExternalFileTrust(
-      candidate,
-      context(
-        new FakeInteractionPort(EXTERNAL_FILE_TRUST_SCOPES.WORKFLOW),
-        workspaceRoot,
-        sourcePath,
-        new RecordingTrustStore()
-      )
-    );
-
-    const written = await fs.readFile(sourcePath, "utf8");
-    assert.ok(written.startsWith(source));
-    const parsed = parseDocument(written, { merge: true }).toJS() as {
-      trustedExternalRoots: string[];
-    };
-    assert.deepStrictEqual(parsed.trustedExternalRoots, roots);
-  });
+  for (const [value, expected] of [
+    [
+      "all",
+      "Workflows that inherit trusted folders give it to their agents too.",
+    ],
+    [[], "Agents don't get this folder."],
+    [null, "Agents don't get this folder."],
+  ] as const) {
+    test(`says what agents get when the default is ${JSON.stringify(value)}`, async () => {
+      ConfigurationUtils.areTrustedFoldersSharedWithAgents = original.shared;
+      const originalGet = configService.get;
+      configService.get = ((key: string) =>
+        key === CONFIG_KEYS.DEFAULTS
+          ? { trustedExternalRoots: value }
+          : originalGet.call(
+              configService,
+              key as never
+            )) as typeof configService.get;
+      try {
+        const port = new ScriptedPort(USER, undefined);
+        await confirmExternalFileTrust(file, context(port));
+        assert.strictEqual(port.requests[1].detail, expected);
+      } finally {
+        configService.get = originalGet;
+      }
+    });
+  }
 });

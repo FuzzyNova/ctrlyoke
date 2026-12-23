@@ -32,24 +32,39 @@ describe("ChoiceModal", () => {
           value: EXTERNAL_FILE_TRUST_SCOPES.WORKSPACE,
           label: "Trust for this workspace",
         },
-        {
-          value: EXTERNAL_FILE_TRUST_SCOPES.WORKFLOW,
-          label: "Trust for this workflow",
-        },
       ],
     });
 
     render(<ChoiceModal />);
     await user.click(
-      screen.getByRole("radio", { name: "Trust for this workflow" })
+      screen.getByRole("radio", { name: "Trust for this workspace" })
     );
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(sendMessage).toHaveBeenCalledWith(MESSAGE_TYPES.CHOICE_RESPONSE, {
       id: "choice-1",
-      value: EXTERNAL_FILE_TRUST_SCOPES.WORKFLOW,
+      value: EXTERNAL_FILE_TRUST_SCOPES.WORKSPACE,
     });
     expect(useChoiceStore.getState().requests).toEqual([]);
+  });
+
+  it("keeps the detail's line breaks and names the choices after the title", () => {
+    useChoiceStore.getState().setPendingRequest({
+      id: "choice-paths",
+      title: "Open external file",
+      detail: "Link path: /tmp/link\nReal path: /private/tmp/file",
+      choices: [{ value: "first", label: "/private/tmp" }],
+    });
+
+    render(<ChoiceModal />);
+
+    const detail = screen.getByText(/Link path/);
+    expect(detail.textContent).toContain("\nReal path");
+    expect(detail).toHaveClass("whitespace-pre-wrap", "wrap-break-word");
+    expect(
+      screen.getByRole("group", { name: "Open external file" })
+    ).toHaveClass("min-w-0");
+    expect(screen.getByText("/private/tmp")).toHaveClass("wrap-break-word");
   });
 
   it("answers queued requests in order", async () => {

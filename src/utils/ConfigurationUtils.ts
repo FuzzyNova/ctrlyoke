@@ -983,6 +983,14 @@ export const ConfigurationUtils = {
     return dedupeExternalRoots([...user, ...workspace]);
   },
 
+  /** Whether workflows that set no list get every folder the user trusts. */
+  areTrustedFoldersSharedWithAgents(): boolean {
+    return (
+      configService.get(CONFIG_KEYS.DEFAULTS).trustedExternalRoots ===
+      TRUSTED_EXTERNAL_ROOTS_ALL
+    );
+  },
+
   /**
    * Get the external roots the user can open: the trusted ones, plus any that
    * agents get by default. Choose this for user-facing file opening and

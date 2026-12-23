@@ -4,8 +4,8 @@ import { isPathWithinDirectory } from "./PathSecurity";
 /**
  * Why a path was allowed or blocked. UI call sites (dashboard "open file",
  * `PromptLinkProvider`, the prompt editor's "attach external file" flow)
- * branch on this to decide whether to act directly, offer a "Trust Parent
- * Folder" action, or block outright.
+ * branch on this to decide whether to act directly, offer to trust a folder,
+ * or block outright.
  */
 type FileAccessReason =
   "workspace" | "ownStateRoot" | "trustedExternalRoot" | "outsideTrustedRoots";
@@ -43,7 +43,8 @@ export interface FileAccessPolicyOptions {
  * `isPathWithinAnyDirectory` — this is the shared decision layer for the
  * call sites that additionally need to distinguish "trusted externally" from
  * "inside the workspace" in order to pick their UX (open directly vs. offer
- * Trust Parent Folder vs. block).
+ * trust vs. block). Opening a file for the user compares real paths outside
+ * the workspace instead (`UserFileAccess.ts`).
  */
 export function evaluateFileAccess(
   candidatePath: string,

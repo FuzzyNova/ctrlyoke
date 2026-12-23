@@ -3,6 +3,7 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { afterEach, beforeEach, suite, test } from "mocha";
+import { EXTERNAL_FILE_TRUST_SCOPES } from "../../types/DashboardConstants";
 import { ExternalFileAccessRequests } from "../../ui/ExternalFileAccessRequests";
 import type {
   ChoiceRequest,
@@ -101,6 +102,61 @@ suite("ExternalFileAccessRequests", () => {
 
     assert.deepStrictEqual(await Promise.all([first, second]), [true, true]);
     assert.strictEqual(port.requests.length, 1);
+  });
+
+  test("grants an already trusted file without asking", async () => {
+    ConfigurationUtils.getUserOpenableExternalRoots = () => [outside];
+    const port = new ScriptedPort(Promise.resolve(undefined));
+
+    const granted = await new ExternalFileAccessRequests().request(
+      "browser:1",
+      file,
+      context(port)
+    );
+
+    assert.strictEqual(granted, true);
+    assert.strictEqual(port.requests.length, 0);
+    assert.strictEqual(oneTimeFileGrantRegistry.has(file), false);
+  });
+
+  test("grants a file whose folder the user trusts", async () => {
+    const originalAdd = ConfigurationUtils.addUserAllowedExternalFileRoot;
+    const added: string[] = [];
+    ConfigurationUtils.addUserAllowedExternalFileRoot = async (root) => {
+      added.push(root);
+    };
+    const answers = [EXTERNAL_FILE_TRUST_SCOPES.USER, outside];
+    const port: UserInteractionPort = {
+      canPrompt: () => true,
+      requestBatchApproval: async () => undefined,
+      requestChoice: async () => answers.shift(),
+    };
+    try {
+      const granted = await new ExternalFileAccessRequests().request(
+        "browser:1",
+        file,
+        context(port)
+      );
+
+      assert.strictEqual(granted, true);
+      assert.deepStrictEqual(added, [outside]);
+      assert.strictEqual(oneTimeFileGrantRegistry.has(file), false);
+    } finally {
+      ConfigurationUtils.addUserAllowedExternalFileRoot = originalAdd;
+    }
+  });
+
+  test("does not offer a missing file", async () => {
+    const port = new ScriptedPort(Promise.resolve("openOnce"));
+
+    const granted = await new ExternalFileAccessRequests().request(
+      "browser:1",
+      path.join(outside, "missing.txt"),
+      context(port)
+    );
+
+    assert.strictEqual(granted, false);
+    assert.strictEqual(port.requests.length, 0);
   });
 
   test("does not offer a folder", async () => {

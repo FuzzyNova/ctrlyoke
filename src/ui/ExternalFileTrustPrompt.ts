@@ -1,6 +1,8 @@
+import * as path from "path";
 import * as vscode from "vscode";
 import type { WorkspaceOpenTarget } from "../core/HostPorts";
 import { EXTERNAL_FILE_TRUST_RESULTS } from "../types/DashboardConstants";
+import { realpathOrSelf } from "../utils/PathSecurity";
 import {
   confirmExternalFileTrust,
   type ExternalFileTrustContext,
@@ -56,11 +58,14 @@ export async function confirmExternalFileTrustAndOpen(
   target: FileOpenTarget,
   context: ExternalFileTrustContext
 ): Promise<void> {
+  // Resolved before the dialog, so a link changed while it is open cannot
+  // change what opens.
+  const realPath = realpathOrSelf(path.resolve(target.path));
   const result = await confirmExternalFileTrust(target.path, {
     ...context,
     allowOpenOnce: !target.isDirectory,
     openOnceLabel: "Open once",
   });
   if (result !== EXTERNAL_FILE_TRUST_RESULTS.DENIED)
-    await openResolvedTarget(target);
+    await openResolvedTarget({ ...target, path: realPath });
 }

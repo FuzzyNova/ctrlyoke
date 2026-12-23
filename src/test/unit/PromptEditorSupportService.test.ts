@@ -24,7 +24,15 @@ import {
   PARENT_OUTPUT_PREVIEW_NOTE,
   WORKFLOW_VIEW_ADDRESS_KIND,
   MAX_CONTENT_SIZE,
+  DASHBOARD_ACTION_RESULT_STATUSES,
 } from "../../types/DashboardConstants";
+import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
+import type { ChoiceRequest } from "../../ui/UserInteractionPort";
+import {
+  makeLinkedTrustedFolder,
+  type LinkedTrustedFolder,
+} from "../helpers/linkedTrustedFolder";
+import { removeTempDir } from "../helpers/tempWorkspace";
 import { requireLineageViewAddress } from "../../utils/WorkflowViewAddress";
 import type { ViewDefinition } from "../../core/orchestration/ViewDefinitionSource";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
@@ -77,6 +85,76 @@ suite("PromptEditorSupportService", () => {
       force: true,
     });
     await fs.rm(workspaceRoot, { recursive: true, force: true });
+  });
+
+  suite("opening files through links", () => {
+    const originalOpenable = ConfigurationUtils.getUserOpenableExternalRoots;
+    const originalOffer =
+      ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks;
+    let folder: LinkedTrustedFolder | undefined;
+
+    teardown(() => {
+      ConfigurationUtils.getUserOpenableExternalRoots = originalOpenable;
+      ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = originalOffer;
+      removeTempDir(folder?.temp);
+      folder = undefined;
+    });
+
+    async function setUpLinks(context: Mocha.Context) {
+      const links = await makeLinkedTrustedFolder(context);
+      folder = links;
+      ConfigurationUtils.getUserOpenableExternalRoots = () => [links.trusted];
+      ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = () => true;
+      const opened: string[] = [];
+      const questions: string[] = [];
+      const service = new PromptEditorSupportService(
+        () => workspaceRoot,
+        () => undefined,
+        () => undefined,
+        undefined,
+        {
+          openWorkspaceTarget: async (target) => {
+            opened.push(target.path);
+            return { status: DASHBOARD_ACTION_RESULT_STATUSES.OPENED };
+          },
+        }
+      );
+      const ctx = {
+        ...createDashboardClientContext("test-client", () => {}),
+        interactionPort: {
+          canPrompt: () => true,
+          requestBatchApproval: async () => undefined,
+          requestChoice: async (request: ChoiceRequest) => {
+            questions.push(request.detail);
+            return undefined;
+          },
+        },
+      };
+      return { links, service, ctx, opened, questions };
+    }
+
+    test("opens a path through a linked parent of a trusted folder", async function () {
+      const { links, service, ctx, opened, questions } = await setUpLinks(this);
+      const real = path.join(links.trusted, "note.prompt.md");
+
+      await service.handleOpenFile(ctx, links.aliasedFile);
+      await service.handleOpenPromptFile(ctx, links.aliasedFile);
+
+      assert.deepStrictEqual(questions, []);
+      assert.strictEqual(opened.length, 2);
+      assert.ok(opened.every((target) => pathsEqual(target, real)));
+    });
+
+    test("asks before following a link out of a trusted folder", async function () {
+      const { links, service, ctx, opened, questions } = await setUpLinks(this);
+
+      await service.handleOpenFile(ctx, links.escapingFile);
+      await service.handleOpenPromptFile(ctx, links.escapingFile);
+
+      assert.deepStrictEqual(opened, []);
+      assert.strictEqual(questions.length, 1);
+      assert.ok(questions[0].includes(links.escapedTarget));
+    });
   });
 
   test("answers every attachment ref with zero when no workspace is open", async () => {
