@@ -437,7 +437,12 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
     "id": "permissions.trustedExternalRoots",
     "tab": "workflow",
     "page": "permissions",
-    "text": "Add folder… Add No external directories configured. Absolute directories outside the workspace that ctrlyoke may read for prompt attachments and open from file links, and that harnesses are given access to. Workspace files are always allowed. Entries added at workspace scope need a one-time approval before they take effect."
+    "text": "Add folder… Add No external directories configured."
+  },
+  {
+    "id": "defaults.trustedExternalRoots",
+    "tab": "workflow",
+    "page": "permissions"
   },
   {
     "id": "ui.offerTrustForUntrustedFileLinks",

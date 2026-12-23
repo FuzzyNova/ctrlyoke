@@ -40,6 +40,7 @@ import {
   type RerunConfirmationMode,
   type SandboxMode,
   type SandboxRequest,
+  type DefaultTrustedExternalRoots,
 } from "@root/types/DashboardConstants";
 import type {
   CommitMessageGenerationRecord,
@@ -215,6 +216,8 @@ export interface GlobalSettings {
   defaultUsageGuard: WorkflowUsageGuard | null;
   worktree?: WorktreeDefaultConfig;
   externalFileRootsByScope?: ExternalFileRootsByScope;
+  /** Mirrored `defaults.trustedExternalRoots`; absent means `"all"`. */
+  defaultTrustedExternalRoots?: DefaultTrustedExternalRoots;
   terminal?: TerminalSettings;
   /** Minimum severity for operational toast; mirrored from `notifications.toastLevel`. */
   toastLevel: ToastLevelMode;

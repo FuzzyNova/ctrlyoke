@@ -761,8 +761,25 @@ const STATIC_SETTINGS_CATALOG = {
     path: "permissions.trustedExternalRoots",
     tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
     page: "permissions",
-    label: "Trusted external roots",
-    keywords: ["external folder", "outside workspace", "add-dir"],
+    label: "Folders you can open",
+    description:
+      "Folders outside the workspace that you can open. Workspace files are always allowed. Agents get these folders only when Folders agents get by default is All folders I trust. Entries added at workspace scope need a one-time approval before they take effect.",
+    keywords: [
+      "trusted external roots",
+      "external folder",
+      "outside workspace",
+      "add-dir",
+    ],
+  },
+  "defaults.trustedExternalRoots": {
+    id: "defaults.trustedExternalRoots",
+    path: "defaults.trustedExternalRoots",
+    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
+    page: "permissions",
+    label: "Folders agents get by default",
+    description:
+      "Outside folders agents get when a workflow doesn't choose its own. A custom list replaces the folders you can open instead of adding to them, and you can also open the folders in it. A change also applies to existing workflows that inherit. This controls what ctrlyoke hands to the harness, not what an agent's terminal commands can reach.",
+    keywords: ["trusted external roots", "external folder", "add-dir"],
   },
   "ui.offerTrustForUntrustedFileLinks": {
     id: "ui.offerTrustForUntrustedFileLinks",
@@ -771,7 +788,7 @@ const STATIC_SETTINGS_CATALOG = {
     page: "permissions",
     label: "Offer trust for untrusted file links",
     description:
-      "Allow an AI-generated file link outside trusted roots to offer a Trust Parent Folder action. When off, untrusted links are still blocked outright — this only controls whether the offer appears.",
+      "Offer to open a file outside your trusted folders, either once or by trusting a folder. When off, those files are blocked. Trusted folders control what ctrlyoke opens and hands to the harness; they are not containment.",
   },
   "server.autoStart": {
     id: "server.autoStart",

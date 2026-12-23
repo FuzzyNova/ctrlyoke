@@ -69,6 +69,7 @@ import { SkillDiscovery } from "../utils/SkillDiscovery";
 import type { SkillInfo } from "../utils/SkillDiscovery";
 import { configService } from "../config/CtrlYokeConfigService";
 import type {
+  BrowseAndAddExternalRootMessage,
   DevStatus,
   DisableStatusLineTrackingMessage,
   LicenseAccessState,
@@ -853,6 +854,11 @@ export class DashboardSettingsSync {
         CONFIG_KEYS.DEFAULTS_SANDBOX_MODE,
         value
       );
+    } else if (property === PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS) {
+      await ConfigurationUtils.updateSetting(
+        CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS,
+        value
+      );
     } else if (property === PROMPT_PROPERTIES.REASONING_EFFORT && harness) {
       // The default is never "inherit": clearing it means None (harness default).
       await ConfigurationUtils.setReasoningEffortForHarness(
@@ -1095,6 +1101,8 @@ export class DashboardSettingsSync {
       defaultUsageGuard: ConfigurationUtils.getDefaultUsageGuard() ?? null,
       worktree: ConfigurationUtils.getDefaultWorktreeSetting(),
       externalFileRootsByScope: this.buildExternalFileRootsByScope(),
+      defaultTrustedExternalRoots: configService.get(CONFIG_KEYS.DEFAULTS)
+        .trustedExternalRoots,
       worktrees: {
         root: ConfigurationUtils.getWorktreeRoot() ?? "",
       },
@@ -1705,15 +1713,17 @@ export class DashboardSettingsSync {
   /**
    * Handle BROWSE_AND_ADD_EXTERNAL_ROOT: open a native folder picker and, if
    * the user selects a folder, append it to either
-   * `permissions.trustedExternalRoots` or the active workflow's
-   * `trustedExternalRoots` (deduping). No-op on cancel. See
+   * `permissions.trustedExternalRoots`, the active workflow's
+   * `trustedExternalRoots`, or (with `target`)
+   * `defaults.trustedExternalRoots` (deduping). No-op on cancel. See
    * dev/backlog/ALLOWED_EXTERNAL_FILE_ROOTS_PLAN.md.
    */
   async handleBrowseAndAddExternalRoot(
     scope: SettingWriteScope,
     postMessage: PostMessageFn = this.postMessage,
     workflowIdentity?: WorkflowExternalRootIdentity,
-    clientId: string = PANEL_CLIENT_ID
+    clientId: string = PANEL_CLIENT_ID,
+    target?: BrowseAndAddExternalRootMessage["target"]
   ): Promise<void> {
     const newRoot = await this.host.selectWorkspacePath?.({
       kind: PATH_SELECTION_KINDS.FOLDER,
@@ -1769,6 +1779,11 @@ export class DashboardSettingsSync {
       return;
     }
 
+    if (target === CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS) {
+      await this.addDefaultAgentExternalRoot(newRoot, scope, postMessage);
+      return;
+    }
+
     const { user, workspace } =
       ConfigurationUtils.getTrustedExternalRootsByScope();
     const current = scope === CONFIG_SCOPE.WORKSPACE ? workspace : user;
@@ -1793,6 +1808,56 @@ export class DashboardSettingsSync {
       TRUST_DECISIONS.ALLOW
     );
     await this.handleGlobalSettingsLoadRequest(postMessage);
+  }
+
+  /**
+   * Append a folder to `scope`'s default agent list. When the value that scope
+   * shows is not a list, the new list starts from the folders agents get now.
+   */
+  private async addDefaultAgentExternalRoot(
+    newRoot: string,
+    scope: SettingWriteScope,
+    postMessage: PostMessageFn
+  ): Promise<void> {
+    const layerValue = (layer: SettingWriteScope) =>
+      configService.getLayer(layer).defaults?.trustedExternalRoots;
+    let value = layerValue(scope);
+    if (value === undefined && scope === CONFIG_SCOPE.WORKSPACE) {
+      value = layerValue(CONFIG_SCOPE.USER);
+    }
+
+    let current: string[];
+    if (Array.isArray(value)) {
+      current = value.filter(
+        (root): root is string => typeof root === "string"
+      );
+      const canonicalNewRoot =
+        ExternalRootsTrustStore.canonicalizeRoot(newRoot);
+      if (
+        current.some(
+          (root) =>
+            ExternalRootsTrustStore.canonicalizeRoot(root) === canonicalNewRoot
+        )
+      ) {
+        return;
+      }
+    } else if (value === null) {
+      current = [];
+    } else if (scope === CONFIG_SCOPE.USER) {
+      // A workspace's approved folders must not end up in the user's list.
+      current = ConfigurationUtils.getTrustedExternalRootsByScope().user;
+    } else {
+      current = ConfigurationUtils.getAgentExternalRoots(
+        ExternalRootsTrustStore.canonicalizeRoot(this.host.getWorkspaceRoot()!)
+      );
+    }
+
+    await this.handleUpdateGlobalSetting(
+      CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS,
+      [...new Set([...current, newRoot])],
+      scope,
+      postMessage
+    );
   }
 
   private async recordInteractiveWorkflowExternalRootDecision(

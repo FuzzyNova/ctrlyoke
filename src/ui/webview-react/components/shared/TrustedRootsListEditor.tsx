@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { TRUST_DECISIONS } from "@root/types/DashboardConstants";
 import { Button } from "./Button";
 
@@ -45,6 +45,8 @@ export function TrustedRootsListEditor({
 }: TrustedRootsListEditorProps) {
   const [pathInput, setPathInput] = useState("");
   const [pathError, setPathError] = useState<string | null>(null);
+  const inputId = useId();
+  const errorId = `${inputId}-error`;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -69,11 +71,11 @@ export function TrustedRootsListEditor({
         </Button>
         <form onSubmit={handleSubmit} className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
-            <label htmlFor="trusted-root-manual-path" className="sr-only">
+            <label htmlFor={inputId} className="sr-only">
               External directory path
             </label>
             <input
-              id="trusted-root-manual-path"
+              id={inputId}
               type="text"
               value={pathInput}
               onChange={(event) => {
@@ -83,13 +85,11 @@ export function TrustedRootsListEditor({
               placeholder="Enter a directory path"
               className="w-full rounded-sm border border-input-border bg-input-bg px-2 py-1.5 font-mono text-sm text-input-fg focus:border-focus-border focus:outline-hidden"
               aria-invalid={pathError ? "true" : undefined}
-              aria-describedby={
-                pathError ? "trusted-root-path-error" : undefined
-              }
+              aria-describedby={pathError ? errorId : undefined}
             />
             {pathError && (
               <p
-                id="trusted-root-path-error"
+                id={errorId}
                 role="alert"
                 className="mt-1 text-xs text-error-fg"
               >
