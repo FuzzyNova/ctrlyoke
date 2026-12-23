@@ -4144,29 +4144,43 @@ export class WorkflowOrchestrator
   getAgentExternalRootsForClient(clientId: string): string[] {
     const workspaceRoot = this.currentWorkspaceFolderPath;
     if (!workspaceRoot) return [];
+    const workspaceIdentity =
+      ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
+    const workflow = this.getWorkflowExternalRootsForClient(clientId);
+    if (!workflow) {
+      return ConfigurationUtils.getAgentExternalRoots(workspaceIdentity);
+    }
+    const identity = workflow.sourcePath
+      ? ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
+          workspaceRoot,
+          workflow.sourcePath
+        )
+      : undefined;
+    return ConfigurationUtils.getAgentExternalRoots(workspaceIdentity, {
+      identity,
+      declaredRoots: workflow.declaredRoots,
+    });
+  }
+
+  /**
+   * The external roots a client's workflow states, and the authored file its
+   * approvals are recorded under. `undefined` when the client has no workflow.
+   */
+  getWorkflowExternalRootsForClient(
+    clientId: string
+  ):
+    | { declaredRoots: string[] | null | undefined; sourcePath?: string }
+    | undefined {
     const instance =
       clientId === this.PANEL_CLIENT_ID
         ? this.getInstanceForClient(clientId)
         : this.getBoundInstance(clientId);
     const workflow = instance?.promptQueue?.getWorkflowFile();
-    if (!instance || !workflow) {
-      return ConfigurationUtils.getAgentExternalRoots(
-        ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
-      );
-    }
-    const sourcePath = instance.getWorkflowTrustSourcePath();
-    const workspaceIdentity =
-      ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
-    const identity = sourcePath
-      ? ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
-          workspaceRoot,
-          sourcePath
-        )
-      : undefined;
-    return ConfigurationUtils.getAgentExternalRoots(workspaceIdentity, {
-      identity,
+    if (!instance || !workflow) return undefined;
+    return {
       declaredRoots: workflow.trustedExternalRoots,
-    });
+      sourcePath: instance.getWorkflowTrustSourcePath(),
+    };
   }
 
   private getPendingWorkflowExternalRootsForClient(clientId: string): string[] {

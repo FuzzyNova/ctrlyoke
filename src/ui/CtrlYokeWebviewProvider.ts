@@ -1294,6 +1294,17 @@ export class CtrlYokeWebviewProvider
     });
   }
 
+  /** Show the panel a definition write made outside its own messages. */
+  public async refreshAfterDefinitionWrite(
+    viewIdentity: unknown
+  ): Promise<void> {
+    if (viewIdentity) this.postMessage(viewIdentity);
+    await this.settingsSync.sendWorkflowPropertiesToSettings(
+      undefined,
+      PANEL_CLIENT_ID
+    );
+  }
+
   public postMessage(message: unknown): void {
     this.view?.webview.postMessage(secretRedactionService.redactValue(message));
   }

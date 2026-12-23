@@ -38,10 +38,7 @@ export async function confirmExternalFileTrust(
   if (!ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks())
     return DENIED;
   const realPath = realpathOrSelf(path.resolve(candidatePath));
-  const isDirectory = await fs.stat(realPath).then(
-    (stat) => stat.isDirectory(),
-    () => false
-  );
+  const isDirectory = await isExistingDirectory(realPath);
 
   const choice = await askHowToOpen(
     trustTargetDetail(candidatePath, realPath),
@@ -53,13 +50,108 @@ export async function confirmExternalFileTrust(
 
   const folder = await askWhichFolder(
     isDirectory ? realPath : path.dirname(realPath),
+    agentAccessText(),
     context.port
   );
   if (!folder) return DENIED;
-  if (isSensitiveFolder(folder) && !(await confirmTrust(folder, context.port)))
+  if (
+    isSensitiveFolder(folder) &&
+    !(await confirmTrust(
+      folder,
+      (shown) =>
+        `ctrlyoke will be able to open everything in ${shown}, and the browser dashboard will be able to edit it.\n${agentAccessText()}`,
+      context.port
+    ))
+  )
     return DENIED;
   await trustFolder(folder, choice, context);
   return TRUSTED;
+}
+
+/** Who to give an outside folder to, so that agents get it. */
+export interface AgentFolderOffer {
+  port: UserInteractionPort;
+  /** Add the folder to the default agent list. */
+  byDefault?: {
+    /** The list is the workspace's own, not the user's. */
+    workspaceList: boolean;
+    give(folder: string): Promise<void>;
+  };
+  /** Add the folder to the workflow's list. */
+  toWorkflow?: (folder: string) => Promise<void>;
+}
+
+/**
+ * The "Add … to prompt" offer for a file in a folder that agents don't get.
+ * Resolves to whether a folder was given to them.
+ */
+export async function offerAgentFolder(
+  candidatePath: string,
+  { port, byDefault, toWorkflow }: AgentFolderOffer
+): Promise<boolean> {
+  if (!ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks()) return false;
+  const choices: Array<{ value: AgentFolderChoice; label: string }> = [];
+  if (byDefault)
+    choices.push({
+      value: AGENT_FOLDER_CHOICES.DEFAULT,
+      label: byDefault.workspaceList
+        ? "Give agents this folder by default (in this workspace)"
+        : "Give agents this folder by default",
+    });
+  if (toWorkflow)
+    choices.push({
+      value: AGENT_FOLDER_CHOICES.WORKFLOW,
+      label: "Give this workflow the folder",
+    });
+  if (choices.length === 0) return false;
+
+  const realPath = realpathOrSelf(path.resolve(candidatePath));
+  const choice = await askChoice(
+    port,
+    "Add outside file to prompt",
+    `${trustTargetDetail(candidatePath, realPath)}\nAgents need its folder to read it.`,
+    choices
+  );
+  if (!choice) return false;
+  const give =
+    choice === AGENT_FOLDER_CHOICES.DEFAULT ? byDefault?.give : toWorkflow;
+  if (!give) return false;
+
+  const folder = await askWhichFolder(
+    (await isExistingDirectory(realPath)) ? realPath : path.dirname(realPath),
+    "Agents get the folder you choose.",
+    port
+  );
+  if (!folder) return false;
+  if (
+    isSensitiveFolder(folder) &&
+    !(await confirmTrust(
+      folder,
+      (shown) =>
+        choice === AGENT_FOLDER_CHOICES.DEFAULT
+          ? `Agents will get everything in ${shown} by default. ctrlyoke will also be able to open it, and the browser dashboard will be able to edit it.`
+          : `This workflow's agents will get everything in ${shown}.`,
+      port
+    ))
+  )
+    return false;
+  await give(folder);
+  return true;
+}
+
+const AGENT_FOLDER_CHOICES = {
+  DEFAULT: "agent-default",
+  WORKFLOW: "agent-workflow",
+} as const;
+
+type AgentFolderChoice =
+  (typeof AGENT_FOLDER_CHOICES)[keyof typeof AGENT_FOLDER_CHOICES];
+
+function isExistingDirectory(target: string): Promise<boolean> {
+  return fs.stat(target).then(
+    (stat) => stat.isDirectory(),
+    () => false
+  );
 }
 
 /**
@@ -112,6 +204,7 @@ function askHowToOpen(
 /** Offer `folder` and every folder above it. */
 function askWhichFolder(
   folder: string,
+  detail: string,
   port: UserInteractionPort
 ): Promise<string | undefined> {
   const folders = [folder];
@@ -122,7 +215,7 @@ function askWhichFolder(
   return askChoice(
     port,
     "Choose a folder",
-    agentAccessText(),
+    detail,
     folders.map((value) => ({ value, label: displayPath(value) }))
   );
 }
@@ -137,13 +230,14 @@ function isSensitiveFolder(folder: string): boolean {
 
 async function confirmTrust(
   folder: string,
+  describe: (shownFolder: string) => string,
   port: UserInteractionPort
 ): Promise<boolean> {
   const { CANCEL, CONFIRM } = EXTERNAL_FILE_TRUST_WARNING_ANSWERS;
   const answer = await askChoice(
     port,
     "Trust a sensitive folder?",
-    `ctrlyoke will be able to open everything in ${displayPath(folder)}, and the browser dashboard will be able to edit it.\n${agentAccessText()}`,
+    describe(displayPath(folder)),
     [
       { value: CANCEL, label: "Cancel" },
       { value: CONFIRM, label: "Trust this folder" },

@@ -3,7 +3,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import { afterEach, suite, test } from "mocha";
+import { afterEach, setup, suite, teardown, test } from "mocha";
 import {
   ContextMenuPromptEditorInsertSink,
   ContextMenuReferenceCommands,
@@ -23,6 +23,25 @@ import {
   VSCODE_COMMANDS,
   VSCODE_URI_SCHEMES,
 } from "../../types/DashboardConstants";
+import { PANEL_CLIENT_ID } from "../../types/DashboardConstants";
+import { configService } from "../../config/CtrlYokeConfigService";
+import { FileConfigBackend } from "../../config/FileConfigBackend";
+import {
+  ExternalRootsTrustStore,
+  externalRootsTrustStore,
+} from "../../config/ExternalRootsTrustStore";
+import {
+  WorkspaceSettingsTrustStore,
+  workspaceSettingsTrustStore,
+} from "../../config/WorkspaceSettingsTrustStore";
+import type { PanelWorkflowFolders } from "../../completions/ContextMenuReferenceCommands";
+import {
+  createPanelWorkflowFolders,
+  type PanelWorkflowOrchestrator,
+} from "../../ui/PanelWorkflowFolders";
+import { ContextExpander } from "../../utils/ContextExpander";
+import { useFakeUserHome } from "../helpers/fakeUserHome";
+import { symlinkOrSkip } from "../helpers/symlinks";
 import type {
   ChoiceRequest,
   UserInteractionPort,
@@ -851,5 +870,422 @@ suite("ContextMenuReferenceCommands", () => {
 
       assert.strictEqual(sink.requests.length, 0);
     });
+  });
+});
+
+const BY_DEFAULT = "Give agents this folder by default";
+const BY_WORKSPACE_DEFAULT =
+  "Give agents this folder by default (in this workspace)";
+const TO_WORKFLOW = "Give this workflow the folder";
+const TRUST_FOR_ME = "Trust folder for me";
+const TRUST_FOR_WORKSPACE = "Trust folder for this workspace";
+
+/** Answer a question by label, or `undefined` to dismiss it. */
+type Answer = (request: ChoiceRequest) => string | undefined;
+
+const pick =
+  (label: string): Answer =>
+  (request) => {
+    const choice = request.choices.find((option) => option.label === label);
+    assert.ok(choice, `"${label}" was not offered`);
+    return choice.value;
+  };
+const nearestFolder: Answer = (request) => request.choices[0].value;
+const dismiss: Answer = () => undefined;
+
+class ScriptedPort implements UserInteractionPort {
+  readonly requests: ChoiceRequest[] = [];
+  private answers: Answer[] = [];
+
+  script(...answers: Answer[]): void {
+    this.answers = answers;
+  }
+
+  canPrompt(): boolean {
+    return true;
+  }
+
+  async requestBatchApproval(): Promise<undefined> {
+    assert.fail("no approval prompt expected");
+  }
+
+  async requestChoice(request: ChoiceRequest): Promise<string | undefined> {
+    this.requests.push(request);
+    return (this.answers.shift() ?? dismiss)(request);
+  }
+
+  labels(question = 0): string[] {
+    return this.requests[question].choices.map((choice) => choice.label);
+  }
+}
+
+suite("ContextMenuReferenceCommands agent folders", () => {
+  let base: string;
+  let workspaceRoot: string;
+  let trusted: string;
+  let outside: string;
+  let outsideFile: string;
+  let sourcePath: string;
+  let restoreHome: () => void;
+  let userSettingsPath: string;
+  let workspaceSettingsPath: string;
+  let port: ScriptedPort;
+  let sink: RecordingPromptEditorInsertSink;
+  /** The panel workflow's own list, and whether it has an authored file. */
+  let declared: string[] | null | undefined;
+  let hasSource: boolean;
+  let writes: string[][];
+  let originalUserBackend: unknown;
+  let originalWorkspaceBackend: unknown;
+  let originalStorePath: unknown;
+
+  const panel: PanelWorkflowFolders = {
+    getAgentRoots: () =>
+      ConfigurationUtils.getAgentExternalRoots(
+        ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot),
+        {
+          identity: hasSource ? workflowIdentity() : undefined,
+          declaredRoots: declared,
+        }
+      ),
+    getDeclaredRoots: () => declared,
+    getGrantSourcePath: () => (hasSource ? sourcePath : undefined),
+    setDeclaredRoots: async (roots) => {
+      writes.push(roots);
+      declared = roots;
+    },
+  };
+
+  function workflowIdentity(): string {
+    return ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
+      workspaceRoot,
+      sourcePath
+    );
+  }
+
+  setup(() => {
+    base = fs.realpathSync(makeTempDir("ctrlyoke-agent-folders-"));
+    const home = path.join(base, "home");
+    workspaceRoot = path.join(base, "workspace");
+    trusted = path.join(base, "trusted");
+    outside = path.join(base, "outside");
+    for (const dir of [home, workspaceRoot, trusted, outside]) {
+      fs.mkdirSync(dir);
+    }
+    outsideFile = path.join(outside, "notes.txt");
+    fs.writeFileSync(outsideFile, "outside notes");
+    sourcePath = path.join(workspaceRoot, "flow.ctrlyoke.yaml");
+    restoreHome = useFakeUserHome(home);
+
+    originalUserBackend = Reflect.get(configService, "userBackend");
+    originalWorkspaceBackend = Reflect.get(configService, "workspaceBackend");
+    userSettingsPath = path.join(home, "settings.json");
+    workspaceSettingsPath = path.join(workspaceRoot, "settings.json");
+    configService.setUserBackend(new FileConfigBackend(userSettingsPath));
+    configService.setWorkspaceBackend(
+      new FileConfigBackend(workspaceSettingsPath, workspaceRoot)
+    );
+    configService.setWorkspaceSettingsTrust(
+      new WorkspaceSettingsTrustStore(path.join(home, "settings-trust.json"))
+    );
+    // The singleton's path was fixed at import, under the real home.
+    originalStorePath = Reflect.get(externalRootsTrustStore, "storePath");
+    Reflect.set(
+      externalRootsTrustStore,
+      "storePath",
+      path.join(home, "roots-trust.json")
+    );
+
+    port = new ScriptedPort();
+    sink = new RecordingPromptEditorInsertSink();
+    declared = undefined;
+    hasSource = true;
+    writes = [];
+  });
+
+  teardown(() => {
+    Reflect.set(externalRootsTrustStore, "storePath", originalStorePath);
+    configService.setWorkspaceSettingsTrust(workspaceSettingsTrustStore);
+    Reflect.set(configService, "userBackend", originalUserBackend);
+    configService.setWorkspaceBackend(
+      originalWorkspaceBackend as FileConfigBackend
+    );
+    restoreHome();
+    removeTempDir(base);
+  });
+
+  async function setDefault(
+    value: unknown,
+    scope: "user" | "workspace" = "user"
+  ): Promise<void> {
+    await configService.set("defaults.trustedExternalRoots", value, scope);
+  }
+
+  function savedDefault(scope: "user" | "workspace"): unknown {
+    return configService.getLayer(scope).defaults?.trustedExternalRoots;
+  }
+
+  async function add(file = outsideFile): Promise<string[]> {
+    const commands = new ContextMenuReferenceCommands(
+      sink,
+      () => workspaceRoot,
+      () => null,
+      async () => port,
+      undefined,
+      panel
+    );
+    await commands.addFileToPromptEditor(vscode.Uri.file(file));
+    return sink.requests.flatMap((request) => request.references);
+  }
+
+  function assertNothingWritten(): void {
+    assert.deepStrictEqual(sink.requests, []);
+    assert.deepStrictEqual(writes, []);
+    assert.strictEqual(fs.existsSync(userSettingsPath), false);
+    assert.strictEqual(fs.existsSync(workspaceSettingsPath), false);
+  }
+
+  async function assertRunResolves(reference: string): Promise<void> {
+    const expanded = await new ContextExpander({
+      workspaceRoot,
+      additionalTrustedRoots: panel.getAgentRoots(),
+    }).expandContext(reference);
+    assert.ok(expanded.includes("outside notes"), expanded);
+  }
+
+  for (const workflow of ["inherits", "none"] as const) {
+    test(`"all" keeps the trust dialog when the workflow ${workflow}`, async () => {
+      hasSource = workflow === "inherits";
+      port.script(pick(TRUST_FOR_ME), nearestFolder);
+
+      assert.strictEqual((await add()).length, 1);
+
+      assert.deepStrictEqual(port.labels(), [
+        TRUST_FOR_ME,
+        TRUST_FOR_WORKSPACE,
+      ]);
+      assert.deepStrictEqual(writes, []);
+    });
+  }
+
+  for (const value of [[], null]) {
+    test(`a default of ${JSON.stringify(value)} offers both choices, or one without a workflow`, async () => {
+      await setDefault(value);
+
+      await add();
+      hasSource = false;
+      await add();
+
+      assert.deepStrictEqual(port.labels(0), [BY_DEFAULT, TO_WORKFLOW]);
+      assert.deepStrictEqual(port.labels(1), [BY_DEFAULT]);
+      assert.deepStrictEqual(sink.requests, []);
+    });
+  }
+
+  for (const defaultValue of ["all", [], null]) {
+    for (const list of [[], null]) {
+      test(`a workflow with ${JSON.stringify(list)} under ${JSON.stringify(defaultValue)} only offers itself`, async () => {
+        await setDefault(defaultValue);
+        declared = list;
+
+        await add();
+
+        assert.deepStrictEqual(port.labels(), [TO_WORKFLOW]);
+      });
+    }
+  }
+
+  test("a workflow that can't be changed and has a list is offered nothing", async () => {
+    declared = [];
+    hasSource = false;
+
+    await add();
+
+    assert.deepStrictEqual(port.requests, []);
+    assertNothingWritten();
+  });
+
+  for (const start of ["list", "null"] as const) {
+    test(`the default choice adds to the user's ${start}`, async () => {
+      await setDefault(start === "list" ? [trusted] : null);
+      port.script(pick(BY_DEFAULT), nearestFolder);
+
+      const [reference] = await add();
+
+      assert.deepStrictEqual(
+        savedDefault("user"),
+        start === "list" ? [trusted, outside] : [outside]
+      );
+      assert.strictEqual(savedDefault("workspace"), undefined);
+      assert.ok(port.requests[1].detail.includes("Agents get"));
+      await assertRunResolves(reference);
+    });
+  }
+
+  for (const start of ["list", "null"] as const) {
+    test(`the default choice adds to the workspace's own ${start}`, async () => {
+      await setDefault([]);
+      await setDefault(start === "list" ? [trusted] : null, "workspace");
+      port.script(pick(BY_WORKSPACE_DEFAULT), nearestFolder);
+
+      const [reference] = await add();
+
+      // `getLayer` leaves out a value that still waits for approval.
+      assert.deepStrictEqual(
+        savedDefault("workspace"),
+        start === "list" ? [trusted, outside] : [outside]
+      );
+      assert.deepStrictEqual(savedDefault("user"), []);
+      await assertRunResolves(reference);
+    });
+  }
+
+  const workflowStarts: Array<{
+    name: string;
+    list: () => string[] | null | undefined;
+    expected: () => string[];
+  }> = [
+    {
+      name: "inherits",
+      list: () => undefined,
+      expected: () => [trusted, outside],
+    },
+    {
+      name: "has a list",
+      list: () => [workspaceRoot],
+      expected: () => [workspaceRoot, outside],
+    },
+    { name: "says null", list: () => null, expected: () => [outside] },
+  ];
+
+  for (const { name, list, expected } of workflowStarts) {
+    test(`the workflow choice works for a workflow that ${name}`, async () => {
+      await setDefault([trusted]);
+      declared = list();
+      port.script(pick(TO_WORKFLOW), nearestFolder);
+
+      const [reference] = await add();
+
+      assert.deepStrictEqual(writes, [expected()]);
+      assert.strictEqual(
+        externalRootsTrustStore.getDecision(workflowIdentity(), outside),
+        "allow"
+      );
+      assert.deepStrictEqual(savedDefault("user"), [trusted]);
+      await assertRunResolves(reference);
+    });
+  }
+
+  test("a listed folder that waits for approval is approved, not listed twice", async () => {
+    await setDefault([]);
+    declared = [outside];
+    port.script(pick(TO_WORKFLOW), nearestFolder);
+
+    const [reference] = await add();
+
+    assert.deepStrictEqual(writes, []);
+    await assertRunResolves(reference);
+  });
+
+  const dismissals: Array<{ name: string; answers: () => Answer[] }> = [
+    { name: "the first question", answers: () => [dismiss] },
+    { name: "the folder question", answers: () => [pick(BY_DEFAULT), dismiss] },
+    {
+      name: "the sensitive-folder warning",
+      // `base` contains the home folder.
+      answers: () => [pick(TO_WORKFLOW), () => base, dismiss],
+    },
+    { name: "an unoffered choice", answers: () => [() => "open-once"] },
+    {
+      name: "an unoffered folder",
+      answers: () => [pick(TO_WORKFLOW), () => path.join(base, "other")],
+    },
+    {
+      name: "an unoffered confirmation",
+      answers: () => [pick(TO_WORKFLOW), () => base, () => "yes"],
+    },
+  ];
+
+  for (const { name, answers } of dismissals) {
+    test(`dismissing or forging ${name} writes nothing`, async () => {
+      // The default choice needs an inheriting workflow and a list default.
+      const inherits = name === "the folder question";
+      declared = inherits ? undefined : [];
+      if (inherits) {
+        configService.setCliOverlay({
+          defaults: { trustedExternalRoots: [] },
+        });
+      }
+      const script = answers();
+      port.script(...script);
+      try {
+        await add();
+      } finally {
+        configService.setCliOverlay({});
+      }
+
+      assert.strictEqual(port.requests.length, script.length);
+      assertNothingWritten();
+      assert.strictEqual(
+        externalRootsTrustStore.getDecision(workflowIdentity(), base),
+        undefined
+      );
+    });
+  }
+
+  test("asks nothing when the offer is turned off", async () => {
+    await configService.set(
+      "ui.offerTrustForUntrustedFileLinks",
+      false,
+      "user"
+    );
+    declared = [];
+
+    assert.deepStrictEqual(await add(), []);
+
+    assert.deepStrictEqual(port.requests, []);
+    assert.deepStrictEqual(writes, []);
+  });
+
+  test("asks nothing for a file reached through a linked parent of an allowed folder", async function () {
+    const link = path.join(base, "link");
+    await symlinkOrSkip(this, base, link, "dir");
+    await setDefault([outside]);
+
+    const [reference] = await add(path.join(link, "outside", "notes.txt"));
+
+    assert.deepStrictEqual(port.requests, []);
+    assert.ok(reference.includes("/link/outside/notes.txt"), reference);
+    await assertRunResolves(reference);
+  });
+
+  test("the panel's workflow can't be given a folder from an inline view", async () => {
+    let inline = false;
+    const calls: unknown[] = [];
+    const orchestrator: PanelWorkflowOrchestrator = {
+      getAgentExternalRootsForClient: () => [outside],
+      getWorkflowExternalRootsForClient: () => ({
+        declaredRoots: null,
+        sourcePath,
+      }),
+      viewsInlineProjection: () => inline,
+      updateWorkflowTrustedExternalRootsForClient: async (clientId, roots) => {
+        calls.push(clientId, roots);
+      },
+      publishViewIdentityToViewers: async () => null,
+    };
+    const folders = createPanelWorkflowFolders(orchestrator, {
+      refreshAfterDefinitionWrite: async (identity) => {
+        calls.push(identity);
+      },
+    });
+
+    assert.strictEqual(folders.getGrantSourcePath(), sourcePath);
+    inline = true;
+    assert.strictEqual(folders.getGrantSourcePath(), undefined);
+    assert.deepStrictEqual(folders.getAgentRoots(), [outside]);
+    assert.strictEqual(folders.getDeclaredRoots(), null);
+    await folders.setDeclaredRoots([outside]);
+    assert.deepStrictEqual(calls, [PANEL_CLIENT_ID, [outside], null]);
   });
 });
