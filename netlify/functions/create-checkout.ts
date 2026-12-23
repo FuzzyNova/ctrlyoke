@@ -4,7 +4,7 @@
 // (netlify/lib/acceptance-records.ts). The time, versions, and wording in it come
 // from this function, never from the browser, and none of it goes to Stripe
 // (PRIVACY.md §3.3).
-// See dev/backlog/STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md §4.2.
+// See dev/implemented/STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md §4.2.
 //
 // POST { product: "pro" | "enterprise", accepted: [ids], shown, renewalDate?, acceptance?: {...} }
 //   JSON  -> 200 { url }, or with embedded: true

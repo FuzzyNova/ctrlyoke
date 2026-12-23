@@ -1,6 +1,6 @@
 ---
 import Cta from "../components/Cta.astro";
-import { INSTALL_SECTION_ID, LAUNCHED, USE_STRIPE_CHECKOUT } from "../config";
+import { INSTALL_SECTION_ID, LAUNCHED } from "../config";
 import socialPreview from "../../../images/social-preview.png";
 import "../styles/global.css";
 
@@ -102,7 +102,7 @@ const {
               <a href="/enterprise-terms/" class="text-slate-500 hover:text-slate-300 transition-colors">Enterprise Terms</a>
               <a href="/dpa/" class="text-slate-500 hover:text-slate-300 transition-colors">DPA</a>
               <a href="/trust/" class="text-slate-500 hover:text-slate-300 transition-colors">Trust & Security</a>
-              {USE_STRIPE_CHECKOUT && <a href="/refund/" class="text-slate-500 hover:text-slate-300 transition-colors">Refund or withdraw from contract</a>}
+              <a href="/refund/" class="text-slate-500 hover:text-slate-300 transition-colors">Refund or withdraw from contract</a>
             </div>
           </div>
         </div>

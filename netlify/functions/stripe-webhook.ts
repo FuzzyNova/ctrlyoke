@@ -1,6 +1,5 @@
-// Glue between Stripe Managed Payments (checkout/MoR) and Keygen (licensing) — the
-// Stripe counterpart of ls-webhook.ts. See
-// dev/backlog/STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md §4.3.
+// Glue between Stripe Managed Payments (checkout/MoR) and Keygen (licensing). See
+// dev/implemented/STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md §4.3.
 //
 // checkout.session.completed / checkout.session.async_payment_succeeded
 //                -> when paid, create a Keygen license (idempotent on the session id)
@@ -29,7 +28,8 @@
 //   STRIPE_SECRET_KEY              - restricted key: read Checkout Sessions, Invoices, Invoice
 //                                    Payments, and Charges
 //   STRIPE_SANDBOX_SECRET_KEY      - the same, for sandbox events (optional)
-//   KEYGEN_ADMIN_TOKEN, RESEND_API_KEY - as for ls-webhook
+//   KEYGEN_ADMIN_TOKEN             - "fuzzynova-admin" Keygen admin token (see RELEASE_CHECKLIST.md 4.2)
+//   RESEND_API_KEY                 - Resend API key for the buyer emails and internal alerts
 import {
   acceptanceStore,
   deleteAcceptanceRecord,

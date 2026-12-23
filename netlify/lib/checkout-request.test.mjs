@@ -4,7 +4,6 @@ import { shownAgreement } from "./checkout-agreement.ts";
 import {
   buildAcceptanceRecord,
   buildCheckoutSessionParams,
-  missingEnterpriseAcceptanceFields,
   parseCheckoutRequest,
   wantsEmbeddedCheckout,
 } from "./checkout-request.ts";
@@ -219,16 +218,5 @@ describe("wantsEmbeddedCheckout", () => {
     assert.equal(wantsEmbeddedCheckout({ embedded: "true" }), false);
     assert.equal(wantsEmbeddedCheckout({}), false);
     assert.equal(wantsEmbeddedCheckout(null), false);
-  });
-});
-
-describe("missingEnterpriseAcceptanceFields", () => {
-  it("lists blank and absent fields", () => {
-    assert.ok(
-      missingEnterpriseAcceptanceFields({ customer_legal_name: " " }).includes(
-        "customer_legal_name"
-      )
-    );
-    assert.equal(missingEnterpriseAcceptanceFields(null).length, 7);
   });
 });

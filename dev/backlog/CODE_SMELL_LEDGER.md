@@ -668,8 +668,8 @@ still deferred.
   two different limits that happen to share a value; both names have real callers.
 - `src/ui/webview-react/**/index.ts` barrels — listed under `ignore` in `knip.json` on
   purpose; an unused barrel re-export is not dead code by itself.
-- `src/license/LemonSqueezyConstants.ts` — knip reports it unused, but it is imported by
-  `landing/src/config.ts` and `netlify/functions/*`, outside knip's project.
+- `src/license/CheckoutConstants.ts` and `src/license/StripeConstants.ts` — listed in `knip.json` because
+  they are imported by `landing/` and `netlify/`, outside knip's project.
 - JSON read-with-fallback helpers (`ExecutionRootLeaseManager`/`ExecutionRootScope`
   `readJson`, `RunDefinitionAnchor`/`HarnessFileManager` `readJsonIfPresent`,
   `McpRegistryFileManager`/`McpDiscoveryUtils` `readJsonFile`, `LspDiscoveryUtils.readJson`,

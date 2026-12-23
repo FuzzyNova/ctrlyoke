@@ -1,14 +1,7 @@
-// Provider-agnostic license operations shared by the Lemon Squeezy and Stripe
-// webhooks: issue a Keygen license and email the key, suspend a refunded
-// license, extend a renewed one, and the internal alerts. Each adapter finds
-// the license by its own correlation id and passes it in.
-import {
-  BILLING_EMAIL,
-  SALES_EMAIL,
-  SUPPORT_EMAIL,
-  escapeHtml,
-  sendEmail,
-} from "./email";
+// License operations behind the Stripe webhook: issue a Keygen license and email
+// the key, suspend a refunded license, extend a renewed one, and the internal
+// alerts. The webhook finds the license by its Stripe ids and passes it in.
+import { BILLING_EMAIL, SUPPORT_EMAIL, escapeHtml, sendEmail } from "./email";
 import type { AcceptanceRecord } from "./acceptance-records";
 import type { PurchaseConfirmation } from "./purchase-confirmation";
 import {
@@ -247,31 +240,6 @@ ${problems.map((problem) => `<li>${escapeHtml(problem)}</li>`).join("\n")}
 <p>A failed reminder is retried every day. If one still hasn't gone out 30 days before the renewal, email the
 customer by hand the same day. A late reminder extends the customer's 30-day refund period, so refund a request
 made within 30 days after it (Enterprise Terms §4(b)).</p>`
-  );
-}
-
-/** Internal alert: an Enterprise order reached us without a complete terms-acceptance record. */
-export async function sendMissingAcceptanceAlert(options: {
-  /** Where the order lives, e.g. "Lemon Squeezy order 123". */
-  orderLabel: string;
-  buyerEmail: string;
-  buyerName: string;
-  missingFields: string[];
-  testMode: boolean;
-}): Promise<void> {
-  const { orderLabel, buyerEmail, buyerName, missingFields, testMode } =
-    options;
-  await sendEmail(
-    SALES_EMAIL,
-    `${testMode ? "[TEST] " : ""}Enterprise order ${orderLabel} has no terms-acceptance record`,
-    `<p><strong>${escapeHtml(orderLabel)}</strong> bought ctrlyoke Enterprise without the
-checkout data from ctrlyoke.dev/enterprise/checkout, so there is no record of the Enterprise Terms being
-accepted on behalf of a named legal entity. The license was issued and emailed as usual.</p>
-<p>Buyer: ${escapeHtml(buyerName)} &lt;${escapeHtml(buyerEmail)}&gt;<br>
-Missing fields: ${missingFields.map(escapeHtml).join(", ")}</p>
-<p>Follow up with the buyer to get the Enterprise Terms accepted (or a signed Order) and the legal
-entity's name and business address. See RELEASE_CHECKLIST.md §4.4 item 5.</p>`,
-    buyerEmail
   );
 }
 

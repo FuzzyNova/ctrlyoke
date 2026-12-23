@@ -2,7 +2,6 @@
 import Layout from "../layouts/Layout.astro";
 import Cta from "../components/Cta.astro";
 import CopyCommand from "../components/CopyCommand.astro";
-import LemonCheckout from "../components/LemonCheckout.astro";
 import StripeCheckout from "../components/StripeCheckout.astro";
 import CheckoutDialog from "../components/CheckoutDialog.astro";
 import ProAcceptForm from "../components/ProAcceptForm.astro";
@@ -10,25 +9,14 @@ import ProAcceptDialogScript from "../components/ProAcceptDialogScript.astro";
 import {
   MARKETPLACE_URL,
   SERVER_COMMAND,
-  CHECKOUT_URL,
   ENTERPRISE_CHECKOUT_PATH,
   LAUNCHED,
-  USE_STRIPE_CHECKOUT,
 } from "../config";
-import {
-  CHECKOUT_TERMS_FIELD,
-  PRO_ACCEPTANCE_METHOD,
-} from "../../../src/license/CheckoutConstants";
-import { acceptedVersionsRecord, currentLegalVersion } from "../legal/archive";
 
-// The Pro buyer accepts the EULA before the checkout handoff, and the order
-// records which versions, because the merchant of record's form shows only its own
-// buyer terms. Under Stripe the step is a dialog opened by the
-// Buy button (the server records the versions); under Lemon Squeezy it is a
-// checkbox on the card.
-const eula = currentLegalVersion("eula");
-const privacy = currentLegalVersion("privacy");
-const proAcceptedVersions = acceptedVersionsRecord(["eula", "privacy"]);
+// The Pro buyer accepts the EULA before paying, because the merchant of record's
+// form shows only its own buyer terms. The Buy button opens that step as a dialog
+// (/pricing/accept/ without JavaScript), and the server records the versions.
+const proAcceptPath = "/pricing/accept/";
 
 const freeTier = [
   "Works with all 6 supported CLIs: Copilot, Claude Code, Codex, OpenCode, Qwen, Antigravity (installed separately)",
@@ -88,17 +76,11 @@ const faq = [
   },
   {
     q: "What's your refund policy?",
-    a: USE_STRIPE_CHECKOUT
-      ? "Pro: full refund for any reason within 30 days after purchase. Enterprise: full refund of any renewal if you email us within 30 days after the renewal charge. The first year is not refundable, except under Link's refund policy or where the law requires it. Use the form at ctrlyoke.dev/refund or email billing@ctrlyoke.dev."
-      : "Pro comes with a 30-day money-back guarantee: email billing@ctrlyoke.dev within 30 days of purchase for a full refund. Your license is deactivated when the refund is processed. Enterprise subscriptions are non-refundable once the term starts — see the Enterprise Terms — but you can cancel any time before renewal.",
+    a: "Pro: full refund for any reason within 30 days after purchase. Enterprise: full refund of any renewal if you email us within 30 days after the renewal charge. The first year is not refundable, except under Link's refund policy or where the law requires it. Use the form at ctrlyoke.dev/refund or email billing@ctrlyoke.dev.",
   },
   {
     q: "What payment methods are accepted?",
-    a: `All major credit and debit cards. ${
-      USE_STRIPE_CHECKOUT
-        ? "Checkout is handled by Stripe, and our Merchant of Record is Link, who also manages international tax and VAT on our behalf. Your receipt and card statement show Link or LINK.COM."
-        : "Checkout is handled by Lemon Squeezy, our Merchant of Record, who also manages international tax and VAT on our behalf."
-    }`,
+    a: "All major credit and debit cards. Checkout is handled by Stripe, and our Merchant of Record is Link, who also manages international tax and VAT on our behalf. Your receipt and card statement show Link or LINK.COM.",
   },
 ];
 ---
@@ -175,10 +157,10 @@ const faq = [
         </div>
         <p class="mb-6 text-sm text-slate-400">One payment. The license never expires.</p>
         {
-          LAUNCHED && USE_STRIPE_CHECKOUT ? (
+          LAUNCHED ? (
             <>
               <a
-                href="/pricing/accept/"
+                href={proAcceptPath}
                 data-pro-buy
                 class="mb-8 block w-full rounded-lg bg-sky-400 py-3 text-center font-semibold text-brand-950 hover:bg-sky-300 transition-colors"
               >
@@ -188,32 +170,9 @@ const faq = [
                 <ProAcceptForm />
               </CheckoutDialog>
             </>
-          ) : LAUNCHED ? (
-            <form action={CHECKOUT_URL} method="get" class="mb-8" data-pro-checkout>
-              <label class="mb-3 flex items-start gap-2.5 text-left text-xs leading-relaxed text-slate-400">
-                <input type="checkbox" required class="mt-0.5 h-4 w-4 shrink-0 accent-sky-400" />
-                <span>
-                  I accept the{" "}
-                  <a href={eula.url} target="_blank" rel="noopener" class="text-sky-400 underline hover:text-sky-300">
-                    ctrlyoke Commercial License (EULA) {eula.version}
-                  </a>{" "}
-                  and acknowledge the{" "}
-                  <a href={privacy.url} target="_blank" rel="noopener" class="text-sky-400 underline hover:text-sky-300">
-                    Privacy Policy {privacy.version}
-                  </a>
-                  .
-                </span>
-              </label>
-              <button
-                type="submit"
-                class="block w-full rounded-lg bg-sky-400 py-3 text-center font-semibold text-brand-950 hover:bg-sky-300 transition-colors"
-              >
-                Buy Pro — $59
-              </button>
-            </form>
           ) : (
             <Cta
-              href={CHECKOUT_URL}
+              href={proAcceptPath}
               class="mb-8 block rounded-lg bg-sky-400 py-3 text-center font-semibold text-brand-950"
               comingSoonLabel="Coming soon — $59"
             >
@@ -332,31 +291,6 @@ const faq = [
     </div>
   </section>
 
-  {USE_STRIPE_CHECKOUT ? <><StripeCheckout /><ProAcceptDialogScript /></> : <LemonCheckout />}
+  <StripeCheckout />
+  <ProAcceptDialogScript />
 </Layout>
-
-<script
-  define:vars={{
-    field: CHECKOUT_TERMS_FIELD,
-    acceptedVersions: proAcceptedVersions,
-    acceptanceMethod: PRO_ACCEPTANCE_METHOD,
-  }}
->
-  // Lemon Squeezy provider only (a no-op under Stripe, which has no
-  // [data-pro-checkout] form). The form's own GET submit is the no-JavaScript
-  // fallback: the browser still requires the checkbox, but nothing is recorded.
-  const form = document.querySelector("[data-pro-checkout]");
-  form?.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const url = new URL(form.action);
-    const custom = {
-      [field.ACCEPTED_AT]: new Date().toISOString(),
-      [field.ACCEPTED_VERSIONS]: acceptedVersions,
-      [field.ACCEPTANCE_METHOD]: acceptanceMethod,
-    };
-    for (const [key, value] of Object.entries(custom)) {
-      url.searchParams.set(`checkout[custom][${key}]`, value);
-    }
-    window.openLemonCheckout(url.toString());
-  });
-</script>

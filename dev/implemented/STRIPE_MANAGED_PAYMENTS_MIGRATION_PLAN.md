@@ -1,14 +1,25 @@
 # Lemon Squeezy → Stripe Managed Payments migration
 
-**Status:** In progress (account and sandbox done, see Progress). Written November 25, 2026 from the Lemon Squeezy migration docs
-and the Stripe Managed Payments docs as of that date (sources at the end). Re-read both before
-starting: the Lemon Squeezy migration tooling had not launched yet when this was written.
+**Status:** Done. Checkout moved to Stripe on December 22, 2026, and the Lemon Squeezy code was removed on
+December 23, 2026. What is left is follow-up work, tracked in
+[Phase 5 of the release checklist](../active/RELEASE_CHECKLIST.md#phase-5--payments-stripe-managed-payments).
+Written November 25, 2026 from the Lemon Squeezy migration docs and the Stripe Managed Payments docs as of that
+date (sources at the end). The sections below are a record: file names and open boxes reflect when they were written.
 
 **Hard deadline:** **March 31, 2027.** On that date Lemon Squeezy stops processing every
 transaction, including subscription renewals. Lemon Squeezy says it "won't be able to extend"
 it.
 
 ## Progress
+
+**Finished December 23, 2026**
+
+- Deleted `ls-webhook.ts`, `LemonSqueezyConstants.ts`, `LemonCheckout.astro`, the `CHECKOUT_PROVIDER` switch,
+  the `ls*` license metadata keys, and the generated `ls-logo.png` and `ls-favicon.png`. There is no rollback to
+  Lemon Squeezy. Nathan deleted its webhook secret from Netlify.
+- Deleted every test license from Keygen: 19 from the Stripe sandbox and the last two tied to Lemon Squeezy orders.
+  The five sandbox subscriptions that were still active are canceled, and the sandbox webhook destination is disabled.
+- Nathan pasted `legal/cla-intake/Code.gs` into the Apps Script editor.
 
 Updated December 21, 2026. Covers §7 step 1, the first half of step 2, and most of step 3.
 

@@ -2,7 +2,7 @@
 
 **Created:** June 19, 2026 (as `FlightPath Release Checklist`)
 **Rewritten:** August 25, 2026 — consolidated into the single canonical, ctrlyoke-branded release checklist.
-**Status: RELEASED October 20, 2026.** The repo is public with its guardrails applied, `v0.2.0` is on the public Marketplace listing, `ctrlyoke@0.2.0` is `latest` on npm with provenance, the GitHub Release carries the VSIX, and ctrlyoke.dev is launched (`LAUNCHED = true`, `18c30c73b`). Still open: the trademark specimens. The Lemon Squeezy storefront is already on and directly purchasable; the site's `LAUNCHED` flag separately controls purchases initiated on ctrlyoke.dev. Business-side work (LLC vendor re-association to Fuzzy Nova LLC + the Mercury account/card, trademark filing) is tracked outside this repo in the Fuzzy Nova LLC business Drive (`Formation & Legal/LLC_FORMATION_GUIDE.md`, `Trademark & IP/TRADEMARK_FILING_GUIDE.md`); only its release-gating touchpoints are mirrored here.
+**Status: RELEASED October 20, 2026.** The repo is public with its guardrails applied, `v0.2.0` is on the public Marketplace listing, `ctrlyoke@0.2.0` is `latest` on npm with provenance, the GitHub Release carries the VSIX, and ctrlyoke.dev is launched (`LAUNCHED = true`, `18c30c73b`). Still open: the trademark specimens. Purchases run through Stripe since December 22, 2026 (Phase 5). Business-side work (LLC vendor re-association to Fuzzy Nova LLC + the Mercury account/card, trademark filing) is tracked outside this repo in the Fuzzy Nova LLC business Drive (`Formation & Legal/LLC_FORMATION_GUIDE.md`, `Trademark & IP/TRADEMARK_FILING_GUIDE.md`); only its release-gating touchpoints are mirrored here.
 **Purpose:** the one place to look for "what's left before `ctrlyoke` ships" — product release, vendor/licensing setup with exact click-by-click steps, legal, and launch verification.
 
 > **This document supersedes [`RELEASE_PLAN.md`](../implemented/RELEASE_PLAN.md) and [`CTRLYOKE_REBRAND_CUTOVER.md`](../implemented/CTRLYOKE_REBRAND_CUTOVER.md).** Both are kept as historical record (their content described real work, most of it now done) but are no longer the place to look for open items — that's here. [`PRO_LICENSE_PLAN.md`](../implemented/PRO_LICENSE_PLAN.md) remains the engineering design doc for `LicenseService`; this checklist is the execution tracker. [`RELEASE_GUIDE.md`](../implemented/RELEASE_GUIDE.md) is left untouched as a FlightPath-era generic how-to-use-`vsce` reference — its mechanics (package/login/publish commands) are still accurate, just still branded FlightPath; Phase 9 below has the ctrlyoke-branded equivalent commands.
@@ -12,7 +12,7 @@
 ## How this doc is organized
 
 1. **Phase 1–3** — extension/site readiness and business cutover. **All done.** Kept brief.
-2. **Phase 4–5** — Pro licensing vendors (Keygen, Lemon Squeezy). **Partially done — exact remaining steps below**, current as of a live walkthrough of both dashboards on August 25, 2026.
+2. **Phase 4–5** — Licensing (Keygen) and payments. Payments moved from Lemon Squeezy to Stripe on December 22, 2026: Phase 5 starts with the open follow-ups, and its numbered sections (5.1–5.4) are the Lemon Squeezy record.
 3. **Phase 6** — Pro licensing _implementation_ (the `LicenseService` code in the extension). **Done** (see Phase 6).
 4. **Phase 7–12** — legal, final packaging, marketplace publish, GitHub release, npm (deferred), launch verification.
 5. **Pre-Release Compatibility Window** (just before the Summary Table) — backlog plans and bugs that are cheap to land now but would need shims, migrations, or changed behavior for existing workflows if done after launch.
@@ -486,9 +486,44 @@ above gates the existing release-blocker chain.
 
 ---
 
-## Phase 5 — Pro Licensing Vendor: Lemon Squeezy
+## Phase 5 — Payments: Stripe Managed Payments
 
-**Status: store rebranded and product drafted live this session.** Before this session, the LS store existed under the old `Fuzzy Nova` branding with **zero products** — this vendor was much further behind than Keygen. Below is exact current state plus the exact remaining steps.
+**Status: live since December 22, 2026.** Stripe runs the checkout, and Link is the merchant of record. The
+design and the migration record are in
+[`STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md`](../implemented/STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md). The Lemon
+Squeezy code was removed on December 23, 2026.
+
+**Handling a refund**
+
+- **Pro:** refund the payment in full in Stripe. The webhook suspends the license and emails the buyer. Nothing to do
+  in Keygen.
+- **Enterprise:** the same, and also cancel the subscription in Stripe.
+- **Deleting licenses is not part of a refund.** A suspended license still counts toward Keygen's limit of 100 active
+  licensed users until it has gone 90 days without activity, so delete one only when close to the limit. Cancel an
+  Enterprise subscription before deleting its license: `stripe-webhook` returns 500 for a subscription event with
+  no matching license.
+
+**Open follow-ups (Nathan)**
+
+- [ ] Add a billing@ filter that labels `[acceptance record]` and `[refund request]` emails and keeps them out of spam
+      and cleanup. Acceptance records stay for the life of the license plus four years.
+- [ ] Save copies of the current Stripe, Keygen, Netlify, and Resend data-protection terms.
+- [ ] Get Stripe Support's reply (asked December 22, 2026) on the 1.5% promotional rate and their own country block.
+      Once the block is on, follow [`STRIPE_RADAR_LITE_SWITCH_BACK.md`](../backlog/STRIPE_RADAR_LITE_SWITCH_BACK.md).
+- [ ] Confirm that every live Payment Link is off, since those skip the acceptance step. The two that Copy products
+      created were deactivated on December 22, 2026.
+- [ ] Delete the two Lemon Squeezy webhooks (test `129600`, live `143280`) after the code removal is deployed.
+- [ ] **Before March 31, 2027:** confirm the final Lemon Squeezy payout and collect the tax documents. Keep the Stripe
+      Express account behind those payouts until then.
+- [ ] First real Stripe order: check its webhooks, license, and emails. It is the first full live run, because Stripe
+      prohibits live tests with real cards.
+- [ ] First Enterprise renewal, and the first refund of a renewal: check that the license is extended or suspended. The
+      sandbox could not exercise either.
+- [ ] Ask the accountant how Fuzzy Nova should issue invoices and handle taxes for direct (purchase order) sales.
+- [ ] Decide whether to offer Stripe's Customer Portal in addition to Link, and whether to keep the $59 price once a
+      live payout shows the real fees.
+
+**Sections 5.1–5.4 are the Lemon Squeezy record.** Its products are unpublished and it stops processing on March 31, 2027. Files they name, such as `ls-webhook.ts` and the `ls-*` icon outputs, no longer exist.
 
 ### 5.1 Current state (verified/changed live, August 25, 2026)
 
@@ -510,7 +545,7 @@ above gates the existing release-blocker chain.
 | Payouts                                   | Fuzzy Nova LLC **Mercury** account (USD)                            | Switched from the personal account (•••• 0725) on October 14, 2026, along with Payout invoice info (now the LLC) and the card on file (now the Mercury card).                                                                                                                                                                                             |
 | Payout tax info                           | ✅ Submitted (August 25, 2026), via Stripe Connect tax-details flow | Confirmed live: the "[Action Required]" banner is gone from Settings → Payouts. **Re-done for Fuzzy Nova LLC on October 14, 2026:** the Stripe Express legal entity is now Company with the LLC's EIN, and the EIN is verified. Details and the exact legal-name string that verified are in the Drive `Formation & Legal/LLC_FORMATION_GUIDE.md` §7.1.1. |
 | Custom checkout domain                    | Not connected                                                       | Optional polish (e.g. `checkout.ctrlyoke.dev`) — Settings → Domains → currently empty. Not a blocker.                                                                                                                                                                                                                                                     |
-| Store logo                                | Assets generated; not uploaded                                      | Cosmetic — upload [`images/ls-logo.png`](../../images/ls-logo.png) (160×160 opaque logo with 20px padding for Lemon Squeezy's circular crop) in Settings → General → Logo; use [`images/ls-favicon.png`](../../images/ls-favicon.png) for the 32×32 favicon if requested. Not a blocker.                                                                  |
+| Store logo                                | Assets generated; not uploaded                                      | Cosmetic — upload `images/ls-logo.png` (160×160 opaque logo with 20px padding for Lemon Squeezy's circular crop) in Settings → General → Logo; use `images/ls-favicon.png` for the 32×32 favicon if requested. Not a blocker.                                                                                                                             |
 | Product images                            | ✅ Uploaded (October 16, 2026)                                      | Each product page has its own 1600×1200 image: [`images/ls-pro-logo.png`](../../images/ls-pro-logo.png) for ctrlyoke Pro and [`images/ls-enterprise-logo.png`](../../images/ls-enterprise-logo.png) for ctrlyoke Enterprise. Nathan set them on the live products.                                                                                        |
 
 ### 5.2 Resolved — key delivery mechanism
@@ -1368,13 +1403,9 @@ money or a retainer now.
       archive pages. The next release puts `LICENSE.md` v2.3 and `LICENSE-MIT-0` in the VSIX
       and npm package; §5(e) says the MIT-0 file is "distributed with the Software". After
       the release, run `vsce ls` and `npm pack --dry-run` and confirm both files are in them.
-- [ ] **Test-mode Pro and Enterprise orders** (test mode, no cost). In each order's custom
-      data, confirm `terms_versions`: `eula@2.4; privacy@1.8` for Pro, and
-      `enterprise-terms@1.1; eula@2.4; privacy@1.8; dpa@1.0` for Enterprise (license v2.4
-      and privacy v1.8 were adopted November 22, 2026). Also confirm `terms_accepted_at`
-      and `terms_acceptance_method`. Confirm the Pro button
-      still opens the Lemon Squeezy overlay; the agent could not click through it. These
-      records are your proof of assent under §0.
+- [x] **Test-mode Pro and Enterprise orders.** Replaced by the Stripe sandbox orders of December 22, 2026, which
+      confirmed the acceptance records that `create-checkout` saves and emails to billing@ (Phase 5). Those records
+      are your proof of assent under §0.
 - [x] **Confirm provenance of the Open Materials** (November 21, 2026). Nothing was copied
       from outside sources, and the signed IP Assignment Agreement (September 17, 2026) gives
       ctrlyoke, including its templates, schemas and docs, to Fuzzy Nova LLC. The dated notice is
@@ -1440,8 +1471,8 @@ money or a retainer now.
         (README step 6). The test acceptance had landed in Spam (November 22, 2026).
   - [ ] Renew the CLA intake GitHub token before it expires on **November 23, 2027**, then
         update `GITHUB_TOKEN` in the script's properties and the date here.
-  - [ ] Place a test-mode Pro and Enterprise order and check that each records `privacy@1.8`
-        (the **Test-mode Pro and Enterprise orders** item above lists the full strings).
+  - [x] Place a test-mode Pro and Enterprise order: done in the Stripe sandbox, December 22, 2026 (see the
+        **Test-mode Pro and Enterprise orders** item above).
   - **Ongoing:** handle what the script flags (`CLA/needs-review` emails: entity
     acceptances, mismatches, unauthenticated senders) by setting the row's Status in the
     Sheet, and add `cla-verified` to a PR only after checking a commit author it couldn't
@@ -1457,12 +1488,12 @@ money or a retainer now.
 ### 15.2 OPTIONAL (with triggers)
 
 - [ ] **Sanctions geoblock for Pro checkout and activation** (counsel's recommendation,
-      free code work). Lemon Squeezy already screens payments, and OFAC compliance is the
+      free code work). A Radar rule already blocks payments from countries outside Stripe's tax coverage
+      (Phase 5), and OFAC compliance is the
       underlying duty. Decide whether to build the server-side block. If you skip it, you
-      rely on Lemon Squeezy's screening plus §14.
-- [ ] **Lemon Squeezy EU withdrawal consent** (10 minutes). As merchant of record, Lemon
-      Squeezy owns the consumer sale. Start one EU-address checkout and confirm it shows the
-      digital-content withdrawal acknowledgement.
+      rely on that rule and Stripe's own screening plus §14.
+- [x] **EU withdrawal consent.** Handled on our side since the Stripe cutover: the Pro agreement step and the
+      license email cover immediate delivery, and `/buyer-information/` and `/refund/` cover withdrawal.
 - [ ] **Remote-access test matrix** (free). Check local WSL2, container and VM browsers as
       free use, and second-device forwarding under free, trial and Pro, before the docs claim
       full enforcement.
@@ -1506,6 +1537,7 @@ money or a retainer now.
 | Netlify webhook function (deployed + smoke-tested)                         | DONE                | Phase 5.3 — end-to-end test purchase verified August 26, 2026 (webhook 200 OK, Keygen license created, Resend email delivered)                                                                                                            |
 | Transactional email provider for key delivery                              | DONE                | Phase 5.2 — Resend, verified working live                                                                                                                                                                                                 |
 | Live-mode LS webhook (separate from test-mode one)                         | DONE                | Phase 5.3 step 6 — live webhook `143280` created and smoke-tested with live Pro and Enterprise orders, October 16, 2026                                                                                                                   |
+| Stripe Managed Payments cutover                                            | DONE                | Phase 5 — live December 22, 2026; Lemon Squeezy code removed December 23, 2026; follow-ups open                                                                                                                                           |
 | **`LicenseService` implementation**                                        | **DONE**            | Phase 6 — implementation, gate sites, trial, docs, and unlicensed free-path production review complete; QR scanning deferred                                                                                                              |
 | Attorney sign-off on final EULA                                            | DONE                | Phase 7 — approved September 7, 2026                                                                                                                                                                                                      |
 | EU/EEA + UK Article 27 representatives (DataRep)                           | DONE                | Phase 7 — appointment in effect October 20, 2026 to October 19, 2027 (FUZZ01). `PRIVACY.md` v1.6 and `TRUST_PAGE.md` live; Article 30 record v1 sent October 20 (business Drive, `Formation & Legal/DataRep/`). Renew by late August 2027 |

@@ -2,7 +2,6 @@
 
 export const RESEND_FROM = "ctrlyoke <licensing@ctrlyoke.dev>";
 export const BILLING_EMAIL = "billing@ctrlyoke.dev";
-export const SALES_EMAIL = "sales@ctrlyoke.dev";
 export const SUPPORT_EMAIL = "support@ctrlyoke.dev";
 
 const HTML_ESCAPES: Readonly<Record<string, string>> = {

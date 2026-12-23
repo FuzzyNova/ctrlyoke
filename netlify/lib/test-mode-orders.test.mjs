@@ -12,7 +12,7 @@ describe("shouldIssueTestModeLicense", () => {
     assert.equal(shouldIssueTestModeLicense(true, "1"), true);
   });
 
-  it("allows live orders and events with no test_mode value", () => {
+  it("allows live orders and events with no mode", () => {
     assert.equal(shouldIssueTestModeLicense(false, undefined), true);
     assert.equal(shouldIssueTestModeLicense(undefined, undefined), true);
   });

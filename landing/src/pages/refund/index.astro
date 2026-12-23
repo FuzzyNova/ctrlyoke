@@ -4,7 +4,6 @@
 // form's own button submits directly. EU law requires the "Confirm withdrawal"
 // wording on the button that sends it.
 import Layout from "../../layouts/Layout.astro";
-import { USE_STRIPE_CHECKOUT } from "../../config";
 import { REQUEST_REFUND_FUNCTION_PATH } from "../../../../src/license/CheckoutConstants";
 import { REFUND_FIELD } from "../../../../netlify/lib/refund-request";
 
@@ -23,70 +22,58 @@ const confirmLabel = "Confirm withdrawal and request refund";
   <section class="px-6 py-20">
     <div class="mx-auto max-w-xl">
       <h1 class="mb-4 text-4xl font-bold text-white">Refund or withdraw from contract</h1>
-      {
-        USE_STRIPE_CHECKOUT ? (
-          <>
-            <p class="mb-4 leading-relaxed text-slate-400">
-              <strong class="text-slate-200">Pro:</strong> full refund for any reason within 30 days after purchase.
-              <br />
-              <strong class="text-slate-200">Enterprise:</strong> full refund of any renewal if you ask within 30 days after the renewal charge.
-            </p>
-            <p class="mb-8 leading-relaxed text-slate-400">
-              You don't need an account or a reason. We email you a confirmation right away and pay the refund within 14 days.
-              Your license ends when the refund is paid.
-            </p>
-            <form
-              action={REQUEST_REFUND_FUNCTION_PATH}
-              method="post"
-              data-refund-form
-              class="flex flex-col gap-5 rounded-2xl border border-white/8 bg-brand-900/40 p-6 md:p-8"
-            >
-              <div>
-                <label for="refund-name" class={labelClass}>Your name</label>
-                <input id="refund-name" name={REFUND_FIELD.NAME} type="text" required maxlength="200" autocomplete="name" class={inputClass} />
-              </div>
-              <div>
-                <label for="refund-email" class={labelClass}>Email you used for the purchase</label>
-                <input id="refund-email" name={REFUND_FIELD.EMAIL} type="email" required maxlength="200" autocomplete="email" class={inputClass} />
-              </div>
-              <div>
-                <label for="refund-product" class={labelClass}>What did you buy?</label>
-                <select id="refund-product" name={REFUND_FIELD.PRODUCT} required class={inputClass}>
-                  <option value="pro">ctrlyoke Pro</option>
-                  <option value="enterprise">ctrlyoke Enterprise</option>
-                </select>
-              </div>
-              <div>
-                <label for="refund-order" class={labelClass}>
-                  Order or receipt number <span class="font-normal text-slate-500">(optional)</span>
-                </label>
-                <input id="refund-order" name={REFUND_FIELD.ORDER} type="text" maxlength="200" autocomplete="off" class={inputClass} />
-              </div>
-              <div hidden>
-                <label for="refund-website">Leave this empty</label>
-                <input id="refund-website" name={REFUND_FIELD.TRAP} type="text" tabindex="-1" autocomplete="off" />
-              </div>
-              <button type="submit" data-refund-submit class={buttonClass}>{confirmLabel}</button>
-            </form>
-            <dialog
-              data-refund-dialog
-              aria-labelledby="refund-review-title"
-              class="m-auto w-full max-w-md rounded-2xl border border-white/10 bg-brand-900 p-8 text-slate-300 backdrop:bg-black/60"
-            >
-              <h2 id="refund-review-title" class="mb-4 text-xl font-bold text-white">Check your request</h2>
-              <dl data-refund-review class="mb-6 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm [&_dd]:break-words [&_dt]:text-slate-500" />
-              <button type="button" data-refund-confirm class={buttonClass}>{confirmLabel}</button>
-              <button type="button" data-refund-back class="mt-3 w-full py-2 text-sm text-slate-400 hover:text-white">Go back</button>
-            </dialog>
-          </>
-        ) : (
-          <p class="leading-relaxed text-slate-400">
-            To ask for a refund, email{" "}
-            <a href="mailto:billing@ctrlyoke.dev" class="text-sky-400 underline hover:text-sky-300">billing@ctrlyoke.dev</a>{" "}
-            from the address you used for the purchase.
-          </p>
-        )
-      }
+      <p class="mb-4 leading-relaxed text-slate-400">
+        <strong class="text-slate-200">Pro:</strong> full refund for any reason within 30 days after purchase.
+        <br />
+        <strong class="text-slate-200">Enterprise:</strong> full refund of any renewal if you ask within 30 days after the renewal charge.
+      </p>
+      <p class="mb-8 leading-relaxed text-slate-400">
+        You don't need an account or a reason. We email you a confirmation right away and pay the refund within 14 days.
+        Your license ends when the refund is paid.
+      </p>
+      <form
+        action={REQUEST_REFUND_FUNCTION_PATH}
+        method="post"
+        data-refund-form
+        class="flex flex-col gap-5 rounded-2xl border border-white/8 bg-brand-900/40 p-6 md:p-8"
+      >
+        <div>
+          <label for="refund-name" class={labelClass}>Your name</label>
+          <input id="refund-name" name={REFUND_FIELD.NAME} type="text" required maxlength="200" autocomplete="name" class={inputClass} />
+        </div>
+        <div>
+          <label for="refund-email" class={labelClass}>Email you used for the purchase</label>
+          <input id="refund-email" name={REFUND_FIELD.EMAIL} type="email" required maxlength="200" autocomplete="email" class={inputClass} />
+        </div>
+        <div>
+          <label for="refund-product" class={labelClass}>What did you buy?</label>
+          <select id="refund-product" name={REFUND_FIELD.PRODUCT} required class={inputClass}>
+            <option value="pro">ctrlyoke Pro</option>
+            <option value="enterprise">ctrlyoke Enterprise</option>
+          </select>
+        </div>
+        <div>
+          <label for="refund-order" class={labelClass}>
+            Order or receipt number <span class="font-normal text-slate-500">(optional)</span>
+          </label>
+          <input id="refund-order" name={REFUND_FIELD.ORDER} type="text" maxlength="200" autocomplete="off" class={inputClass} />
+        </div>
+        <div hidden>
+          <label for="refund-website">Leave this empty</label>
+          <input id="refund-website" name={REFUND_FIELD.TRAP} type="text" tabindex="-1" autocomplete="off" />
+        </div>
+        <button type="submit" data-refund-submit class={buttonClass}>{confirmLabel}</button>
+      </form>
+      <dialog
+        data-refund-dialog
+        aria-labelledby="refund-review-title"
+        class="m-auto w-full max-w-md rounded-2xl border border-white/10 bg-brand-900 p-8 text-slate-300 backdrop:bg-black/60"
+      >
+        <h2 id="refund-review-title" class="mb-4 text-xl font-bold text-white">Check your request</h2>
+        <dl data-refund-review class="mb-6 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm [&_dd]:break-words [&_dt]:text-slate-500" />
+        <button type="button" data-refund-confirm class={buttonClass}>{confirmLabel}</button>
+        <button type="button" data-refund-back class="mt-3 w-full py-2 text-sm text-slate-400 hover:text-white">Go back</button>
+      </dialog>
     </div>
   </section>
 </Layout>

@@ -2,36 +2,15 @@
 // Enterprise terms-acceptance step in front of the checkout.
 // ENTERPRISE_TERMS.md §2 requires an affirmative acceptance with conspicuous
 // links to the Enterprise Terms, EULA, Privacy Policy, and DPA, by someone
-// authorized to bind a named legal entity. Lemon Squeezy's hosted checkout
-// can't collect that, so this page does. Under Stripe it posts the buyer's fields
-// to create-checkout, which stores the acceptance record on our side and sends
-// Stripe none of it. Under Lemon Squeezy it forwards everything as checkout custom
-// data, and that order is the acceptance record.
+// authorized to bind a named legal entity. Stripe's checkout can't collect that,
+// so this page does. It posts the buyer's fields to create-checkout, which stores
+// the acceptance record on our side and sends Stripe none of it.
 import Layout from "../../layouts/Layout.astro";
 import AgreementCheckboxes from "../../components/AgreementCheckboxes.astro";
-import LemonCheckout from "../../components/LemonCheckout.astro";
 import StripeCheckout from "../../components/StripeCheckout.astro";
 import CheckoutDialog from "../../components/CheckoutDialog.astro";
-import {
-  ENTERPRISE_CHECKOUT_ENABLED,
-  ENTERPRISE_LS_CHECKOUT_URL,
-  USE_STRIPE_CHECKOUT,
-} from "../../config";
-import {
-  ENTERPRISE_ACCEPTANCE_METHOD,
-  ENTERPRISE_CHECKOUT_FIELD,
-} from "../../../../src/license/CheckoutConstants";
-import { acceptedVersionsRecord, currentLegalVersion } from "../../legal/archive";
-
-// Recorded with the order, so it must name the exact versions this build
-// serves. The links open those versions at their permanent URLs, so the
-// recorded versions and the text the signer saw can never drift apart.
-const acceptedVersions = acceptedVersionsRecord(["enterprise-terms", "eula", "privacy", "dpa"]);
-// Lemon Squeezy's own wording. Deleted with that provider.
-const enterpriseTerms = currentLegalVersion("enterprise-terms");
-const eula = currentLegalVersion("eula");
-const privacy = currentLegalVersion("privacy");
-const dpa = currentLegalVersion("dpa");
+import { ENTERPRISE_CHECKOUT_ENABLED } from "../../config";
+import { ENTERPRISE_CHECKOUT_FIELD } from "../../../../src/license/CheckoutConstants";
 
 const inputClass =
   "w-full rounded-lg border border-white/10 bg-brand-950/70 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-600 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 disabled:opacity-50";
@@ -50,7 +29,7 @@ const linkClass = "text-sky-400 underline hover:text-sky-300";
       <p class="mx-auto max-w-2xl text-lg leading-relaxed text-slate-400">
         $4,499 per year, plus any applicable tax. Covers unlimited Authorized Users within one legal
         entity, with no per-seat fee. Tell us which organization is buying, accept the terms, then
-        pay through our merchant of record, {USE_STRIPE_CHECKOUT ? "Link" : "Lemon Squeezy"}.
+        pay through our merchant of record, Link.
       </p>
     </div>
   </section>
@@ -109,38 +88,18 @@ const linkClass = "text-sky-400 underline hover:text-sky-300";
               </div>
             </div>
             <p class="-mt-2 text-xs text-slate-500">
-              {USE_STRIPE_CHECKOUT
-                ? "The license key, receipts, and renewal reminders go to your work email."
-                : "The license key, receipts, and renewal reminders go to the email you pay with at checkout."}
+              The license key, receipts, and renewal reminders go to your work email.
             </p>
 
-            {USE_STRIPE_CHECKOUT ? (
-              <AgreementCheckboxes
-                product="enterprise"
-                labelClass="flex items-start gap-3 rounded-xl border border-white/10 bg-brand-950/40 p-4 text-sm leading-relaxed text-slate-300"
-                textClass="text-sm leading-relaxed text-slate-300"
-              />
-            ) : (
-              <label class="flex items-start gap-3 rounded-xl border border-white/10 bg-brand-950/40 p-4 text-sm leading-relaxed text-slate-300">
-                <input type="checkbox" required class="mt-1 h-4 w-4 shrink-0 accent-sky-400" />
-                <span>
-                  I am authorized to bind the organization named above, and on its behalf I accept the{" "}
-                  <a href={enterpriseTerms.url} target="_blank" rel="noopener" class={linkClass}>Enterprise Terms {enterpriseTerms.version}</a>,
-                  the <a href={eula.url} target="_blank" rel="noopener" class={linkClass}>ctrlyoke Commercial License (EULA) {eula.version}</a>,
-                  and the <a href={dpa.url} target="_blank" rel="noopener" class={linkClass}>Data Processing Agreement {dpa.version}</a>,
-                  and acknowledge the <a href={privacy.url} target="_blank" rel="noopener" class={linkClass}>Privacy Policy {privacy.version}</a>.
-                  This purchase is for business use. The subscription renews every year until cancelled.
-                </span>
-              </label>
-            )}
+            <AgreementCheckboxes
+              product="enterprise"
+              labelClass="flex items-start gap-3 rounded-xl border border-white/10 bg-brand-950/40 p-4 text-sm leading-relaxed text-slate-300"
+              textClass="text-sm leading-relaxed text-slate-300"
+            />
 
             <button type="submit"
               class="w-full rounded-lg bg-sky-400 px-5 py-3 font-semibold text-brand-950 transition-colors hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-50">
-              {!ENTERPRISE_CHECKOUT_ENABLED
-                ? "Available at launch"
-                : USE_STRIPE_CHECKOUT
-                  ? "Continue to payment"
-                  : "Continue to secure checkout"}
+              {ENTERPRISE_CHECKOUT_ENABLED ? "Continue to payment" : "Available at launch"}
             </button>
           </fieldset>
         </form>
@@ -151,13 +110,9 @@ const linkClass = "text-sky-400 underline hover:text-sky-300";
         <div class="rounded-2xl border border-white/8 bg-brand-900/40 p-6 md:p-8">
           <h2 class="mb-4 text-xl font-bold text-white">What happens next</h2>
           <ol class="flex list-decimal flex-col gap-3 pl-5 text-sm leading-relaxed text-slate-400 marker:text-sky-400">
-            <li>{USE_STRIPE_CHECKOUT
-              ? "You pay through Stripe's secure checkout. Link is the merchant of record and adds any sales tax or VAT. Your receipt and card statement show Link or LINK.COM."
-              : "You pay on Lemon Squeezy's secure checkout. They are the merchant of record and add any sales tax or VAT."}</li>
+            <li>You pay through Stripe's secure checkout. Link is the merchant of record and adds any sales tax or VAT. Your receipt and card statement show Link or LINK.COM.</li>
             <li>The license key arrives by email within a few minutes. Every Authorized User activates it in the ctrlyoke dashboard under <strong class="font-medium text-slate-200">Settings → License</strong>.</li>
-            <li>{USE_STRIPE_CHECKOUT
-              ? "We email a reminder 30 to 40 days before each annual renewal. Cancel any time before the charge in your Link account or by emailing billing@ctrlyoke.dev."
-              : "We email a reminder 30 days before each annual renewal. Cancel any time before then in the customer portal."}</li>
+            <li>We email a reminder 30 to 40 days before each annual renewal. Cancel any time before the charge in your Link account or by emailing billing@ctrlyoke.dev.</li>
           </ol>
         </div>
 
@@ -172,18 +127,11 @@ const linkClass = "text-sky-400 underline hover:text-sky-300";
       </aside>
     </div>
   </section>
-  {USE_STRIPE_CHECKOUT ? <><CheckoutDialog title="Buy ctrlyoke Enterprise" /><StripeCheckout /></> : <LemonCheckout />}
+  <CheckoutDialog title="Buy ctrlyoke Enterprise" />
+  <StripeCheckout />
 </Layout>
 
-<script
-  define:vars={{
-    useStripe: USE_STRIPE_CHECKOUT,
-    checkoutUrl: ENTERPRISE_LS_CHECKOUT_URL,
-    field: ENTERPRISE_CHECKOUT_FIELD,
-    acceptedVersions,
-    acceptanceMethod: ENTERPRISE_ACCEPTANCE_METHOD,
-  }}
->
+<script define:vars={{ field: ENTERPRISE_CHECKOUT_FIELD }}>
   const form = document.querySelector("[data-enterprise-form]");
   const status = document.querySelector("[data-status]");
   const value = (id) => document.getElementById(id).value.trim();
@@ -213,54 +161,33 @@ const linkClass = "text-sky-400 underline hover:text-sky-300";
       .filter(Boolean)
       .join(", ");
 
-    if (useStripe) {
-      // The server sets the timestamp, versions, and method; it ignores any sent here.
-      const submit = form.querySelector('button[type="submit"]');
-      const submitLabel = submit.textContent;
-      const setOpening = (opening) => {
-        submit.disabled = opening;
-        submit.textContent = opening ? "Opening payment…" : submitLabel;
-      };
-      setOpening(true);
-      const body = {
-        product: "enterprise",
-        accepted: [...form.querySelectorAll('input[name="accepted"]')].map((box) => box.value),
-        shown: form.elements.shown.value,
-        renewalDate: form.elements.renewalDate.value,
-        acceptance: {
-          [field.LEGAL_NAME]: value("legal-name"),
-          [field.BUSINESS_ADDRESS]: address,
-          [field.REGISTRATION_NUMBER]: value("registration-number"),
-          [field.SIGNER_NAME]: value("signer-name"),
-          [field.SIGNER_EMAIL]: value("signer-email"),
-          [field.RENEWAL_SIGNER_NAME]: form.elements[field.RENEWAL_SIGNER_NAME].value.trim(),
-        },
-      };
-      window
-        .openStripeCheckout(body, document.querySelector("[data-checkout-dialog]"))
-        .then(setOpening, (error) => {
-          status.textContent = error.message;
-          setOpening(false);
-        });
-      return;
-    }
-
-    const url = new URL(checkoutUrl);
-    url.searchParams.set("checkout[name]", value("signer-name"));
-    url.searchParams.set("checkout[email]", value("signer-email"));
-    const custom = {
-      [field.LEGAL_NAME]: value("legal-name"),
-      [field.BUSINESS_ADDRESS]: address,
-      [field.REGISTRATION_NUMBER]: value("registration-number"),
-      [field.SIGNER_NAME]: value("signer-name"),
-      [field.SIGNER_EMAIL]: value("signer-email"),
-      [field.ACCEPTED_AT]: new Date().toISOString(),
-      [field.ACCEPTED_VERSIONS]: acceptedVersions,
-      [field.ACCEPTANCE_METHOD]: acceptanceMethod,
+    // The server sets the timestamp, versions, and method; it ignores any sent here.
+    const submit = form.querySelector('button[type="submit"]');
+    const submitLabel = submit.textContent;
+    const setOpening = (opening) => {
+      submit.disabled = opening;
+      submit.textContent = opening ? "Opening payment…" : submitLabel;
     };
-    for (const [key, val] of Object.entries(custom)) {
-      if (val) url.searchParams.set(`checkout[custom][${key}]`, val);
-    }
-    window.openLemonCheckout(url.toString());
+    setOpening(true);
+    const body = {
+      product: "enterprise",
+      accepted: [...form.querySelectorAll('input[name="accepted"]')].map((box) => box.value),
+      shown: form.elements.shown.value,
+      renewalDate: form.elements.renewalDate.value,
+      acceptance: {
+        [field.LEGAL_NAME]: value("legal-name"),
+        [field.BUSINESS_ADDRESS]: address,
+        [field.REGISTRATION_NUMBER]: value("registration-number"),
+        [field.SIGNER_NAME]: value("signer-name"),
+        [field.SIGNER_EMAIL]: value("signer-email"),
+        [field.RENEWAL_SIGNER_NAME]: form.elements[field.RENEWAL_SIGNER_NAME].value.trim(),
+      },
+    };
+    window
+      .openStripeCheckout(body, document.querySelector("[data-checkout-dialog]"))
+      .then(setOpening, (error) => {
+        status.textContent = error.message;
+        setOpening(false);
+      });
   });
 </script>

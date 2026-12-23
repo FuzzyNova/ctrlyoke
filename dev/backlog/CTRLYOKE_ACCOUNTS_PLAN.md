@@ -222,7 +222,7 @@ committing, since this area is moving.
 
 Researched October 17, 2026. The accounts we already run are Cloudflare (DNS for `ctrlyoke.dev`),
 Netlify (site and webhook functions), Azure (Application Insights in resource group `ctrlyoke`),
-Google Workspace (email only), Keygen, Lemon Squeezy, Resend, GitHub, and 1Password
+Google Workspace (email only), Keygen, Stripe, Resend, GitHub, and 1Password
 (`dev/active/RELEASE_CHECKLIST.md`). The question was whether those could cover the backend and
 relay, so we don't open new accounts. The answer is partly: they cover DNS, email, and telemetry,
 but neither the backend nor the relay.
@@ -236,7 +236,7 @@ but neither the backend nor the relay.
 | Machine hostnames and DNS-01 challenges          | **Cloudflare**, in a separate zone for a new domain       | Yes               | Domain registration only                  |
 | Sign-in and notification email                   | **Resend**, as Supabase's custom SMTP                     | Yes               | Within the current plan                   |
 | Relay and backend telemetry                      | **Azure Application Insights**                            | Yes               | Within the 5 GB/month free ingestion      |
-| Webhooks (Lemon Squeezy, Keygen)                 | **Netlify Functions**, unchanged                          | Yes               | Unchanged                                 |
+| Webhooks (Stripe, Keygen)                        | **Netlify Functions**, unchanged                          | Yes               | Unchanged                                 |
 | Mobile push ([native app](NATIVE_MOBILE_APP.md)) | APNs (Apple Developer account) and FCM (Firebase project) | New (both)        | Free apart from Apple's $99/yr            |
 
 So the plan adds two accounts, Supabase and Fly.io, and two more only if the native app ships.

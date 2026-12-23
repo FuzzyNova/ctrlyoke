@@ -102,13 +102,6 @@ export function currentLegalVersion(id: LegalDocumentId): LegalVersion {
   return legalVersionHistory(id)[0];
 }
 
-/** `eula@2.3; privacy@1.7`: the accepted-versions record checkout sends to Lemon Squeezy. */
-export function acceptedVersionsRecord(
-  ids: readonly LegalDocumentId[]
-): string {
-  return ids.map((id) => `${id}@${currentLegalVersion(id).version}`).join("; ");
-}
-
 /**
  * EULA §16(e) keeps each copy of ctrlyoke under the license version it came
  * with. The other documents carry no such rule (for example, EULA §10 applies

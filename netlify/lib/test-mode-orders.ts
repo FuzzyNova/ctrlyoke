@@ -1,6 +1,6 @@
 const TRUTHY_ENV_VALUES = new Set(["1", "true", "yes", "on"]);
 
-/** Whether a Lemon Squeezy test-mode event may issue or renew a license. */
+/** Whether a Stripe sandbox event may issue or renew a license. */
 export function shouldIssueTestModeLicense(
   testMode: boolean | undefined,
   allowTestModeOrders: string | undefined

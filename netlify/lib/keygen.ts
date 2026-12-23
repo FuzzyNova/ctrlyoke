@@ -8,11 +8,8 @@ import { KEYGEN_API_BASE_URL } from "../../src/license/KeygenConstants";
 // writes replace the whole object, so every writer must merge existing keys in.
 // DPA.md Annex III limits what Keygen may hold to names, business email,
 // order/subscription identifiers and license data: never store the Enterprise
-// customer's legal name, address, or terms-acceptance record here (the Lemon
-// Squeezy order or the acceptance record emailed to billing@ holds those).
-//
-// The Stripe path writes the `stripe*` ids and the neutral `subscription*`
-// keys. The `ls*` keys belong to `ls-webhook` and are deleted with it.
+// customer's legal name, address, or terms-acceptance record here (the
+// acceptance record emailed to billing@ holds those).
 export const LICENSE_METADATA_KEY = {
   STRIPE_CUSTOMER_ID: "stripeCustomerId",
   STRIPE_CHECKOUT_SESSION_ID: "stripeCheckoutSessionId",
@@ -23,11 +20,6 @@ export const LICENSE_METADATA_KEY = {
   SUBSCRIPTION_UPDATED_AT: "subscriptionUpdatedAt",
   /** The renewal price before tax, as the reminder shows it: `US$4,499`. */
   SUBSCRIPTION_PRICE: "subscriptionPrice",
-  LS_ORDER_ID: "lsOrderId",
-  LS_SUBSCRIPTION_ID: "lsSubscriptionId",
-  LS_SUBSCRIPTION_STATUS: "lsSubscriptionStatus",
-  LS_SUBSCRIPTION_RENEWS_AT: "lsSubscriptionRenewsAt",
-  LS_SUBSCRIPTION_UPDATED_AT: "lsSubscriptionUpdatedAt",
   LAST_RENEWED_INVOICE_ID: "lastRenewedInvoiceId",
   REFUND_NOTIFIED_ID: "refundNotifiedId",
   RENEWAL_NOTICE_SENT_FOR: "renewalNoticeSentFor",
@@ -37,7 +29,7 @@ export const LICENSE_METADATA_KEY = {
 } as const;
 
 /**
- * Values of the neutral `subscriptionStatus` key. Stripe keeps a subscription
+ * Values of the `subscriptionStatus` key. Stripe keeps a subscription
  * `active` until the period ends even after the buyer cancels, so a pending
  * cancellation is recorded as its own status.
  */

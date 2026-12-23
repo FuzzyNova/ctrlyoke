@@ -5,7 +5,6 @@ import {
   ENTERPRISE_ACCEPTANCE_METHOD,
   ENTERPRISE_CHECKOUT_FIELD,
   ENTERPRISE_CHECKOUT_PATH,
-  ENTERPRISE_CHECKOUT_REQUIRED_FIELDS,
   POST_PURCHASE_PATH,
   PRICING_PATH,
   PRO_ACCEPTANCE_METHOD,
@@ -173,16 +172,6 @@ export function buildAcceptanceRecord(
     agreement: agreementTexts(registry, request.product, request.renewalDate),
     buyer: request.buyerFields,
   };
-}
-
-/** The Enterprise fields a Lemon Squeezy order's custom data lacks. Deleted with `ls-webhook`. */
-export function missingEnterpriseAcceptanceFields(
-  metadata: Readonly<Record<string, unknown>> | null | undefined
-): string[] {
-  return ENTERPRISE_CHECKOUT_REQUIRED_FIELDS.filter((field) => {
-    const value = metadata?.[field];
-    return typeof value !== "string" || !value.trim();
-  });
 }
 
 /** Whether the page asked to show the payment form itself instead of redirecting to Stripe. */

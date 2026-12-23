@@ -7,7 +7,7 @@ coverage". Radar Plus costs $0.07 per screened transaction, and we pay for it on
 block covers the same countries, and Stripe keeps the list current.
 
 Background: [Stripe's page on blocking these countries](https://support.stripe.com/questions/block-payments-from-tax-unsupported-countries)
-and [the migration plan](STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md).
+and [the migration plan](../implemented/STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md).
 
 ## Steps
 

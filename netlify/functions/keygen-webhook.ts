@@ -23,7 +23,7 @@
 // Requests are signed by Keygen with the account's Ed25519 key over
 // `(request-target) host date digest` (https://keygen.sh/docs/api/signatures/).
 //
-// Required env vars: KEYGEN_ADMIN_TOKEN, RESEND_API_KEY (see ls-webhook.ts).
+// Required env vars: KEYGEN_ADMIN_TOKEN, RESEND_API_KEY (see stripe-webhook.ts).
 import * as crypto from "node:crypto";
 import {
   KEYGEN_ACCOUNT_ID,
@@ -185,7 +185,7 @@ async function sendMachineCountAlert(
   );
   const order = stripeSessionId
     ? `Stripe Checkout Session ${stripeSessionId} (search billing@ for this id: the acceptance record has the company's legal name and address)`
-    : `Lemon Squeezy order ${metadataString(license, LICENSE_METADATA_KEY.LS_ORDER_ID) ?? "none"} (it holds the company's legal name and address)`;
+    : "No Stripe order (the license was created by hand in Keygen)";
   const cap = maxMachines === null ? "no cap" : `cap ${maxMachines}`;
   const age = ageSince(created, Date.now());
   const issued = created.slice(0, 10);
