@@ -851,20 +851,11 @@ export class PromptEditorSupportService {
       });
       if (!decision.allowed) {
         const approved = await confirmExternalFileTrust(target.path, {
+          allowOpenOnce: !target.isDirectory, openOnceLabel: "Open once",
           port: ctx.interactionPort ?? new NullUserInteractionPort(),
           workspaceRoot,
-          workflowSourcePath:
-            (await this.getOrchestrator()?.getViewSourceDefinitionPath(
-              ctx.clientId
-            )) ?? undefined,
-          onWorkflowRootsUpdated: async (roots) => {
-            await this.getOrchestrator()?.updateWorkflowTrustedExternalRootsForClient(
-              ctx.clientId,
-              roots
-            );
-          },
         });
-        if (approved) await this.openWorkspaceTarget(target);
+        if (approved !== "denied") await this.openWorkspaceTarget(target);
         return;
       }
       await this.openWorkspaceTarget(target);
@@ -1487,20 +1478,11 @@ export class PromptEditorSupportService {
           `[PromptEditorSupportService] Blocked dashboard request to open path outside every trusted root: ${relativePath}`
         );
         const approved = await confirmExternalFileTrust(target.path, {
+          allowOpenOnce: !target.isDirectory, openOnceLabel: "Open once",
           port: ctx.interactionPort ?? new NullUserInteractionPort(),
           workspaceRoot,
-          workflowSourcePath:
-            (await this.getOrchestrator()?.getViewSourceDefinitionPath(
-              ctx.clientId
-            )) ?? undefined,
-          onWorkflowRootsUpdated: async (roots) => {
-            await this.getOrchestrator()?.updateWorkflowTrustedExternalRootsForClient(
-              ctx.clientId,
-              roots
-            );
-          },
         });
-        if (approved) await this.openWorkspaceTarget(target);
+        if (approved !== "denied") await this.openWorkspaceTarget(target);
         return;
       }
 

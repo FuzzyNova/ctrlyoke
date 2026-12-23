@@ -268,7 +268,7 @@ export class ContextMenuReferenceCommands {
     return (await confirmExternalFileTrust(uri.fsPath, {
       port,
       workspaceRoot,
-    }))
+    })) === "trusted"
       ? uri.fsPath
       : undefined;
   }
