@@ -1589,7 +1589,7 @@ export abstract class HarnessIntegration {
           workflowContext
         )
       : undefined;
-    return ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+    return ConfigurationUtils.getAgentExternalRoots(
       workflowRoots?.workspaceIdentity ??
         ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot),
       workflowRoots

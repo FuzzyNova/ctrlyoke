@@ -109,7 +109,7 @@ suite("ConfigurationUtils — allowed external file roots", () => {
     );
   });
 
-  test("getEffectiveApprovedExternalFileRoots trusts every user-scope root without a trust-store decision", () => {
+  test("getUserOpenableExternalRoots trusts every user-scope root without a trust-store decision", () => {
     configService.setUserBackend(
       makeBackend({
         permissions: { trustedExternalRoots: ["/home/user/logs"] },
@@ -118,15 +118,14 @@ suite("ConfigurationUtils — allowed external file roots", () => {
     configService.setWorkspaceBackend(makeBackend({}));
     const fakeStore = makeFakeTrustStore({});
 
-    const effective = ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+    const effective = ConfigurationUtils.getUserOpenableExternalRoots(
       "workspace-id",
-      undefined,
       fakeStore
     );
     assert.deepStrictEqual(effective, ["/home/user/logs"]);
   });
 
-  test("getEffectiveApprovedExternalFileRoots excludes unapproved workspace-scope roots", () => {
+  test("getUserOpenableExternalRoots excludes unapproved workspace-scope roots", () => {
     configService.setUserBackend(makeBackend({}));
     configService.setWorkspaceBackend(
       makeBackend({
@@ -135,15 +134,14 @@ suite("ConfigurationUtils — allowed external file roots", () => {
     );
     const fakeStore = makeFakeTrustStore({}); // no decision recorded
 
-    const effective = ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+    const effective = ConfigurationUtils.getUserOpenableExternalRoots(
       "workspace-id",
-      undefined,
       fakeStore
     );
     assert.deepStrictEqual(effective, []);
   });
 
-  test("getEffectiveApprovedExternalFileRoots includes an approved workspace-scope root", () => {
+  test("getUserOpenableExternalRoots includes an approved workspace-scope root", () => {
     configService.setUserBackend(makeBackend({}));
     configService.setWorkspaceBackend(
       makeBackend({
@@ -154,24 +152,22 @@ suite("ConfigurationUtils — allowed external file roots", () => {
       "workspace-id::/shared/logs": "allow",
     });
 
-    const effective = ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+    const effective = ConfigurationUtils.getUserOpenableExternalRoots(
       "workspace-id",
-      undefined,
       fakeStore
     );
     assert.deepStrictEqual(effective, ["/shared/logs"]);
   });
 
-  test("getEffectiveApprovedExternalFileRoots includes the state root only after its own approval", () => {
+  test("getUserOpenableExternalRoots includes the state root only after its own approval", () => {
     configService.setUserBackend(makeBackend({}));
     configService.setWorkspaceBackend(makeBackend({}));
     const stateRoot = path.resolve("/home/user/project-state");
     const identity = ExternalRootsTrustStore.canonicalizeRoot(stateRoot);
     const deniedStore = makeFakeTrustStore({});
     assert.deepStrictEqual(
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+      ConfigurationUtils.getUserOpenableExternalRoots(
         identity,
-        undefined,
         deniedStore
       ),
       []
@@ -181,9 +177,8 @@ suite("ConfigurationUtils — allowed external file roots", () => {
       [`${identity}::${identity}`]: "allow",
     });
     assert.deepStrictEqual(
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+      ConfigurationUtils.getUserOpenableExternalRoots(
         identity,
-        undefined,
         approvedStore
       ),
       [identity]
@@ -210,10 +205,27 @@ suite("ConfigurationUtils — allowed external file roots", () => {
     assert.deepStrictEqual(pending, ["/shared/other"]);
   });
 
-  test("getEffectiveApprovedExternalFileRoots inherits, replaces, or disables", () => {
+  test("getUserOpenableExternalRoots returns the approved base set without a workflow", () => {
+    configService.setUserBackend(makeBackend({
+      permissions: { trustedExternalRoots: ["/user/openable"] },
+    }));
+    configService.setWorkspaceBackend(makeBackend({
+      permissions: { trustedExternalRoots: ["/workspace/approved"] },
+    }));
+    const store = makeFakeTrustStore({
+      "workspace-id::/workspace/approved": "allow",
+    });
+    assert.deepStrictEqual(
+      ConfigurationUtils.getUserOpenableExternalRoots("workspace-id", store),
+      ["/user/openable", "/workspace/approved"]
+    );
+  });
+
+  test("getAgentExternalRoots inherits, replaces, or disables", () => {
     const userRoot = "C:\\trusted\\user";
     const workspaceRoot = "C:\\trusted\\workspace";
     const workflowRoot = "C:\\trusted\\workflow";
+    const unapprovedWorkflowRoot = "C:\\trusted\\unapproved";
     const fakeStore = makeFakeTrustStore({
       "workspace-id::C:\\trusted\\workspace": "allow",
       "workflow-id::C:\\trusted\\workflow": "allow",
@@ -230,7 +242,7 @@ suite("ConfigurationUtils — allowed external file roots", () => {
     );
 
     assert.deepStrictEqual(
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+      ConfigurationUtils.getAgentExternalRoots(
         "workspace-id",
         undefined,
         fakeStore
@@ -238,15 +250,18 @@ suite("ConfigurationUtils — allowed external file roots", () => {
       [userRoot, workspaceRoot]
     );
     assert.deepStrictEqual(
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+      ConfigurationUtils.getAgentExternalRoots(
         "workspace-id",
-        { identity: "workflow-id", declaredRoots: [workflowRoot] },
+        {
+          identity: "workflow-id",
+          declaredRoots: [workflowRoot, unapprovedWorkflowRoot],
+        },
         fakeStore
       ),
       [workflowRoot]
     );
     assert.deepStrictEqual(
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+      ConfigurationUtils.getAgentExternalRoots(
         "workspace-id",
         { identity: "workflow-id", declaredRoots: null },
         fakeStore
@@ -283,7 +298,7 @@ suite("ConfigurationUtils — allowed external file roots", () => {
 
     assert.strictEqual(ConfigurationUtils.getTrustedExternalRoots().length, 1);
 
-    const inherited = ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+    const inherited = ConfigurationUtils.getAgentExternalRoots(
       "workspace-id",
       undefined,
       fakeStore
@@ -291,7 +306,7 @@ suite("ConfigurationUtils — allowed external file roots", () => {
     assert.strictEqual(inherited.length, 1);
 
     const workflowRoots =
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+      ConfigurationUtils.getAgentExternalRoots(
         "workspace-id",
         {
           identity: "workflow-id",

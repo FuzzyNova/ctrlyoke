@@ -34,7 +34,7 @@ const DECISION_KEY_SEPARATOR = "␟";
  *
  * User-scope `trustedExternalRoots` entries do not go through this store
  * at all (the user already made that trust decision by editing their own
- * settings) — see `ConfigurationUtils.getEffectiveApprovedExternalFileRoots`.
+ * settings) — see `ConfigurationUtils.getAgentExternalRoots`.
  *
  * See dev/backlog/ALLOWED_EXTERNAL_FILE_ROOTS_PLAN.md ("Additional Decisions
  * (2026-07-13)").

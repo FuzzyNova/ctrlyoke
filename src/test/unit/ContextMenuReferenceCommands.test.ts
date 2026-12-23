@@ -160,7 +160,7 @@ suite("ContextMenuReferenceCommands", () => {
     const originalShouldOfferTrust =
       ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks;
     const originalGetApprovedRoots =
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots;
+      ConfigurationUtils.getAgentExternalRoots;
     const originalAddUserRoot =
       ConfigurationUtils.addUserAllowedExternalFileRoot;
     const originalExecuteCommand = vscode.commands.executeCommand;
@@ -175,7 +175,7 @@ suite("ContextMenuReferenceCommands", () => {
       }) as unknown as typeof originalShowWarningMessage,
     });
     ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = () => true;
-    ConfigurationUtils.getEffectiveApprovedExternalFileRoots = () => [];
+    ConfigurationUtils.getAgentExternalRoots = () => [];
     ConfigurationUtils.addUserAllowedExternalFileRoot = async (root) => {
       trustedParentFolders.push(root);
     };
@@ -257,7 +257,7 @@ suite("ContextMenuReferenceCommands", () => {
       });
       ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks =
         originalShouldOfferTrust;
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots =
+      ConfigurationUtils.getAgentExternalRoots =
         originalGetApprovedRoots;
       ConfigurationUtils.addUserAllowedExternalFileRoot = originalAddUserRoot;
       Object.defineProperty(vscode.commands, "executeCommand", {
@@ -274,7 +274,7 @@ suite("ContextMenuReferenceCommands", () => {
     const sink = new RecordingPromptEditorInsertSink();
     const originalShowWarningMessage = vscode.window.showWarningMessage;
     const originalGetApprovedRoots =
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots;
+      ConfigurationUtils.getAgentExternalRoots;
     const warningMessages: string[] = [];
 
     Object.defineProperty(vscode.window, "showWarningMessage", {
@@ -294,11 +294,11 @@ suite("ContextMenuReferenceCommands", () => {
       const originalShouldOffer =
         ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks;
       const originalGetApproved =
-        ConfigurationUtils.getEffectiveApprovedExternalFileRoots;
+        ConfigurationUtils.getAgentExternalRoots;
       const originalAddUser = ConfigurationUtils.addUserAllowedExternalFileRoot;
 
       ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = () => true;
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots = () => [];
+      ConfigurationUtils.getAgentExternalRoots = () => [];
       ConfigurationUtils.addUserAllowedExternalFileRoot = async () => {};
 
       try {
@@ -320,12 +320,12 @@ suite("ContextMenuReferenceCommands", () => {
       } finally {
         ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks =
           originalShouldOffer;
-        ConfigurationUtils.getEffectiveApprovedExternalFileRoots =
+        ConfigurationUtils.getAgentExternalRoots =
           originalGetApproved;
         ConfigurationUtils.addUserAllowedExternalFileRoot = originalAddUser;
       }
     });
-    ConfigurationUtils.getEffectiveApprovedExternalFileRoots = () => [
+    ConfigurationUtils.getAgentExternalRoots = () => [
       externalRoot,
     ];
 
@@ -344,7 +344,7 @@ suite("ContextMenuReferenceCommands", () => {
         configurable: true,
         value: originalShowWarningMessage,
       });
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots =
+      ConfigurationUtils.getAgentExternalRoots =
         originalGetApprovedRoots;
     }
   });
@@ -356,7 +356,7 @@ suite("ContextMenuReferenceCommands", () => {
     const originalShouldOfferTrust =
       ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks;
     const originalGetApprovedRoots =
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots;
+      ConfigurationUtils.getAgentExternalRoots;
     const warningMessages: string[] = [];
 
     Object.defineProperty(vscode.window, "showWarningMessage", {
@@ -367,7 +367,7 @@ suite("ContextMenuReferenceCommands", () => {
       }) as unknown as typeof originalShowWarningMessage,
     });
     ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = () => true;
-    ConfigurationUtils.getEffectiveApprovedExternalFileRoots = () => [];
+    ConfigurationUtils.getAgentExternalRoots = () => [];
 
     try {
       const sink = new RecordingPromptEditorInsertSink();
@@ -388,7 +388,7 @@ suite("ContextMenuReferenceCommands", () => {
       });
       ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks =
         originalShouldOfferTrust;
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots =
+      ConfigurationUtils.getAgentExternalRoots =
         originalGetApprovedRoots;
     }
   });

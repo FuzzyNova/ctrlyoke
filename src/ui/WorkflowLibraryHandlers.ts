@@ -400,7 +400,7 @@ export class WorkflowLibraryHandlers {
       workspaceRoot,
       trustedRoots: workspaceRoot ? [...this.getTrustedRoots()] : undefined,
       approvedExternalRoots: workspaceRoot
-        ? ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+        ? ConfigurationUtils.getAgentExternalRoots(
             ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
           )
         : undefined,

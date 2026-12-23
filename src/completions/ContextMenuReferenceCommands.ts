@@ -256,7 +256,7 @@ export class ContextMenuReferenceCommands {
     const decision = evaluateFileAccess(uri.fsPath, {
       workspaceRoots: getVsCodeTrustedWorkspaceRoots(),
       approvedExternalRoots:
-        ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+        ConfigurationUtils.getAgentExternalRoots(
           workspaceIdentity
         ),
     });

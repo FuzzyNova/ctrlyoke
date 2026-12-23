@@ -24,7 +24,7 @@ export interface FileAccessPolicyOptions {
   workspaceRoots: readonly string[];
   /** ctrlyoke-owned state roots that UI/open-file flows may inspect. */
   ownStateRoots?: readonly string[];
-  /** External roots currently authorized for this workspace (see `ConfigurationUtils.getEffectiveApprovedExternalFileRoots`). */
+  /** External roots currently authorized for this workspace (see `ConfigurationUtils.getAgentExternalRoots`). */
   approvedExternalRoots: readonly string[];
   /** Path semantics for cross-platform callers and platform-specific tests. */
   pathImplementation?: Pick<typeof path, "resolve" | "sep">;

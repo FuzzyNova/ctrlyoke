@@ -67,7 +67,7 @@ suite("ExternalFileTrustPrompt", () => {
   const originalAddWorkspace =
     ConfigurationUtils.addWorkspaceAllowedExternalFileRoot;
   const originalEffective =
-    ConfigurationUtils.getEffectiveApprovedExternalFileRoots;
+    ConfigurationUtils.getAgentExternalRoots;
   const tempPaths: string[] = [];
 
   afterEach(async () => {
@@ -76,7 +76,7 @@ suite("ExternalFileTrustPrompt", () => {
     ConfigurationUtils.addUserAllowedExternalFileRoot = originalAddUser;
     ConfigurationUtils.addWorkspaceAllowedExternalFileRoot =
       originalAddWorkspace;
-    ConfigurationUtils.getEffectiveApprovedExternalFileRoots =
+    ConfigurationUtils.getAgentExternalRoots =
       originalEffective;
     for (const tempPath of tempPaths.splice(0)) {
       await fs.rm(tempPath, { recursive: true, force: true });
@@ -148,7 +148,7 @@ suite("ExternalFileTrustPrompt", () => {
 
   test("seeds an inheriting workflow from its effective roots before appending", async () => {
     ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = () => true;
-    ConfigurationUtils.getEffectiveApprovedExternalFileRoots = () => [
+    ConfigurationUtils.getAgentExternalRoots = () => [
       path.join(os.tmpdir(), "already-trusted"),
     ];
     const workspaceRoot = await fs.mkdtemp(
@@ -223,7 +223,7 @@ suite("ExternalFileTrustPrompt", () => {
   test("preserves YAML source when adding workflow-scoped trust", async () => {
     ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks = () => true;
     const existingRoot = path.join(os.tmpdir(), "existing-workflow-root");
-    ConfigurationUtils.getEffectiveApprovedExternalFileRoots = () => [
+    ConfigurationUtils.getAgentExternalRoots = () => [
       existingRoot,
     ];
     const workspaceRoot = await fs.mkdtemp(

@@ -1570,7 +1570,7 @@ suite("ContextExpander.expandContextSplit", () => {
 
       try {
         const approvedRoots =
-          ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+          ConfigurationUtils.getAgentExternalRoots(
             workspaceIdentity,
             {
               identity: workflowIdentity,
@@ -1592,7 +1592,7 @@ suite("ContextExpander.expandContextSplit", () => {
           pendingWorkflowIdentity,
         ]) {
           const blockedRoots =
-            ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+            ConfigurationUtils.getAgentExternalRoots(
               workspaceIdentity,
               { identity, declaredRoots: [externalRoot] },
               fakeTrustStore

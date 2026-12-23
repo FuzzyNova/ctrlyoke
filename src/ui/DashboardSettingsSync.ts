@@ -1735,7 +1735,7 @@ export class DashboardSettingsSync {
 
       const currentRoots =
         workflow.trustedExternalRoots === undefined
-          ? ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+          ? ConfigurationUtils.getAgentExternalRoots(
               ExternalRootsTrustStore.canonicalizeRoot(
                 workflowIdentity.workspaceRoot
               )

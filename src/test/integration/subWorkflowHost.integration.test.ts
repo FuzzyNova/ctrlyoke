@@ -9615,7 +9615,7 @@ suite("Sub-workflow host end to end", () => {
         workspace,
         childPath
       );
-      const roots = ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+      const roots = ConfigurationUtils.getAgentExternalRoots(
         context.workspaceIdentity,
         { identity: context.identity, declaredRoots: context.declaredRoots },
         {
@@ -9692,7 +9692,7 @@ suite("Sub-workflow host end to end", () => {
           }
         );
         assert.ok(context);
-        return ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+        return ConfigurationUtils.getAgentExternalRoots(
           context.workspaceIdentity,
           { identity: context.identity, declaredRoots: context.declaredRoots },
           trustStore
@@ -9777,7 +9777,7 @@ suite("Sub-workflow host end to end", () => {
           }
         );
         assert.ok(context);
-        return ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+        return ConfigurationUtils.getAgentExternalRoots(
           context.workspaceIdentity,
           { identity: context.identity, declaredRoots: context.declaredRoots },
           trustStore

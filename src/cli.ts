@@ -2376,7 +2376,7 @@ async function resolveCliJsonOutputProjection(
   const projectionOptions = {
     workspaceRoot,
     approvedExternalRoots:
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+      ConfigurationUtils.getAgentExternalRoots(
         ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
       ),
   };

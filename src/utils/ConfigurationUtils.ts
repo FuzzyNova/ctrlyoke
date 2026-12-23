@@ -141,6 +141,27 @@ function dedupeExternalRoots(roots: readonly string[]): string[] {
   });
 }
 
+function getBaseExternalRoots(
+  workspaceIdentity: string,
+  trustStore: ExternalRootsTrustStoreLike
+): string[] {
+  const { user, workspace } = ConfigurationUtils.getTrustedExternalRootsByScope();
+  const approvedWorkspaceRoots = trustStore.getApprovedRoots(
+    workspaceIdentity,
+    workspace
+  );
+  // The out-of-folder state root has its own approval identity.
+  const approvedWorkspaceStateRoot = trustStore.getApprovedRoots(
+    workspaceIdentity,
+    [workspaceIdentity]
+  );
+  return dedupeExternalRoots([
+    ...user,
+    ...approvedWorkspaceRoots,
+    ...approvedWorkspaceStateRoot,
+  ]);
+}
+
 /**
  * Configuration key constants (single source of truth for configService.get/set key strings)
  */
@@ -922,8 +943,9 @@ export const ConfigurationUtils = {
    * Get the flat union of configured external file roots across both
    * scopes, regardless of whether workspace-scope entries have been
    * approved yet. Use this only for display/configuration purposes (e.g.
-   * Settings UI, the CLI trust command) — for actual read/open decisions use
-   * {@link getEffectiveApprovedExternalFileRoots}.
+   * Settings UI, the CLI trust command) — for user file opening use
+   * {@link getUserOpenableExternalRoots}, and for agent access use
+   * {@link getAgentExternalRoots}.
    */
   getTrustedExternalRoots(): string[] {
     const { user, workspace } =
@@ -932,18 +954,23 @@ export const ConfigurationUtils = {
   },
 
   /**
-   * Get the external roots actually authorized to be read/opened right now:
-   * every user-scope root (trusted immediately — the user already made that
-   * decision on their own machine) plus every workspace-scope root with a
-   * recorded `"allow"` decision in `ExternalRootsTrustStore` for this
-   * workspace identity. Workspace-scope roots with no decision yet, or a
-   * `"deny"` decision, are excluded.
-   *
-   * @param workspaceIdentity Canonical identity of the current workspace
-   *   (e.g. `ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)`).
-   * @param trustStore Override for testing; defaults to the real singleton.
+   * Get the external roots the user can open. Choose this for user-facing file
+   * opening and browsing decisions; it intentionally does not take a workflow.
    */
-  getEffectiveApprovedExternalFileRoots(
+  getUserOpenableExternalRoots(
+    workspaceIdentity: string,
+    trustStore: ExternalRootsTrustStoreLike = externalRootsTrustStore
+  ): string[] {
+    return getBaseExternalRoots(workspaceIdentity, trustStore);
+  },
+
+  /**
+   * Get the external roots agents receive. Choose this for execution,
+   * validation, and agent-facing attachment decisions; workflow declarations
+   * are applied here and may differ from the user-openable set in a later
+   * resolver policy.
+   */
+  getAgentExternalRoots(
     workspaceIdentity: string,
     workflow?: {
       identity: string;
@@ -951,42 +978,18 @@ export const ConfigurationUtils = {
     },
     trustStore: ExternalRootsTrustStoreLike = externalRootsTrustStore
   ): string[] {
-    const { user, workspace } =
-      ConfigurationUtils.getTrustedExternalRootsByScope();
-    const approvedWorkspaceRoots = trustStore.getApprovedRoots(
-      workspaceIdentity,
-      workspace
-    );
-    // An out-of-folder ctrlyoke.workspaceDirectory is also an explicit
-    // workspace external-root request. Its approval is recorded against the
-    // state-root identity itself, independent of shared settings.json.
-    const approvedWorkspaceStateRoot = trustStore.getApprovedRoots(
-      workspaceIdentity,
-      [workspaceIdentity]
-    );
-    const baseRoots = dedupeExternalRoots([
-      ...user,
-      ...approvedWorkspaceRoots,
-      ...approvedWorkspaceStateRoot,
-    ]);
-
-    if (!workflow || workflow.declaredRoots === undefined) {
-      return baseRoots;
-    }
-    if (workflow.declaredRoots === null) {
-      return [];
-    }
-
+    const baseRoots = getBaseExternalRoots(workspaceIdentity, trustStore);
+    if (!workflow || workflow.declaredRoots === undefined) return baseRoots;
+    if (workflow.declaredRoots === null) return [];
     const approvedWorkflowRoots = trustStore.getApprovedRoots(
       workflow.identity,
       workflow.declaredRoots
     );
     const approvedRoots = new Set(
-      baseRoots.map((root) => ExternalRootsTrustStore.canonicalizeRoot(root))
+      [...baseRoots, ...approvedWorkflowRoots].map((root) =>
+        ExternalRootsTrustStore.canonicalizeRoot(root)
+      )
     );
-    for (const root of approvedWorkflowRoots) {
-      approvedRoots.add(ExternalRootsTrustStore.canonicalizeRoot(root));
-    }
     return dedupeExternalRoots(
       workflow.declaredRoots.filter((root) =>
         approvedRoots.has(ExternalRootsTrustStore.canonicalizeRoot(root))
@@ -1020,7 +1023,7 @@ export const ConfigurationUtils = {
     trustStore: ExternalRootsTrustStoreLike = externalRootsTrustStore
   ): string[] {
     const approvedBaseRoots = new Set(
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+      ConfigurationUtils.getAgentExternalRoots(
         workspaceIdentity,
         undefined,
         trustStore

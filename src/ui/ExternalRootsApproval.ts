@@ -116,7 +116,7 @@ export async function confirmExternalFileTrust(
       const roots =
         workflowState.declaredRoots === undefined
           ? [
-              ...ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+              ...ConfigurationUtils.getAgentExternalRoots(
                 ExternalRootsTrustStore.canonicalizeRoot(context.workspaceRoot)
               ),
               parentFolder,

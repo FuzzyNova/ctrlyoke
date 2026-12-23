@@ -342,7 +342,7 @@ export class HarnessAdapterUtils {
         )
       : undefined;
     const effectiveExternalRoots = workflowRoots
-      ? ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+      ? ConfigurationUtils.getAgentExternalRoots(
           workflowRoots.workspaceIdentity,
           {
             identity: workflowRoots.identity,
@@ -350,7 +350,7 @@ export class HarnessAdapterUtils {
           }
         )
       : (approvedExternalRoots ??
-        ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+        ConfigurationUtils.getAgentExternalRoots(
           ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
         ));
     effectiveExternalRoots.forEach(addDirectory);

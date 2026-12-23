@@ -82,7 +82,7 @@ export class NodePlatformAdapter implements PlatformAdapter {
   }
 
   getApprovedExternalFileRoots(stateRoot?: string): string[] {
-    return ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+    return ConfigurationUtils.getAgentExternalRoots(
       ExternalRootsTrustStore.canonicalizeRoot(
         stateRoot ?? this.getWorkspaceRoot()
       )

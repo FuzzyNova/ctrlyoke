@@ -43,7 +43,7 @@ export class VsCodeAdapter implements PlatformAdapter {
     const root = stateRoot ?? this.getWorkspaceRoot();
     return root === undefined
       ? []
-      : ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+      : ConfigurationUtils.getAgentExternalRoots(
           ExternalRootsTrustStore.canonicalizeRoot(root)
         );
   }

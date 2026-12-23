@@ -110,12 +110,12 @@ suite("HarnessAdapterUtils", () => {
     const inheritedRoot = path.join(os.tmpdir(), "ctrlyoke-inherited-root");
     const workflowRoot = path.join(os.tmpdir(), "ctrlyoke-workflow-root");
     const workflowFile = path.join(primaryRoot, "workflow.ctrlyoke.json");
-    const original = ConfigurationUtils.getEffectiveApprovedExternalFileRoots;
+    const original = ConfigurationUtils.getAgentExternalRoots;
     let receivedWorkflow:
       | { identity: string; declaredRoots: string[] | null | undefined }
       | undefined;
 
-    ConfigurationUtils.getEffectiveApprovedExternalFileRoots = (
+    ConfigurationUtils.getAgentExternalRoots = (
       _workspaceIdentity,
       workflow
     ) => {
@@ -182,7 +182,7 @@ suite("HarnessAdapterUtils", () => {
       );
       assert.deepStrictEqual(disabled, [path.resolve(primaryRoot)]);
     } finally {
-      ConfigurationUtils.getEffectiveApprovedExternalFileRoots = original;
+      ConfigurationUtils.getAgentExternalRoots = original;
     }
   });
 

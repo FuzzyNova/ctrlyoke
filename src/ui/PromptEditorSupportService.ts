@@ -725,7 +725,7 @@ export class PromptEditorSupportService {
       trustedRoots,
       ownStateRoots,
       approvedExternalRoots: workspaceIdentity
-        ? ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+        ? ConfigurationUtils.getAgentExternalRoots(
             workspaceIdentity
           )
         : undefined,
@@ -817,7 +817,7 @@ export class PromptEditorSupportService {
         trustedRoots: this.getTrustedWorkspaceRoots(),
         ownStateRoots,
         approvedExternalRoots:
-          ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+          ConfigurationUtils.getUserOpenableExternalRoots(
             ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
           ),
       });
@@ -834,7 +834,7 @@ export class PromptEditorSupportService {
       const workspaceIdentity =
         ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
       const approvedExternalRoots =
-        ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+        ConfigurationUtils.getUserOpenableExternalRoots(
           workspaceIdentity
         );
       const target: FileOpenTarget = {
@@ -1467,7 +1467,7 @@ export class PromptEditorSupportService {
         ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
       const ownStateRoots = this.getOwnStateRoots(workspaceRoot);
       const approvedExternalRoots =
-        ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+        ConfigurationUtils.getUserOpenableExternalRoots(
           workspaceIdentity
         );
       const decision = evaluateFileAccess(resolvedFsPath, {
@@ -1750,7 +1750,7 @@ export class PromptEditorSupportService {
         ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
       const trustedRoots = [
         ...this.getTrustedWorkspaceRoots(),
-        ...ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+        ...ConfigurationUtils.getAgentExternalRoots(
           workspaceIdentity
         ),
       ];
