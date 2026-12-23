@@ -13,6 +13,8 @@ import { USER_FEEDBACK_SEVERITY } from "@root/types/DashboardConstants";
 import { notifyUser } from "@utils/notifyUser";
 
 const SNAPSHOT_CONTENT_RESPONSE_TIMEOUT_MS = 120_000;
+/** Failures this close together share one cause, so they share one toast. */
+const SNAPSHOT_CONTENT_FAILURE_COALESCE_MS = 5_000;
 const SNAPSHOT_CONTENT_FAILURE_MESSAGE =
   "Couldn't load the file snapshot — check the connection and try again.";
 
@@ -24,7 +26,10 @@ type SnapshotContent = Pick<
 /** Request/reply cache shared by snapshot consumers in this webview. */
 export class WorkspaceSnapshotContentClient {
   private readonly cache = new Map<string, SnapshotContent>();
-  private readonly pending = new Map<string, Promise<SnapshotContent>>();
+  private readonly pending = new Map<
+    string,
+    { response: Promise<SnapshotContent>; send: () => void }
+  >();
   private nextRequestId = 0;
 
   constructor(
@@ -50,7 +55,7 @@ export class WorkspaceSnapshotContentClient {
     ]);
     if (this.cache.has(key)) return Promise.resolve(this.cache.get(key)!);
     const existing = this.pending.get(key);
-    if (existing) return existing;
+    if (existing) return existing.response;
 
     const requestId = this.makeRequestId();
     let startRequest: () => void = () => undefined;
@@ -59,7 +64,9 @@ export class WorkspaceSnapshotContentClient {
       const cleanup = () => {
         window.removeEventListener("message", listener);
         if (timeout !== undefined) clearTimeout(timeout);
-        if (this.pending.get(key) === response) this.pending.delete(key);
+        if (this.pending.get(key)?.response === response) {
+          this.pending.delete(key);
+        }
       };
       const fail = (error: Error) => {
         cleanup();
@@ -107,6 +114,7 @@ export class WorkspaceSnapshotContentClient {
         path,
       };
       startRequest = () => {
+        if (timeout !== undefined) clearTimeout(timeout);
         timeout = setTimeout(
           () => fail(new Error("Snapshot content request timed out.")),
           this.responseTimeoutMs
@@ -122,20 +130,50 @@ export class WorkspaceSnapshotContentClient {
         }
       };
     });
-    this.pending.set(key, response);
+    this.pending.set(key, { response, send: startRequest });
     startRequest();
     return response;
   }
+
+  /**
+   * Send every unanswered request again, each with a fresh timeout. The request
+   * ID is unchanged, so whichever reply arrives first settles it.
+   */
+  resendPending(): void {
+    for (const { send } of [...this.pending.values()]) send();
+  }
 }
 
-/** Shared failure feedback for every surface that hydrates on-demand content. */
+let lastFailureReportedAt: number | undefined;
+
+/**
+ * Shared failure feedback for every surface that hydrates on-demand content.
+ * Each expanded diff row reports its own failure, so one lost connection would
+ * otherwise show a toast per row.
+ */
 export function reportWorkspaceSnapshotContentFailure(): void {
+  const now = Date.now();
+  if (
+    lastFailureReportedAt !== undefined &&
+    now - lastFailureReportedAt < SNAPSHOT_CONTENT_FAILURE_COALESCE_MS
+  ) {
+    return;
+  }
+  lastFailureReportedAt = now;
   notifyUser(SNAPSHOT_CONTENT_FAILURE_MESSAGE, USER_FEEDBACK_SEVERITY.ERROR);
 }
 
 const snapshotContentClient = new WorkspaceSnapshotContentClient((message) =>
   getVsCodeApi().postMessage(message)
 );
+
+/**
+ * Recover requests lost with a dropped connection. Call only once the host has
+ * replayed this client's view: it resolves a child run's request from that view.
+ */
+export function resendPendingSnapshotContentRequests(): void {
+  snapshotContentClient.resendPending();
+}
 
 export function useWorkspaceSnapshotContent(): (
   address: RunAddress,

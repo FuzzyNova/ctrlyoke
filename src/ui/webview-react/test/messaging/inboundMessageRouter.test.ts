@@ -70,6 +70,8 @@ import { useHarnessCapabilityStore } from "@store/harnessCapabilityStore";
 import { useHistoryTrashStore } from "@store/historyTrashStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
+import { useWorkspaceSnapshotContent } from "@hooks/useWorkspaceSnapshotContent";
+import type { RunRef, WorkflowKey } from "@root/types/CtrlYokeTypes";
 import { getWorkflowDefinitionMutation } from "@utils/workflowMutation";
 import {
   MESSAGE_TYPES,
@@ -1335,6 +1337,45 @@ describe("STARTUP_COMPLETE", () => {
 
     expect(postMessageMock).toHaveBeenCalledWith({
       type: MESSAGE_TYPES.GET_RECENT_WORKFLOWS,
+    });
+  });
+
+  it("resends snapshot content requests that a dropped connection lost", () => {
+    const postMessageMock = (window as any).vscodeApi.postMessage as ReturnType<
+      typeof vi.fn
+    >;
+    const { result } = renderHook(() => {
+      useInboundMessageRouter();
+      return useWorkspaceSnapshotContent();
+    });
+    void result.current(
+      {
+        workflowKey: "workflow-a" as WorkflowKey,
+        runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+      },
+      { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+      "src/lost.ts"
+    );
+    postMessageMock.mockClear();
+
+    act(() => {
+      dispatch(MESSAGE_TYPES.STARTUP_COMPLETE);
+    });
+
+    const resent = postMessageMock.mock.calls
+      .map(([message]) => message)
+      .filter(
+        (message) =>
+          message.type === MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT
+      );
+    expect(resent).toHaveLength(1);
+    expect(resent[0]).toMatchObject({ path: "src/lost.ts" });
+
+    // Settle it, so its timeout doesn't outlive the test.
+    act(() => {
+      dispatch(MESSAGE_TYPES.WORKSPACE_SNAPSHOT_CONTENT, {
+        requestId: resent[0].requestId,
+      });
     });
   });
 

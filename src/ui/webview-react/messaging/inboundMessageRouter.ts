@@ -107,6 +107,7 @@ import {
   schedulePanelReconnectWatchdog,
 } from "./reconnectWatchdog";
 import { reissueRunViewLoadAfterHostedReconnect } from "@hooks/useRunViewLoadWatchdog";
+import { resendPendingSnapshotContentRequests } from "@hooks/useWorkspaceSnapshotContent";
 import {
   getNotificationSeverityColor,
   handleCompletionNotificationEvent,
@@ -2551,6 +2552,8 @@ export function createMessageHandlers(
     // suspended) are gone, and the replay doesn't resend them — a run that
     // finished meanwhile kept its running badge in the dropdown.
     getVsCodeApi().postMessage({ type: MESSAGE_TYPES.GET_RECENT_WORKFLOWS });
+    // Snapshot requests sent into a dead socket are never answered either.
+    resendPendingSnapshotContentRequests();
     // If startup completed with no session and no persisted target workflow,
     // auto-create a blank workflow so the user lands on "New Workflow" rather
     // than the "No workflow loaded" empty state.

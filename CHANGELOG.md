@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A table column in rendered Markdown no longer shrinks to one character wide on a narrow screen when its header is empty or short. Columns now stay at least as wide as their longest word, up to a limit for long URLs and paths, and the table scrolls sideways when it doesn't fit.
+- In the browser dashboard, expanded diffs now finish loading after a dropped connection comes back, for example on a phone that was locked. Before, they stayed incomplete, and two minutes later each one showed its own "Couldn't load the file snapshot" error. If loading does fail, one message now covers all of them.
 
 ## [0.14.0] - 2026-12-20
 

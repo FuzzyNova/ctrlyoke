@@ -1,10 +1,33 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MESSAGE_TYPES, FINAL_STEP_PHASES } from "@/types/messages";
 import type { WorkflowKey, RunRef } from "@root/types/CtrlYokeTypes";
+import { USER_FEEDBACK_SEVERITY } from "@root/types/DashboardConstants";
+import { notifyUser } from "@utils/notifyUser";
 import {
   hydrateSnapshot,
+  reportWorkspaceSnapshotContentFailure,
   WorkspaceSnapshotContentClient,
 } from "@hooks/useWorkspaceSnapshotContent";
+
+vi.mock("@utils/notifyUser", () => ({ notifyUser: vi.fn() }));
+
+describe("reportWorkspaceSnapshotContentFailure", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("shows one toast for a burst of failures, and another for a later one", () => {
+    vi.useFakeTimers();
+    for (let row = 0; row < 30; row++) reportWorkspaceSnapshotContentFailure();
+    expect(notifyUser).toHaveBeenCalledTimes(1);
+    expect(notifyUser).toHaveBeenCalledWith(
+      expect.stringContaining("Couldn't load the file snapshot"),
+      USER_FEEDBACK_SEVERITY.ERROR
+    );
+
+    vi.advanceTimersByTime(5_000);
+    reportWorkspaceSnapshotContentFailure();
+    expect(notifyUser).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("WorkspaceSnapshotContentClient", () => {
   afterEach(() => vi.useRealTimers());
@@ -164,6 +187,53 @@ describe("WorkspaceSnapshotContentClient", () => {
       client.request(address, target, "src/retry.ts")
     ).resolves.toEqual({ beforeContent: "original" });
     expect(sent).toHaveLength(1);
+  });
+
+  it("resends only unanswered requests, with a fresh timeout", async () => {
+    vi.useFakeTimers();
+    const sent: any[] = [];
+    let requestCount = 0;
+    const client = new WorkspaceSnapshotContentClient(
+      (message) => sent.push(message),
+      () => `request-${++requestCount}`,
+      100
+    );
+    const address = {
+      workflowKey: "workflow-a" as WorkflowKey,
+      runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+    };
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 2 } as const;
+    const answer = (requestId: string) =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: MESSAGE_TYPES.WORKSPACE_SNAPSHOT_CONTENT,
+            requestId,
+            beforeContent: "original",
+          },
+        })
+      );
+
+    const answered = client.request(address, target, "src/answered.ts");
+    answer("request-1");
+    await answered;
+    const lost = client.request(address, target, "src/lost.ts");
+    await vi.advanceTimersByTimeAsync(99);
+
+    client.resendPending();
+    expect(sent.map((message) => message.requestId)).toEqual([
+      "request-1",
+      "request-2",
+      "request-2",
+    ]);
+
+    // Past the first send's timeout, inside the resend's.
+    await vi.advanceTimersByTimeAsync(99);
+    answer("request-2");
+    await expect(lost).resolves.toEqual({ beforeContent: "original" });
+
+    client.resendPending();
+    expect(sent).toHaveLength(3);
   });
 
   it("caches empty replies so remounted rows do not re-request", async () => {
