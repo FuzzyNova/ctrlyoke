@@ -166,6 +166,9 @@ export class ExecutionPlanBuilder {
     );
     const approvedExternalRoots =
       this.deps.getApprovedExternalRoots?.(workflowContext) ?? [];
+    // Capture the exact roots resolved for these launch arguments. The runner
+    // builds its terminal context only after the process has started.
+    session.launchedExternalRoots = [...approvedExternalRoots];
 
     const authoredWorkflow = session.workflowContext?.workflowFile;
     // Effort ctrlyoke can't honor fails the launch the same way (Antigravity and

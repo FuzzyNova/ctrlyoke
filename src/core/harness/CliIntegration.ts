@@ -28,6 +28,7 @@ import {
   type WorkflowArtifactCleanupResult,
 } from "../HarnessIntegration";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
+import { ExternalRootsTrustStore } from "../../config/ExternalRootsTrustStore";
 import { assertContextResolutionDiagnosticsAllowed } from "../../utils/ContextResolutionPolicy";
 import { CliProcessManager } from "../../utils/CliProcessManager";
 import { TempFileManager } from "../../utils/TempFileManager";
@@ -613,6 +614,18 @@ export class CliIntegration extends HarnessIntegration {
       this.getParallelGroupId(session.workflowContext),
       this.provider.getExternalPermissionIdentity?.()
     );
+    if (
+      this.provider.config.harnessId !== HARNESS_IDS.QWEN_CLI &&
+      !CliIntegration.sameCanonicalRootSet(
+        ctx.launchedExternalRoots ?? [],
+        this.getApprovedExternalRoots(session.workflowContext)
+      )
+    ) {
+      Log.info(
+        `[CliIntegration] Terminal reuse skipped for prompt ${promptIndex + 1}: external folders changed — using restart`
+      );
+      return false;
+    }
     if (reason) {
       Log.info(
         `[CliIntegration] Terminal reuse skipped for prompt ${promptIndex + 1}: ${reason} — using restart`
@@ -737,6 +750,19 @@ export class CliIntegration extends HarnessIntegration {
     }
 
     return null;
+  }
+
+  private static sameCanonicalRootSet(
+    left: readonly string[],
+    right: readonly string[]
+  ): boolean {
+    const canonical = (roots: readonly string[]) =>
+      new Set(
+        roots.map((root) => ExternalRootsTrustStore.canonicalizeRoot(root))
+      );
+    const a = canonical(left);
+    const b = canonical(right);
+    return a.size === b.size && [...a].every((root) => b.has(root));
   }
 
   private getParallelGroupId(

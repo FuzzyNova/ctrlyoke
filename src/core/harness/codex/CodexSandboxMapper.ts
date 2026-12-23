@@ -113,7 +113,7 @@ export class CodexSandboxMapper implements ISandboxMapper {
         ? [
             sandboxOverriddenDiagnostic(
               HARNESS_IDS.CODEX_CLI,
-              `sandbox: true cannot be applied on Codex because additionalArgs passes ${override}, which would replace or widen the sandbox ctrlyoke sets. Remove it from additionalArgs or turn Sandbox off. To give a contained step another writable directory, approve it as an external root (permissions.trustedExternalRoots).`
+              `sandbox: true cannot be applied on Codex because additionalArgs passes ${override}, which would replace or widen the sandbox ctrlyoke sets. Remove it from additionalArgs or turn Sandbox off. To give a contained step another writable directory, add it to the agent external folders in settings.`
             ),
           ]
         : [],

@@ -138,6 +138,8 @@ export interface RunningTerminalContext {
   spawnedWithSessionId?: string;
   /** External permission state captured when this process was spawned. */
   externalPermissionIdentity?: string;
+  /** External roots included in the process launch arguments. */
+  launchedExternalRoots?: readonly string[];
   /** The terminal UI must not receive another turn after a native command/view. */
   reusable?: boolean;
   /** Mutable run/prompt identity read by hooks in this long-lived TUI process. */
@@ -1076,6 +1078,7 @@ export class CliExecutionRunner {
               spawnedWithSessionId: session.resolvedSessionId,
               externalPermissionIdentity:
                 this.deps.provider.getExternalPermissionIdentity?.(),
+              launchedExternalRoots: [...session.launchedExternalRoots],
               hookContextFile,
             };
       this.lastInteractiveContext = runningTerminalContext;

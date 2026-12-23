@@ -14,6 +14,7 @@ export interface CliExecutionSessionParams {
   resolvedProperties?: ResolvedProperties;
   resolvedSessionId?: string;
   executionStartTime?: Date;
+  launchedExternalRoots?: readonly string[];
 }
 
 export interface CliExecutionSessionSnapshot {
@@ -28,6 +29,7 @@ export class CliExecutionSession {
   readonly workflowContext?: WorkflowContext;
   readonly resolvedProperties?: ResolvedProperties;
   readonly executionStartTime: Date;
+  launchedExternalRoots: readonly string[] = [];
 
   private resolvedSessionIdValue?: string;
   private promptText: string;
@@ -54,6 +56,7 @@ export class CliExecutionSession {
     this.resolvedProperties = params.resolvedProperties;
     this.resolvedSessionIdValue = params.resolvedSessionId;
     this.executionStartTime = params.executionStartTime ?? new Date();
+    this.launchedExternalRoots = [...(params.launchedExternalRoots ?? [])];
     this.promptText = params.prompt.prompt;
   }
 
