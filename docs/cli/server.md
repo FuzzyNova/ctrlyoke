@@ -14,8 +14,14 @@ them. Settings saved in the dashboard's **Settings → Server** are trusted
 automatically, including certificate paths from **Generate self-signed
 certificate**. Pending server settings do not affect `ctrlyoke run`.
 
-Install the [standalone CLI](/cli/) or use `npx ctrlyoke`, then start it from
-the directory containing your workspace:
+To try it without installing anything, run this in your project folder:
+
+```sh
+npx ctrlyoke server --open
+```
+
+Or [install the CLI](/guide/installation#install-standalone-server) and start
+it from the same folder:
 
 ```sh
 ctrlyoke server

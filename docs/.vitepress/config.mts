@@ -48,6 +48,11 @@ export default defineConfig({
     hostname: `${SITE_URL}/docs/`,
   },
   head: [
+    // VitePress doesn't prepend `base` to hrefs in `head`.
+    [
+      "link",
+      { rel: "icon", type: "image/svg+xml", href: `${base}ctrlyoke-icon.svg` },
+    ],
     ...(LAUNCHED ? [] : [["meta", { name: "robots", content: "noindex" }]]),
     ["meta", { property: "og:site_name", content: "ctrlyoke" }],
     ["meta", { property: "og:type", content: "website" }],

@@ -2,10 +2,10 @@
 
 ctrlyoke ships with two command-line entry points:
 
-| Command        | Purpose                                                                                      |
-| -------------- | -------------------------------------------------------------------------------------------- |
-| `ctrlyoke`     | Run, continue, and validate workflows; inspect run history; manage secrets; generate commits |
-| `ctrlyoke-mcp` | The built-in MCP server that ctrlyoke starts for harnesses to use for queue and output tools |
+| Command        | Purpose                                                                                                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ctrlyoke`     | Open the dashboard in a browser ([`ctrlyoke server`](/cli/server)); run, continue, and validate workflows; inspect run history; manage secrets; generate commits |
+| `ctrlyoke-mcp` | The built-in MCP server that ctrlyoke starts for harnesses to use for queue and output tools                                                                     |
 
 Both are Node.js programs and require Node.js 22.12 or later. The harness CLIs
 you run workflows with (Copilot CLI, Claude Code, and so on) must be installed,
@@ -25,7 +25,8 @@ on `PATH`, and signed in, exactly as for the extension.
   ctrlyoke --version
   ```
 
-  Or run it without installing: `npx ctrlyoke@<version> validate my-workflow.ctrlyoke.yaml`.
+  Or run it without installing: `npx ctrlyoke server --open` opens the dashboard, and
+  `npx ctrlyoke@<version> validate my-workflow.ctrlyoke.yaml` pins a version.
 
 The npm package and the extension are built from the same release and always
 share a version number.
@@ -101,7 +102,8 @@ enabled. See [Other network requests in the privacy guide](/guide/privacy#other-
 
 ## What is different
 
-- no dashboard UI; headless output is formatted for the terminal, and
+- only [`ctrlyoke server`](/cli/server) has the dashboard, in a browser. The other
+  commands print to the terminal: headless output is formatted for it, and
   interactive mode passes the harness's own terminal UI through
 - CLI property flags set workflow values for one run; steps keep their own
   values unless `--force <flag>` is used to apply the flag to every step. For

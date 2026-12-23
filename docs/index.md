@@ -10,6 +10,9 @@ hero:
       text: Quick start
       link: /guide/quick-start
     - theme: alt
+      text: Installation
+      link: /guide/installation
+    - theme: alt
       text: Prompt editor
       link: /guide/prompt-editor
     - theme: alt
@@ -57,6 +60,8 @@ It ships in two forms:
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | VS Code extension | Dashboard UI, prompt editor, embedded terminal, schema validation, and harness orchestration inside VS Code                                                             |
 | `ctrlyoke` CLI    | Headless or interactive workflow execution from a terminal or CI job, and [`ctrlyoke server`](/cli/server), which opens the same dashboard in a browser without VS Code |
+
+To open the dashboard without VS Code, run `npx ctrlyoke server --open` in your project folder. See [Installation](/guide/installation) for both options.
 
 Both include a built-in MCP server, [`ctrlyoke-mcp`](/cli/ctrlyoke-mcp), and a set of built-in skills. A step that enables `ctrlyoke-mcp` can work on its own run: it can read earlier steps' output, [append more steps](/workflows/dynamic-workflows) (this is how a final step keeps a review or bug-hunt loop going), and coordinate with the other steps in its [parallel group](/workflows/parallel-steps).
 

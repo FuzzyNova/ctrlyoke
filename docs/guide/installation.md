@@ -1,15 +1,24 @@
 # Installation
 
+There are two ways to run ctrlyoke. Both give you the same dashboard, and you can use both on the
+same project.
+
+| Use it in                                  | How to start                                                                                    | Choose it when                                               |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| [VS Code](#install-the-extension)          | Install the [extension](https://marketplace.visualstudio.com/items?itemName=fuzzynova.ctrlyoke) | You work in VS Code and want the dashboard beside your code  |
+| [Your browser](#install-standalone-server) | Run `npx ctrlyoke server --open` in your project folder                                         | You use another editor, or work on a machine without VS Code |
+
 ## Requirements
 
-- VS Code 1.106 or later for the extension
-- Node.js 22.12.0 or later on `PATH`. The extension starts its MCP server with `node`, and the
-  CLI is a Node.js program
-- At least one supported harness installed and authenticated
+- Node.js 22.12.0 or later on `PATH`, for both. The extension starts its MCP server with `node`,
+  and the standalone server and CLI are Node.js programs
+- At least one [supported harness](#install-a-harness) installed and signed in
+- VS Code 1.106 or later, for the extension only
 
-## Install the extension
+## Install the VS Code extension {#install-the-extension}
 
-Install **ctrlyoke** from the VS Code Marketplace or clone the repository and run the extension locally during development.
+Install [**ctrlyoke** from the VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=fuzzynova.ctrlyoke),
+or search for `ctrlyoke` in the Extensions view.
 
 After install, open the panel:
 
@@ -35,6 +44,38 @@ ctrlyoke** walkthrough. It has six steps, each ticked off as you do it:
 The **ctrlyoke: Show Getting Started** command reopens the walkthrough at any time.
 
 <!-- SHOT D9 (walkthrough half): The Getting Started with ctrlyoke walkthrough page open in the editor area, landscape, at 1.5x or better. -->
+
+## Run in a browser without VS Code {#install-standalone-server}
+
+`ctrlyoke server` opens the dashboard in your browser. It also has a
+[workspace viewer](/guide/workspace-viewer) for editing files, reviewing diffs, and committing.
+
+To try it without installing anything, run this in your project folder:
+
+```bash
+npx ctrlyoke server --open
+```
+
+To keep the `ctrlyoke` command, install it from npm:
+
+```bash
+npm install -g ctrlyoke
+cd my-project
+ctrlyoke server --open
+```
+
+`--open` opens the dashboard in your default browser. Without it, open the link the server prints
+in the terminal. The link includes an access token, so treat it like a password.
+
+Keep the terminal open while you use the dashboard, and press `Ctrl+C` to stop the server. Each
+server serves one project: the folder you start it in, or the one you pass with `--cwd <path>`.
+
+The dashboard is free on the computer running the server, and only that computer can connect by
+default. Using it from a phone or another computer needs [Pro](/pro/) or the 14-day remote-access
+trial.
+
+See [Standalone server](/cli/server) for ports, HTTPS, containers, and every option. If you already
+use the extension, it can [serve the dashboard to a browser](/guide/remote-dashboard) itself.
 
 ## Install a harness
 
@@ -65,7 +106,8 @@ dashboard. It disappears once a harness is detected.
 
 Install a harness, sign in with its own CLI, then click **Check again** in the panel (or
 **Refresh** at the bottom of the open harness picker). Either one checks every supported CLI again, not only the selected
-harness, and a message names the harnesses it found. You don't need to restart VS Code. If an
+harness, and a message names the harnesses it found. You don't need to restart VS Code or the
+standalone server. If an
 installer added a new folder to your shell profile or Windows user `Path`, the check reads `PATH`
 the way a new terminal would and picks it up. If it still finds nothing, run the CLI's `--version`
 in a new terminal to confirm it is installed and on your `PATH`.
@@ -89,7 +131,9 @@ selected harness is unavailable, a **Retry** button next to the picker does the 
 
 ctrlyoke keeps workspace-level files such as settings, templates, scripts, prompts, attachments, and logs in a `.ctrlyoke` folder.
 
-The first time you open the panel in a workspace that has no `.ctrlyoke/` folder, the dashboard asks **Initialize ctrlyoke here?** Click **Initialize ctrlyoke** to continue. The dashboard stays covered by this prompt until you do. The hosted browser dashboard shows the same prompt.
+**With `ctrlyoke server`**, there is nothing to do: starting the server in a folder creates `.ctrlyoke/` there without asking.
+
+**In VS Code**, the first time you open the panel in a workspace that has no `.ctrlyoke/` folder, the dashboard asks **Initialize ctrlyoke here?** Click **Initialize ctrlyoke** to continue. The dashboard stays covered by this prompt until you do. A browser dashboard served by the extension shows the same prompt.
 
 ![The Initialize ctrlyoke here? prompt covering the dashboard, explaining the .ctrlyoke folder, with an Initialize ctrlyoke button](/screenshots/initialize-prompt-800x1600.png){.panel-shot}
 
@@ -97,27 +141,28 @@ Right after you initialize a workspace from this prompt, the dashboard shows **O
 the panel lives in the secondary side bar, and you can drag its tab to the bottom panel for a
 wider layout. Click **Got it** to continue.
 
-You can also run the command directly at any time:
+You can also run the command directly in VS Code at any time:
 
 ```text
 Command Palette → ctrlyoke: Initialize Workspace
 ```
 
-That creates `.ctrlyoke/` and a self-ignoring `.gitignore` inside it — nothing else, so initializing does not leave your Git worktree dirty. Subdirectories such as `prompts/`, `scripts/`, `templates/`, `agents/`, and `skills/` are created on demand the first time you add something to them.
+Initializing creates `.ctrlyoke/` and a self-ignoring `.gitignore` inside it — nothing else, so initializing does not leave your Git worktree dirty. Subdirectories such as `prompts/`, `scripts/`, `templates/`, `agents/`, and `skills/` are created on demand the first time you add something to them.
 
-### A window with no folder open
+### A VS Code window with no folder open {#a-window-with-no-folder-open}
 
 ctrlyoke needs a folder to work in. In a VS Code window with no folder open, the dashboard shows
 **Open a folder to use ctrlyoke** with **Open Folder…** and **Open Recent…** buttons, and nothing
 runs or is written until you choose one. Once a folder opens, VS Code restarts its extensions, and
 the dashboard continues with the initialize prompt above if that folder has no `.ctrlyoke/` yet.
-The hosted dashboard server needs a folder too, so it does not start in such a window.
+The extension's browser dashboard server needs a folder too, so it does not start in such a window.
 
 ## The command-line tool
 
-The extension includes the `ctrlyoke` command-line tool. In VS Code's integrated terminals it is
-already on `PATH`, so `ctrlyoke run`, `ctrlyoke validate` and the other commands work there with
-no setup. Nothing is added to your system `PATH`.
+The `ctrlyoke` command that starts the standalone server also runs and validates workflows from a
+terminal or CI. The extension includes it: in VS Code's integrated terminals it is
+already on `PATH`, so `ctrlyoke run`, `ctrlyoke validate`, `ctrlyoke server`, and the other
+commands work there with no setup. Nothing is added to your system `PATH`.
 
 To use the CLI anywhere else (another terminal, CI, a server or a container), install it from
 npm:
@@ -169,6 +214,8 @@ npm runs no cleanup when it removes a package, so run
 ctrlyoke uninstall
 npm uninstall -g ctrlyoke
 ```
+
+If you only used `npx`, run `npx ctrlyoke uninstall`. There is no global package to remove.
 
 ### What is kept
 

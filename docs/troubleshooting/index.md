@@ -11,7 +11,8 @@ Use this section when a workflow does not start, does not resume, or does not sa
 
 ## Quick checklist
 
-1. A workspace folder is open, and `.ctrlyoke/` exists (run `ctrlyoke: Initialize Workspace` if not).
+1. ctrlyoke is running in the right folder, and `.ctrlyoke/` exists there. In VS Code, open the folder and
+   run `ctrlyoke: Initialize Workspace` if it doesn't. `ctrlyoke server` creates it in the folder it serves.
 2. The selected harness CLI is installed, on `PATH`, and signed in. Try running it once by hand.
 3. The workflow file validates: `ctrlyoke validate <file>`.
 4. The harness and model you expect are the ones in effect. A step's `harness` or `model` overrides the

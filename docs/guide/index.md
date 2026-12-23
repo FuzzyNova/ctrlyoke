@@ -1,6 +1,7 @@
 # Guide
 
-Use this section for the shortest path from install to a working ctrlyoke run.
+Use this section for the shortest path from install to a working ctrlyoke run, in VS Code or in a
+browser with [`ctrlyoke server`](/guide/installation#install-standalone-server).
 
 <video width="675" autoplay muted loop playsinline preload="metadata" aria-label="A six-step workflow running in the browser dashboard, one step per harness, with output streaming and the output minimap filling in">
   <source src="/screenshots/hero-av1-2700x1800.mp4" type='video/mp4; codecs="av01.0.12M.08"'>
@@ -16,7 +17,7 @@ Use this section for the shortest path from install to a working ctrlyoke run.
 
 ## What you will learn
 
-- Which parts of ctrlyoke run inside VS Code and which run in a terminal
+- How to run ctrlyoke in VS Code, in a browser, or from a terminal
 - How harnesses, steps, final steps, and sessions fit together
 - How to write a workflow that uses the current `steps`-based schema
 - Where to look when a workflow does not behave the way you expect

@@ -78,6 +78,8 @@ CLI harnesses run in **interactive** mode (VS Code terminal with live output) or
 
 ## Getting Started
 
+Not using VS Code? Run `npx ctrlyoke server --open` in your project folder to open the same dashboard in a browser (see [Installation](https://ctrlyoke.dev/docs/guide/installation#install-standalone-server)).
+
 ### 1. Open the panel
 
 ```

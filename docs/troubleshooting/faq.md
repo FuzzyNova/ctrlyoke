@@ -2,7 +2,7 @@
 
 ## Does ctrlyoke require VS Code?
 
-The extension does, but the standalone `ctrlyoke` CLI does not.
+No. Run `npx ctrlyoke server --open` in your project folder to open the same dashboard in a browser (see [Installation](/guide/installation#install-standalone-server)), or use the [`ctrlyoke` CLI](/cli/) to run workflows from a terminal or CI. Only the extension needs VS Code.
 
 ## Which harness do I need?
 
