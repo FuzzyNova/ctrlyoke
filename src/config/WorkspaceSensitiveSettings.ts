@@ -14,6 +14,7 @@ import {
   SANDBOX_MODE_ORDER,
   SETTING_PATHS,
   TRUST_DECISIONS,
+  TRUSTED_EXTERNAL_ROOTS_ALL,
   WITHHELD_SETTING_STATES,
   WORKSPACE_MCP_REGISTRY_TRUST_PATH,
   isRankNoWiderThan,
@@ -47,6 +48,7 @@ import { escapeUntrustedDisplayText } from "../utils/EscapeUntrustedDisplayText"
 import { classifyWorktreeDirectoryValue } from "../utils/WorktreeConfigShape";
 import { isLoopbackBindAddress } from "../utils/NetworkUtils";
 import { normalizePublicHostname } from "../utils/ServerPublicHostname";
+import { ExternalRootsTrustStore } from "./ExternalRootsTrustStore";
 
 /**
  * One workspace-scoped sensitive value that needs a user decision.
@@ -93,7 +95,11 @@ interface SensitiveSettingDescriptor {
    * the workspace value asks for, so it needs no approval. Defaults to the
    * two values being identical.
    */
-  isCoveredByUser?: (workspaceValue: unknown, userValue: unknown) => boolean;
+  isCoveredByUser?: (
+    workspaceValue: unknown,
+    userValue: unknown,
+    userSettings: PartialCtrlYokeSettings
+  ) => boolean;
   /** Approval-prompt text for a value, when the generic JSON would hide what matters. */
   summarize?: (value: unknown) => string;
   /** Optional concise label for approval prompts. */
@@ -256,6 +262,54 @@ function sandboxCoveredByUser(workspace: unknown, user: unknown): boolean {
   return workspaceRank >= 0 && userRank >= 0 && workspaceRank <= userRank;
 }
 
+function trustedExternalRootsCoveredByUser(
+  workspace: unknown,
+  user: unknown,
+  userSettings: PartialCtrlYokeSettings
+): boolean {
+  if (workspace === null) return true;
+  const userDefault = user;
+  if (workspace === TRUSTED_EXTERNAL_ROOTS_ALL)
+    return (
+      userDefault === undefined || userDefault === TRUSTED_EXTERNAL_ROOTS_ALL
+    );
+  if (
+    !Array.isArray(workspace) ||
+    !workspace.every((root) => typeof root === "string")
+  )
+    return false;
+  if (workspace.length === 0) return true;
+  if (Array.isArray(userDefault)) {
+    const granted = new Set(
+      userDefault
+        .filter((root): root is string => typeof root === "string")
+        .map(ExternalRootsTrustStore.canonicalizeRoot)
+    );
+    return workspace.every((root) =>
+      granted.has(ExternalRootsTrustStore.canonicalizeRoot(root))
+    );
+  }
+  if (userDefault !== undefined && userDefault !== TRUSTED_EXTERNAL_ROOTS_ALL)
+    return false;
+  const permissions = userSettings.permissions?.trustedExternalRoots;
+  if (!Array.isArray(permissions)) return false;
+  const granted = new Set(
+    permissions
+      .filter((root): root is string => typeof root === "string")
+      .map(ExternalRootsTrustStore.canonicalizeRoot)
+  );
+  return workspace.every((root) =>
+    granted.has(ExternalRootsTrustStore.canonicalizeRoot(root))
+  );
+}
+
+function summarizeTrustedExternalRoots(value: unknown): string {
+  if (value === TRUSTED_EXTERNAL_ROOTS_ALL) return "all trusted folders";
+  if (Array.isArray(value))
+    return `folder paths: ${value.map(String).join(", ")}`;
+  return summarizeValue(value);
+}
+
 /** Lead with the command; the generic sorted JSON can truncate it away. */
 function summarizeWorktreeSetup(value: unknown): string {
   const details = [
@@ -279,6 +333,8 @@ function summarizeWorktreeSetup(value: unknown): string {
  * - default end/pre-conditions, which are scripts run on every step;
  * - default tool permissions wider than the user's, which let every step's
  *   harness run programs without asking;
+ * - default external roots that give agents folders the user's default does
+ *   not already grant;
  * - a default worktree with a setup command, which runs whenever a workflow
  *   that omits `worktree` creates its worktree.
  */
@@ -418,6 +474,17 @@ const SENSITIVE_WORKSPACE_SETTINGS: readonly SensitiveSettingDescriptor[] = [
     summarize: summarizeToolPermissions,
   },
   {
+    path: SETTING_PATHS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS,
+    shape: SENSITIVE_SETTING_SHAPES.VALUE,
+    isSensitive: (value) =>
+      value !== undefined &&
+      value !== null &&
+      !(Array.isArray(value) && value.length === 0),
+    isCoveredByUser: trustedExternalRootsCoveredByUser,
+    summarize: summarizeTrustedExternalRoots,
+    summaryLabel: "Folders agents get by default",
+  },
+  {
     path: SETTING_PATHS.DEFAULTS_SANDBOX,
     shape: SENSITIVE_SETTING_SHAPES.VALUE,
     // `null` is meaningful here: it hands the sandbox to the harness's settings.
@@ -474,6 +541,16 @@ const PROGRAM_FIELD_ORDER = ["command", "args", PROGRAM_ENV_FIELD] as const;
 
 /** Pretty-print complete values, putting executable details before metadata. */
 function formatSensitiveValue(value: unknown): string {
+  if (Array.isArray(value) && value.every((root) => typeof root === "string")) {
+    return value.length === 0
+      ? "[]"
+      : value
+          .map(
+            (root) =>
+              `- ${escapeUntrustedDisplayText(root, { escapeNewlines: true })}`
+          )
+          .join("\n");
+  }
   if (typeof value === "string")
     return escapeUntrustedDisplayText(value, { escapeNewlines: true });
   if (!isPlainObject(value))
@@ -588,9 +665,13 @@ function setAtPath(
 function isValueCoveredByUser(
   descriptor: SensitiveSettingDescriptor,
   workspaceValue: unknown,
-  userValue: unknown
+  userValue: unknown,
+  userSettings: PartialCtrlYokeSettings
 ): boolean {
-  return (descriptor.isCoveredByUser ?? valuesEqual)(workspaceValue, userValue);
+  return (
+    descriptor.isCoveredByUser ??
+    ((workspace, user) => valuesEqual(workspace, user))
+  )(workspaceValue, userValue, userSettings);
 }
 
 /** Visit every sensitive leaf/entry of a workspace settings object. */
@@ -611,7 +692,7 @@ function forEachSensitiveValue(
       if (descriptor.isSensitive(workspaceValue)) {
         visit(
           createDescriptorRequest(descriptor, descriptor.path, workspaceValue),
-          isValueCoveredByUser(descriptor, workspaceValue, userValue)
+          isValueCoveredByUser(descriptor, workspaceValue, userValue, user)
         );
       }
       continue;
@@ -691,7 +772,7 @@ export function removeUntrustedWorkspaceSensitiveSettings(
         !keep(
           descriptor.path,
           workspaceValue,
-          isValueCoveredByUser(descriptor, workspaceValue, userValue)
+          isValueCoveredByUser(descriptor, workspaceValue, userValue, user)
         )
       ) {
         setAtPath(result, descriptor.path, undefined);

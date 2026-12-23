@@ -87,7 +87,7 @@ export async function ensureWorkspaceSettingsDecided(
   return ensureCliTrustDecided(
     {
       heading:
-        "This workspace has settings that can run programs or expose the hosted server:",
+        "This workspace has settings that can run programs, expose the hosted server, or widen agent folder access:",
       items: pending.map(formatRequest),
       reviewCommand: `ctrlyoke ${TRUST_WORKSPACE_SETTINGS_COMMAND}`,
       ask: async (askIo) => {

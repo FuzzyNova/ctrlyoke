@@ -27,6 +27,66 @@ function settings(value: unknown): PartialCtrlYokeSettings {
 }
 
 suite("WorkspaceSensitiveSettings", () => {
+  suite("defaults.trustedExternalRoots", () => {
+    test("applies narrow values, withholds widening values, and escapes full paths", () => {
+      const pathA = "/trusted/\nother folder";
+      const pathB = "/trusted/\u202Ehidden";
+      const requested = settings({
+        defaults: { trustedExternalRoots: [pathA, pathB] },
+      });
+      const user = settings({ defaults: { trustedExternalRoots: [] } });
+      const requests = collectWorkspaceSensitiveSettingRequests(
+        requested,
+        user
+      );
+      assert.strictEqual(requests.length, 1);
+      assert.match(
+        requests[0]!.summary,
+        /^Folders agents get by default: folder paths:/u
+      );
+      assert.ok(requests[0]!.detail.includes("\\u000a"));
+      assert.ok(requests[0]!.detail.includes("\\u202e"));
+      assert.deepStrictEqual(
+        removeUntrustedWorkspaceSensitiveSettings(requested, user, () => false),
+        { defaults: {} }
+      );
+      assert.strictEqual(
+        collectWorkspaceSensitiveSettingRequests(
+          settings({ defaults: { trustedExternalRoots: null } }),
+          {}
+        ).length,
+        0
+      );
+      assert.strictEqual(
+        collectWorkspaceSensitiveSettingRequests(
+          settings({ defaults: { trustedExternalRoots: [] } }),
+          {}
+        ).length,
+        0
+      );
+      assert.strictEqual(
+        collectWorkspaceSensitiveSettingRequests(
+          settings({ defaults: { trustedExternalRoots: "all" } }),
+          {}
+        ).length,
+        0
+      );
+      assert.strictEqual(
+        collectWorkspaceSensitiveSettingRequests(
+          settings({ defaults: { trustedExternalRoots: "all" } }),
+          settings({ defaults: { trustedExternalRoots: "all" } })
+        ).length,
+        0
+      );
+      assert.strictEqual(
+        collectWorkspaceSensitiveSettingRequests(
+          requested,
+          settings({ defaults: { trustedExternalRoots: [pathA, pathB] } })
+        ).length,
+        0
+      );
+    });
+  });
   test("lists withheld map entry names and states without values", () => {
     const workspace = settings({
       conditionPresets: {

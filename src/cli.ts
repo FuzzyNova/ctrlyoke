@@ -1175,9 +1175,9 @@ async function runCommand(
     workingDir
   );
 
-  // Workspace settings that choose a program to run (shell, hooks, MCP
-  // servers, harness flags, default scripts) need a decision before the
-  // workflow loads, because loading copies settings defaults into the run.
+  // Workspace settings that choose programs or widen agent folder access
+  // need a decision before the workflow loads, because loading copies
+  // settings defaults into the run.
   const workspaceSettingsExitCode = await ensureWorkspaceSettingsDecided(
     workingDir,
     createCliTrustIo()

@@ -62,7 +62,7 @@ export async function promptForWorkspaceSettingsTrust(
     id: crypto.randomUUID(),
     title: `This workspace requests ${states.length} sensitive setting(s)`,
     description:
-      "These values come from this workspace's .ctrlyoke/settings.json or MCP registry. They may run programs or expose the hosted server. " +
+      "These values come from this workspace's .ctrlyoke/settings.json or MCP registry. They may run programs, expose the hosted server, or widen agent folder access. " +
       "Check only the ones you trust; unchecked values stay blocked and your own settings apply instead. " +
       "Ask me later decides nothing.",
     items: states.map((state) => ({
