@@ -62,8 +62,8 @@ import {
 import {
   clipboardEventImages,
   pasteImagesAsReferences,
-  pastedImagePlaceholderField,
 } from "@utils/pastedImages";
+import { createPendingAttachmentExtension } from "@utils/pendingAttachments";
 import { getCtrlYokeFileKind } from "@root/utils/WorkflowFileKind";
 import { createPromptCompletionClient } from "@utils/promptCompletion/createPromptCompletionClient";
 import {
@@ -405,20 +405,15 @@ export const WorkspaceFileEditor = forwardRef<
               workflowPromptRangesFieldRef.current
             )
               ? (images) =>
-                  pasteImagesAsReferences(
-                    view,
-                    images,
-                    getVsCodeApi(),
-                    (from, to) => {
-                      const field = workflowPromptRangesFieldRef.current;
-                      prepareYamlPromptImageInsertion(
-                        view,
-                        field ? (view.state.field(field, false) ?? []) : [],
-                        from,
-                        to
-                      );
-                    }
-                  )
+                  pasteImagesAsReferences(view, images, (from, to) => {
+                    const field = workflowPromptRangesFieldRef.current;
+                    prepareYamlPromptImageInsertion(
+                      view,
+                      field ? (view.state.field(field, false) ?? []) : [],
+                      from,
+                      to
+                    );
+                  })
               : undefined,
           });
         },
@@ -560,7 +555,7 @@ export const WorkspaceFileEditor = forwardRef<
         createWorkspaceReferenceDecorationExtension(),
         // Outside the file-support compartment, so reconfiguring it never
         // drops a pasted image that is still saving.
-        pastedImagePlaceholderField,
+        createPendingAttachmentExtension(),
         createWorkspaceReferenceLinkHandlerExtension(
           ctrlyokeFileKind,
           () => workflowSupportRef.current,
@@ -867,7 +862,7 @@ function createPromptImagePasteExtension(
       const images = clipboardEventImages(event);
       if (images.length === 0) return false;
       event.preventDefault();
-      pasteImagesAsReferences(view, images, getVsCodeApi(), (from, to) =>
+      pasteImagesAsReferences(view, images, (from, to) =>
         prepareYamlPromptImageInsertion(
           view,
           view.state.field(field, false) ?? [],

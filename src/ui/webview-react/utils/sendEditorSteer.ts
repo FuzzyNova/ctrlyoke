@@ -4,6 +4,7 @@ import { sendMessage } from "@messaging/sendMessage";
 import { useEditorStore } from "@store/editorStore";
 import { usePromptHistoryStore } from "@store/promptHistoryStore";
 import { clearEditorAfterDispatch } from "@utils/editorDraftDispatch";
+import { confirmAttachmentsReady } from "@utils/pendingAttachments";
 import type { QueuedStepSteerOrigin } from "@root/types/WebviewMessageTypes";
 
 /**
@@ -36,7 +37,7 @@ export function sendEditorDraftAsSteer(
   sessionId: string
 ): boolean {
   const text = useEditorStore.getState().promptText.trim();
-  if (!text) return false;
+  if (!text || !confirmAttachmentsReady(text)) return false;
   sendSteerText(workflowId, sessionId, text);
   clearEditorAfterDispatch();
   return true;

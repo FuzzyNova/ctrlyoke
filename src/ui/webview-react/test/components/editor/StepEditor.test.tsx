@@ -16,7 +16,15 @@ import {
   inlineViewAddress,
   runViewAddress,
 } from "../../fixtures/viewAddresses";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import {
+  beforeAll,
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  afterEach,
+} from "vitest";
 import {
   act,
   fireEvent,
@@ -226,25 +234,28 @@ describe("StepEditor persisted draft restore", () => {
   });
 });
 
-describe("StepEditor pending editor documents", () => {
-  it("keeps the same pending placeholder document when a step moves indexes", () => {
+describe("StepEditor pending image pastes", () => {
+  beforeAll(() => {
+    // jsdom has no Range layout; CodeMirror measures after a scrollIntoView.
+    if (!Range.prototype.getClientRects) {
+      Object.defineProperty(Range.prototype, "getClientRects", {
+        configurable: true,
+        value: () => [],
+      });
+    }
+  });
+
+  function pasteImage(container: HTMLElement) {
     vi.stubGlobal(
       "FileReader",
       class {
-        result: string | ArrayBuffer | null = "data:image/png;base64,AQ==";
-        onload: ((event: ProgressEvent<FileReader>) => unknown) | null = null;
+        result = "data:image/png;base64,AQ==";
+        onload: (() => unknown) | null = null;
         readAsDataURL() {
-          this.onload?.(new ProgressEvent("load") as ProgressEvent<FileReader>);
+          this.onload?.();
         }
       }
     );
-    const stepA = { prompt: "step A", _runtime: { stepId: "step-a" } };
-    const stepB = { prompt: "step B", _runtime: { stepId: "step-b" } };
-    useWorkflowStore.setState({ steps: [stepA, stepB] });
-    useEditorStore
-      .getState()
-      .selectPrompt({ kind: FINAL_STEP_PHASES.QUEUE, index: 0 }, stepA);
-    const { container } = render(<StepEditor />);
     fireEvent.paste(container.querySelector(".cm-content") as HTMLElement, {
       clipboardData: {
         items: [
@@ -256,42 +267,62 @@ describe("StepEditor pending editor documents", () => {
         ],
       },
     });
-    expect(useEditorStore.getState().promptText).toBe("[Pasting image…]step A");
-    const request = postMessageSpy.mock.calls
+    return postMessageSpy.mock.calls
       .map(([message]) => message as { type?: string; seq?: number })
-      .find((message) => message.type === MESSAGE_TYPES.SAVE_PASTED_IMAGE);
-    expect(request?.seq).toBeDefined();
+      .filter((message) => message.type === MESSAGE_TYPES.SAVE_PASTED_IMAGE)
+      .slice(-1)[0]!;
+  }
 
-    act(() => {
-      const stepAWithPlaceholder = {
-        ...stepA,
-        prompt: "[Pasting image…]step A",
-      };
-      useWorkflowStore.setState({ steps: [stepB, stepAWithPlaceholder] });
-      useEditorStore
-        .getState()
-        .selectPrompt(
-          { kind: FINAL_STEP_PHASES.QUEUE, index: 1 },
-          stepAWithPlaceholder
-        );
+  it("applies the reply after a reconnect re-addresses the workflow under a draft", async () => {
+    const { container } = render(<StepEditor />);
+    const request = pasteImage(container);
+    const uiStateBefore = useUiStore.getState();
+    // What a reconnect's snapshot does while the new-step draft stays put.
+    act(() =>
+      useUiStore.setState({
+        activeWorkflowId: "inst:after-reconnect",
+        appliedViewAddress: { workflowKey: "wf", kind: "run", runRef: "run-1" },
+      } as never)
+    );
+    act(() => useEditorStore.getState().setPromptName("re-render"));
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: MESSAGE_TYPES.PASTED_IMAGE_SAVED,
+            seq: request.seq,
+            relativePath: "a.png",
+          },
+        })
+      );
     });
-    fireEvent(
-      window,
-      new MessageEvent("message", {
-        data: {
-          type: MESSAGE_TYPES.PASTED_IMAGE_SAVED,
-          seq: request!.seq,
-          relativePath: "./.ctrlyoke/attachments/reordered.png",
-        },
+    expect(useEditorStore.getState().promptText).toBe("@a.png ");
+    act(() => useUiStore.setState(uiStateBefore));
+  });
+
+  it("does not send a prompt whose image is still being saved", () => {
+    const { container } = render(<StepEditor />);
+    pasteImage(container);
+    const draft = useEditorStore.getState().promptText;
+    fireEvent.keyDown(container.querySelector(".cm-content") as HTMLElement, {
+      key: "Enter",
+      code: "Enter",
+      keyCode: 13,
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(
+      postMessageSpy.mock.calls.some(
+        ([message]) =>
+          (message as { type?: string }).type === MESSAGE_TYPES.EXECUTE_PROMPT
+      )
+    ).toBe(false);
+    expect(postMessageSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining("still being saved"),
       })
     );
-
-    const view = EditorView.findFromDOM(
-      container.querySelector(".cm-editor") as HTMLElement
-    )!;
-    expect(view.state.doc.toString()).toBe(
-      "@./.ctrlyoke/attachments/reordered.png step A"
-    );
+    expect(useEditorStore.getState().promptText).toBe(draft);
   });
 });
 

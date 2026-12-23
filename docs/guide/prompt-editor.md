@@ -165,10 +165,19 @@ ctrlyoke saves it to `.ctrlyoke/attachments/` as
 `pasted-image-<hash>.<ext>`, then inserts an `@` reference to it at the cursor.
 Pasting the same image again reuses the same file. The folder is git-ignored.
 
+While the image is being saved, a **Pasting image…** chip with a progress bar
+holds its place. You can keep typing. Press `Backspace` after the chip to drop
+the image from the prompt. If the browser dashboard loses its connection,
+ctrlyoke sends the image again when it reconnects. You can't run, append, or
+update the prompt, or send it as a steer, until the image is saved.
+
+A chip that reads **Image not saved** means the page reloaded before the save
+finished. Delete the chip and paste the image again.
+
 Every harness receives images natively. The model you pick must accept images.
 See the [compatibility matrix](/harnesses/compatibility).
 
-<!-- SHOT D10: pasting a screenshot into the prompt editor, the "pasting" placeholder turning into an @pasted-image reference -->
+<!-- SHOT D10: pasting a screenshot into the prompt editor, the "Pasting image…" chip turning into an @pasted-image reference -->
 
 ## Keyboard shortcuts
 

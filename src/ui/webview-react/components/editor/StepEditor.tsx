@@ -38,6 +38,7 @@ import {
   useIsViewingInlineProjection,
 } from "../../hooks/useIsViewingInlineProjection";
 import { sendEditorDraftAsSteer } from "../../utils/sendEditorSteer";
+import { confirmAttachmentsReady } from "@utils/pendingAttachments";
 import { clearEditorAfterDispatch } from "@utils/editorDraftDispatch";
 import type { RecentPromptsMenuOptions } from "@utils/editorEditMenuItems";
 import { usePromptHistoryStore } from "@store/promptHistoryStore";
@@ -423,12 +424,6 @@ export const StepEditor: React.FC<StepEditorProps> = ({
         )
       : undefined;
   const isFinalStep = selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP;
-  const activeStepId =
-    selectionTarget.kind === FINAL_STEP_PHASES.QUEUE
-      ? prompts[selectionTarget.index]?._runtime?.stepId
-      : isFinalStep
-        ? finalStep?._runtime?.stepId
-        : undefined;
   // An inline workflow step (D13) is not edited here: its definition opens in
   // its own projection, so Workflow mode never shows the prompt or script editor.
   const isSubWorkflowMode = isSubWorkflowEditorStepType(stepType);
@@ -827,7 +822,8 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       isPresetTarget ||
       isExternallyManaged ||
       isPromptExecutionLocked ||
-      isPromptFileConversionBusy
+      isPromptFileConversionBusy ||
+      !confirmAttachmentsReady(promptText)
     ) {
       return;
     }
@@ -1134,7 +1130,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       }
 
       const text = promptText.trim();
-      if (!text) return;
+      if (!text || !confirmAttachmentsReady(text)) return;
 
       const { properties: propertyValues } = getPropertyValues();
 
@@ -1230,7 +1226,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       propertyValues = buildScriptUpdate().properties;
     } else {
       text = promptText.trim();
-      if (!text) return;
+      if (!text || !confirmAttachmentsReady(text)) return;
       propertyValues = getPropertyValues().properties;
     }
 
@@ -1421,7 +1417,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     }
 
     const text = promptText.trim();
-    if (!text) return;
+    if (!text || !confirmAttachmentsReady(text)) return;
 
     const { properties: propertyValues, clearProperties } =
       getPropertyValues(true);
@@ -1655,15 +1651,6 @@ export const StepEditor: React.FC<StepEditorProps> = ({
         // scroll position left for that behavior to move into.
         <div className="prompt-editor-wrapper flex flex-col flex-1 min-h-0 overflow-clip relative isolate">
           <CodeMirrorEditor
-            documentKey={
-              isBulkMode
-                ? undefined
-                : JSON.stringify([
-                    activeWorkflowId,
-                    useUiStore.getState().appliedViewAddress,
-                    activeStepId ?? selectionTarget,
-                  ])
-            }
             value={isBulkMode ? "" : promptText}
             onChange={isBulkMode ? ignoreBulkEditorChange : handleTextChange}
             placeholder={

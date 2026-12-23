@@ -9,7 +9,6 @@ import { fuzzyMatchRanges } from "@root/completions/FuzzyRanking";
 import type { InsertTextEscape } from "@root/completions/WorkflowInsertEscape";
 import {
   ATOMIC_REFERENCE_KINDS,
-  CAPTURING_OUTPUT_PLACEHOLDER,
   COMPLETION_TRIGGERS,
   type CompletionTrigger,
 } from "@root/types/DashboardConstants";
@@ -46,11 +45,8 @@ export interface PendingCompletionRequest {
   query: string;
 }
 
-export type OutputCapturePickHandler = (
-  captureId: string,
-  from: number,
-  to: number
-) => void;
+/** Starts saving the picked capture and returns the placeholder to insert. */
+export type OutputCapturePickHandler = (captureId: string) => string;
 
 function shouldBypassCodeMirrorFiltering(
   request: PendingCompletionRequest | null
@@ -104,7 +100,7 @@ function parseSingleSymbolReference(
 // and colon-continuation tokens ("$step:"). Path-trigger completions replace the
 // whole prompt with a file to load (never a chip), so they're exempt too.
 // Mirrors the pasted-image handler, which likewise appends a trailing space to
-// its inserted @ref (see resolvePendingPaste).
+// its inserted @ref (see pendingAttachments.ts).
 function withReferenceBoundarySpace(
   applyText: string,
   trigger: CompletionTrigger | undefined
@@ -243,7 +239,7 @@ export function buildCodeMirrorCompletionResult(
             applyTo: number
           ) => {
             // Output captures always resolve to a fresh `@<path>` reference
-            // (see resolvePendingCapture), regardless of whether this item
+            // (see pendingAttachments.ts), regardless of whether this item
             // was picked via the `@` or `#` trigger. Unlike every other
             // completion here, the trigger character itself must be consumed
             // too — replacing only from the usual applyFrom (after the
@@ -253,17 +249,12 @@ export function buildCodeMirrorCompletionResult(
             view.dispatch({
               ...insertCompletionText(
                 view.state,
-                CAPTURING_OUTPUT_PLACEHOLDER,
+                onOutputCapturePicked!(item.captureId!),
                 from,
                 applyTo
               ),
               annotations: pickedCompletion.of(completion),
             });
-            onOutputCapturePicked?.(
-              item.captureId!,
-              from,
-              from + CAPTURING_OUTPUT_PLACEHOLDER.length
-            );
           }
         : symbolRef
           ? (

@@ -1648,6 +1648,48 @@ button .cy-lucide-icon {
     white-space: normal;
   }
 
+  /* A file the host is still saving (utils/pendingAttachments.ts): not a link,
+     with an indeterminate progress bar along its bottom edge. */
+  .pending-attachment-chip {
+    position: relative;
+    overflow: hidden;
+    white-space: nowrap;
+    cursor: default;
+  }
+
+  .pending-attachment-chip:hover {
+    border-color: var(--vscode-input-border, var(--vscode-panel-border));
+    font-weight: inherit;
+  }
+
+  .pending-attachment-chip[data-state="saving"]::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 40%;
+    height: 2px;
+    background: var(--vscode-progressBar-background);
+    animation: pending-attachment-progress 1.4s ease-in-out infinite;
+  }
+
+  @keyframes pending-attachment-progress {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pending-attachment-chip[data-state="saving"]::after {
+      width: 100%;
+      opacity: 0.6;
+      animation: none;
+    }
+  }
+
   .atomic-reference-chip-label mark {
     background: var(
       --vscode-editor-findMatchHighlightBackground,

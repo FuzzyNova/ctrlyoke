@@ -12,11 +12,12 @@ import { parseDocument } from "yaml";
 import { getYamlTextSpans } from "@root/completions/WorkflowLocationYaml";
 import { WORKFLOW_LOCATION_ROLES } from "@root/types/DashboardConstants";
 import { MESSAGE_TYPES } from "@root/types/DashboardConstants";
-import { PASTING_IMAGE_PLACEHOLDER } from "@/types/messages";
+import { pasteImagesAsReferences } from "@utils/pastedImages";
 import {
-  pasteImagesAsReferences,
-  pastedImagePlaceholderField,
-} from "@utils/pastedImages";
+  createPendingAttachmentExtension,
+  resendPendingAttachments,
+} from "@utils/pendingAttachments";
+import { history, redo, undo } from "@codemirror/commands";
 import { prepareYamlPromptImageInsertion } from "@utils/workflowYamlImagePaste";
 
 const views: EditorView[] = [];
@@ -26,7 +27,7 @@ function createView(doc: string, anchor: number): EditorView {
     parent: document.body,
     doc,
     selection: { anchor },
-    extensions: [pastedImagePlaceholderField],
+    extensions: [history(), createPendingAttachmentExtension()],
   });
   views.push(view);
   return view;
@@ -55,7 +56,26 @@ beforeAll(() => {
   }
 });
 
+const post = vi.mocked(window.vscodeApi!.postMessage);
+
+function requests() {
+  return post.mock.calls
+    .map(
+      ([message]) =>
+        message as {
+          type: string;
+          seq: number;
+          mimeType: string;
+          dataBase64: string;
+        }
+    )
+    .filter((message) => message.type === MESSAGE_TYPES.SAVE_PASTED_IMAGE);
+}
+
+const PLACEHOLDER = /\[Pasting image… \d{10}\]/;
+
 beforeEach(() => {
+  post.mockClear();
   vi.stubGlobal(
     "FileReader",
     class {
@@ -72,19 +92,20 @@ beforeEach(() => {
 afterEach(() => {
   views.splice(0).forEach((view) => view.destroy());
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  window.__ctrlyokeTransportConnected = undefined;
 });
 
 describe("pasteImagesAsReferences", () => {
   it("quotes a plain YAML prompt before pasting at its first character", async () => {
-    const transport = { postMessage: vi.fn() };
     const source = "steps:\n  - prompt: Fix the bug\n";
     const start = source.indexOf("Fix");
     const view = createView(source, start);
     const spans = getYamlTextSpans(source, WORKFLOW_LOCATION_ROLES.PROMPT_TEXT);
-    pasteImagesAsReferences(view, [image], transport, (from, to) =>
+    pasteImagesAsReferences(view, [image], (from, to) =>
       prepareYamlPromptImageInsertion(view, spans, from, to)
     );
-    const { seq } = transport.postMessage.mock.calls[0]![0] as { seq: number };
+    const { seq } = requests()[0]!;
     reply({ seq, relativePath: ".ctrlyoke/attachments/a.png" });
     await vi.waitFor(() =>
       expect(view.state.doc.toString()).toContain(
@@ -121,65 +142,114 @@ describe("pasteImagesAsReferences", () => {
     }
   });
 
-  it("swaps the placeholder for a reference once the image is saved, through later edits", async () => {
-    const transport = { postMessage: vi.fn() };
+  it("swaps the placeholder for a reference, through later edits", () => {
     const view = createView("prompt: see ", 12);
-
-    pasteImagesAsReferences(view, [image], transport);
-    expect(view.state.doc.toString()).toBe(
-      `prompt: see ${PASTING_IMAGE_PLACEHOLDER}`
-    );
-    const request = transport.postMessage.mock.calls[0]![0] as {
-      type: string;
-      seq: number;
-      mimeType: string;
-    };
+    pasteImagesAsReferences(view, [image]);
+    expect(view.state.doc.toString()).toMatch(PLACEHOLDER);
+    const [request] = requests();
     expect(request).toMatchObject({
-      type: MESSAGE_TYPES.SAVE_PASTED_IMAGE,
       mimeType: "image/png",
       dataBase64: "AQ==",
     });
 
     view.dispatch({ changes: { from: 0, insert: "# " } });
-    reply({ seq: request.seq + 1000, relativePath: "other.png" });
-    reply({ seq: request.seq, relativePath: ".ctrlyoke/attachments/a.png" });
-
-    await vi.waitFor(() =>
-      expect(view.state.doc.toString()).toBe(
-        "# prompt: see @.ctrlyoke/attachments/a.png "
-      )
-    );
-    expect(view.state.field(pastedImagePlaceholderField).size).toBe(0);
+    reply({ seq: request!.seq + 1000, relativePath: "other.png" });
+    expect(view.state.doc.toString()).toMatch(PLACEHOLDER);
+    reply({ seq: request!.seq, relativePath: "a.png" });
+    expect(view.state.doc.toString()).toBe("# prompt: see @a.png ");
+    expect(view.state.selection.main.head).toBe(view.state.doc.length);
   });
 
-  it("removes the placeholder when the save fails", async () => {
-    const transport = { postMessage: vi.fn() };
+  it("matches several images to their own placeholders, in any reply order", () => {
+    const view = createView("", 0);
+    pasteImagesAsReferences(view, [image, image]);
+    const [first, second] = requests();
+    reply({ seq: second!.seq, relativePath: "b.png" });
+    reply({ seq: first!.seq, relativePath: "a.png" });
+    expect(view.state.doc.toString()).toBe("@a.png @b.png ");
+  });
+
+  it("removes the placeholder and tells the user when the save fails", () => {
     const view = createView("x", 1);
+    pasteImagesAsReferences(view, [image]);
+    reply({ seq: requests()[0]!.seq, error: "disk full" });
+    expect(view.state.doc.toString()).toBe("x");
+    expect(post).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "disk full" })
+    );
+  });
 
-    pasteImagesAsReferences(view, [image], transport);
-    const { seq } = transport.postMessage.mock.calls[0]![0] as { seq: number };
-    reply({ seq, error: "disk full" });
+  it("sends an unanswered image again after a reconnect, and only until answered", () => {
+    const view = createView("", 0);
+    pasteImagesAsReferences(view, [image]);
+    const { seq } = requests()[0]!;
+    resendPendingAttachments();
+    expect(requests().map((request) => request.seq)).toEqual([seq, seq]);
+    reply({ seq, relativePath: "a.png" });
+    reply({ seq, relativePath: "a.png" });
+    resendPendingAttachments();
+    expect(requests()).toHaveLength(2);
+    expect(view.state.doc.toString()).toBe("@a.png ");
+  });
 
-    await vi.waitFor(() => expect(view.state.doc.toString()).toBe("x"));
+  it("gives up after five connected minutes, not counting time offline", () => {
+    vi.useFakeTimers();
+    const view = createView("", 0);
+    pasteImagesAsReferences(view, [image]);
+    window.__ctrlyokeTransportConnected = false;
+    vi.advanceTimersByTime(20 * 60_000);
+    expect(view.state.doc.toString()).toMatch(PLACEHOLDER);
+    window.__ctrlyokeTransportConnected = true;
+    vi.advanceTimersByTime(5 * 60_000);
+    expect(view.state.doc.toString()).toBe("");
+    expect(post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining("could not be saved"),
+      })
+    );
+  });
+
+  it("drops the image when its placeholder is deleted, and undo brings it back", async () => {
+    const view = createView("", 0);
+    pasteImagesAsReferences(view, [image]);
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length },
+      userEvent: "delete.backward",
+    });
+    reply({ seq: requests()[0]!.seq, relativePath: "a.png" });
+    expect(view.state.doc.toString()).toBe("");
+    undo(view);
+    await Promise.resolve();
+    expect(view.state.doc.toString()).toBe("@a.png ");
+  });
+
+  it("undoes a finished paste without leaving a placeholder", async () => {
+    const view = createView("x", 1);
+    pasteImagesAsReferences(view, [image]);
+    reply({ seq: requests()[0]!.seq, relativePath: "a.png" });
+    undo(view);
+    await Promise.resolve();
+    expect(view.state.doc.toString()).toBe("x");
+    redo(view);
+    await Promise.resolve();
+    expect(view.state.doc.toString()).toBe("x@a.png ");
+  });
+
+  it("marks a placeholder nobody is saving, as after a page reload", () => {
+    const view = createView("[Pasting image… 0123456789]", 0);
+    const chip = view.dom.querySelector<HTMLElement>(
+      ".pending-attachment-chip"
+    )!;
+    expect(chip.dataset.state).toBe("interrupted");
+    expect(chip.textContent).toBe("Image not saved");
   });
 
   it("skips images of an unsupported type", () => {
-    const transport = { postMessage: vi.fn() };
     const view = createView("", 0);
-
-    pasteImagesAsReferences(
-      view,
-      [{ blob: new Blob(["x"]), mimeType: "image/x-unknown" }],
-      transport
-    );
-
+    pasteImagesAsReferences(view, [
+      { blob: new Blob(["x"]), mimeType: "image/x-unknown" },
+    ]);
     expect(view.state.doc.toString()).toBe("");
-    expect(
-      transport.postMessage.mock.calls.some(
-        ([message]) =>
-          (message as { type?: string }).type ===
-          MESSAGE_TYPES.SAVE_PASTED_IMAGE
-      )
-    ).toBe(false);
+    expect(requests()).toHaveLength(0);
   });
 });

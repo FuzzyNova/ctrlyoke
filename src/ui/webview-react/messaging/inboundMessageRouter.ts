@@ -108,6 +108,7 @@ import {
 } from "./reconnectWatchdog";
 import { reissueRunViewLoadAfterHostedReconnect } from "@hooks/useRunViewLoadWatchdog";
 import { resendPendingSnapshotContentRequests } from "@hooks/useWorkspaceSnapshotContent";
+import { resendPendingAttachments } from "@utils/pendingAttachments";
 import {
   getNotificationSeverityColor,
   handleCompletionNotificationEvent,
@@ -2554,6 +2555,7 @@ export function createMessageHandlers(
     getVsCodeApi().postMessage({ type: MESSAGE_TYPES.GET_RECENT_WORKFLOWS });
     // Snapshot requests sent into a dead socket are never answered either.
     resendPendingSnapshotContentRequests();
+    resendPendingAttachments();
     // If startup completed with no session and no persisted target workflow,
     // auto-create a blank workflow so the user lands on "New Workflow" rather
     // than the "No workflow loaded" empty state.
