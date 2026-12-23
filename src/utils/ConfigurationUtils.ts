@@ -67,6 +67,7 @@ import {
   isSandboxRequest,
   type SandboxMode,
   type SandboxRequest,
+  TRUSTED_EXTERNAL_ROOTS_ALL,
 } from "../types/DashboardConstants";
 import { configService } from "../config/CtrlYokeConfigService";
 import { Log } from "./Log";
@@ -164,6 +165,32 @@ function getBaseExternalRoots(
 }
 
 /**
+ * The folders agents get when a workflow sets no list
+ * (`defaults.trustedExternalRoots`). A malformed value probably meant to
+ * restrict something, so it gives none.
+ */
+function getDefaultAgentExternalRoots(
+  workspaceIdentity: string,
+  trustStore: ExternalRootsTrustStoreLike
+): string[] {
+  // `configService` already leaves out unapproved workspace values.
+  const value: unknown = configService.get(
+    CONFIG_KEYS.DEFAULTS
+  ).trustedExternalRoots;
+  if (value === TRUSTED_EXTERNAL_ROOTS_ALL) {
+    return getBaseExternalRoots(workspaceIdentity, trustStore);
+  }
+  if (value === null) return [];
+  if (Array.isArray(value) && value.every((root) => typeof root === "string")) {
+    return dedupeExternalRoots(value);
+  }
+  Log.warn(
+    `[ConfigurationUtils] Ignoring ${CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS}: expected "${TRUSTED_EXTERNAL_ROOTS_ALL}", a list of folders, or null. Agents get no external folders.`
+  );
+  return [];
+}
+
+/**
  * Configuration key constants (single source of truth for configService.get/set key strings)
  */
 export const CONFIG_KEYS = {
@@ -220,6 +247,8 @@ export const CONFIG_KEYS = {
   DEFAULTS_TOOL_PERMISSIONS: "defaults.toolPermissions",
   DEFAULTS_SANDBOX: SETTING_PATHS.DEFAULTS_SANDBOX,
   DEFAULTS_SANDBOX_MODE: SETTING_PATHS.DEFAULTS_SANDBOX_MODE,
+  DEFAULTS_TRUSTED_EXTERNAL_ROOTS:
+    SETTING_PATHS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS,
   DEFAULTS_REASONING_EFFORTS: SETTING_PATHS.DEFAULTS_REASONING_EFFORTS,
   DEFAULTS_TOOL_PERMISSIONS_MODE: "defaults.toolPermissions.mode",
   DEFAULTS_TOOL_PERMISSIONS_ALLOWED: "defaults.toolPermissions.allowedTools",
@@ -955,39 +984,46 @@ export const ConfigurationUtils = {
   },
 
   /**
-   * Get the external roots the user can open. Choose this for user-facing file
-   * opening and browsing decisions; it intentionally does not take a workflow.
+   * Get the external roots the user can open: the trusted ones, plus any that
+   * agents get by default. Choose this for user-facing file opening and
+   * browsing decisions; it intentionally does not take a workflow.
    */
   getUserOpenableExternalRoots(
     workspaceIdentity: string,
     trustStore: ExternalRootsTrustStoreLike = externalRootsTrustStore
   ): string[] {
-    return getBaseExternalRoots(workspaceIdentity, trustStore);
+    return dedupeExternalRoots([
+      ...getBaseExternalRoots(workspaceIdentity, trustStore),
+      ...getDefaultAgentExternalRoots(workspaceIdentity, trustStore),
+    ]);
   },
 
   /**
    * Get the external roots agents receive. Choose this for execution,
-   * validation, and agent-facing attachment decisions; workflow declarations
-   * are applied here and may differ from the user-openable set in a later
-   * resolver policy.
+   * validation, and agent-facing attachment decisions. An omitted workflow
+   * list gets the default folders and `null` gets none. A listed folder is
+   * granted only if the default gives it or it is approved for the workflow;
+   * a workflow with no `identity` has no approvals.
    */
   getAgentExternalRoots(
     workspaceIdentity: string,
     workflow?: {
-      identity: string;
+      identity?: string;
       declaredRoots: string[] | null | undefined;
     },
     trustStore: ExternalRootsTrustStoreLike = externalRootsTrustStore
   ): string[] {
-    const baseRoots = getBaseExternalRoots(workspaceIdentity, trustStore);
-    if (!workflow || workflow.declaredRoots === undefined) return baseRoots;
-    if (workflow.declaredRoots === null) return [];
-    const approvedWorkflowRoots = trustStore.getApprovedRoots(
-      workflow.identity,
-      workflow.declaredRoots
+    const defaultRoots = getDefaultAgentExternalRoots(
+      workspaceIdentity,
+      trustStore
     );
+    if (!workflow || workflow.declaredRoots === undefined) return defaultRoots;
+    if (workflow.declaredRoots === null) return [];
+    const approvedWorkflowRoots = workflow.identity
+      ? trustStore.getApprovedRoots(workflow.identity, workflow.declaredRoots)
+      : [];
     const approvedRoots = new Set(
-      [...baseRoots, ...approvedWorkflowRoots].map((root) =>
+      [...defaultRoots, ...approvedWorkflowRoots].map((root) =>
         ExternalRootsTrustStore.canonicalizeRoot(root)
       )
     );
@@ -1014,8 +1050,8 @@ export const ConfigurationUtils = {
   },
 
   /**
-   * Get workflow-scope roots that have never been decided and are not already
-   * approved at user or workspace scope.
+   * Get workflow-scope roots that have never been decided and that agents do
+   * not already get by default.
    */
   getPendingWorkflowExternalFileRoots(
     workspaceIdentity: string,
@@ -1023,7 +1059,7 @@ export const ConfigurationUtils = {
     requestedRoots: readonly string[],
     trustStore: ExternalRootsTrustStoreLike = externalRootsTrustStore
   ): string[] {
-    const approvedBaseRoots = new Set(
+    const defaultRoots = new Set(
       ConfigurationUtils.getAgentExternalRoots(
         workspaceIdentity,
         undefined,
@@ -1033,7 +1069,7 @@ export const ConfigurationUtils = {
     const candidates = dedupeExternalRoots(
       requestedRoots.filter(
         (root) =>
-          !approvedBaseRoots.has(ExternalRootsTrustStore.canonicalizeRoot(root))
+          !defaultRoots.has(ExternalRootsTrustStore.canonicalizeRoot(root))
       )
     );
     return trustStore.getPendingRoots(workflowIdentity, candidates);

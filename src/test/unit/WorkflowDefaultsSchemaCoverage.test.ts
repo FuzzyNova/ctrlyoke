@@ -8,7 +8,6 @@ const RESHAPED_DEFAULTS: Record<string, string> = {
   additionalArgs: "defaults.additionalArgs",
   reasoningEffort: "defaults.reasoningEfforts",
   maxSteps: "queue.maxSteps",
-  trustedExternalRoots: "permissions.trustedExternalRoots",
 };
 
 const DEFAULT_OPT_OUTS: Record<string, string> = {

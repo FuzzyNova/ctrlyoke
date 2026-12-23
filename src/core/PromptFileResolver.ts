@@ -16,6 +16,7 @@ import {
   CTRLYOKE_FILE_KINDS,
   PROMPT_FILE_RESOLUTION_STATUSES,
   NODE_ERROR_CODES,
+  BLOCKED_EXTERNAL_ROOT_HINT,
 } from "../types/DashboardConstants";
 import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import { RealpathContainmentChecker } from "../utils/PathSecurity";
@@ -585,7 +586,7 @@ export class PromptFileResolver {
       path: candidate,
       candidates,
       error: new Error(
-        `Prompt file reference resolves outside the workspace and was blocked: "${resolvedPath}". Add the target folder to permissions.trustedExternalRoots to allow it`
+        `Prompt file reference resolves outside the workspace and was blocked: "${resolvedPath}". ${BLOCKED_EXTERNAL_ROOT_HINT}`
       ),
     };
   }

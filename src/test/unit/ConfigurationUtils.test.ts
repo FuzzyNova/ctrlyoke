@@ -14,6 +14,7 @@ import {
 } from "../../types/CtrlYokeSettings";
 import {
   EDITOR_FONT_SIZE_VSCODE,
+  EXECUTION_MODES,
   HARNESS_DISPLAY_ORDER,
   HARNESS_IDS,
   PERMISSION_MODES,
@@ -23,6 +24,8 @@ import { harnessAvailability } from "../../utils/HarnessAvailability";
 import { ExternalRootsTrustStore } from "../../config/ExternalRootsTrustStore";
 import { QwenToolPermissionMapper } from "../../core/harness/qwen/QwenToolPermissionMapper";
 import { resolveRetryBudget } from "../../utils/RetryBudget";
+import { NodePlatformAdapter } from "../../platform/NodePlatformAdapter";
+import { getCurrentApprovedExternalRoots } from "../../platform/PlatformAdapter";
 
 function makeBackend(data: PartialCtrlYokeSettings): ConfigBackend {
   return {
@@ -339,6 +342,139 @@ suite("ConfigurationUtils — allowed external file roots", () => {
       fakeStore
     );
     assert.deepStrictEqual(pending, [workflowOnly]);
+  });
+});
+
+suite("ConfigurationUtils — defaults.trustedExternalRoots", () => {
+  const trusted = ["/trusted/claude", "/trusted/copilot", "/trusted/shared"];
+  const shared = "/agents/shared";
+
+  teardown(() => {
+    configService.setUserBackend(makeBackend({}));
+    configService.setWorkspaceBackend(makeBackend({}));
+  });
+
+  function useDefault(value: unknown): void {
+    configService.setWorkspaceBackend(makeBackend({}));
+    configService.setUserBackend(
+      makeBackend({
+        permissions: { trustedExternalRoots: trusted },
+        ...(value === undefined
+          ? {}
+          : {
+              defaults: {
+                trustedExternalRoots: value as string[] | null,
+              },
+            }),
+      })
+    );
+  }
+
+  const agentRoots = (
+    declaredRoots?: string[] | null,
+    decisions: Record<string, "allow" | "deny"> = {}
+  ) =>
+    ConfigurationUtils.getAgentExternalRoots(
+      "workspace-id",
+      { identity: "workflow-id", declaredRoots },
+      makeFakeTrustStore(decisions)
+    );
+  const openableRoots = () =>
+    ConfigurationUtils.getUserOpenableExternalRoots(
+      "workspace-id",
+      makeFakeTrustStore({})
+    );
+  const pendingRoots = (roots: string[]) =>
+    ConfigurationUtils.getPendingWorkflowExternalFileRoots(
+      "workspace-id",
+      "workflow-id",
+      roots,
+      makeFakeTrustStore({})
+    );
+
+  test('unset and "all" give agents every trusted folder', () => {
+    for (const value of [undefined, "all"]) {
+      useDefault(value);
+      assert.deepStrictEqual(agentRoots(), trusted);
+      assert.deepStrictEqual(agentRoots(null), []);
+      assert.deepStrictEqual(agentRoots([trusted[0]]), [trusted[0]]);
+      assert.deepStrictEqual(pendingRoots([trusted[0]]), []);
+      assert.deepStrictEqual(openableRoots(), trusted);
+    }
+  });
+
+  test("a list replaces the trusted list for agents and adds to what opens", () => {
+    useDefault([shared]);
+    assert.deepStrictEqual(agentRoots(), [shared]);
+    assert.deepStrictEqual(agentRoots(null), []);
+    assert.deepStrictEqual(agentRoots([shared, trusted[0]]), [shared]);
+    assert.deepStrictEqual(openableRoots(), [...trusted, shared]);
+  });
+
+  test("null gives agents nothing and leaves the openable folders", () => {
+    useDefault(null);
+    assert.deepStrictEqual(agentRoots(), []);
+    assert.deepStrictEqual(agentRoots(null), []);
+    assert.deepStrictEqual(agentRoots([trusted[0]]), []);
+    assert.deepStrictEqual(openableRoots(), trusted);
+  });
+
+  test("a folder trusted only for opening needs the workflow's own approval", () => {
+    for (const value of [[shared], null]) {
+      useDefault(value);
+      assert.deepStrictEqual(agentRoots([trusted[0]]), []);
+      assert.deepStrictEqual(pendingRoots([trusted[0]]), [trusted[0]]);
+      // A decision recorded earlier still counts.
+      assert.deepStrictEqual(
+        agentRoots([trusted[0]], {
+          [`workflow-id::${trusted[0]}`]: "allow",
+        }),
+        [trusted[0]]
+      );
+    }
+  });
+
+  test("a changed default applies on the next call", () => {
+    useDefault([shared]);
+    assert.deepStrictEqual(agentRoots(), [shared]);
+    useDefault(null);
+    assert.deepStrictEqual(agentRoots(), []);
+  });
+
+  test("an existing run reads the current roots, not its snapshot", () => {
+    const workspace = {
+      stateRoot: "/project",
+      executionRoot: "/project",
+      workspaceRoots: ["/project"],
+      namedWorkspaceRoots: [],
+      approvedExternalRoots: trusted,
+    };
+    const platform = new NodePlatformAdapter({
+      cwd: "/project",
+      verbose: false,
+      quiet: true,
+      json: false,
+      cliExecutionMode: EXECUTION_MODES.HEADLESS,
+      vars: {},
+    });
+    useDefault(null);
+    assert.deepStrictEqual(
+      getCurrentApprovedExternalRoots(platform, workspace),
+      []
+    );
+    useDefault([shared]);
+    assert.deepStrictEqual(
+      getCurrentApprovedExternalRoots(platform, workspace),
+      [shared]
+    );
+  });
+
+  test("a malformed value gives agents no folders", () => {
+    for (const value of ["none", "All", 3, {}, [shared, 3]]) {
+      useDefault(value);
+      assert.deepStrictEqual(agentRoots(), [], JSON.stringify(value));
+      assert.deepStrictEqual(openableRoots(), trusted);
+    }
   });
 });
 

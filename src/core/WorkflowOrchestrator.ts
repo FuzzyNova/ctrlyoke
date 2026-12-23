@@ -362,6 +362,7 @@ import { inlinePathKey } from "../utils/InlinePath";
 import { rebaseWorkflowStepPaths } from "./WorkflowStepPathRebaser";
 import {
   createNoWorktreeExecutionWorkspace,
+  getCurrentApprovedExternalRoots,
   type PlatformAdapter,
 } from "../platform/PlatformAdapter";
 import { mapExecutionPathToSourceCheckout } from "../platform/WorkspaceRootResolver";
@@ -3157,8 +3158,10 @@ export class WorkflowOrchestrator
       this.platform.getNamedWorkspaceRoots()
     );
     const { promptFileResolver, sourceDefinitionPath } =
-      buildPromptFileResolutionOptions(input, () =>
-        this.platform.getNamedWorkspaceRoots()
+      buildPromptFileResolutionOptions(
+        input,
+        () => this.platform.getNamedWorkspaceRoots(),
+        getCurrentApprovedExternalRoots(this.platform, input.executionWorkspace)
       );
     const resolution = await resolveSubWorkflowReference(
       step.workflow,

@@ -44,6 +44,7 @@ import {
   MAX_EXCERPT_BYTES,
   NO_UNSTAGED_CHANGES_MESSAGE,
   NODE_ERROR_CODES,
+  BLOCKED_EXTERNAL_ROOT_HINT,
 } from "../types/DashboardConstants";
 import { getErrorMessage, getErrnoCode } from "./ErrorUtils";
 import { isWorkflowRelativeReferencePath } from "./promptPathUtils";
@@ -1226,7 +1227,7 @@ ${content}
       );
       if (!containment.allowed) {
         throw new Error(
-          `Reference "${relativePath}" resolves outside the workspace and was blocked: "${containment.resolvedPath}". Add the target folder to permissions.trustedExternalRoots to allow it`
+          `Reference "${relativePath}" resolves outside the workspace and was blocked: "${containment.resolvedPath}". ${BLOCKED_EXTERNAL_ROOT_HINT}`
         );
       }
       return {
@@ -1245,7 +1246,7 @@ ${content}
     const containment = await this.referenceContainmentChecker.check(resolved);
     if (!containment.allowed) {
       throw new Error(
-        `Reference "${relativePath}" resolves outside the workspace and was blocked: "${containment.resolvedPath}". Add the target folder to permissions.trustedExternalRoots to allow it`
+        `Reference "${relativePath}" resolves outside the workspace and was blocked: "${containment.resolvedPath}". ${BLOCKED_EXTERNAL_ROOT_HINT}`
       );
     }
 

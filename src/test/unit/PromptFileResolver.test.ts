@@ -457,6 +457,7 @@ suite("PromptFileResolver", () => {
         String(sync.error),
         /resolves outside the workspace and was blocked/
       );
+      assert.match(String(sync.error), /defaults\.trustedExternalRoots/);
     }
   });
 

@@ -119,3 +119,18 @@ export function createNoWorktreeExecutionWorkspace(
     ...(worktree ? { worktree } : {}),
   };
 }
+
+/**
+ * The external roots agents get now. `ExecutionWorkspace.approvedExternalRoots`
+ * is a snapshot, so a changed default would not reach an existing run through
+ * it; hosts that cannot answer live fall back to it.
+ */
+export function getCurrentApprovedExternalRoots(
+  platform: PlatformAdapter,
+  workspace: ExecutionWorkspace
+): readonly string[] {
+  return (
+    platform.getApprovedExternalFileRoots?.(workspace.stateRoot) ??
+    workspace.approvedExternalRoots
+  );
+}

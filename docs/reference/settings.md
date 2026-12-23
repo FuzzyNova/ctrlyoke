@@ -416,6 +416,14 @@ Accepted forms:
 - `null`
 - `string` matching `^[a-z][a-z0-9-]*$`
 
+### `defaults.trustedExternalRoots` {#defaults-trustedexternalroots}
+
+- **Type:** `"all"` or `string[]` or `null`
+- **Default:** `"all"`
+- **Workflow field:** [`trustedExternalRoots`](/reference/workflow-schema#workflow-file-trustedexternalroots) — a workflow or step value overrides this default
+
+Folders outside the workspace that agents get when a workflow sets no `trustedExternalRoots` of its own. `"all"` (the default) gives every trusted folder (`permissions.trustedExternalRoots`), a list gives exactly those folders and replaces the trusted list instead of adding to it, and `null` gives none. You can also open the folders in the list. A change applies from the next step, also in existing workflows and runs that inherit. This controls what ctrlyoke hands to the harness; it is not containment. A workspace-scope value that gives agents more than your own settings do takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.
+
 ### `defaults.toolPermissions` {#defaults-toolpermissions}
 
 - **Type:** `{ mode?, allowedTools?, deniedTools?, … }` or `null`
@@ -778,7 +786,7 @@ field. To approve the new roots a workflow declares, use
 - **Type:** `string[]`
 - **Default:** `[]`
 
-Absolute directory paths outside the workspace that ctrlyoke may read for prompt attachments and open from file links. Workspace files are always allowed. User-scope entries are trusted immediately; workspace-scope entries require a one-time batch approval before they take effect. Approved roots are also passed to the harness, and become extra writable roots of its sandbox when `sandbox` resolves to true (none under `sandboxMode: read-only`); they do not limit terminal commands while the sandbox is off.
+Absolute directory paths outside the workspace that you can open. Workspace files are always allowed. User-scope entries are trusted immediately; workspace-scope entries require a one-time batch approval before they take effect. Approved roots are also passed to agents, but only while `defaults.trustedExternalRoots` is `"all"`. Folders that agents get become extra writable roots of the harness sandbox when `sandbox` resolves to true (none under `sandboxMode: read-only`); they do not limit terminal commands while the sandbox is off.
 
 ### `permissions.heuristicSecretRedactionEnabled` {#permissions-heuristicsecretredactionenabled}
 

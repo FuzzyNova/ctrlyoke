@@ -3151,6 +3151,7 @@ export const SETTING_PATHS = {
     "defaults.toolPermissions.headlessApprovalTimeoutSec",
   DEFAULTS_SANDBOX: "defaults.sandbox",
   DEFAULTS_SANDBOX_MODE: "defaults.sandboxMode",
+  DEFAULTS_TRUSTED_EXTERNAL_ROOTS: "defaults.trustedExternalRoots",
   DEFAULTS_REASONING_EFFORTS: "defaults.reasoningEfforts",
   DEFAULTS_WORKTREE: "defaults.worktree",
 } as const;
@@ -7457,7 +7458,7 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
   EXTRACT_TRUST: "External-root trust scope:",
   /** Display text for each `INLINE_EXTRACT_TRUST_SCOPES` value. */
   EXTRACT_TRUST_SCOPE_LABELS: {
-    inherit: "inherited from your approved user and workspace roots",
+    inherit: "inherited from the folders agents get by default",
     none: "no external roots",
     restricted: "only these roots:",
   } satisfies Record<InlineExtractTrustScope, string>,
@@ -9014,14 +9015,25 @@ export const INLINE_EXTRACT_REFUSAL_CODES = {
 export type InlineExtractRefusalCode =
   (typeof INLINE_EXTRACT_REFUSAL_CODES)[keyof typeof INLINE_EXTRACT_REFUSAL_CODES];
 
+/** `defaults.trustedExternalRoots`: agents get every folder the user trusts. */
+export const TRUSTED_EXTERNAL_ROOTS_ALL = "all";
+
+/** `defaults.trustedExternalRoots`: every trusted folder, these folders, or none. */
+export type DefaultTrustedExternalRoots =
+  typeof TRUSTED_EXTERNAL_ROOTS_ALL | string[] | null;
+
+/** How to allow a folder that a blocked reference points at. */
+export const BLOCKED_EXTERNAL_ROOT_HINT =
+  "To allow it, add the target folder to permissions.trustedExternalRoots, or, if defaults.trustedExternalRoots is a list or null, list the folder there";
+
 /**
  * The external-root scope an extracted file carries (`report.trust.scope`),
  * from the parent's effective `trustedExternalRoots`. Approvals are never
  * transferred: a restricted root needs a decision under the new file's
- * identity unless it is already approved at user or workspace scope.
+ * identity unless agents already get it by default.
  */
 export const INLINE_EXTRACT_TRUST_SCOPES = {
-  /** The parent declares nothing, so the file omits the key: the approved user and workspace roots. */
+  /** The parent declares nothing, so the file omits the key: the folders agents get by default. */
   INHERIT: "inherit",
   /** The parent declares `null`: no external roots at all. */
   NONE: "none",

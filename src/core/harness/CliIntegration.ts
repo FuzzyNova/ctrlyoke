@@ -392,15 +392,6 @@ export class CliIntegration extends HarnessIntegration {
     }));
   }
 
-  protected override getApprovedExternalRoots(
-    workflowContext?: WorkflowContext
-  ): string[] {
-    if (!workflowContext) {
-      return [...this.executionWorkspace.approvedExternalRoots];
-    }
-    return super.getApprovedExternalRoots(workflowContext);
-  }
-
   protected override getExecutionSourceDefinitionPath(): string | undefined {
     return mapSourceDefinitionPathToExecution(
       this.sourceDefinitionPath,

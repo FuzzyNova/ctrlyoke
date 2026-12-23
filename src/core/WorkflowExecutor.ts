@@ -6,6 +6,7 @@ import {
 import {
   PlatformAdapter,
   requireWorkspaceRoot,
+  getCurrentApprovedExternalRoots,
 } from "../platform/PlatformAdapter";
 import type { ResolverWorkspaceFolder } from "../platform/WorkspaceRootResolver";
 import {
@@ -7246,8 +7247,10 @@ export class WorkflowExecutor {
   private getPromptFileResolutionOptions(
     context: WorkflowExecutionContext
   ): PromptFileResolutionOptions {
-    return buildPromptFileResolutionOptions(context, () =>
-      this.platform.getNamedWorkspaceRoots()
+    return buildPromptFileResolutionOptions(
+      context,
+      () => this.platform.getNamedWorkspaceRoots(),
+      getCurrentApprovedExternalRoots(this.platform, context.executionWorkspace)
     );
   }
 

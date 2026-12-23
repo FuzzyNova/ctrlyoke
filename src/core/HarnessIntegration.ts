@@ -1583,21 +1583,16 @@ export abstract class HarnessIntegration {
       return [];
     }
 
-    const workflowRoots = workflowContext
-      ? HarnessAdapterUtils.getWorkflowExternalRootsContext(
-          workspaceRoot,
-          workflowContext
-        )
-      : undefined;
-    return ConfigurationUtils.getAgentExternalRoots(
-      workflowRoots?.workspaceIdentity ??
-        ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot),
-      workflowRoots
-        ? {
-            identity: workflowRoots.identity,
-            declaredRoots: workflowRoots.declaredRoots,
-          }
-        : undefined
+    return (
+      (workflowContext
+        ? HarnessAdapterUtils.getDeclaredAgentExternalRoots(
+            workspaceRoot,
+            workflowContext
+          )
+        : undefined) ??
+      ConfigurationUtils.getAgentExternalRoots(
+        ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
+      )
     );
   }
 

@@ -1,6 +1,7 @@
 import { promises as fs } from "fs";
 import * as path from "path";
 import { Log } from "./Log";
+import { BLOCKED_EXTERNAL_ROOT_HINT } from "../types/DashboardConstants";
 import { RealpathContainmentChecker } from "./PathSecurity";
 import {
   resolveReferencePath,
@@ -134,7 +135,7 @@ export async function buildDirectoryAttachmentXml(
       `[AttachmentBuilders] Security: Directory reference "${dirPath}" resolves outside the workspace and was blocked: "${containment.resolvedPath}"`
     );
     throw new Error(
-      `Directory reference resolves outside the workspace and was blocked: "${containment.resolvedPath}". Add the target folder to permissions.trustedExternalRoots to allow it`
+      `Directory reference resolves outside the workspace and was blocked: "${containment.resolvedPath}". ${BLOCKED_EXTERNAL_ROOT_HINT}`
     );
   }
   const authorizedPath = containment.resolvedPath;

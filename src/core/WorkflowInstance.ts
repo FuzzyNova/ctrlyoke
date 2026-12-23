@@ -236,6 +236,7 @@ import { isCli } from "../utils/RuntimeMode";
 import { isolateDescendantWorktree } from "../utils/TestRunPlacement";
 import {
   createNoWorktreeExecutionWorkspace,
+  getCurrentApprovedExternalRoots,
   PlatformAdapter,
 } from "../platform/PlatformAdapter";
 import {
@@ -7218,7 +7219,10 @@ export class WorkflowInstance
       stateRoot: this.executionWorkspace.stateRoot,
       workspaceRoots: this.platform.getWorkspaceRoots(),
       namedWorkspaceRoots: this.platform.getNamedWorkspaceRoots(),
-      approvedExternalRoots: this.executionWorkspace.approvedExternalRoots,
+      approvedExternalRoots: getCurrentApprovedExternalRoots(
+        this.platform,
+        this.executionWorkspace
+      ),
       workflowKey: runIdentity.workflowKey,
       runRef: runIdentity.runRef,
       runner: isCli() ? RUNNER_IDS.CLI : RUNNER_IDS.VSCODE,

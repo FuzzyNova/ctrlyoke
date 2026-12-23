@@ -112,7 +112,7 @@ suite("HarnessAdapterUtils", () => {
     const workflowFile = path.join(primaryRoot, "workflow.ctrlyoke.json");
     const original = ConfigurationUtils.getAgentExternalRoots;
     let receivedWorkflow:
-      | { identity: string; declaredRoots: string[] | null | undefined }
+      | { identity?: string; declaredRoots: string[] | null | undefined }
       | undefined;
 
     ConfigurationUtils.getAgentExternalRoots = (
@@ -184,6 +184,74 @@ suite("HarnessAdapterUtils", () => {
     } finally {
       ConfigurationUtils.getAgentExternalRoots = original;
     }
+  });
+
+  suite("defaults.trustedExternalRoots", () => {
+    const workspace = path.join(os.tmpdir(), "ctrlyoke-default-ws");
+    const trusted = path.join(os.tmpdir(), "ctrlyoke-default-trusted");
+    const shared = path.join(os.tmpdir(), "ctrlyoke-default-shared");
+
+    function useDefault(value?: "all" | string[] | null): void {
+      configService.setUserBackend({
+        getAll: () => ({
+          permissions: { trustedExternalRoots: [trusted] },
+          ...(value === undefined
+            ? {}
+            : { defaults: { trustedExternalRoots: value } }),
+        }),
+        set: async () => ({}),
+      });
+    }
+
+    function externalDirs(
+      declared: string[] | null | undefined,
+      filePath?: string
+    ): string[] {
+      return HarnessAdapterUtils.getWorkspaceDirs(workspace, [], undefined, {
+        filePath,
+        stateRoot: workspace,
+        workflowFile: { trustedExternalRoots: declared },
+      }).slice(1);
+    }
+
+    const cases = [
+      { name: "all", value: "all" as const, inherited: [trusted] },
+      { name: "a list", value: [shared], inherited: [shared] },
+      { name: "null", value: null, inherited: [] },
+    ];
+    for (const { name, value, inherited } of cases) {
+      test(`with ${name}, applies to a workflow with no source path`, () => {
+        useDefault(value);
+        const expected = inherited.map((root) => path.resolve(root));
+        for (const filePath of [undefined, "<untitled>"]) {
+          assert.deepStrictEqual(externalDirs(undefined, filePath), expected);
+          assert.deepStrictEqual(externalDirs(null, filePath), []);
+          // Only the listed folders the default already gives.
+          assert.deepStrictEqual(
+            externalDirs([trusted, shared], filePath),
+            expected
+          );
+        }
+      });
+    }
+
+    test("a changed default reaches the next call of the same workflow", () => {
+      const filePath = path.join(workspace, "workflow.ctrlyoke.json");
+      useDefault();
+      assert.deepStrictEqual(externalDirs(undefined, filePath), [
+        path.resolve(trusted),
+      ]);
+      useDefault([shared]);
+      assert.deepStrictEqual(externalDirs(undefined, filePath), [
+        path.resolve(shared),
+      ]);
+      useDefault(null);
+      assert.deepStrictEqual(externalDirs(undefined, filePath), []);
+      assert.deepStrictEqual(
+        HarnessAdapterUtils.getWorkspaceDirs(workspace).slice(1),
+        []
+      );
+    });
   });
 
   test("keys workflow trust by the authored file, not the run's working copy", () => {

@@ -16,6 +16,8 @@ import {
   type ContextResolutionFailureMode,
   type SandboxMode,
   type SandboxRequest,
+  type DefaultTrustedExternalRoots,
+  TRUSTED_EXTERNAL_ROOTS_ALL,
   type HookEvent,
   type ExecutionMode,
   type PermissionMode,
@@ -213,6 +215,11 @@ export interface CtrlYokeGlobalSettings {
     sandbox: SandboxRequest;
     /** How strict `sandbox: true` is when a workflow or step omits `sandboxMode`. */
     sandboxMode: SandboxMode;
+    /**
+     * Folders outside the workspace that agents get when a workflow sets no
+     * `trustedExternalRoots`. Resolved live, never copied into a run.
+     */
+    trustedExternalRoots: DefaultTrustedExternalRoots;
     /** Default reasoning level per harness; unset or null leaves the choice to the harness. */
     reasoningEfforts: Partial<Record<HarnessId, string | null>>;
     toolPermissions: {
@@ -262,9 +269,9 @@ export interface CtrlYokeGlobalSettings {
   // Permissions (harness-specific advanced settings)
   permissions: {
     /**
-     * Absolute directory paths outside the workspace that ctrlyoke may read for
-     * prompt attachments and open from file links. Workspace files are always
-     * allowed regardless of this list. User-scope entries are trusted
+     * Absolute directory paths outside the workspace that the user can open.
+     * Agents get them only while `defaults.trustedExternalRoots` is `"all"`.
+     * Workspace files are always allowed regardless of this list. User-scope entries are trusted
      * immediately; workspace-scope entries require a one-time batch approval
      * (see `ExternalRootsTrustStore`) before they take effect. See
      * `dev/backlog/ALLOWED_EXTERNAL_FILE_ROOTS_PLAN.md`.
@@ -556,6 +563,7 @@ export const CTRLYOKE_SETTINGS_DEFAULTS: CtrlYokeGlobalSettings = {
     sandbox: false,
     sandboxMode: DEFAULT_SANDBOX_MODE,
     reasoningEfforts: {},
+    trustedExternalRoots: TRUSTED_EXTERNAL_ROOTS_ALL,
     toolPermissions: {
       mode: "allowAll",
       headlessApprovals: HEADLESS_APPROVAL_POLICIES.DENY,

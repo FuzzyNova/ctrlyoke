@@ -71,7 +71,7 @@ export interface InlineExtractHost {
   inheritedExternalRoots(): readonly string[];
   /**
    * Of `roots`, those with no recorded decision under the workflow identity
-   * of the file at `identityPath` and not approved at user or workspace scope.
+   * of the file at `identityPath` and that agents do not get by default.
    */
   pendingExternalRoots(
     identityPath: string,

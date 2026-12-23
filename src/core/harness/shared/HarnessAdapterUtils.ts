@@ -72,7 +72,7 @@ export function hasCtrlYokeServer(
 
 export interface WorkflowExternalRootsContext {
   workspaceIdentity: string;
-  identity: string;
+  identity: string | undefined;
   declaredRoots: string[] | null | undefined;
 }
 
@@ -291,8 +291,8 @@ export class HarnessAdapterUtils {
   /**
    * Get workspace directories for --add-dir arguments
    *
-   * Collects every workspace-folder root plus every external root currently
-   * authorized via `permissions.trustedExternalRoots` (see
+   * Collects every workspace-folder root plus every external root agents get
+   * (`ConfigurationUtils.getAgentExternalRoots`; see
    * dev/implemented/ALLOWED_EXTERNAL_FILE_ROOTS_PLAN.md) — the sole mechanism for
    * granting a harness sandbox access to a directory outside the workspace.
    * Workspace roots stay distinct from external roots so external-root
@@ -332,27 +332,18 @@ export class HarnessAdapterUtils {
     addDirectory(workspaceRoot);
     workspaceRoots.forEach(addDirectory);
 
-    // An explicit workflow declaration replaces the inherited roots. When no
-    // workflow context is available, retain the execution workspace snapshot
-    // supplied by callers.
-    const workflowRoots = workflowContext
-      ? HarnessAdapterUtils.getWorkflowExternalRootsContext(
-          workspaceRoot,
-          workflowContext
-        )
-      : undefined;
-    const effectiveExternalRoots = workflowRoots
-      ? ConfigurationUtils.getAgentExternalRoots(
-          workflowRoots.workspaceIdentity,
-          {
-            identity: workflowRoots.identity,
-            declaredRoots: workflowRoots.declaredRoots,
-          }
-        )
-      : (approvedExternalRoots ??
-        ConfigurationUtils.getAgentExternalRoots(
-          ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
-        ));
+    // A workflow's declaration wins over the roots supplied by callers.
+    const effectiveExternalRoots =
+      (workflowContext
+        ? HarnessAdapterUtils.getDeclaredAgentExternalRoots(
+            workspaceRoot,
+            workflowContext
+          )
+        : undefined) ??
+      approvedExternalRoots ??
+      ConfigurationUtils.getAgentExternalRoots(
+        ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
+      );
     effectiveExternalRoots.forEach(addDirectory);
 
     return workspaceDirs;
@@ -367,29 +358,47 @@ export class HarnessAdapterUtils {
     return rest;
   }
 
+  /**
+   * The external roots agents get for the workflow in `workflowContext`, or
+   * `undefined` when the context carries no workflow file.
+   */
+  static getDeclaredAgentExternalRoots(
+    workspaceRoot: string,
+    workflowContext: HarnessAdapterWorkflowContext
+  ): string[] | undefined {
+    const context = HarnessAdapterUtils.getWorkflowExternalRootsContext(
+      workspaceRoot,
+      workflowContext
+    );
+    return context
+      ? ConfigurationUtils.getAgentExternalRoots(context.workspaceIdentity, {
+          identity: context.identity,
+          declaredRoots: context.declaredRoots,
+        })
+      : undefined;
+  }
+
   static getWorkflowExternalRootsContext(
     workspaceRoot: string,
     workflowContext: HarnessAdapterWorkflowContext
   ): WorkflowExternalRootsContext | undefined {
+    if (!workflowContext.workflowFile) return undefined;
     // Approvals are recorded against the authored file. In a real run
-    // `filePath` is the run's working copy, which has none of them.
+    // `filePath` is the run's working copy, which has none of them. Without a
+    // usable path there is no identity, but the declaration still applies.
     const workflowSourcePath = resolveWorkflowTrustSourcePath(workflowContext);
-    if (
-      !workflowSourcePath ||
-      workflowSourcePath.startsWith("<") ||
-      !workflowContext.workflowFile
-    ) {
-      return undefined;
-    }
 
     const trustWorkspaceRoot = workflowContext.stateRoot ?? workspaceRoot;
     return {
       workspaceIdentity:
         ExternalRootsTrustStore.canonicalizeRoot(trustWorkspaceRoot),
-      identity: ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
-        trustWorkspaceRoot,
-        workflowSourcePath
-      ),
+      identity:
+        workflowSourcePath && !workflowSourcePath.startsWith("<")
+          ? ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
+              trustWorkspaceRoot,
+              workflowSourcePath
+            )
+          : undefined,
       declaredRoots: workflowContext.workflowFile.trustedExternalRoots,
     };
   }

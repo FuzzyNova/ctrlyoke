@@ -34,11 +34,15 @@ export interface PromptFileResolutionOptions {
  * disables `./`/`../` references). A context whose folder differs from an
  * execution root that has no checkout pair is the legacy no-worktree shape and
  * resolves from that folder instead; `getPlatformNamedRoots` names its roots
- * when the context carries none.
+ * when the context carries none. `approvedExternalRoots` are the current ones
+ * (`getCurrentApprovedExternalRoots`); a run passes them so that it does not
+ * read the workspace's snapshot.
  */
 export function buildPromptFileResolutionOptions(
   input: PromptFileResolutionInput,
-  getPlatformNamedRoots: () => readonly ResolverWorkspaceFolder[]
+  getPlatformNamedRoots: () => readonly ResolverWorkspaceFolder[],
+  approvedExternalRoots: readonly string[] = input.executionWorkspace
+    .approvedExternalRoots
 ): PromptFileResolutionOptions {
   const executionWorkspace = input.executionWorkspace;
   const legacyFolder =
@@ -71,7 +75,7 @@ export function buildPromptFileResolutionOptions(
       namedRoots,
       trustedRoots: workspaceRoots,
       sourceCheckoutRoot: executionWorkspace.sourceCheckoutRoot,
-      approvedExternalRoots: executionWorkspace.approvedExternalRoots,
+      approvedExternalRoots,
       allowWorkflowRelativeReferences:
         definitionPath.allowWorkflowRelativeReferences,
     }),
