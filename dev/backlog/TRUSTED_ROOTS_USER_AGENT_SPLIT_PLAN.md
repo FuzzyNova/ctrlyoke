@@ -133,7 +133,7 @@ functions, so every caller has to choose:
 | `HarnessIntegration.getApprovedExternalRoots`                     | Agent                       |
 | `PlatformAdapter.getApprovedExternalFileRoots` (both hosts)       | Agent                       |
 | `cli.ts` and execution preview                                    | Agent                       |
-| Attachment token counts and prompt-file validation                | Agent                       |
+| Attachment token counts and prompt-file validation                | Agent (see details)         |
 | `ContextMenuReferenceCommands` ("Add … to prompt")                | Agent                       |
 | `WorkflowLibraryHandlers.analyzeSaveBundle`                       | Agent                       |
 | `DashboardSettingsSync.handleBrowseAndAddExternalRoot`            | Agent (Custom's start list) |
@@ -143,13 +143,21 @@ Three details:
 
 - `HarnessAdapterUtils.getWorkflowExternalRootsContext` returns `undefined`
   when a workflow has no usable source path, and callers then fall back to the
-  base set. That fallback must apply the default too, or None leaks there.
+  base set. That fallback must apply the default too, or None leaks there. Such
+  a workflow can still say what it wants: `null` gives it no folders, and a list
+  gives it only the listed folders that the default already gives, because
+  there is no identity to record an approval under.
 - Token counts and validation must match execution. An `@` reference to a
   folder the user can open but the agent does not get must not look attached.
-- `handleFileRefValidation` and the attachment token counts in
-  `PromptEditorSupportService` never pass the viewed workflow today, so they
-  already disagree with a workflow whose list is Custom or None. Stage 3 must
-  pass it.
+- The attachment token counts in `PromptEditorSupportService` never pass the
+  viewed workflow today, so they already disagree with a workflow whose list is
+  Custom or None. Stage 3 must pass it.
+- Prompt **files** are different. ctrlyoke reads them itself, and execution
+  resolves them with the default folders only, whatever the workflow's list says
+  (`PromptFileParser`, `PromptFileResolutionOptions`). `handleFileRefValidation`
+  checks prompt files, so it must keep doing the same and must not pass the
+  workflow. The error `PromptFileResolver` gives for a blocked file must name
+  the setting that would allow it.
 
 ### Approval rules
 
@@ -174,8 +182,10 @@ what the user gives agents. Add the setting to `SENSITIVE_WORKSPACE_SETTINGS`
 as a `value` entry:
 
 - `null` never needs approval.
-- A list is covered when the user's effective default already gives agents every
-  folder in it.
+- A list is covered when the user's own settings already give agents every folder
+  in it: the user's default list, or the user-scope trusted folders when that
+  default is `"all"`. Folders approved only for the workspace don't count, so the
+  worst case is one extra question.
 - `"all"` is covered only when the user's effective default is `"all"`.
 - Anything else waits for approval, and the user's value applies until then.
 
@@ -232,7 +242,9 @@ ancestors. Warn before trusting a filesystem root, the home folder, or a folder
 that contains it. Say whether agents will also get the folder, which depends on
 the default. These are follow-up questions through the same `requestChoice`
 call, so the dialog needs no new controls. Folders come from the file's real
-path, or trusting the folder of a symlink would not open its target.
+path, or trusting the folder of a symlink would not open its target. A browser
+answers these questions, so refuse any answer that was not one of the choices
+offered.
 
 The browser reads files over HTTP but answers dialogs over its WebSocket. When
 the server says approval is required, the client sends a request message, and
@@ -271,6 +283,9 @@ never offers Open once. Under `"all"`, trusting the folder is enough, as today.
 
 ### Settings and Workflow Properties
 
+- The settings-to-dashboard parity test fails for a setting without a control, so
+  the Settings rows ship in the same round as the schema field. Don't add an
+  exception for it.
 - **Settings → Workflow Defaults → Permissions:** rename the current list
   **Folders you can open**. Below it, add **Folders agents get by default**
   with All folders I trust, None, and Custom. Custom uses
@@ -369,21 +384,34 @@ that changes each behavior.
 
 ### Done
 
-Nothing yet. The first pass (2026-12-23) checked this plan against the code and
-corrected it.
+**Round 1** (reviewed 2026-12-23):
+
+- **Stage 1, the resolver split**: d702a4785.
+- **Stage 2, the server**: f186966c0. `resolveForViewing()` in
+  `HostedWorkspaceViewerService` is the only way to an external file,
+  `evaluateExternalFileAccess()` compares real paths, and
+  `oneTimeFileGrantRegistry` holds Open once grants.
+- **Stage 2, the browser client**: d4856665f. It also added the
+  `requestExternalFileAccess` and `externalFileAccessResult` messages, the docs,
+  and the changelog entries.
+- **Stage 2, the dialog**: partly, in 49c0e6a61. The questions work, but the step
+  stopped early. 610c14099 fixed the check on the chosen folder. See Next.
 
 ### Next
 
-1. **Round 1: stages 1 and 2.** Split the resolver, resolve external paths on
-   the server, replace the file-open dialog, and update the browser viewer, with
-   docs and changelog.
-2. **Round 2: the core of stage 3.** The schema field, the resolver default, the
-   workflow approval rule, the sensitive workspace setting, and the CLI gate and
-   `trust-workspace-settings`. Also pass the viewed workflow to validation and
-   token counts.
-3. **Round 3: the rest of stage 3.** Settings and Workflow Properties UI, **Set
-   as default**, the "Add … to prompt" offer, docs, and instruction files.
-4. **Final check** of the whole plan against the code.
+1. **Round 2: finish the dialog, then the core of stage 3.**
+   - The dialog: its tests (six old ones fail), real-path checks in the VS Code
+     panel, dead code, and `ChoiceModal`'s layout.
+   - The schema field, the resolver default, and the workflow approval rule.
+   - Token counts for the viewed workflow, and a test that the harness arguments,
+     `@` expansion, token counts, and dry run agree.
+   - The sensitive workspace setting, the CLI gate, and
+     `trust-workspace-settings`.
+   - The Settings rows and Workflow Properties, with **Set as default**.
+2. **Round 3: the rest of stage 3.** The "Add … to prompt" offer, docs,
+   changelog, and instruction files.
+3. **Final check** of the whole plan against the code, with a pass through the
+   real dashboard.
 
 Rounds 2 and 3 must reach a release together.
 
@@ -396,9 +424,16 @@ Rounds 2 and 3 must reach a release together.
   are cleared when the server stops.
 - A link to an untrusted _folder_ in the browser is still refused with no offer;
   this plan covers files. In the VS Code panel, folder links keep their offer.
+- ctrlyoke's runtime worktrees count as workspace files, so every action works
+  there. Their viewer paths are now absolute.
+- A missing external file says "File not found" even in an untrusted folder. A
+  connected client can therefore tell whether a file exists, which adds nothing
+  to the shell it can already start.
+- Prompt-file validation does not take the viewed workflow, because execution
+  does not either. An earlier version of this plan said it should.
 
 Open questions for Nathan (nothing is blocked on them):
 
 - Should the browser also offer to trust a folder when a folder link is refused?
 - The VS Code panel opens ctrlyoke's own run-state folder without asking. The
-  browser will show the offer for it. Should the browser match the panel?
+  browser shows the offer for it. Should the browser match the panel?
