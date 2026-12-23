@@ -1421,7 +1421,7 @@ const StructuredEventContent = memo<StructuredEventContentProps>(
           <div className="my-3 flex items-center gap-2 text-description-fg text-(length:--cy-output-font-size-sm)">
             <div className="flex-1 h-px bg-panel-border" />
             <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-sm border border-panel-border bg-editor-bg whitespace-nowrap">
-              <Icon name="fold" className="text-xxs" />
+              <Icon name="fold" />
               <span>
                 Conversation compacted ({trigger}){tokenInfo}
               </span>
@@ -1437,7 +1437,7 @@ const StructuredEventContent = memo<StructuredEventContentProps>(
           <div className="my-3 flex items-center gap-2 text-description-fg text-(length:--cy-output-font-size-sm)">
             <div className="flex-1 h-px bg-panel-border" />
             <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-sm border border-panel-border bg-editor-bg whitespace-nowrap">
-              <Icon name="debug-continue" className="text-xxs" />
+              <Icon name="debug-continue" />
               <span>
                 Follow-up{resumedAtLabel ? ` — ${resumedAtLabel}` : ""}
               </span>
@@ -2250,7 +2250,7 @@ function OutputRowComponent({
           aria-label={`Expand ${row.attemptCount} attempts${totalLabel ? `, ${totalLabel} total` : ""}`}
           onClick={() => onAttemptGroupToggle?.(row.groupKey)}
         >
-          <Icon name="chevron-right" className="text-xxs" />
+          <Icon name="chevron-right" />
           <span>
             {row.attemptCount} attempts
             {totalLabel ? ` · ${totalLabel} total` : ""}

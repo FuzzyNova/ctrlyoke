@@ -604,7 +604,7 @@ export function HistorySearchDrawer() {
     >
       <div className="cy-panel-header justify-between px-2">
         <div className="flex items-center gap-1 text-description-fg">
-          <Icon name="search" className="text-sm" />
+          <Icon name="search" />
           <span
             id="history-search-title"
             className="text-sm font-semibold uppercase tracking-wide ml-0.5"
@@ -631,7 +631,7 @@ export function HistorySearchDrawer() {
           <div className="relative">
             <Icon
               name="search"
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-description-fg"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-description-fg"
             />
             <input
               ref={inputRef}
@@ -706,7 +706,7 @@ export function HistorySearchDrawer() {
                 {loading && totalCount > 0 && (
                   <Icon
                     name="loading"
-                    className="animate-spin text-xs"
+                    className="animate-spin"
                     aria-label="Still searching"
                   />
                 )}
@@ -720,7 +720,7 @@ export function HistorySearchDrawer() {
                     aria-label="What counts as a result"
                     className="icon-btn cy-touch-hit flex shrink-0 items-center text-description-fg hover:text-foreground"
                   >
-                    <Icon name="info" className="text-xs" />
+                    <Icon name="info" />
                   </button>
                 )}
               </span>

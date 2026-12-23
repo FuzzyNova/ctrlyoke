@@ -23,7 +23,7 @@ export function CopyButton({
   text,
   label,
   className = "icon-btn cy-touch-hit py-0 px-0.5",
-  iconClassName = "text-xxs",
+  iconClassName,
 }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const resetTimer = useRef<number | undefined>(undefined);

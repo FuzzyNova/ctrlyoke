@@ -1742,7 +1742,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
                   title="Terminal session is still running"
                   aria-label="Terminal session is still running"
                 >
-                  <Icon name="terminal" className="text-sm" />
+                  <Icon name="terminal" />
                 </span>
               )}
 
@@ -1752,7 +1752,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
                   title={worktreeIndicator.title}
                   aria-label={worktreeIndicator.title}
                 >
-                  <Icon name="worktree-compact" className="text-sm" />
+                  <Icon name="worktree-compact" />
                 </span>
               )}
 
@@ -1834,19 +1834,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
                 {formatWorkflowCountBadge(recentWorkflows.length)}
               </span>
             )}
-            <svg
-              className="w-3 h-3"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M19 9l-7 7-7-7"
-              />
-            </svg>
+            <Icon name="chevron-down" className="text-xs" />
           </button>
         </div>
       )}

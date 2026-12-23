@@ -477,7 +477,7 @@ const RailEntry: React.FC<RailEntryProps> = ({
             onClose();
           }}
         >
-          <Icon name="trash" className="text-xs" />
+          <Icon name="trash" />
         </button>
       )}
     </div>
@@ -523,7 +523,7 @@ const ShellRailEntry: React.FC<ShellRailEntryProps> = ({
           onClose();
         }}
       >
-        <Icon name="trash" className="text-xs" />
+        <Icon name="trash" />
       </button>
     </div>
   );

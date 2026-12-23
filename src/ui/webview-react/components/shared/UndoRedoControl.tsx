@@ -604,19 +604,7 @@ export const UndoRedoControl: React.FC<UndoRedoControlProps> = ({
             aria-haspopup="listbox"
             aria-expanded={isOpen}
           >
-            <svg
-              className="w-3 h-3"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M19 9l-7 7-7-7"
-              />
-            </svg>
+            <Icon name="chevron-down" className="text-xs" />
           </button>
         </>
       )}
@@ -659,7 +647,7 @@ export const UndoRedoControl: React.FC<UndoRedoControlProps> = ({
                   ? "codicon-redo"
                   : "codicon-discard"
               }
-              className="text-description-fg text-xs shrink-0"
+              className="text-description-fg shrink-0"
             />
             <span className="flex-1 truncate">{label}</span>
             {stepCount === 1 && (

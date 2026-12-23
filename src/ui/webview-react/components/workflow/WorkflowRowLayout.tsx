@@ -113,7 +113,7 @@ export const RunIndicatorCell: React.FC<RunIndicatorCellProps> = ({
         className="cy-dropdown-row flex h-5 items-center gap-0.5 rounded-sm px-1 py-0 text-xs leading-none text-description-fg hover:bg-list-hover-bg hover:text-foreground"
       >
         <span className="truncate">{label}</span>
-        <Icon name="chevron-right" className="block text-xxs leading-none" />
+        <Icon name="chevron-right" className="block leading-none" />
       </button>
     </span>
   );

@@ -175,7 +175,7 @@ export const StepDetailRows: React.FC<StepDetailRowsProps> = ({
       {/* Retry indicator */}
       {retryState && retryState.currentRetry > 0 && (
         <div className="mt-1 pl-5 flex items-center gap-1.5 text-xs font-semibold text-warning-fg">
-          <Icon name="refresh" className="text-xs" />
+          <Icon name="refresh" />
           <span>
             Retry {retryState.currentRetry} of{" "}
             {formatRetryDenominator(retryState.maxRetries)}

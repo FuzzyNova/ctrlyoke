@@ -254,10 +254,7 @@ export const WorkspaceSearchPane: React.FC = () => {
             className={ROW_BUTTON_CLASS}
           >
             <div className="flex min-w-0 items-center gap-1.5">
-              <Icon
-                name="file"
-                className="shrink-0 text-xs text-description-fg"
-              />
+              <Icon name="file" className="shrink-0 text-description-fg" />
               <span className="truncate text-sm font-semibold text-foreground">
                 {result.name}
               </span>
@@ -342,7 +339,7 @@ export const WorkspaceSearchPane: React.FC = () => {
         <div className="relative min-w-0">
           <Icon
             name="search"
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-description-fg"
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-description-fg"
           />
           <input
             type="search"
@@ -396,7 +393,7 @@ export const WorkspaceSearchPane: React.FC = () => {
                 name={
                   searchIncludeGitIgnored ? "codicon-eye" : "codicon-eye-closed"
                 }
-                className={`text-sm ${searchIncludeGitIgnored ? "" : "opacity-40"}`}
+                className={searchIncludeGitIgnored ? "" : "opacity-40"}
               />
             </button>
           </div>
@@ -428,7 +425,7 @@ export const WorkspaceSearchPane: React.FC = () => {
             {scanning && (
               <Icon
                 name="loading"
-                className="animate-spin text-xs"
+                className="animate-spin"
                 aria-label="Still searching"
               />
             )}

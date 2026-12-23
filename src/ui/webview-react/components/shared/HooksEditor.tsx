@@ -308,7 +308,7 @@ export const HooksEditor: React.FC<HooksEditorProps> = ({
         ))}
       </div>
       <FullWidthButton onClick={handleAddHook} className="mt-2">
-        <Icon name="add" className="text-xxs" />
+        <Icon name="add" />
         Add Hook
       </FullWidthButton>
       {diagnosticsView}

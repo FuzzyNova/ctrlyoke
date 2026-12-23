@@ -71,7 +71,7 @@ export function SettingResetButton({
           : "opacity-0 pointer-events-none"
       }`}
     >
-      <Icon name="discard" className="text-xxs" />
+      <Icon name="discard" />
     </button>
   );
 }

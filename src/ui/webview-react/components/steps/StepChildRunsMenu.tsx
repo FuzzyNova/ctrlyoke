@@ -260,10 +260,7 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
         onClick={toggle}
       >
         <span>{label}</span>
-        <Icon
-          name={open ? "chevron-up" : "chevron-down"}
-          className="text-xxs"
-        />
+        <Icon name={open ? "chevron-up" : "chevron-down"} />
       </button>
       <DropdownPortal
         isOpen={open}

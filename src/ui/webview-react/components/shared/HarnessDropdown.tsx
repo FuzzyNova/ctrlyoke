@@ -160,7 +160,7 @@ const HarnessRow: React.FC<HarnessRowProps> = ({
           }}
           className="shrink-0 px-1.5 py-1.5 text-description-fg hover:text-foreground focus:outline-hidden border-none bg-transparent"
         >
-          <Icon name="eye" className="text-xs" />
+          <Icon name="eye" />
         </button>
         <button
           type="button"
@@ -212,7 +212,7 @@ const HarnessRow: React.FC<HarnessRowProps> = ({
             }}
             className="p-0.5 opacity-0 group-hover:opacity-100 focus:opacity-100 text-description-fg hover:text-foreground focus:outline-hidden border-none bg-transparent transition-opacity"
           >
-            <Icon name="eye-closed" className="text-xs" />
+            <Icon name="eye-closed" />
           </button>
         )}
       </div>
@@ -518,7 +518,7 @@ export const HarnessDropdown: React.FC<HarnessDropdownProps> = ({
         >
           <Icon
             name={listRefresh.retrying ? "loading" : "refresh"}
-            className={`text-xxs ${listRefresh.retrying ? "codicon-modifier-spin" : ""}`}
+            className={listRefresh.retrying ? "codicon-modifier-spin" : ""}
           />
           {!isNarrow && (listRefresh.retrying ? "Checking…" : "Refresh")}
         </button>
@@ -618,10 +618,7 @@ export const HarnessDropdown: React.FC<HarnessDropdownProps> = ({
               </span>
             )}
             {triggerStatus && <StatusIndicator status={triggerStatus} />}
-            <Icon
-              name={`chevron-${isOpen ? "up" : "down"}`}
-              className="text-xxs"
-            />
+            <Icon name={`chevron-${isOpen ? "up" : "down"}`} />
           </div>
         </button>
         {triggerStatus?.status === HARNESS_STATUS_STRINGS.UNAVAILABLE && (

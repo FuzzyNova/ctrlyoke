@@ -1346,9 +1346,39 @@ body.vscode-high-contrast-light {
    ============================================================================
    Ensure codicons render properly in all contexts
    ============================================================================ */
+/* Only the size is layered, so a `text-*` class (or `codicon-lg`) on an icon
+   beats the default. The vendor codicon.css, which also sets a size, is put in
+   a layer of its own by vite.config.ts. */
+@layer base {
+  .codicon {
+    font-size: var(--cy-icon-size, 16px);
+  }
+}
+
+@layer components {
+  .codicon-sm {
+    font-size: 16px;
+  }
+
+  .codicon-lg {
+    font-size: 20px;
+  }
+
+  .codicon-xl {
+    font-size: 24px;
+  }
+}
+
+/* Icons beside output text grow and shrink with the output font size: 16px at
+   the default 13px. An icon with its own size class keeps that size. */
+.cy-output-icons {
+  --cy-icon-size: calc(var(--cy-output-font-size-sm) * 4 / 3);
+}
+
 .codicon {
   font-family: "codicon";
-  font-size: 16px;
+  font-style: normal;
+  font-weight: normal;
   line-height: 1;
   display: inline-block;
   text-decoration: none;
@@ -1357,19 +1387,6 @@ body.vscode-high-contrast-light {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   user-select: none;
-}
-
-/* Codicon size variants */
-.codicon-sm {
-  font-size: 16px !important;
-}
-
-.codicon-lg {
-  font-size: 20px !important;
-}
-
-.codicon-xl {
-  font-size: 24px !important;
 }
 
 /* ============================================================================
@@ -1451,8 +1468,8 @@ body.vscode-high-contrast-light {
      Properties toggle, and Cancel, Update, Queue and Run) takes
      --cy-editor-footer-icon. Dropdown carets keep their size, and so does
      ExitButton's icon, which matches the find bars and dialogs it also
-     closes. `!important` because the codicon size classes use it, and
-     HarnessIcon sets its size inline. */
+     closes. `!important` because some icons, HarnessIcon included, set
+     their size inline. */
   :is(.cy-section-header, .cy-panel-header)
     button
     .codicon:not(.codicon-chevron-down, .codicon-chevron-up, .cy-exit-button *),

@@ -46,7 +46,7 @@ export function HarnessPreflightPanel() {
         >
           <Icon
             name={retrying ? "loading" : "refresh"}
-            className={`text-xxs ${retrying ? "codicon-modifier-spin" : ""}`}
+            className={retrying ? "codicon-modifier-spin" : ""}
           />
           {retrying ? "Checking…" : "Check again"}
         </button>

@@ -114,7 +114,7 @@ export const WorkspaceDiffRefHeader: React.FC<WorkspaceDiffRefHeaderProps> = ({
         >
           <Icon
             name="chevron-right"
-            className={`text-xs shrink-0 transition-transform duration-150 ${commitDetailsExpanded ? "rotate-90" : ""}`}
+            className={`shrink-0 transition-transform duration-150 ${commitDetailsExpanded ? "rotate-90" : ""}`}
           />
           <span
             className={`min-w-0 font-medium ${

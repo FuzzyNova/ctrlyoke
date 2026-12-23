@@ -333,7 +333,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
       >
         <div className="cy-panel-header justify-between px-2">
           <div className="flex items-center gap-1 text-description-fg">
-            <Icon name="filter" className="text-sm" />
+            <Icon name="filter" />
             <span className="ml-0.5 text-sm font-semibold uppercase tracking-wide">
               Filter output
             </span>

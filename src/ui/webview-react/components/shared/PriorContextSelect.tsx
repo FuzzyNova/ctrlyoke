@@ -366,7 +366,7 @@ export const PriorContextSelect: React.FC<PriorContextSelectProps> = ({
           <span className="truncate">{buttonLabel}</span>
           <Icon
             name={`chevron-${isOpen ? "up" : "down"}`}
-            className="text-xxs shrink-0 ml-1"
+            className="shrink-0 ml-1"
           />
         </button>
 
@@ -406,7 +406,7 @@ export const PriorContextSelect: React.FC<PriorContextSelectProps> = ({
                 >
                   <Icon
                     name="check"
-                    className={`text-xxs shrink-0 ${
+                    className={`shrink-0 ${
                       isSelected ? "visible" : "invisible"
                     }`}
                   />

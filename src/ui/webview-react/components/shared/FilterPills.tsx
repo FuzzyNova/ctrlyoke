@@ -172,10 +172,7 @@ export function PopoverFilterPill({
         className={filterPillClass(active)}
       >
         <span className="truncate">{label}</span>
-        <Icon
-          name={`chevron-${isOpen ? "up" : "down"}`}
-          className="shrink-0 text-xxs"
-        />
+        <Icon name={`chevron-${isOpen ? "up" : "down"}`} className="shrink-0" />
       </button>
       <DropdownPortal
         isOpen={isOpen}
@@ -302,7 +299,7 @@ export function ClearFiltersPill({
       aria-label={ariaLabel}
       className={filterPillClass(false)}
     >
-      <Icon name="clear-all" className="text-xxs" />
+      <Icon name="clear-all" />
       <span>Clear</span>
     </button>
   );

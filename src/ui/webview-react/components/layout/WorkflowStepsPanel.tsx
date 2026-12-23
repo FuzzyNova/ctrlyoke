@@ -1811,7 +1811,7 @@ const WorkflowStepsPanelInner: React.FC<{
         {!isMobileMode && (
           <Icon
             name="chevron-right"
-            className="text-xs rotate-90 transition-transform duration-150"
+            className="rotate-90 transition-transform duration-150"
           />
         )}
         {onRequestSidebar && (
@@ -1822,10 +1822,10 @@ const WorkflowStepsPanelInner: React.FC<{
             title="Collapse to sidebar"
             aria-label="Collapse steps to sidebar"
           >
-            <Icon name="chevron-left" className="text-xs" />
+            <Icon name="chevron-left" />
           </button>
         )}
-        <Icon name="list-ordered" className="text-sm ml-1" />
+        <Icon name="list-ordered" className="ml-1" />
         <span className="text-xs font-semibold uppercase tracking-wide ml-1.5">
           Steps
         </span>
@@ -1851,9 +1851,9 @@ const WorkflowStepsPanelInner: React.FC<{
           }}
           onKeyDown={(e) => e.stopPropagation()}
         >
-          <Icon name="add" className="text-sm" />
+          <Icon name="add" />
           {!isHeaderNarrow && <span>Add</span>}
-          <Icon name="chevron-down" className="text-xxs" />
+          <Icon name="chevron-down" />
         </button>
         {onRequestClose && (
           <ExitButton

@@ -206,13 +206,10 @@ export function FlyoutActionDropdown({
         }
       >
         <span className="flex min-w-0 items-center gap-1 truncate">
-          {icon && <Icon name={icon} className="text-xxs" />}
+          {icon && <Icon name={icon} />}
           {!iconOnly && <span className="truncate">{label}</span>}
         </span>
-        <Icon
-          name={`chevron-${isLevelOneOpen ? "up" : "down"}`}
-          className="text-xxs"
-        />
+        <Icon name={`chevron-${isLevelOneOpen ? "up" : "down"}`} />
       </button>
 
       {/* Level 1 — group headers */}
@@ -234,7 +231,7 @@ export function FlyoutActionDropdown({
               }`}
           >
             <span>{group.label}</span>
-            <Icon name="chevron-right" className="text-xxs opacity-60 ml-3" />
+            <Icon name="chevron-right" className="opacity-60 ml-3" />
           </button>
         ))}
       </DropdownPortal>

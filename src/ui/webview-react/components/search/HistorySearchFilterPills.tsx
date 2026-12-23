@@ -96,7 +96,7 @@ export function HistorySearchFilterPills({
           <div className="relative p-2">
             <Icon
               name="search"
-              className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-xxs text-description-fg"
+              className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-description-fg"
             />
             <input
               type="text"

@@ -236,7 +236,7 @@ function ChipContent({
         <StatusIcon status={status} />
         <Icon
           name={getStepKindIconClass(stepType)}
-          className="text-xs text-description-fg"
+          className="text-description-fg"
         />
       </div>
 
@@ -678,11 +678,8 @@ export const StepChipRail: React.FC<StepChipRailProps> = ({
         aria-label={withStepProgressLabel("Expand prompts", stepProgress)}
         title={withStepProgressLabel("Expand prompts", stepProgress)}
       >
-        <Icon name="chevron-right" className="text-xs text-description-fg" />
-        <Icon
-          name="list-ordered"
-          className="text-xs text-description-fg mt-1"
-        />
+        <Icon name="chevron-right" className="text-description-fg" />
+        <Icon name="list-ordered" className="text-description-fg mt-1" />
         <StepProgressCount
           progress={stepProgress}
           layout="stacked"
@@ -718,7 +715,7 @@ export const StepChipRail: React.FC<StepChipRailProps> = ({
       >
         {prompts.length === 0 ? (
           <div className="flex items-center justify-center py-2">
-            <Icon name="dash" className="text-xxs text-description-fg" />
+            <Icon name="dash" className="text-description-fg" />
           </div>
         ) : (
           <div className="relative">

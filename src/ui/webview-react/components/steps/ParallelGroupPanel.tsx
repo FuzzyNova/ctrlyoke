@@ -298,7 +298,7 @@ export const ParallelGroupPanel: React.FC<ParallelGroupPanelProps> = ({
             {...attributes}
             aria-label="Drag to reorder parallel group"
           >
-            <Icon name="grabber" className="text-xs" />
+            <Icon name="grabber" />
           </span>
         )}
       </header>

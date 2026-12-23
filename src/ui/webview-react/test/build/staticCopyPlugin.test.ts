@@ -2,7 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resolveStaticCopyFiles } from "../../build/staticCopyPlugin";
+import {
+  readStaticCopyFile,
+  resolveStaticCopyFiles,
+} from "../../build/staticCopyPlugin";
 
 describe("resolveStaticCopyFiles", () => {
   let root: string;
@@ -34,6 +37,22 @@ describe("resolveStaticCopyFiles", () => {
         root
       )
     ).toEqual([{ sourcePath, outputPath: "codicons/typo.js" }]);
+  });
+
+  it("wraps a stylesheet in its cascade layer and copies other files as is", () => {
+    writeFile("vendor/icons.css");
+    const [layered, plain] = resolveStaticCopyFiles(
+      [
+        { src: "vendor/icons.css", dest: ".", cssLayer: "vendor" },
+        { src: "vendor/icons.css", dest: "." },
+      ],
+      root
+    );
+
+    expect(readStaticCopyFile(layered).toString()).toBe(
+      "@layer vendor {\nvendor/icons.css\n}\n"
+    );
+    expect(readStaticCopyFile(plain).toString()).toBe("vendor/icons.css");
   });
 
   it("copies a directory's contents recursively, keeping subfolders", () => {

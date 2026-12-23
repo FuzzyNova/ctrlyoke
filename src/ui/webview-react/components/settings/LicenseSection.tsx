@@ -464,7 +464,7 @@ export function LicenseSection({ licenseGate }: LicenseSectionProps = {}) {
               })
             }
           >
-            <Icon name="folder-opened" className="text-xxs" />
+            <Icon name="folder-opened" />
             Browse for license file…
           </button>
         )}
@@ -525,7 +525,7 @@ export function LicenseSection({ licenseGate }: LicenseSectionProps = {}) {
               onClick={requestMachines}
               disabled={machineListPending}
             >
-              <Icon name="refresh" className="text-xxs" />
+              <Icon name="refresh" />
               Refresh
             </button>
           </div>
@@ -614,7 +614,7 @@ export function LicenseSection({ licenseGate }: LicenseSectionProps = {}) {
                 onClick={requestSeatUsage}
                 disabled={seatUsagePending}
               >
-                <Icon name="refresh" className="text-xxs" />
+                <Icon name="refresh" />
                 Refresh
               </button>
             )}

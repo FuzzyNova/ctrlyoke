@@ -208,7 +208,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
         >
           <Icon
             name="chevron-right"
-            className="text-xs rotate-90 transition-transform duration-150"
+            className="rotate-90 transition-transform duration-150"
           />
         </button>
 
@@ -228,7 +228,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
             >
               <Icon
                 name="output"
-                className={`${isHeaderNarrow ? "codicon-lg px-1" : "codicon-sm"}`}
+                className={isHeaderNarrow ? "codicon-lg px-1" : "codicon-sm"}
               />
               {!isHeaderNarrow && <span>Output</span>}
             </button>
@@ -251,7 +251,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
             >
               <Icon
                 name="terminal"
-                className={`${isHeaderNarrow ? "codicon-lg px-1" : "codicon-sm"}`}
+                className={isHeaderNarrow ? "codicon-lg px-1" : "codicon-sm"}
               />
               {!isHeaderNarrow && <span>Terminal</span>}
               {!isHeaderNarrow && terminalExecutionRunLabel && (
@@ -264,7 +264,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
           </div>
         ) : (
           <span className="text-xs font-semibold uppercase tracking-wide text-description-fg ml-1 flex items-center gap-1">
-            <Icon name="output" className="text-sm" />
+            <Icon name="output" />
             Output
           </span>
         )}
@@ -342,7 +342,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
               aria-label="New terminal"
               onClick={onNewTerminal}
             >
-              <Icon name="add" className="text-xs" />
+              <Icon name="add" />
               {!isTerminalCompact && <span>New Terminal</span>}
             </button>
 
@@ -356,7 +356,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
                   onClick={onTerminalSessionClose}
                   disabled={isExecutionActive && !terminalCanCloseActiveSession}
                 >
-                  <Icon name="trash" className="text-xs" />
+                  <Icon name="trash" />
                 </button>
               )}
           </>

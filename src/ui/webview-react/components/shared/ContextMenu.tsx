@@ -298,7 +298,7 @@ export function ContextMenu({
             className={`${MENU_ITEM_CLASS} ${MENU_ITEM_ENABLED_CLASS} font-semibold`}
             onClick={leaveSubmenu}
           >
-            <Icon name="codicon-chevron-left" className="text-xxs" />
+            <Icon name="codicon-chevron-left" />
             {openSubmenu.label}
           </button>
           <div role="separator" className="h-px my-0.5 mx-1 bg-panel-border" />
@@ -370,7 +370,7 @@ export function ContextMenu({
               item.onClick();
             }}
           >
-            <Icon name={item.icon} className="text-xxs" />
+            <Icon name={item.icon} />
             {item.description ? (
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{item.label}</span>
@@ -382,11 +382,9 @@ export function ContextMenu({
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
             )}
             {item.checked && !isSubmenuEntry(item) && (
-              <Icon name="codicon-check" className="text-xxs" />
+              <Icon name="codicon-check" />
             )}
-            {isSubmenuEntry(item) && (
-              <Icon name="codicon-chevron-right" className="text-xxs" />
-            )}
+            {isSubmenuEntry(item) && <Icon name="codicon-chevron-right" />}
           </button>
         )
       )}

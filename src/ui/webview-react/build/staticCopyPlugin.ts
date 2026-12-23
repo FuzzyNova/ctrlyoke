@@ -10,12 +10,18 @@ export interface StaticCopyTarget {
   readonly dest: string;
   /** Optional predicate for excluding files from a directory target. */
   readonly filter?: (relativePath: string) => boolean;
+  /**
+   * Wraps a stylesheet in this cascade layer, so the app's own styles beat it.
+   * For a vendor sheet loaded by `<link>`, which cannot name a layer itself.
+   */
+  readonly cssLayer?: string;
 }
 
 /** One concrete file to copy, with its forward-slash path inside the output directory. */
 export interface StaticCopyFile {
   readonly sourcePath: string;
   readonly outputPath: string;
+  readonly cssLayer?: string;
 }
 
 // Only the extensions the targets actually serve; anything else falls back to a
@@ -52,6 +58,7 @@ export function resolveStaticCopyFiles(
         {
           sourcePath,
           outputPath: toOutputPath(target.dest, path.basename(sourcePath)),
+          ...(target.cssLayer && { cssLayer: target.cssLayer }),
         },
       ];
     }
@@ -71,6 +78,14 @@ export function resolveStaticCopyFiles(
         };
       });
   });
+}
+
+/** The bytes to ship for a file: its source, inside `cssLayer` when it has one. */
+export function readStaticCopyFile(file: StaticCopyFile): Buffer {
+  const content = fs.readFileSync(file.sourcePath);
+  return file.cssLayer
+    ? Buffer.from(`@layer ${file.cssLayer} {\n${content.toString("utf8")}\n}\n`)
+    : content;
 }
 
 /**
@@ -108,27 +123,27 @@ export function staticCopyPlugin(targets: readonly StaticCopyTarget[]): Plugin {
       for (const file of resolveFiles()) {
         const destination = path.join(outDir, file.outputPath);
         fs.mkdirSync(path.dirname(destination), { recursive: true });
-        fs.copyFileSync(file.sourcePath, destination);
+        fs.writeFileSync(destination, readStaticCopyFile(file));
       }
     },
 
     configureServer(server) {
-      const sourceByUrl = new Map(
-        resolveFiles().map((file) => [`/${file.outputPath}`, file.sourcePath])
+      const fileByUrl = new Map(
+        resolveFiles().map((file) => [`/${file.outputPath}`, file])
       );
       server.middlewares.use((req, res, next) => {
         const pathname = decodeURIComponent((req.url ?? "").split("?")[0]);
-        const sourcePath = sourceByUrl.get(pathname);
-        if (!sourcePath) {
+        const file = fileByUrl.get(pathname);
+        if (!file) {
           next();
           return;
         }
         res.setHeader(
           "Content-Type",
-          DEV_SERVER_CONTENT_TYPES[path.extname(sourcePath)] ??
+          DEV_SERVER_CONTENT_TYPES[path.extname(file.sourcePath)] ??
             DEFAULT_CONTENT_TYPE
         );
-        fs.createReadStream(sourcePath).pipe(res);
+        res.end(readStaticCopyFile(file));
       });
     },
   };

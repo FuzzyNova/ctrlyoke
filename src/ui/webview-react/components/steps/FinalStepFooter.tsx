@@ -222,7 +222,7 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
         >
           {warnings.map((warning, index) => (
             <div key={index} className="flex items-start gap-1.5">
-              <Icon name="codicon-warning" className="mt-px text-xs" />
+              <Icon name="codicon-warning" className="mt-px" />
               <span className="min-w-0">{warning.message}</span>
             </div>
           ))}
@@ -423,7 +423,7 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
             data-testid="final-step-passes-in-view"
             title={describeFinalPassesInView(passesInView)}
           >
-            <Icon name="codicon-eye" className="text-xs" />
+            <Icon name="codicon-eye" />
             {isNarrow
               ? formatFinalPassRangeCompact(
                   passesInView.first,
@@ -466,7 +466,6 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
             >
               <Icon
                 name={isDisabled ? "codicon-circle-slash" : "codicon-check"}
-                className="text-xs"
               />
             </button>
           )}
@@ -493,7 +492,6 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
                 name={
                   isExpanded ? "codicon-chevron-down" : "codicon-chevron-up"
                 }
-                className="text-xs"
               />
             </button>
           )}

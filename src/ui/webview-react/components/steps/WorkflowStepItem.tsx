@@ -305,7 +305,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
             <div className="flex items-center gap-1 min-w-0">
               <Icon
                 name={getStepKindIconClass(STEP_TYPES.PROMPT)}
-                className="text-xs opacity-60 shrink-0"
+                className="opacity-60 shrink-0"
               />
               <span
                 className={`text-xs leading-relaxed truncate ${titleTextClass}`}
@@ -344,7 +344,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
             <div className="flex items-center gap-1 min-w-0">
               <Icon
                 name={getStepKindIconClass(STEP_TYPES.SCRIPT)}
-                className="text-xs opacity-60 shrink-0"
+                className="opacity-60 shrink-0"
               />
               <span
                 className={`text-xs leading-relaxed truncate ${titleTextClass}`}
@@ -395,7 +395,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
             >
               <Icon
                 name={getStepKindIconClass(STEP_TYPES.WORKFLOW)}
-                className="text-xs opacity-60 shrink-0"
+                className="opacity-60 shrink-0"
                 title={SUB_WORKFLOW_DASHBOARD_LABELS.workflow}
               />
               <span
@@ -527,7 +527,6 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
                     ? "codicon-debug-reverse-continue"
                     : "codicon-debug-step-over"
                 }
-                className="text-xs"
               />
             </button>
           )}
@@ -569,7 +568,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
             {...dragHandleProps.attributes}
             aria-label="Drag to reorder"
           >
-            <Icon name="grabber" className="text-xs" />
+            <Icon name="grabber" />
           </button>
         )}
       </div>

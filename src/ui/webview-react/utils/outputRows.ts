@@ -1437,8 +1437,9 @@ function estimateMarkdownBlockHeight(
 function estimateCliHeaderHeight(outputFontSize: number): number {
   // sm font size (FS-1) with the inherited body line-height (1.4), matching the
   // header's text-[cy-output-font-size-sm] class.
-  const smFontSize = Math.max(11, outputFontSize - 1);
-  return Math.max(16, smFontSize * 1.4) + HEADER_VERTICAL_CHROME;
+  // The header's icons scale with it (`.cy-output-icons`) and stay shorter
+  // than that line.
+  return (outputFontSize - 1) * 1.4 + HEADER_VERTICAL_CHROME;
 }
 
 /**

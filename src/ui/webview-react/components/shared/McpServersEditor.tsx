@@ -474,7 +474,7 @@ function McpServersPanel({
 
         {isLoadingManagedServers && managedServers === undefined && (
           <div className="flex items-center gap-1.5 px-1 text-xs text-description-fg">
-            <Icon name="loading" className="codicon-modifier-spin text-xxs" />
+            <Icon name="loading" className="codicon-modifier-spin" />
             Loading installed servers…
           </div>
         )}
@@ -541,7 +541,7 @@ function McpServersPanel({
                     >
                       <Icon
                         name={`chevron-${isExpanded ? "down" : "right"}`}
-                        className="shrink-0 text-xxs text-description-fg"
+                        className="shrink-0 text-description-fg"
                       />
                       <TruncatedServerText
                         value={displayName}
@@ -600,7 +600,7 @@ function McpServersPanel({
             className="mb-1"
             title="Open MCP Manager in Settings to add, edit, or remove MCP servers"
           >
-            <Icon name="settings-gear" className="text-xxs" />
+            <Icon name="settings-gear" />
             Manage MCP Servers
           </FullWidthButton>
         )}

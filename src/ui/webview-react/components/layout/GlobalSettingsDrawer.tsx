@@ -490,7 +490,7 @@ export function GlobalSettingsDrawer() {
       {/* Title bar — always visible, never scrolls */}
       <div className="cy-panel-header justify-between px-2">
         <div className="flex items-center gap-1 text-description-fg">
-          <Icon name="settings-gear" className="text-sm" />
+          <Icon name="settings-gear" />
           <span className="text-sm font-semibold uppercase tracking-wide ml-0.5">
             Settings
           </span>

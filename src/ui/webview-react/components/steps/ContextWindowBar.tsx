@@ -60,7 +60,7 @@ export const ContextWindowBar: React.FC<ContextWindowBarProps> = ({
         >
           <Icon
             name="fold"
-            className="text-xxs text-description-fg opacity-90"
+            className="text-description-fg opacity-90"
             aria-label={`Compactions: ${compactionCount}`}
           />
         </span>

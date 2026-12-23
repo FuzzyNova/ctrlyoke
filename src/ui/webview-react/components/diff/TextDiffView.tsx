@@ -665,7 +665,7 @@ export const TextDiffView: React.FC<TextDiffViewProps> = ({
   return (
     <div
       ref={setWrapperRef}
-      className={`${outerMarginClassName} ${className}`.trim()}
+      className={`cy-output-icons ${outerMarginClassName} ${className}`.trim()}
     >
       {/* Summary / toggle header */}
       <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -678,7 +678,7 @@ export const TextDiffView: React.FC<TextDiffViewProps> = ({
         >
           <Icon
             name="chevron-right"
-            className={`text-(length:--cy-output-font-size-xs) transition-transform duration-150 ${isExpanded ? "rotate-90" : ""}`}
+            className={`transition-transform duration-150 ${isExpanded ? "rotate-90" : ""}`}
           />
           <span>
             {isExpanded ? "Hide" : "Show"} diff

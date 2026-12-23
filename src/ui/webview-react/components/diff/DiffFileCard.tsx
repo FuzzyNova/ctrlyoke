@@ -426,7 +426,7 @@ export const DiffFileCard: React.FC<DiffFileCardProps> = ({
             >
               <Icon
                 name="chevron-right"
-                className={`text-xxs transition-transform ${isCollapsed ? "" : "rotate-90"}`}
+                className={`transition-transform ${isCollapsed ? "" : "rotate-90"}`}
               />
               <span>
                 {isCollapsed ? "Show binary diff" : "Hide binary diff"}
@@ -504,7 +504,7 @@ export const DiffFileCard: React.FC<DiffFileCardProps> = ({
               >
                 <Icon
                   name="chevron-right"
-                  className={`text-xxs transition-transform ${isCollapsed ? "" : "rotate-90"}`}
+                  className={`transition-transform ${isCollapsed ? "" : "rotate-90"}`}
                 />
               </button>
             )}

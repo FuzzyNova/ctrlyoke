@@ -83,7 +83,7 @@ export function ActionButton({
       {iconName && (
         <Icon
           name={iconName}
-          className={`text-xxs ${pending ? "codicon-modifier-spin" : ""}`}
+          className={pending ? "codicon-modifier-spin" : ""}
         />
       )}
       {displayLabel}

@@ -576,7 +576,7 @@ function FileRefButton({
       title={title}
       aria-label="Open file"
     >
-      <Icon name="file" className="text-xxs opacity-70" />
+      <Icon name="file" className="opacity-70" />
       <span className="group-hover:underline">{children}</span>
     </button>
   );
@@ -810,7 +810,7 @@ function ImageRefThumbnail({
           aria-label={`Download ${filename}`}
           className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-sm bg-black/60 text-white opacity-0 transition-opacity hover:brightness-110 focus:opacity-100 group-hover/thumb:opacity-100"
         >
-          <Icon name="cloud-download" className="text-sm" />
+          <Icon name="cloud-download" />
         </button>
       </span>
     </span>
@@ -1184,10 +1184,7 @@ function MermaidBlock({ code }: { code: string }) {
             aria-label={copied ? "Copied" : "Copy source"}
             className={MERMAID_HEADER_BTN_CLASS}
           >
-            <Icon
-              name={copied ? "codicon-check" : "codicon-copy"}
-              className="text-sm"
-            />
+            <Icon name={copied ? "codicon-check" : "codicon-copy"} />
           </button>
           <button
             type="button"
@@ -1197,7 +1194,7 @@ function MermaidBlock({ code }: { code: string }) {
             aria-label="Download as PNG"
             className={MERMAID_HEADER_BTN_CLASS}
           >
-            <Icon name="download" className="text-sm" />
+            <Icon name="download" />
           </button>
         </div>
       </div>

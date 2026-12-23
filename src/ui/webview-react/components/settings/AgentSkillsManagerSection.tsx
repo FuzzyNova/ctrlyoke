@@ -352,7 +352,7 @@ function FileRow({
               title={`Open ${file.type === HARNESS_FILE_TYPES.SKILL ? "SKILL.md" : file.displayName} in VS Code`}
               aria-label={`Edit ${file.displayName}`}
             >
-              <Icon name="edit" className="text-xxs" />
+              <Icon name="edit" />
             </button>
           )}
 
@@ -396,7 +396,7 @@ function FileRow({
             title={toggleTitle}
             aria-label={toggleTitle}
           >
-            <Icon name="globe" className="text-xxs" />
+            <Icon name="globe" />
             {isDefault && <span>Default</span>}
           </button>
         </div>

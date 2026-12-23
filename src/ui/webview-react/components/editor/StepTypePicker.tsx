@@ -102,9 +102,9 @@ export const StepTypePicker: React.FC<StepTypePickerProps> = ({
         aria-expanded={isOpen}
         className="cy-mode-switch-trigger h-(--cy-section-header-button) ml-1"
       >
-        <Icon name={getStepKindIconClass(value)} className="text-sm" />
+        <Icon name={getStepKindIconClass(value)} />
         {showLabel && <span>{label}</span>}
-        <Icon name="chevron-down" className="text-xxs" />
+        <Icon name="chevron-down" />
       </button>
 
       <DropdownPortal

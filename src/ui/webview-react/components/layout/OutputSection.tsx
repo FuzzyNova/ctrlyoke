@@ -1928,13 +1928,13 @@ const OutputSectionInner: React.FC = () => {
         PANEL_SHORTCUT_TARGETS.OUTPUT
       )}
     >
-      <Icon name="chevron-right" className="text-xs" />
-      <Icon name="output" className="text-sm" />
+      <Icon name="chevron-right" />
+      <Icon name="output" />
       <span className="text-xs font-semibold uppercase tracking-wide">
         Output
       </span>
       <span className="text-xs text-description-fg mx-1">/</span>
-      <Icon name="terminal" className="text-sm" />
+      <Icon name="terminal" />
       <span className="text-xs font-semibold uppercase tracking-wide">
         Terminal
       </span>

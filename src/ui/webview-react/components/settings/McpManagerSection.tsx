@@ -992,10 +992,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                           }
                         >
                           <Icon
-                            name="chevron"
-                            className={`-${
-                              expandedId === server.id ? "down" : "right"
-                            } text-xxs`}
+                            name={`chevron-${expandedId === server.id ? "down" : "right"}`}
                           />
                         </button>
 
@@ -1026,7 +1023,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                             title={`Edit ${server.id} in ${activeScope}`}
                             aria-label={`Edit ${server.id}`}
                           >
-                            <Icon name="edit" className="text-xxs" />
+                            <Icon name="edit" />
                           </button>
 
                           <FlyoutActionDropdown
@@ -1076,7 +1073,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                                 : `Add to default MCP servers (${activeScope})`
                             }
                           >
-                            <Icon name="globe" className="text-xxs" />
+                            <Icon name="globe" />
                             {defaultsEnabled && <span>Default</span>}
                           </button>
                         </div>
@@ -1144,7 +1141,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                 }}
                 className="flex items-center gap-1 rounded-sm border border-dashed border-panel-border px-2 py-1 text-xs text-description-fg transition-colors hover:border-focus-border hover:text-foreground"
               >
-                <Icon name="add" className="text-xxs" />
+                <Icon name="add" />
                 Add server
               </button>
             )}
@@ -1168,7 +1165,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                 : "border-panel-border text-description-fg hover:border-focus-border hover:text-foreground"
             }`}
           >
-            <Icon name="folder-opened" className="text-xxs" />
+            <Icon name="folder-opened" />
             Local configs
           </button>
           <button
@@ -1181,7 +1178,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                 : "border-panel-border text-description-fg hover:border-focus-border hover:text-foreground"
             }`}
           >
-            <Icon name="globe" className="text-xxs" />
+            <Icon name="globe" />
             {DATA_SOURCES.MCP_REGISTRY.label}
           </button>
           {canBrowseMcpGallery && (
@@ -1191,7 +1188,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
               title="Open VS Code's MCP Servers Panel. Browse and install MCPs from Microsoft's curated list of MCP servers, then return here and click 'Scan again' to import them"
               className="flex items-center gap-1 rounded-sm border border-panel-border px-2 py-1 text-xs text-description-fg transition-colors hover:border-focus-border hover:text-foreground"
             >
-              <Icon name="extensions" className="text-xxs" />
+              <Icon name="extensions" />
               VS Code MCP
             </button>
           )}
@@ -1225,10 +1222,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                 className="flex items-center gap-1.5 text-xs text-description-fg"
                 data-settings-search-ignore
               >
-                <Icon
-                  name="loading"
-                  className="codicon-modifier-spin text-xxs"
-                />
+                <Icon name="loading" className="codicon-modifier-spin" />
                 Scanning local configs…
               </div>
             ) : localError ? (
@@ -1367,10 +1361,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                 className="flex items-center gap-1.5 text-xs text-description-fg"
                 data-settings-search-ignore
               >
-                <Icon
-                  name="loading"
-                  className="codicon-modifier-spin text-xxs"
-                />
+                <Icon name="loading" className="codicon-modifier-spin" />
                 Fetching from {DATA_SOURCES.MCP_REGISTRY.host}…
               </div>
             ) : remoteError ? (
@@ -1397,7 +1388,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                             {entry.verified && (
                               <Icon
                                 name="verified-filled"
-                                className="shrink-0 text-xxs text-verified"
+                                className="shrink-0 text-verified"
                                 title="MCP Registry verified"
                               />
                             )}
@@ -1463,7 +1454,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                       }
                       className="flex items-center gap-1 rounded-sm border border-panel-border px-2 py-0.5 text-xs text-description-fg transition-colors hover:border-focus-border hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
                     >
-                      <Icon name="chevron-left" className="text-xxs" />
+                      <Icon name="chevron-left" />
                       Prev
                     </button>
                     <span className="text-xxs text-description-fg">
@@ -1476,7 +1467,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                       className="flex items-center gap-1 rounded-sm border border-panel-border px-2 py-0.5 text-xs text-description-fg transition-colors hover:border-focus-border hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
                     >
                       Next
-                      <Icon name="chevron-right" className="text-xxs" />
+                      <Icon name="chevron-right" />
                     </button>
                   </div>
                 )}

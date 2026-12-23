@@ -5,6 +5,7 @@ import { useLongPress } from "@hooks/useLongPress";
 import { useClickOutside } from "@hooks/useClickOutside";
 import { useAnchoredPopupPosition } from "@hooks/useAnchoredPopupPosition";
 import { DropdownPortal } from "./DropdownPortal";
+import { Icon } from "./Icon";
 import { EDITOR_BUTTON_SIZES, HEADER_BUTTON_SIZES } from "@/constants";
 import type { AnchoredPopupPlacement } from "@hooks/useAnchoredPopupPosition";
 
@@ -363,21 +364,7 @@ export const SplitButton: React.FC<SplitButtonProps> = ({
 ${MENU_GESTURE_HINT}`
     : MENU_GESTURE_HINT;
 
-  const defaultChevron = (
-    <svg
-      className="w-3 h-3"
-      fill="none"
-      stroke="currentColor"
-      viewBox="0 0 24 24"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M19 9l-7 7-7-7"
-      />
-    </svg>
-  );
+  const defaultChevron = <Icon name="chevron-down" className="text-xs" />;
 
   const menuItems = options.map((option, index) =>
     option.divider ? (

@@ -6,6 +6,7 @@ import StripeCheckout from "../components/StripeCheckout.astro";
 import CheckoutDialog from "../components/CheckoutDialog.astro";
 import ProAcceptForm from "../components/ProAcceptForm.astro";
 import ProAcceptDialogScript from "../components/ProAcceptDialogScript.astro";
+import CheckIcon from "@vscode/codicons/src/icons/check.svg";
 import {
   MARKETPLACE_URL,
   SERVER_COMMAND,
@@ -131,9 +132,7 @@ const faq = [
         <ul class="mt-8 flex flex-col gap-3">
           {freeTier.map((item) => (
             <li class="flex items-start gap-2.5 text-sm text-slate-400">
-              <svg class="mt-0.5 h-4 w-4 shrink-0 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
-              </svg>
+              <CheckIcon class="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
               {item}
             </li>
           ))}
@@ -187,9 +186,7 @@ const faq = [
         <ul class="flex flex-col gap-3">
           {proTier.map((item) => (
             <li class={`flex items-start gap-2.5 text-sm ${item.highlight ? "text-white" : "text-slate-400"}`}>
-              <svg class={`mt-0.5 h-4 w-4 shrink-0 ${item.highlight ? "text-sky-400" : "text-slate-500"}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
-              </svg>
+              <CheckIcon class={`mt-0.5 h-4 w-4 shrink-0 ${item.highlight ? "text-sky-400" : "text-slate-500"}`} aria-hidden="true" />
               {item.text}
             </li>
           ))}
@@ -229,9 +226,7 @@ const faq = [
             "PO / invoicing available",
           ].map((item) => (
             <li class="flex items-start gap-2.5 text-sm text-slate-400">
-              <svg class="mt-0.5 h-4 w-4 shrink-0 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
-              </svg>
+              <CheckIcon class="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
               {item}
             </li>
           ))}

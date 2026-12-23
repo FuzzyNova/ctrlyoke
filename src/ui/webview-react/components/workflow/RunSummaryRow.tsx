@@ -216,7 +216,7 @@ export const RunSummaryRow: React.FC<RunSummaryRowProps> = ({
           ) : isPending && !isViewed ? (
             <Icon
               name="loading"
-              className="codicon-modifier-spin text-xxs text-description-fg"
+              className="codicon-modifier-spin text-description-fg"
             />
           ) : undefined
         }
