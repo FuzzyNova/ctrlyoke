@@ -23,6 +23,6 @@ export const HeaderResetAllButton: React.FC<HeaderResetAllButtonProps> = ({
     title={label}
     aria-label={label}
   >
-    <Icon name="debug-restart" className="text-xs" />
+    <Icon name="debug-restart" />
   </button>
 );

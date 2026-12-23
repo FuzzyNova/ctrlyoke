@@ -34,7 +34,7 @@ export function OpenPresetLibraryButton({
       aria-label="Open library"
       onClick={() => useUiStore.getState().revealGlobalSetting(landmark)}
     >
-      <Icon name="library" className="text-xxs" />
+      <Icon name="library" />
       {!narrow && "Open library"}
     </Button>
   );

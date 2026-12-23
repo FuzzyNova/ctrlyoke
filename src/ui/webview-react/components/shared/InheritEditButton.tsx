@@ -39,6 +39,6 @@ export const InheritEditButton: React.FC<InheritEditButtonProps> = ({
     }}
     className="shrink-0 px-1.5 py-1.5 text-description-fg hover:text-foreground focus:outline-hidden border-none bg-transparent"
   >
-    <Icon name="edit" className="text-xs" />
+    <Icon name="edit" />
   </button>
 );

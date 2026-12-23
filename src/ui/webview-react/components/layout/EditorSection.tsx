@@ -386,9 +386,9 @@ const EditorSectionInner: React.FC = () => {
         >
           <Icon
             name="chevron-right"
-            className="text-xs rotate-90 transition-transform duration-150"
+            className="rotate-90 transition-transform duration-150"
           />
-          <Icon name="edit" className="text-sm" />
+          <Icon name="edit" />
           {!isNarrow && (
             <span className="text-xs font-semibold uppercase tracking-wide">
               Editor
@@ -447,7 +447,6 @@ const EditorSectionInner: React.FC = () => {
                         ? "codicon-check"
                         : "codicon-circle-slash"
                   }
-                  className="text-sm"
                 />
               </button>
             </WorkflowVariableValue>

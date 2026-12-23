@@ -96,7 +96,7 @@ export const StepCounter: React.FC<StepCounterProps> = ({
             className="flex items-center gap-1"
             aria-label={chip.text}
           >
-            <Icon name={chip.icon} className="text-xs" />
+            <Icon name={chip.icon} />
             {narrow ? chip.compact : chip.text}
           </span>
         ))}

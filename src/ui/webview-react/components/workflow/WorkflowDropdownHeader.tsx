@@ -51,7 +51,7 @@ export const WorkflowDropdownHeader: React.FC<WorkflowDropdownHeaderProps> = ({
       >
         {showTitle ? (
           <div className="flex items-center gap-1.5">
-            {icon && <Icon name={icon} className="text-sm" />}
+            {icon && <Icon name={icon} />}
             {title && <span className="whitespace-nowrap">{title}</span>}
           </div>
         ) : (
@@ -63,7 +63,7 @@ export const WorkflowDropdownHeader: React.FC<WorkflowDropdownHeaderProps> = ({
             <div className="relative min-w-0 flex-1">
               <Icon
                 name="search"
-                className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-description-fg pointer-events-none"
+                className="absolute left-2 top-1/2 -translate-y-1/2 text-description-fg pointer-events-none"
               />
               <input
                 ref={searchInputRef}

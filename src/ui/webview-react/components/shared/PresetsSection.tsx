@@ -49,7 +49,7 @@ export const PresetsSection: React.FC<{
         >
           <Icon
             name="chevron-right"
-            className={`shrink-0 text-xs transition-transform duration-150 ${
+            className={`shrink-0 transition-transform duration-150 ${
               expanded ? "rotate-90" : ""
             }`}
           />

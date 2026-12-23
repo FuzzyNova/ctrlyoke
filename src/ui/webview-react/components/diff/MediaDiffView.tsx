@@ -87,7 +87,7 @@ export const MediaDiffView: React.FC<MediaDiffViewProps> = ({
     >
       <Icon
         name="chevron-right"
-        className={`text-xxs transition-transform ${collapsed ? "" : "rotate-90"}`}
+        className={`transition-transform ${collapsed ? "" : "rotate-90"}`}
       />
       <span>{collapsed ? "Show media diff" : "Hide media diff"}</span>
     </button>

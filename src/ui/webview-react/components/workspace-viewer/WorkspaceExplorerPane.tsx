@@ -787,7 +787,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
           title="Go to parent directory"
           aria-label="Go to parent directory"
         >
-          <Icon name="arrow-left" className="text-xs" />
+          <Icon name="arrow-left" />
         </button>
 
         <div className="flex-1 min-w-0 px-1 py-0.5">
@@ -824,7 +824,6 @@ export const WorkspaceExplorerPane: React.FC = () => {
           >
             <Icon
               name={hideGitIgnoredFiles ? "codicon-eye-closed" : "codicon-eye"}
-              className="text-xs"
             />
           </button>
         )}
@@ -837,7 +836,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
         >
           <Icon
             name="refresh"
-            className={`text-xs ${directory.isLoading ? "animate-spin" : ""}`}
+            className={directory.isLoading ? "animate-spin" : ""}
           />
         </button>
 
@@ -853,7 +852,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
             title="Sync explorer to open file"
             aria-label="Sync explorer to open file"
           >
-            <Icon name="arrow-swap" className="text-xs" />
+            <Icon name="arrow-swap" />
           </button>
         )}
       </div>
@@ -993,7 +992,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
             title="Back to file list"
             className="flex shrink-0 items-center justify-center text-editor-fg hover:opacity-80 transition-opacity"
           >
-            <Icon name="arrow-left" className="text-sm" />
+            <Icon name="arrow-left" />
           </button>
         )}
         {selectedFilePath ? (
@@ -1145,7 +1144,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
             </div>
           ) : fileReadOnly && !fileReadOnlyContentAvailable && !fileMedia ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-2 text-editor-fg opacity-70">
-              <Icon name="info" className="text-2xl" />
+              <Icon name="info" />
               <p className="text-sm">
                 {fileReadOnlyReason ?? "This file cannot be edited"}
               </p>

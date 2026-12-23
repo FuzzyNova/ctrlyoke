@@ -171,7 +171,7 @@ function AuditPill({
   if (!audit || audit.loading) {
     return (
       <span className={`${PILL_CLASS} text-description-fg`}>
-        <Icon name="loading" className="codicon-modifier-spin text-xxs" />
+        <Icon name="loading" className="codicon-modifier-spin" />
         Checking audits
       </span>
     );
@@ -179,7 +179,7 @@ function AuditPill({
   if (audit.error) {
     return (
       <span className={`${PILL_CLASS} text-description-fg`} title={audit.error}>
-        <Icon name="question" className="text-xxs" />
+        <Icon name="question" />
         Audits unavailable
       </span>
     );
@@ -194,7 +194,7 @@ function AuditPill({
         className={`${PILL_CLASS} text-warning-fg hover:underline`}
         title={`${SKILLS_SH.label} has not audited this skill yet`}
       >
-        <Icon name="shield" className="text-xxs" />
+        <Icon name="shield" />
         Not audited
       </a>
     );
@@ -208,7 +208,7 @@ function AuditPill({
       className={`${PILL_CLASS} ${style.className} hover:underline`}
       title={`${style.label} on ${SKILLS_SH.label} (${worst.provider}${worst.riskLevel ? `: ${worst.riskLevel}` : ""}). Open the ${SKILLS_SH.label} security page.`}
     >
-      <Icon name={style.icon} className="text-xxs" />
+      <Icon name={style.icon} />
       {style.label}
     </a>
   );
@@ -308,7 +308,7 @@ export function SkillOriginBadge({
         className={`${ORIGIN_BADGE_CLASS} text-description-fg hover:underline`}
         title={`Installed from ${SKILLS_SH.label}: github.com/${origin.source} at commit ${origin.commitSha.slice(0, 7)}`}
       >
-        <Icon name="globe" className="text-xxs" />
+        <Icon name="globe" />
         {SKILLS_SH.label}
       </a>
       {result?.status === SKILL_UPDATE_STATUSES.UPDATE_AVAILABLE && (
@@ -318,7 +318,7 @@ export function SkillOriginBadge({
           className={`${ORIGIN_BADGE_CLASS} border-btn-bg bg-btn-bg text-btn-fg hover:bg-btn-hover`}
           title={`Review and install the newest version from github.com/${origin.source}`}
         >
-          <Icon name="arrow-circle-up" className="text-xxs" />
+          <Icon name="arrow-circle-up" />
           Update available
         </button>
       )}
@@ -327,7 +327,7 @@ export function SkillOriginBadge({
           className={`${ORIGIN_BADGE_CLASS} text-warning-fg`}
           title={`github.com/${origin.source} no longer contains this skill`}
         >
-          <Icon name="warning" className="text-xxs" />
+          <Icon name="warning" />
           Removed upstream
         </span>
       )}
@@ -336,7 +336,7 @@ export function SkillOriginBadge({
           className={`${ORIGIN_BADGE_CLASS} text-description-fg`}
           title={result.error}
         >
-          <Icon name="question" className="text-xxs" />
+          <Icon name="question" />
           Update check failed
         </span>
       )}
@@ -383,7 +383,7 @@ function SkillUpdateCheckControl({ copies }: { copies: number }) {
       >
         <Icon
           name={updateCheck.checking ? "loading" : "refresh"}
-          className={`text-xxs ${updateCheck.checking ? "codicon-modifier-spin" : ""}`}
+          className={updateCheck.checking ? "codicon-modifier-spin" : ""}
         />
         Check for updates
       </button>
@@ -597,7 +597,7 @@ export function SkillsRegistryPanel({
               : undefined
           }
         >
-          <Icon name="globe" className="text-xxs" />
+          <Icon name="globe" />
           Browse {SKILLS_SH.label}
         </button>
       )}
@@ -692,7 +692,7 @@ export function SkillsRegistryPanel({
                     : FILTER_CHIP_INACTIVE_CLASS
                 }`}
               >
-                <Icon name="pass" className="text-xxs" />
+                <Icon name="pass" />
                 Audits passed
               </button>
             </div>
@@ -700,7 +700,7 @@ export function SkillsRegistryPanel({
 
           {isSearching ? (
             <div className="flex items-center gap-1.5 text-xs text-description-fg">
-              <Icon name="loading" className="codicon-modifier-spin text-xxs" />
+              <Icon name="loading" className="codicon-modifier-spin" />
               {isTop ? "Loading top skills…" : `Searching ${SKILLS_SH.host}…`}
             </div>
           ) : searchError ? (
@@ -728,10 +728,7 @@ export function SkillsRegistryPanel({
                   className="flex items-center gap-1.5 text-xxs text-description-fg"
                   role="status"
                 >
-                  <Icon
-                    name="loading"
-                    className="codicon-modifier-spin text-xxs"
-                  />
+                  <Icon name="loading" className="codicon-modifier-spin" />
                   Checking audits for {pendingAudits} more skill
                   {pendingAudits === 1 ? "" : "s"}…
                 </div>
@@ -799,7 +796,7 @@ export function SkillsRegistryPanel({
                     disabled={page === 0}
                     className="flex items-center gap-1 rounded-sm border border-panel-border px-2 py-0.5 text-xs text-description-fg transition-colors hover:border-focus-border hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
                   >
-                    <Icon name="chevron-left" className="text-xxs" />
+                    <Icon name="chevron-left" />
                     Prev
                   </button>
                   <span className="text-xxs text-description-fg">
@@ -812,7 +809,7 @@ export function SkillsRegistryPanel({
                     className="flex items-center gap-1 rounded-sm border border-panel-border px-2 py-0.5 text-xs text-description-fg transition-colors hover:border-focus-border hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
                   >
                     Next
-                    <Icon name="chevron-right" className="text-xxs" />
+                    <Icon name="chevron-right" />
                   </button>
                 </div>
               )}
@@ -940,7 +937,7 @@ function SkillInstallReviewModal({
           <div className={COLUMN_HEADING_CLASS}>Files from GitHub</div>
           {!locationState || locationState.loading ? (
             <div className="flex items-center gap-1.5">
-              <Icon name="loading" className="codicon-modifier-spin text-xxs" />
+              <Icon name="loading" className="codicon-modifier-spin" />
               Locating the skill in github.com/{entry.source}…
             </div>
           ) : location ? (
@@ -976,7 +973,7 @@ function SkillInstallReviewModal({
           </div>
           {!auditResult ? (
             <div className="flex items-center gap-1.5">
-              <Icon name="loading" className="codicon-modifier-spin text-xxs" />
+              <Icon name="loading" className="codicon-modifier-spin" />
               Fetching audits from {SKILLS_SH.host}…
             </div>
           ) : auditResult.error ? (
@@ -992,10 +989,7 @@ function SkillInstallReviewModal({
                 return (
                   <li key={item.providerSlug}>
                     <div className="flex items-center gap-1">
-                      <Icon
-                        name={style.icon}
-                        className={`text-xxs ${style.className}`}
-                      />
+                      <Icon name={style.icon} className={style.className} />
                       <a
                         href={getSkillsShAuditUrl(
                           entry.source,

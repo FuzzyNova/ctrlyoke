@@ -621,7 +621,7 @@ const RefPill: React.FC<RefPillProps> = ({ label, colorClass, iconOnly }) => {
       className={`flex items-center gap-0.5 px-1 py-px rounded-sm border text-xxs leading-none whitespace-nowrap ${colorClass} ${borderColorClass}`}
       title={label.name}
     >
-      <Icon name={icon} className="text-xxs" />
+      <Icon name={icon} />
       {!iconOnly && label.name}
     </span>
   );
@@ -900,12 +900,12 @@ export const WorkspaceCommitHistoryPane: React.FC<
               className="flex items-center gap-1 min-w-0 text-xs text-scm-graph-local"
               title={`Current branch: ${currentBranch}`}
             >
-              <Icon name="git-branch" className="text-xs shrink-0" />
+              <Icon name="git-branch" className="shrink-0" />
               <span className="truncate">{currentBranch}</span>
             </span>
           ) : (
             <span className="flex items-center gap-1 text-xs text-yellow-400">
-              <Icon name="git-commit" className="text-xs shrink-0" />
+              <Icon name="git-commit" className="shrink-0" />
               detached
             </span>
           )}
@@ -916,14 +916,14 @@ export const WorkspaceCommitHistoryPane: React.FC<
           title="Refresh commit history"
           aria-label="Refresh commit history"
         >
-          <Icon name="refresh" className="text-xs" />
+          <Icon name="refresh" />
         </button>
       </div>
 
       {detached && (
         <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-yellow-500/10 border-y border-yellow-500/20 shrink-0">
           <div className="flex items-center gap-1.5 min-w-0">
-            <Icon name="warning" className="text-xs text-yellow-400 shrink-0" />
+            <Icon name="warning" className="text-yellow-400 shrink-0" />
             <span className="text-xs text-editor-fg truncate">
               Detached HEAD
             </span>
@@ -984,7 +984,7 @@ export const WorkspaceCommitHistoryPane: React.FC<
 
       {controller.isLoading && (
         <div className="flex items-center gap-2 px-3 py-2 text-editor-fg opacity-50 shrink-0">
-          <Icon name="loading" className="animate-spin text-xs" />
+          <Icon name="loading" className="animate-spin" />
           <span className="text-xs">Loading…</span>
         </div>
       )}

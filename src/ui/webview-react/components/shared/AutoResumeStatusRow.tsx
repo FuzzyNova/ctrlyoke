@@ -18,7 +18,7 @@ export const AutoResumeStatusRow: React.FC<AutoResumeStatusRowProps> = ({
       className="text-xs text-description-fg mt-0.5 flex items-center gap-1"
       title={AUTO_RESUME_TOOLTIP}
     >
-      <Icon name="history" className="text-xxs" />
+      <Icon name="history" />
       {preview.resumable
         ? `Auto-resume: will resume ${preview.stepLabel}`
         : "Auto-resume: No sessions found to resume, will create new"}

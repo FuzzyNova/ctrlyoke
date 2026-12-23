@@ -29,7 +29,7 @@ export const TerminalSessionIcon: React.FC<TerminalSessionIconProps> = ({
 
   const codiconName = getShellCodiconName(session.shellKind, session.stepName);
   if (codiconName) {
-    return <Icon name={codiconName} className="text-xs shrink-0" />;
+    return <Icon name={codiconName} className="shrink-0" />;
   }
 
   if (session.status === TERMINAL_SESSION_STATUS.RUNNING) {

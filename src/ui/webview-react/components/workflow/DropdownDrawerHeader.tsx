@@ -43,7 +43,7 @@ export const DropdownDrawerHeader: React.FC<DropdownDrawerHeaderProps> = ({
       aria-label={backLabel}
       className={DROPDOWN_DRAWER_HEADER_BUTTON_CLASS}
     >
-      <Icon name="chevron-left" className="text-sm" />
+      <Icon name="chevron-left" />
     </button>
     <span
       className="min-w-0 flex-1 truncate text-sm text-foreground"

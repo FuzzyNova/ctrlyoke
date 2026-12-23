@@ -219,7 +219,7 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
         {isLocked && (
           <Icon
             name="lock"
-            className="self-center px-1.5 text-xxs text-description-fg"
+            className="self-center px-1.5 text-description-fg"
             title="Granted by prompt text"
             aria-label="Granted by prompt text"
           />
@@ -236,7 +236,7 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
             }}
             className="shrink-0 self-center px-1.5 py-1.5 opacity-0 group-hover:opacity-100 focus:opacity-100 text-description-fg hover:text-foreground focus:outline-hidden border-none bg-transparent transition-opacity"
           >
-            <Icon name="eye-closed" className="text-xs" />
+            <Icon name="eye-closed" />
           </button>
         )}
       </div>
@@ -342,7 +342,7 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
         </span>
         <Icon
           name={`chevron-${isOpen ? "up" : "down"}`}
-          className="text-xxs shrink-0 ml-1"
+          className="shrink-0 ml-1"
         />
       </button>
       {warning && (
@@ -507,7 +507,7 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
                       }}
                       className="shrink-0 self-center px-1.5 py-1.5 text-description-fg hover:text-foreground focus:outline-hidden border-none bg-transparent"
                     >
-                      <Icon name="eye" className="text-xs" />
+                      <Icon name="eye" />
                     </button>
                     {/* Clicking checkbox or label: unhide + check */}
                     <button

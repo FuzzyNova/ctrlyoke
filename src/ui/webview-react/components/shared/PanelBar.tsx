@@ -50,8 +50,8 @@ export const PanelBar: React.FC<PanelBarProps> = ({
         aria-label={extraIconLabel ?? `Expand ${title}`}
         title={tooltip}
       >
-        <Icon name="chevron-right" className="text-xs" />
-        <Icon name={icon} className="text-sm" />
+        <Icon name="chevron-right" />
+        <Icon name={icon} />
         {extraIcon}
       </button>
     );
@@ -66,8 +66,8 @@ export const PanelBar: React.FC<PanelBarProps> = ({
       aria-label={`Expand ${title}`}
       title={tooltip}
     >
-      <Icon name="chevron-right" className="text-xs" />
-      <Icon name={icon} className="text-sm" />
+      <Icon name="chevron-right" />
+      <Icon name={icon} />
       <span className="text-xs font-semibold uppercase tracking-wide">
         {title}
       </span>

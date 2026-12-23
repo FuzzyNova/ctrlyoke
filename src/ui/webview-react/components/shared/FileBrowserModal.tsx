@@ -227,7 +227,7 @@ export const FileBrowserModal: React.FC = () => {
             title="Go to parent directory"
             aria-label="Go to parent directory"
           >
-            <Icon name="arrow-left" className="text-xs" />
+            <Icon name="arrow-left" />
           </button>
           <div className="flex-1 min-w-0 flex flex-wrap items-center px-1">
             {renderBreadcrumb(directory.path, directory.rootLabel, (p) =>

@@ -164,7 +164,7 @@ export const StepHeaderLayout: React.FC<StepHeaderLayoutProps> = ({
         {...headingProps}
       >
         <span className={STEP_HEADER_LABEL_CLASS}>
-          <Icon name={icon} className="text-xs" />
+          <Icon name={icon} />
           <span>{labelContent ?? label}</span>
         </span>
         {/* A bare pulsing dot right after the step label: the run banner

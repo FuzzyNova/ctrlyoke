@@ -304,7 +304,7 @@ function SortableBarChip({
         {...attributes}
         aria-label={`Drag to reorder ${item.label}, position ${index + 1}`}
       >
-        <Icon name="grabber" className="text-xs" />
+        <Icon name="grabber" />
       </button>
       <span
         className="truncate text-center text-xs text-foreground"
@@ -378,7 +378,7 @@ function SortablePopupRow({
         {...attributes}
         aria-label={`Drag to reorder ${item.label}, position ${index + 1}`}
       >
-        <Icon name="grabber" className="text-xs" />
+        <Icon name="grabber" />
       </button>
       <span className="w-5 shrink-0 text-center text-xs text-description-fg">
         {index + 1}

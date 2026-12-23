@@ -32,6 +32,8 @@ export default defineConfig(({ mode }) => ({
       {
         src: "../../../node_modules/@vscode/codicons/dist/codicon.css",
         dest: "codicons",
+        // Unlayered, its 16px size would beat every Tailwind text size.
+        cssLayer: "codicons",
       },
       {
         src: "../../../node_modules/@vscode/codicons/dist/codicon.ttf",

@@ -338,7 +338,7 @@ function SortableFallbackRow({
           {...attributes}
           aria-label={`Drag to reorder ${name}, fallback ${position}`}
         >
-          <Icon name="grabber" className="text-xs" />
+          <Icon name="grabber" />
         </button>
       }
     />

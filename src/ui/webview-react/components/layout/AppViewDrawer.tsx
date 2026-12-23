@@ -163,7 +163,7 @@ export const AppViewDrawer: React.FC<AppViewDrawerProps> = ({
     >
       <div className="cy-panel-header justify-between gap-2 px-2">
         <div className="flex min-w-0 items-center gap-1 text-description-fg">
-          <Icon name={icon} className="shrink-0 text-sm" />
+          <Icon name={icon} className="shrink-0" />
           <h2
             id={titleId}
             className="ml-0.5 shrink-0 text-sm font-semibold uppercase tracking-wide"

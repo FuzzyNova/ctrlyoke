@@ -19,7 +19,7 @@ export function LinkedPresetChip({
     : "bg-badge-bg text-badge-fg";
   const content = (
     <>
-      <Icon name="link" className="text-xxs" />
+      <Icon name="link" />
       <span className="min-w-0 truncate">{link.name}</span>
     </>
   );

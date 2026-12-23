@@ -199,7 +199,6 @@ export const WorkflowFilePickerModal: React.FC<
                   name={
                     hideGitIgnoredFiles ? "codicon-eye-closed" : "codicon-eye"
                   }
-                  className="text-xs"
                 />
                 <span>git-ignored</span>
               </button>

@@ -52,7 +52,7 @@ export const StatusIcon: React.FC<StatusIconProps> = ({
   return (
     <Icon
       name={icon}
-      className={`${colorClass} text-sm ${pulseClass} ${className}`}
+      className={`${colorClass} ${pulseClass} ${className}`}
       aria-label={disabled ? "disabled" : status}
     />
   );

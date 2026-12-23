@@ -459,7 +459,7 @@ export const WorkspaceSourceControlPane: React.FC = () => {
           {!isStaged && (
             <button
               onClick={() => requestDiscard([file.path])}
-              className="codicon codicon-discard flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center p-1 text-xs opacity-60 hover:opacity-100 sm:min-h-0 sm:min-w-0"
+              className="codicon codicon-discard flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center p-1 opacity-60 hover:opacity-100 sm:min-h-0 sm:min-w-0"
               title="Discard changes"
               aria-label="Discard changes"
             />
@@ -468,14 +468,14 @@ export const WorkspaceSourceControlPane: React.FC = () => {
           {isStaged ? (
             <button
               onClick={() => handleUnstage(file.path)}
-              className="codicon codicon-dash flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center p-1 text-xs opacity-60 hover:opacity-100 sm:min-h-0 sm:min-w-0"
+              className="codicon codicon-dash flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center p-1 opacity-60 hover:opacity-100 sm:min-h-0 sm:min-w-0"
               title="Unstage"
               aria-label="Unstage"
             />
           ) : (
             <button
               onClick={() => handleStage(file.path)}
-              className="codicon codicon-plus flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center p-1 text-xs opacity-60 hover:opacity-100 sm:min-h-0 sm:min-w-0"
+              className="codicon codicon-plus flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center p-1 opacity-60 hover:opacity-100 sm:min-h-0 sm:min-w-0"
               title="Stage"
               aria-label="Stage"
             />
@@ -524,7 +524,7 @@ export const WorkspaceSourceControlPane: React.FC = () => {
                 aria-label="Discard all changes"
                 className="inline-flex items-center gap-1 text-xs text-btn-fg hover:underline"
               >
-                <Icon name="discard" className="text-xs" />
+                <Icon name="discard" />
                 <span>Discard All</span>
               </button>
               <button
@@ -564,7 +564,7 @@ export const WorkspaceSourceControlPane: React.FC = () => {
         <div className={filesRegionClass}>
           {sourceControlLoading ? (
             <div className="flex items-center justify-center py-6 text-editor-fg opacity-50 gap-2">
-              <Icon name="loading" className="animate-spin text-sm" />
+              <Icon name="loading" className="animate-spin" />
               <span className="text-xs">Refreshing…</span>
             </div>
           ) : (

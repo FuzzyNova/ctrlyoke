@@ -37,10 +37,7 @@ export const ToolCallExpandToggle: React.FC<ToolCallExpandToggleProps> = ({
       aria-expanded={expanded}
       aria-controls={ariaControls}
     >
-      <Icon
-        name={expanded ? "codicon-fold" : "codicon-unfold"}
-        className="text-(length:--cy-output-font-size-sm)"
-      />
+      <Icon name={expanded ? "codicon-fold" : "codicon-unfold"} />
       {showLabel && resolvedLabel && (
         <span className="text-(length:--cy-output-font-size-xs) uppercase">
           {resolvedLabel}

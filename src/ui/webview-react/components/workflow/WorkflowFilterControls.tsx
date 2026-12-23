@@ -80,7 +80,7 @@ export const WorkflowFilterControls: React.FC<WorkflowFilterControlsProps> = ({
         name={
           filters.favoritesOnly ? "codicon-star-full" : "codicon-star-empty"
         }
-        className={`text-xs ${filters.favoritesOnly ? "text-favorite" : ""}`}
+        className={filters.favoritesOnly ? "text-favorite" : ""}
       />
       <span>Favorites</span>
     </ToggleFilterPill>

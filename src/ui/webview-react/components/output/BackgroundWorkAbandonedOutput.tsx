@@ -9,7 +9,7 @@ export const BackgroundWorkAbandonedOutput: React.FC<{
 }> = ({ data }) => (
   <div className="my-2" data-testid="background-work-abandoned">
     <div className="flex items-center gap-1.5 min-w-0 text-(length:--cy-output-font-size-xs) text-warning-fg">
-      <Icon name="warning" className="text-xxs shrink-0" />
+      <Icon name="warning" className="shrink-0" />
       <span>{getBackgroundWorkAbandonedNotice(data.pendingTasks)}</span>
     </div>
   </div>

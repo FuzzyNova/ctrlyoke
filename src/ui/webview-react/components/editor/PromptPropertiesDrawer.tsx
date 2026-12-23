@@ -779,7 +779,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
           id="prompt-properties-heading"
           className="flex min-w-0 flex-1 items-center gap-1 text-xs font-semibold uppercase leading-none text-foreground"
         >
-          <Icon name="settings" className="text-xs leading-none" />
+          <Icon name="settings" className="leading-none" />
           <span>Prompt Properties</span>
         </h3>
         <HeaderResetAllButton

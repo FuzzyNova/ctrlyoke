@@ -299,11 +299,11 @@ export function EntryRow({
         name={
           entry.kind === WORKSPACE_ENTRY_KINDS.DIRECTORY ? "folder" : "file"
         }
-        className={`text-sm ${
+        className={
           entry.kind === WORKSPACE_ENTRY_KINDS.DIRECTORY
             ? "text-(--status-warning)"
             : ""
-        }`}
+        }
       />
       <span className={`min-w-0 truncate ${statusColorClass ?? ""}`}>
         {entry.name}

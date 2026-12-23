@@ -774,7 +774,7 @@ export const WorkflowList = React.forwardRef<
             onClick={() => onNewWorkflow?.()}
             className="cy-dropdown-row w-full px-3 py-2 text-left text-sm text-description-fg hover:bg-list-hover-bg hover:text-list-highlight-fg flex items-center gap-2"
           >
-            <Icon name="add" className="text-xs" />
+            <Icon name="add" />
             New Workflow
           </button>
         )}

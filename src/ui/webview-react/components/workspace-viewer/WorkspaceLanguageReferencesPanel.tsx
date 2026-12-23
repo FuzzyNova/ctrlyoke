@@ -132,7 +132,7 @@ function ReferenceRow({
         {/* Same size as the viewer's toolbar icons on touch. */}
         <Icon
           name="add"
-          className="pointer-coarse:text-(length:--cy-toolbar-icon)!"
+          className="pointer-coarse:text-(length:--cy-toolbar-icon)"
         />
       </button>
     </li>

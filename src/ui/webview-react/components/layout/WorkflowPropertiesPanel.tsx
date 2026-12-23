@@ -1906,10 +1906,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
       {!isMobileMode && (
         <Icon
           name="chevron-right"
-          className="text-xs rotate-90 transition-transform duration-150"
+          className="rotate-90 transition-transform duration-150"
         />
       )}
-      <Icon name="settings" className="text-sm" />
+      <Icon name="settings" />
       <span className="ml-0.5 min-w-0 truncate whitespace-nowrap text-xs font-semibold uppercase tracking-wide">
         Workflow Properties
       </span>

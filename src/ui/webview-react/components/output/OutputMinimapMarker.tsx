@@ -139,7 +139,7 @@ const MinimapStepPopupRow: React.FC<MinimapStepPopupRowProps> = ({
           aria-label={changeAction.label}
           className="flex items-center gap-1 text-xxs text-link-fg hover:text-link-active-fg transition-colors leading-tight focus:outline-hidden"
         >
-          <Icon name="diff" className="text-xxs" />
+          <Icon name="diff" />
           {changeLabel && (
             <>
               {changeLabel.main}

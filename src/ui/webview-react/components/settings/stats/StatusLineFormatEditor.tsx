@@ -113,7 +113,7 @@ function SortableSegmentRow({
         {...attributes}
         aria-label={`Drag to reorder segment ${index + 1}`}
       >
-        <Icon name="grabber" className="text-xs" />
+        <Icon name="grabber" />
       </span>
       <span
         className="text-xs text-description-fg w-5 shrink-0 text-center"

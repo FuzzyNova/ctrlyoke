@@ -103,7 +103,7 @@ export const UnusedPresetsMarker: React.FC<{ count: number }> = ({ count }) =>
   count === 0 ? null : (
     <Icon
       name="warning"
-      className="shrink-0 text-xs text-warning-fg"
+      className="shrink-0 text-warning-fg"
       title={`${unusedPresetsWarningLabel(count)}: ${UNUSED_HIDDEN_PRESET_MESSAGE}`}
       aria-label={unusedPresetsWarningLabel(count)}
     />

@@ -230,7 +230,7 @@ export const RunPanel: React.FC<RunPanelProps> = ({
           aria-label="Newer run"
           className={DROPDOWN_DRAWER_HEADER_BUTTON_CLASS}
         >
-          <Icon name="arrow-up" className="text-sm" />
+          <Icon name="arrow-up" />
         </button>
         <button
           type="button"
@@ -242,7 +242,7 @@ export const RunPanel: React.FC<RunPanelProps> = ({
           aria-label="Older run"
           className={DROPDOWN_DRAWER_HEADER_BUTTON_CLASS}
         >
-          <Icon name="arrow-down" className="text-sm" />
+          <Icon name="arrow-down" />
         </button>
       </DropdownDrawerHeader>
 
@@ -255,7 +255,7 @@ export const RunPanel: React.FC<RunPanelProps> = ({
       >
         {isLoading && rows.length === 0 ? (
           <div className="flex items-center gap-2 px-3 py-3 text-sm text-description-fg">
-            <Icon name="loading" className="codicon-modifier-spin text-xs" />
+            <Icon name="loading" className="codicon-modifier-spin" />
             Loading runs…
           </div>
         ) : loadError ? (

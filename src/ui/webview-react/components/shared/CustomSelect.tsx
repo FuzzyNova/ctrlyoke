@@ -294,9 +294,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
           className={`flex-1 min-w-0 ${DROPDOWN_OPTION_CONTENT_CLASS} focus:outline-hidden border-none bg-transparent cursor-inherit disabled:cursor-not-allowed`}
         >
           <span className="flex items-center gap-2 min-w-0">
-            {option.icon && (
-              <Icon name={option.icon} className="text-sm shrink-0" />
-            )}
+            {option.icon && <Icon name={option.icon} className="shrink-0" />}
             <span className="flex flex-col min-w-0">
               <span className="truncate">{option.label}</span>
               {option.description && (
@@ -332,7 +330,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
             }}
             className="shrink-0 px-1.5 py-1.5 opacity-0 group-hover:opacity-100 focus:opacity-100 text-description-fg hover:text-foreground focus:outline-hidden border-none bg-transparent transition-opacity"
           >
-            <Icon name="eye-closed" className="text-xs" />
+            <Icon name="eye-closed" />
           </button>
         )}
       </div>
@@ -392,7 +390,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                 }}
                 className="shrink-0 px-1.5 py-1.5 text-description-fg hover:text-foreground focus:outline-hidden border-none bg-transparent"
               >
-                <Icon name="eye" className="text-xs" />
+                <Icon name="eye" />
               </button>
               {/* Clicking label: select AND unhide */}
               <button
@@ -404,7 +402,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
               >
                 <span className="flex items-center gap-2 min-w-0">
                   {option.icon && (
-                    <Icon name={option.icon} className="text-sm shrink-0" />
+                    <Icon name={option.icon} className="shrink-0" />
                   )}
                   <span className="flex flex-col min-w-0">
                     <span className="truncate">{option.label}</span>
@@ -498,7 +496,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       >
         <span className="flex items-center gap-1.5 min-w-0">
           {triggerIcon && (
-            <Icon name={triggerIcon} className="text-xs shrink-0 opacity-60" />
+            <Icon name={triggerIcon} className="shrink-0 opacity-60" />
           )}
           <span
             className={`truncate${selectedOption || placeholder === undefined ? "" : " text-description-fg"}`}
@@ -508,7 +506,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         </span>
         <Icon
           name={`chevron-${isOpen ? "up" : "down"}`}
-          className="text-xxs shrink-0 ml-1"
+          className="shrink-0 ml-1"
         />
       </button>
       {warning && (

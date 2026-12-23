@@ -295,10 +295,7 @@ export const RunSummaryBanner: React.FC<RunSummaryBannerProps> = ({
                 className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap ${OUTCOME_TONE[worktreeOutcome.severity].className}`}
                 title={worktreeOutcome.text}
               >
-                <Icon
-                  name={OUTCOME_TONE[worktreeOutcome.severity].icon}
-                  className="text-xs"
-                />
+                <Icon name={OUTCOME_TONE[worktreeOutcome.severity].icon} />
                 {worktreeOutcome.text}
               </span>
             )}

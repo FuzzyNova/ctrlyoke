@@ -240,7 +240,6 @@ const FileUndoButton: React.FC<{
           ? "codicon-redo"
           : "codicon-discard"
       }
-      className="text-xxs"
     />
     <span>{fileUndoMode === UNDO_REDO_DIRECTIONS.REDO ? "Redo" : "Undo"}</span>
   </button>
