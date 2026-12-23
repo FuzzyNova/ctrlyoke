@@ -3,7 +3,7 @@
 // or the same dashboard in a browser from one command.
 import Cta from "./Cta.astro";
 import CopyCommand from "./CopyCommand.astro";
-import VsCodeIcon from "./VsCodeIcon.astro";
+import VsCodeIcon from "@vscode/codicons/src/icons/vscode.svg";
 import { LAUNCHED, MARKETPLACE_URL, SERVER_COMMAND } from "../config";
 ---
 
@@ -12,7 +12,7 @@ import { LAUNCHED, MARKETPLACE_URL, SERVER_COMMAND } from "../config";
     href={MARKETPLACE_URL}
     class="inline-flex items-center gap-2 rounded-lg bg-sky-400 px-6 py-3 font-semibold text-brand-950 hover:bg-sky-300 transition-colors"
   >
-    <VsCodeIcon />
+    <VsCodeIcon class="h-5 w-5" aria-hidden="true" />
     Install for VS Code
   </Cta>
   {

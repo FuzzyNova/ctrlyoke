@@ -2,6 +2,8 @@
 // The window Stripe's payment form opens in, on the pricing and Enterprise
 // checkout pages. Anything in the slot (Pro's terms step) shows first, and the
 // payment form replaces it. StripeCheckout.astro opens and closes it.
+import CloseIcon from "@vscode/codicons/src/icons/close.svg";
+
 interface Props {
   title: string;
 }
@@ -21,7 +23,7 @@ const payingWidth = "min-[1080px]:data-paying:max-w-[1040px]";
   <div class="mb-4 flex items-center justify-between gap-4">
     <h2 id="checkout-dialog-title" class="text-xl font-bold text-white">{title}</h2>
     <button type="button" data-checkout-close aria-label="Close" class="-m-2 rounded-lg p-2 text-slate-400 hover:text-white">
-      <svg viewBox="0 0 20 20" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg>
+      <CloseIcon class="h-5 w-5" aria-hidden="true" />
     </button>
   </div>
   <div class="group-data-paying:hidden"><slot /></div>

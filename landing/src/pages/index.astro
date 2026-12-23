@@ -26,6 +26,10 @@ import viewerReferences from "../../../images/screenshots/workspace-viewer-refer
 import viewerCommit from "../../../images/screenshots/workspace-viewer-commit-2560x1600.png";
 import undoOutput from "../../../images/screenshots/file-changes-output-undo-2560x1600.png";
 import undoWorkflow from "../../../images/screenshots/file-changes-workflow-2560x1600.png";
+import CheckIcon from "@vscode/codicons/src/icons/check.svg";
+import ChevronRightIcon from "@vscode/codicons/src/icons/chevron-right.svg";
+import TerminalIcon from "@vscode/codicons/src/icons/terminal.svg";
+import ToolsIcon from "@vscode/codicons/src/icons/tools.svg";
 
 // `npm run media -- history`, over demo-app's recorded run history.
 const historyShots = [
@@ -104,17 +108,17 @@ const features = [
   {
     title: "Native terminal, structured control",
     body: "Watch and steer the real interactive CLI in an embedded terminal while ctrlyoke builds a searchable record beside it.",
-    icon: ">_",
+    icon: TerminalIcon,
   },
   {
     title: "Checks that use your own scripts",
     body: "Pre- and end-conditions gate each step with the scripts your project already trusts — continue, retry, skip, or stop.",
-    icon: "✓",
+    icon: CheckIcon,
   },
   {
     title: "Agents, skills and MCP servers, set up once",
     body: "Manage agents, skills, MCP servers, and hooks once, then reuse them across every harness you run.",
-    icon: "🧰",
+    icon: ToolsIcon,
   },
 ];
 
@@ -206,7 +210,7 @@ const steps = [
         class="inline-flex items-center gap-2 rounded-lg border border-white/10 px-6 py-3 font-semibold text-slate-300 hover:border-white/20 hover:text-white transition-colors"
       >
         Read the docs
-        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+        <ChevronRightIcon class="h-4 w-4" aria-hidden="true" />
       </a>
     </div>
   </section>
@@ -387,8 +391,8 @@ const steps = [
       <div class="grid grid-cols-1 gap-6 md:grid-cols-3">
         {features.map((f) => (
           <div class="rounded-xl border border-white/8 bg-brand-900/40 p-6 hover:border-sky-400/20 transition-colors">
-            <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-lg bg-sky-400/10 font-mono text-sky-400">
-              {f.icon}
+            <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-lg bg-sky-400/10 text-sky-400">
+              <f.icon class="h-5 w-5" aria-hidden="true" />
             </div>
             <h3 class="mb-2 font-semibold text-white">{f.title}</h3>
             <p class="text-sm leading-relaxed text-slate-400">{f.body}</p>
@@ -435,9 +439,7 @@ const steps = [
             "14-day free trial — no card required",
           ].map((item) => (
             <div class="flex items-center gap-2.5 text-sm text-slate-300">
-              <svg class="h-4 w-4 shrink-0 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
-              </svg>
+              <CheckIcon class="h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
               {item}
             </div>
           ))}
@@ -447,7 +449,7 @@ const steps = [
           class="inline-flex items-center gap-2 rounded-lg bg-sky-400 px-6 py-3 font-semibold text-brand-950 hover:bg-sky-300 transition-colors"
         >
           See pricing
-          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          <ChevronRightIcon class="h-4 w-4" aria-hidden="true" />
         </a>
       </div>
     </div>
