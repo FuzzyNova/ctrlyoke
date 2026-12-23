@@ -936,6 +936,9 @@ suite("PromptEditorSupportService", () => {
     }
 
     class FakeOrchestrator implements PromptEditorOrchestratorPort {
+      getAgentExternalRootsForClient(): string[] {
+        return [];
+      }
       viewAddress: WorkflowViewAddress | null = null;
       shownChild?: ChildRunAddress;
       getShownChildRunAddress() {

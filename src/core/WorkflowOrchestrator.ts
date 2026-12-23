@@ -4141,6 +4141,34 @@ export class WorkflowOrchestrator
     });
   }
 
+  getAgentExternalRootsForClient(clientId: string): string[] {
+    const workspaceRoot = this.currentWorkspaceFolderPath;
+    if (!workspaceRoot) return [];
+    const instance =
+      clientId === this.PANEL_CLIENT_ID
+        ? this.getInstanceForClient(clientId)
+        : this.getBoundInstance(clientId);
+    const workflow = instance?.promptQueue?.getWorkflowFile();
+    if (!instance || !workflow) {
+      return ConfigurationUtils.getAgentExternalRoots(
+        ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
+      );
+    }
+    const sourcePath = instance.getWorkflowTrustSourcePath();
+    const workspaceIdentity =
+      ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
+    const identity = sourcePath
+      ? ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
+          workspaceRoot,
+          sourcePath
+        )
+      : undefined;
+    return ConfigurationUtils.getAgentExternalRoots(workspaceIdentity, {
+      identity,
+      declaredRoots: workflow.trustedExternalRoots,
+    });
+  }
+
   private getPendingWorkflowExternalRootsForClient(clientId: string): string[] {
     const workspaceRoot = this.currentWorkspaceFolderPath;
     // See approvePendingWorkflowExternalRootsForClient for why the panel

@@ -124,6 +124,7 @@ export interface PromptEditorOutputHistoryPort {
 }
 
 export interface PromptEditorOrchestratorPort extends ViewDefinitionSource {
+  getAgentExternalRootsForClient(clientId: string): string[];
   getViewAddress(clientId: string): WorkflowViewAddress | null;
   getShownChildRunAddress(clientId: string): ChildRunAddress | undefined;
   getViewFilePath(clientId: string): string | null;
@@ -710,6 +711,7 @@ export class PromptEditorSupportService {
     seq?: number,
     _address?: unknown
   ): Promise<void> {
+    // Prompt FILES are read by ctrlyoke and use the default folders at execution.
     const workspaceRoot = this.getWorkspaceRoot() || null;
     const trustedRoots = workspaceRoot
       ? this.getTrustedWorkspaceRoots()
@@ -1728,10 +1730,12 @@ export class PromptEditorSupportService {
     try {
       const workspaceIdentity =
         ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
-      const trustedRoots = [
-        ...this.getTrustedWorkspaceRoots(),
-        ...ConfigurationUtils.getAgentExternalRoots(workspaceIdentity),
-      ];
+      const orchestrator = this.getOrchestrator();
+      const agentRoots =
+        sourceDefinitionPath === undefined && orchestrator
+          ? orchestrator.getAgentExternalRootsForClient(ctx.clientId)
+          : ConfigurationUtils.getAgentExternalRoots(workspaceIdentity);
+      const trustedRoots = [...this.getTrustedWorkspaceRoots(), ...agentRoots];
       const namedRoots = [...this.getNamedRoots()];
       // A requested base outside the trusted roots yields no base at all (its
       // relative refs count as unresolvable), never the view's base.
