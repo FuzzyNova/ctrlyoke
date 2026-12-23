@@ -1248,7 +1248,7 @@ Show token cost estimates in dashboard and CLI statistics.
 - **Type:** `boolean`
 - **Default:** `true`
 
-Allow AI-generated file links outside trusted roots to offer a Trust Parent Folder action. Untrusted paths are always blocked unless their parent is explicitly trusted; this only controls whether the trust offer appears.
+Offer to open a file outside your trusted folders, either once or by trusting a folder. When off, those files are blocked. Trusted folders control what ctrlyoke opens and hands to the harness; they are not containment.
 
 ### `ui.stepColorMode` {#ui-stepcolormode}
 

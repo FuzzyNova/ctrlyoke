@@ -7,7 +7,10 @@ import {
   type WorkspaceViewerTab,
 } from "@root/types/DashboardConstants";
 import { Icon } from "../shared/Icon";
-import { toWorkspaceRelative } from "../shared/fileBrowserShared";
+import {
+  isOutsideWorkspaceViewerPath,
+  toWorkspaceRelative,
+} from "../shared/fileBrowserShared";
 
 interface WorkspaceViewerHeaderProps {
   activeTab: WorkspaceViewerTab;
@@ -22,11 +25,12 @@ const getFileName = (filePath: string): string =>
 const getWorkspaceFilePath = (
   workspaceName: string | null,
   filePath: string,
-  workspacePath?: string
+  workspacePath: string | undefined,
+  external: boolean
 ): string => {
-  let relative = toWorkspaceRelative(filePath, workspacePath);
-  // Strip any remaining leading slashes (e.g. Unix absolute paths)
-  relative = relative.replace(/^[/\\]+/, "");
+  const relative = toWorkspaceRelative(filePath, workspacePath);
+  // A file outside the workspace is shown by its own absolute path.
+  if (external || isOutsideWorkspaceViewerPath(relative)) return relative;
   return workspaceName ? `${workspaceName}/${relative}` : relative;
 };
 
@@ -37,6 +41,9 @@ export const WorkspaceViewerHeader: React.FC<WorkspaceViewerHeaderProps> = ({
   workspacePath,
 }) => {
   const selectedFilePath = useWorkspaceViewerStore((s) => s.selectedFilePath);
+  const selectedFileExternal = useWorkspaceViewerStore(
+    (s) => s.selectedFileExternal
+  );
   const fileDirty = useWorkspaceViewerStore((s) => s.fileDirty);
   const mobileEditorVisible = useWorkspaceViewerStore(
     (s) => s.mobileEditorVisible
@@ -92,7 +99,12 @@ export const WorkspaceViewerHeader: React.FC<WorkspaceViewerHeaderProps> = ({
       ? "1 file"
       : `${refTitle.fileCount} files`
     : titleFilePath
-      ? getWorkspaceFilePath(workspaceRootName, titleFilePath, workspacePath)
+      ? getWorkspaceFilePath(
+          workspaceRootName,
+          titleFilePath,
+          workspacePath,
+          explorerFileVisible && selectedFileExternal
+        )
       : workspacePath;
 
   return (

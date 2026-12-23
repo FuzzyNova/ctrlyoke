@@ -902,6 +902,18 @@ export class HostedWorkspaceViewerService {
     );
   }
 
+  /** The highest ancestor the browser may list, walking up from `folder`. */
+  private outermostListableFolder(folder: string): string {
+    let current = folder;
+    for (;;) {
+      const parent = path.dirname(current);
+      if (parent === current || !this.isInTrustedExternalFolder(parent)) {
+        return current;
+      }
+      current = parent;
+    }
+  }
+
   private isInWorkspace(absolutePath: string): boolean {
     const lexicalPath = this.toLexicalViewerPath(absolutePath);
     return isPathWithinAnyDirectory(lexicalPath, this.workspaceRootPaths);
@@ -1413,7 +1425,14 @@ export class HostedWorkspaceViewerService {
         order: sort,
         pageSize,
         entries: orderedEntries,
-        ...(external ? { external } : {}),
+        ...(external
+          ? {
+              external,
+              externalRootPath: toGitPath(
+                this.outermostListableFolder(resolved)
+              ),
+            }
+          : {}),
       },
       initialMetadata
     );
@@ -1535,7 +1554,9 @@ export class HostedWorkspaceViewerService {
         ...entry,
         ...metadata[index],
       })),
-      ...(snapshot.external ? { external: true } : {}),
+      ...(snapshot.external
+        ? { external: true, externalRootPath: snapshot.externalRootPath }
+        : {}),
     };
   }
 

@@ -1870,6 +1870,23 @@ export interface PermissionCompletionsResponseMessage {
   seq: number;
 }
 
+/**
+ * Webview -> Extension: the workspace viewer was refused an external file that
+ * needs approval. `path` is the viewer path it asked for.
+ */
+export interface ExternalFileAccessRequestMessage {
+  type: typeof MESSAGE_TYPES.REQUEST_EXTERNAL_FILE_ACCESS;
+  requestId: string;
+  path: string;
+}
+
+/** Extension -> Webview: whether to load the refused file again. */
+export interface ExternalFileAccessResultMessage {
+  type: typeof MESSAGE_TYPES.EXTERNAL_FILE_ACCESS_RESULT;
+  requestId: string;
+  granted: boolean;
+}
+
 /** Webview -> Extension: request local Git branch completions. */
 export interface BranchListRequestMessage {
   type: typeof MESSAGE_TYPES.BRANCH_LIST_REQUEST;
@@ -5077,6 +5094,7 @@ export type IncomingMessage =
   | HarnessFlagCompletionsResponseMessage
   | PermissionCompletionsResponseMessage
   | BranchListResponseMessage
+  | ExternalFileAccessResultMessage
   | WorktreeDirectoryListResponseMessage
   | {
       type: typeof MESSAGE_TYPES.CONTEXT_REFS_VALIDATION;

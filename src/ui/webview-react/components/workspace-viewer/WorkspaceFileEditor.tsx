@@ -46,6 +46,7 @@ import {
   viewerPathFromUri,
   workspaceFileUri,
 } from "@utils/languageIntelligenceClient";
+import { isOutsideWorkspaceViewerPath } from "@components/shared/fileBrowserShared";
 import { openLanguageReferences } from "@utils/languageReferences";
 import { useSettingsStore } from "@store/settingsStore";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
@@ -133,6 +134,8 @@ interface WorkspaceFileEditorProps {
   /** Raw media descriptor and URL for a read-only media file. */
   media?: { kind: WorkspaceMediaKind; rawUrl: string };
   readOnly?: boolean;
+  /** True for a file outside the workspace, which gets no language server. */
+  external?: boolean;
   onChange: (newContent: string) => void;
   onSave: () => void;
   saving?: boolean;
@@ -188,6 +191,7 @@ export const WorkspaceFileEditor = forwardRef<
       content,
       media,
       readOnly = false,
+      external = false,
       onChange,
       onSave,
       onUndoRedoChange,
@@ -203,7 +207,11 @@ export const WorkspaceFileEditor = forwardRef<
     const yamlLanguageCompartment = useRef(new Compartment());
     const yamlLanguageExtensionRef = useRef<Extension>([]);
     const languageIntelligenceCompartment = useRef(new Compartment());
-    const languageIntelligence = useLanguageIntelligence(filePath);
+    const languageIntelligence = useLanguageIntelligence(
+      filePath,
+      // The path check covers the moment before the server says it is external.
+      !external && !isOutsideWorkspaceViewerPath(filePath)
+    );
     const languageIntelligenceRef = useRef(languageIntelligence);
     languageIntelligenceRef.current = languageIntelligence;
     // ctrlyoke completions for workflow files live in their own compartment,

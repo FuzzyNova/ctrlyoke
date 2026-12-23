@@ -8,8 +8,10 @@ Code. It has three tabs: **Explorer**, **Source Control** (see
 
 The viewer is part of the browser dashboard only. In the VS Code panel, the same
 links open files in VS Code's own editor instead. Everything the viewer shows
-and changes is on the computer running ctrlyoke, inside the workspace it
-serves.
+and changes is on the computer running ctrlyoke. It works with the workspace
+ctrlyoke serves, and can also
+[open a file outside the workspace](#files-outside-the-workspace) if you allow
+it.
 
 ## Opening the viewer
 
@@ -35,7 +37,8 @@ closed: when you reopen it, the same file is open at the same scroll position,
 with its undo history and any unsaved edits intact.
 
 The header shows the open file's name and its path in the workspace, or the
-workspace name when no file is open. A **●** after the name means the file has
+workspace name when no file is open. A file outside the workspace shows its full
+path on the computer. A **●** after the name means the file has
 unsaved changes. **Back** and **Forward** step through the files, folders and
 views you opened.
 
@@ -180,6 +183,48 @@ In a `.prompt.md` file, or in a prompt inside a workflow file, you can
 editor, with the keyboard or the menu's **Paste**. ctrlyoke saves it and
 inserts an `@` reference to it at the cursor.
 
+## Files outside the workspace
+
+A file link in the output, a reference in a file, or a viewer URL can point
+outside the workspace. If the file's folder isn't
+[trusted](/workflows/permissions#trusted-external-roots), the viewer shows
+**Open external file** with the file's real path (and the link's path too, if it
+goes through a symbolic link). Choose one:
+
+- **Open once (read-only)**: opens just this file. You can read it, but not
+  change it. This lasts until ctrlyoke restarts.
+- **Trust folder for me**: trusts a folder in all your workspaces, by adding it
+  to your user settings.
+- **Trust folder for this workspace**: trusts a folder in this workspace only.
+
+If you choose to trust, **Choose a folder** then lists the file's folder and the
+folders above it. Pick the smallest one that has what you need. Trusting your
+home folder, a folder that contains it, or a whole drive asks you to confirm
+again. Closing either dialog opens nothing.
+
+In a **trusted folder**, you can browse the folder, and open, edit, and save its
+files. Those files reload when they change on disk, like workspace files.
+**Add File to ctrlyoke** adds a reference with the full path.
+
+A file opened **once** can only be read. It has no **Save** or **Add File to
+ctrlyoke**, and the file list stays on the last workspace folder you were in.
+
+For any file or folder outside the workspace, you can't use **Cut**, **Copy**,
+**Paste**, **Delete**, **View File History**, **Compare**, or the workflow
+actions (such as **Run Workflow**), and there are no language server features
+such as **Go to Definition**.
+
+**Back** and **Forward** work as usual. In a trusted folder, **Go to parent
+directory** (the back arrow) stops at the top of the trusted folder, and from
+there returns to the last workspace folder you were in. In the breadcrumb path,
+folders above the trusted folder can't be selected. The workspace name always
+takes you back to the workspace. **Sync explorer to open file** is turned off
+for a file opened once.
+
+To stop ctrlyoke from offering this, turn off
+[`ui.offerTrustForUntrustedFileLinks`](/reference/settings#ui-offertrustforuntrustedfilelinks).
+Files in folders you haven't trusted are then blocked.
+
 ## Search
 
 ![The Search tab with the query normalizeTag, the Files, Content, and Both scope buttons, the git-ignored files toggle turned off, and content matches grouped by file with line numbers](/screenshots/workspace-viewer-search-3200x1040.png)
@@ -215,10 +260,16 @@ type.
 ## Security
 
 The viewer can read and change anything in the workspace folders ctrlyoke
-serves, and in worktrees ctrlyoke created, but nothing outside them. It runs git
-commands, including push and pull, as you on the computer running ctrlyoke. Anyone
-with the dashboard link has the same access, so share the link only with people
-you'd let edit the project. See [the access link](/guide/remote-dashboard#the-access-link).
+serves, in worktrees ctrlyoke created, and in the folders you have trusted. It
+can also read any file you chose to open once. It runs git commands, including
+push and pull, as you on the computer running ctrlyoke. Anyone with the dashboard
+link has the same access, and can answer the **Open external file** dialog to
+get more, so share the link only with people you trust with your computer's
+files.
+
+Trusted folders control what ctrlyoke opens and what it hands to the harness.
+They are not a sandbox: they don't stop a program or a terminal command from
+reaching other files. See [the access link](/guide/remote-dashboard#the-access-link).
 
 ## Related
 

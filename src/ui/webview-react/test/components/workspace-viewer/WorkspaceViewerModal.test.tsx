@@ -252,7 +252,26 @@ describe("WorkspaceViewerModal — header title", () => {
     expect(screen.getByText("ctrlyoke/src/index.ts")).toBeInTheDocument();
   });
 
-  it("strips the leading slash from an absolute path outside the workspace", () => {
+  it.each([
+    ["a Windows drive path", "D:/scratch/shot.png", false],
+    ["the user settings file", "~/.ctrlyoke/settings.json", true],
+    ["an absolute path under the user's home", "/Users/me/a.txt", true],
+  ])("shows %s without the workspace name", (_name, path, external) => {
+    useWorkspaceViewerStore.setState({
+      isOpen: true,
+      selectedFilePath: path,
+      selectedFileExternal: external,
+    });
+    useSettingsStore
+      .getState()
+      .updateGlobalSetting("workspaceRoot", "C:\\dev\\ctrlyoke");
+
+    render(<WorkspaceViewerModal />);
+
+    expect(screen.getByText(path)).toBeInTheDocument();
+  });
+
+  it("shows an absolute path outside the workspace as it is", () => {
     useWorkspaceViewerStore.setState({
       isOpen: true,
       selectedFilePath: "/tmp/other/file.ts",
@@ -263,7 +282,7 @@ describe("WorkspaceViewerModal — header title", () => {
 
     render(<WorkspaceViewerModal />);
 
-    expect(screen.getByText("project/tmp/other/file.ts")).toBeInTheDocument();
+    expect(screen.getByText("/tmp/other/file.ts")).toBeInTheDocument();
   });
 
   it("does not prefix an already-relative path when no workspace name is set", () => {

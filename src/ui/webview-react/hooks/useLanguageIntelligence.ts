@@ -19,7 +19,9 @@ export interface LanguageIntelligenceState {
 }
 
 export function useLanguageIntelligence(
-  filePath: string
+  filePath: string,
+  /** False never looks up a session, so no server starts for the file. */
+  enabled = true
 ): LanguageIntelligenceState {
   const [state, setState] = useState<LanguageIntelligenceState>({
     filePath,
@@ -41,6 +43,7 @@ export function useLanguageIntelligence(
       capabilities: {},
       statusHint: null,
     });
+    if (!enabled) return;
 
     void languageIntelligenceSession(filePath, controller.signal)
       .then(({ session, reason }) => {
@@ -100,7 +103,7 @@ export function useLanguageIntelligence(
       controller.abort();
       release?.();
     };
-  }, [filePath, sessionGeneration]);
+  }, [enabled, filePath, sessionGeneration]);
 
   // The workspace viewer keeps its editor mounted while closed, so a file
   // that found no server would keep that answer for the life of the page.

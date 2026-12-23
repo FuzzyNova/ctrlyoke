@@ -3270,7 +3270,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "ui.harnessColors.byHarness": "Optional hex color overrides for each harness. Remove an override to follow the built-in theme-aware chart color.",
   "ui.harnessColors.script": "Hex color used for script steps.",
   "ui.hideGitIgnoredFiles": "Hide files and directories ignored by .gitignore in the workspace file explorer and workflow file picker.",
-  "ui.offerTrustForUntrustedFileLinks": "Allow AI-generated file links outside trusted roots to offer a Trust Parent Folder action. Untrusted paths are always blocked unless their parent is explicitly trusted; this only controls whether the trust offer appears.",
+  "ui.offerTrustForUntrustedFileLinks": "Offer to open a file outside your trusted folders, either once or by trusting a folder. When off, those files are blocked. Trusted folders control what ctrlyoke opens and hands to the harness; they are not containment.",
   "ui.openPromptsInSecondGroup": "Open prompt files in a second editor group.",
   "ui.outputFontSize": "Output pane font size in pixels. The output toolbar's − and + buttons change this setting.",
   "ui.outputHiddenEventKinds": "Event types the Output pane hides in every run. Hidden rows collapse into a one-line stub that you can open in place. Errors, approvals, and unanswered questions always stay visible. Edit this from the Output pane's Filter drawer.",

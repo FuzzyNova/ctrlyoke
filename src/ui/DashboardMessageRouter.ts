@@ -151,6 +151,7 @@ import type {
   BatchApprovalResponseMessage,
   HeadlessApprovalResponseMessage,
   ChoiceResponseMessage,
+  ExternalFileAccessRequestMessage,
   ServerPortFallbackInfo,
   HostedServerRunningInfo,
   DashboardHostActionResultMessage,
@@ -220,6 +221,8 @@ import {
   type LicenseActionService,
 } from "./LicenseSettingsHandlers";
 import { DashboardUserInteractionPort } from "./DashboardUserInteractionPort";
+import { ExternalFileAccessRequests } from "./ExternalFileAccessRequests";
+import { NullUserInteractionPort } from "./UserInteractionPort";
 
 function isValidOutputExecutionTarget(
   value: unknown
@@ -298,6 +301,8 @@ const OFF_QUEUE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   MESSAGE_TYPES.SAVE_OUTPUT_SNAPSHOT,
   MESSAGE_TYPES.REQUEST_FILE_PREVIEW_URI,
   MESSAGE_TYPES.REQUEST_SECRET_REGISTRY,
+  // Waits on a dialog a person answers; queued, it would freeze every client.
+  MESSAGE_TYPES.REQUEST_EXTERNAL_FILE_ACCESS,
   // Read-only: a step's snapshot is looked up from run storage, and the first
   // request on a large run streams its timeline for about a second. Queued, it
   // held every other client's messages (the page requests included) behind it.
@@ -470,6 +475,8 @@ export class DashboardMessageRouter {
     number
   >();
   private nextLoadRunViewConnectionId = 1;
+  private readonly externalFileAccessRequests =
+    new ExternalFileAccessRequests();
   private readonly clientInteractionPorts = new Map<
     string,
     DashboardUserInteractionPort
@@ -1090,6 +1097,27 @@ export class DashboardMessageRouter {
         request.result ?? undefined
       );
     });
+    table.set(
+      MESSAGE_TYPES.REQUEST_EXTERNAL_FILE_ACCESS,
+      async (message, ctx) => {
+        const { requestId, path } = message as ExternalFileAccessRequestMessage;
+        if (typeof requestId !== "string" || typeof path !== "string") return;
+        const granted = await this.externalFileAccessRequests.request(
+          ctx.clientId,
+          path,
+          {
+            port: ctx.interactionPort ?? new NullUserInteractionPort(),
+            workspaceRoot: this.getWorkspaceRoot(),
+            namedRoots: this.hostDependencies.getNamedRoots(),
+          }
+        );
+        ctx.emit({
+          type: MESSAGE_TYPES.EXTERNAL_FILE_ACCESS_RESULT,
+          requestId,
+          granted,
+        });
+      }
+    );
     table.set(MESSAGE_TYPES.CHOICE_RESPONSE, (message, ctx) => {
       const request = message as ChoiceResponseMessage;
       this.clientInteractionPorts

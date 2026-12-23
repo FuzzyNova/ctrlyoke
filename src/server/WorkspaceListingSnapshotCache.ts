@@ -33,6 +33,8 @@ export interface WorkspaceListingSnapshotInput {
   entries: readonly WorkspaceTreeEntry[];
   /** The directory is outside the workspace. */
   external?: boolean;
+  /** Set with `external`: the highest ancestor that can also be listed. */
+  externalRootPath?: string;
   /** Optional estimate supplied by the server; otherwise JSON metadata is estimated. */
   estimatedMetadataBytes?: number;
 }

@@ -196,6 +196,24 @@ export function toForwardSlashPath(filePath: string): string {
 }
 
 /**
+ * True for a viewer path that is not workspace-relative: an absolute path, or
+ * one that climbs out with `..`. The server decides whether it can be opened.
+ * Pass a path already relativized with `toWorkspaceRelative`.
+ */
+export function isOutsideWorkspaceViewerPath(filePath: string): boolean {
+  return /^([/\\]|[A-Za-z]:|\.\.([/\\]|$))/.test(filePath);
+}
+
+/** The folder holding a forward-slash path; `""` is the workspace root. */
+export function viewerParentPath(filePath: string): string {
+  const slash = filePath.lastIndexOf("/");
+  if (slash < 0) return "";
+  const parent = filePath.slice(0, slash);
+  // A filesystem or drive root keeps its slash: "" and "C:" mean other places.
+  return parent === "" || /^[A-Za-z]:$/.test(parent) ? `${parent}/` : parent;
+}
+
+/**
  * A workflow file path as the hosted workflow-file modal lists and submits
  * it: trimmed, with forward slashes. The step editor's workflow-file field
  * spells a typed path with `toForwardSlashPath` as it changes (trimming it
@@ -356,18 +374,33 @@ export function DirectoryPageFailureNotice({
 }
 
 /**
- * Build breadcrumb segments for a workspace-relative directory path.
- * Handles both forward-slash and backslash separators.
+ * Build breadcrumb segments for a directory path, workspace-relative or
+ * absolute. Handles both forward-slash and backslash separators. The root
+ * crumb always leads to the workspace.
+ *
+ * For a folder outside the workspace, only `externalRootPath` (the highest
+ * folder the server will list) and the folders below it can be selected.
  */
 export function renderBreadcrumb(
   explorerPath: string,
   rootLabel: string,
-  onNavigate: (path: string) => void
+  onNavigate: (path: string) => void,
+  externalRootPath?: string | null
 ): React.ReactNode[] {
-  const sep = explorerPath.includes("\\") ? "\\" : "/";
+  const outside = isOutsideWorkspaceViewerPath(explorerPath);
+  const sep = !outside && explorerPath.includes("\\") ? "\\" : "/";
   const segments = explorerPath
     ? explorerPath.split(/[/\\]/).filter(Boolean)
     : [];
+  const leadingSlashes = outside
+    ? (toForwardSlashPath(explorerPath).match(/^\/*/)?.[0] ?? "")
+    : "";
+  const rootPrefix = externalRootPath?.replace(/\/$/, "");
+  const canNavigate = (segPath: string) =>
+    !outside ||
+    (rootPrefix !== undefined &&
+      (segPath === externalRootPath ||
+        `${segPath}/`.startsWith(`${rootPrefix}/`)));
   const crumbs: React.ReactNode[] = [
     <button
       key="root"
@@ -376,12 +409,14 @@ export function renderBreadcrumb(
       title="Go to workspace root"
       aria-label="Go to workspace root"
     >
+      {/* An external listing's label is the workspace's own. */}
       {rootLabel || "workspace"}
     </button>,
   ];
 
   segments.forEach((segment, i) => {
-    const segPath = segments.slice(0, i + 1).join(sep);
+    let segPath = leadingSlashes + segments.slice(0, i + 1).join(sep);
+    if (outside && /^[A-Za-z]:$/.test(segPath)) segPath += "/";
     const isLast = i === segments.length - 1;
     crumbs.push(
       <span
@@ -400,7 +435,7 @@ export function renderBreadcrumb(
           {segment}
         </span>
       );
-    } else {
+    } else if (canNavigate(segPath)) {
       crumbs.push(
         <button
           key={segPath}
@@ -409,6 +444,15 @@ export function renderBreadcrumb(
         >
           {segment}
         </button>
+      );
+    } else {
+      crumbs.push(
+        <span
+          key={segPath}
+          className="max-w-full truncate whitespace-nowrap text-description-fg text-xs"
+        >
+          {segment}
+        </span>
       );
     }
   });

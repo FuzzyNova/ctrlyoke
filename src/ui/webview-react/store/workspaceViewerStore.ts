@@ -21,6 +21,7 @@ import {
 } from "@root/types/DashboardConstants";
 import type { ParsedDiffFile } from "@utils/rdvAdapter";
 import { normalizePagedPath } from "@utils/pagedListing";
+import { isOutsideWorkspaceViewerPath } from "@components/shared/fileBrowserShared";
 
 // ============================================================================
 // Types
@@ -127,12 +128,16 @@ interface WorkspaceViewerState {
 
   // Explorer
   explorerPath: string;
+  /** The last workspace folder shown, where Back returns from outside it. */
+  lastWorkspaceExplorerPath: string;
 
   // File editor
   selectedFilePath: string | null;
   /** True when selectedFilePath is outside every workspace root (e.g. the
-   * user-scope settings.json) — explorer-tree sync is unavailable for it. */
+   * user-scope settings.json). The server's file response decides it. */
   selectedFileExternal: boolean;
+  /** Set with `selectedFileExternal`: its folder can be listed (trusted). */
+  selectedFileParentListable: boolean;
   fileContent: string;
   originalFileContent: string;
   fileDirty: boolean;
@@ -257,6 +262,7 @@ interface WorkspaceViewerActions {
 
   // File editor
   selectFile(path: string, external?: boolean): void;
+  setSelectedFileAccess(external: boolean, parentListable: boolean): void;
   setFileContent(content: string): void;
   setLoadedFileContent(path: string, content: string): void;
   /** Load a known media file for raw preview (read-only, no text content). */
@@ -369,9 +375,11 @@ const INITIAL_STATE: WorkspaceViewerState = {
   activeTab: "explorer",
 
   explorerPath: "",
+  lastWorkspaceExplorerPath: "",
 
   selectedFilePath: null,
   selectedFileExternal: false,
+  selectedFileParentListable: false,
   fileContent: "",
   originalFileContent: "",
   fileDirty: false,
@@ -496,7 +504,12 @@ export const useWorkspaceViewerStore = create<
       // --- Explorer ---
 
       setExplorerPath(path) {
-        set({ explorerPath: path });
+        set({
+          explorerPath: path,
+          ...(isOutsideWorkspaceViewerPath(path)
+            ? {}
+            : { lastWorkspaceExplorerPath: path }),
+        });
       },
 
       // --- File editor ---
@@ -506,6 +519,7 @@ export const useWorkspaceViewerStore = create<
         set({
           selectedFilePath: path,
           selectedFileExternal: external,
+          selectedFileParentListable: false,
           fileContent: draft?.content ?? "",
           originalFileContent: "",
           fileDirty: draft !== undefined,
@@ -513,6 +527,13 @@ export const useWorkspaceViewerStore = create<
           fileReadOnlyReason: undefined,
           fileReadOnlyContentAvailable: false,
           fileMedia: null,
+        });
+      },
+
+      setSelectedFileAccess(external, parentListable) {
+        set({
+          selectedFileExternal: external,
+          selectedFileParentListable: parentListable,
         });
       },
 
@@ -598,6 +619,7 @@ export const useWorkspaceViewerStore = create<
             ? {
                 selectedFilePath: null,
                 selectedFileExternal: false,
+                selectedFileParentListable: false,
                 fileContent: "",
                 originalFileContent: "",
                 fileDirty: false,
@@ -705,6 +727,7 @@ export const useWorkspaceViewerStore = create<
           fileReadOnly: readOnly,
           fileReadOnlyReason: readOnly ? reason : undefined,
           fileReadOnlyContentAvailable: false,
+          ...(readOnly ? { fileMedia: null } : {}),
         });
       },
 
@@ -712,6 +735,7 @@ export const useWorkspaceViewerStore = create<
         set({
           selectedFilePath: null,
           selectedFileExternal: false,
+          selectedFileParentListable: false,
           fileContent: "",
           originalFileContent: "",
           fileDirty: false,

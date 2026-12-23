@@ -88,6 +88,10 @@ function enqueuePromptEditorReference(reference: string): void {
 interface UseWorkspaceEditorContextMenuOptions {
   editorRef: RefObject<WorkspaceFileEditorHandle | null>;
   filePath: string | null;
+  /** True for a file outside the workspace. */
+  external?: boolean;
+  /** False for an external file agents cannot be pointed at. */
+  canReference?: boolean;
   onRequestSave?: () => void;
 }
 
@@ -101,6 +105,8 @@ interface UseWorkspaceEditorContextMenuResult {
 export function useWorkspaceEditorContextMenu({
   editorRef,
   filePath,
+  external = false,
+  canReference = true,
 }: UseWorkspaceEditorContextMenuOptions): UseWorkspaceEditorContextMenuResult {
   const buildWorkflowFileMenuItems = useWorkflowFileMenuItems();
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -124,39 +130,43 @@ export function useWorkspaceEditorContextMenu({
         ...(languageItems.length
           ? [{ type: "divider" as const }, ...languageItems]
           : []),
-        { type: "divider" },
-        {
-          label: "Add Selection to ctrlyoke",
-          icon: "codicon-add",
-          disabled: !hasSelection || !filePath,
-          disabledTitle: !filePath ? "No file open" : "No text selected",
-          onClick: () => {
-            if (!filePath || !selectionRange) return;
-            enqueuePromptEditorReference(
-              buildSelectionRef(
-                filePath,
-                selectionRange.startLine,
-                selectionRange.endLine
-              )
-            );
-          },
-        },
-        {
-          label: "Add File to ctrlyoke",
-          icon: "codicon-add",
-          disabled: !filePath,
-          disabledTitle: "No file open",
-          onClick: () => {
-            if (!filePath) return;
-            enqueuePromptEditorReference(buildFileReference(filePath));
-          },
-        },
-        ...buildWorkflowFileMenuItems(filePath),
+        ...(canReference
+          ? ([
+              { type: "divider" },
+              {
+                label: "Add Selection to ctrlyoke",
+                icon: "codicon-add",
+                disabled: !hasSelection || !filePath,
+                disabledTitle: !filePath ? "No file open" : "No text selected",
+                onClick: () => {
+                  if (!filePath || !selectionRange) return;
+                  enqueuePromptEditorReference(
+                    buildSelectionRef(
+                      filePath,
+                      selectionRange.startLine,
+                      selectionRange.endLine
+                    )
+                  );
+                },
+              },
+              {
+                label: "Add File to ctrlyoke",
+                icon: "codicon-add",
+                disabled: !filePath,
+                disabledTitle: "No file open",
+                onClick: () => {
+                  if (!filePath) return;
+                  enqueuePromptEditorReference(buildFileReference(filePath));
+                },
+              },
+            ] satisfies ContextMenuEntry[])
+          : []),
+        ...(external ? [] : buildWorkflowFileMenuItems(filePath)),
       ];
 
       setContextMenu({ x, y, items, keepInvokerFocus: fromTouch });
     },
-    [editorRef, filePath, buildWorkflowFileMenuItems]
+    [editorRef, filePath, external, canReference, buildWorkflowFileMenuItems]
   );
 
   const openContextMenuFromTouch = useCallback(

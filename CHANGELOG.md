@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Open files outside the workspace in the browser dashboard.** A link, reference, or URL that points outside the workspace now opens in the workspace viewer. If its folder isn't trusted yet, choose **Open once (read-only)**, **Trust folder for me**, or **Trust folder for this workspace**. In a trusted folder you can browse, edit, and save files. See [Files outside the workspace](https://ctrlyoke.dev/docs/guide/workspace-viewer#files-outside-the-workspace).
+
 ### Changed
 
+- The **Trust Parent Folder** prompt for a link outside your trusted folders is now **Open external file**. It can open a file once without trusting anything, and when you trust a folder, you pick the file's folder or one above it. **Trust for this workflow** is gone from this prompt; add the folder to the workflow's **Trusted External Roots** instead.
 - Purchases now go through Stripe, with Link (a Stripe affiliate) as the merchant of record instead of Lemon Squeezy. Existing license keys keep working. ctrlyoke is now licensed under version 2.6 of the [ctrlyoke Commercial License](https://ctrlyoke.dev/terms), effective December 22, 2026. Version 2.6 puts the 30-day Pro refund in the license, promises free security updates for at least two years after a Pro purchase, and says that a full refund or a final chargeback ends only the license or term it paid for. The Enterprise Subscription Terms (1.2) add a full refund of any renewal if you ask within 30 days after the charge. The Privacy Policy (1.9), Data Processing Agreement (1.1), and Contributor License Agreement (1.1) were updated to match. Copies obtained earlier stay under the version they came with unless you adopt 2.6.
 - Checkboxes in the dashboard now look like the ones in VS Code's Settings editor, in your theme's colors, instead of each platform's own style. They are all one size, and larger on touchscreens, so the small ones, such as those on the **MCP Servers** page of Workflow Properties, are easier to see and tap.
 
@@ -16,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The workspace viewer's header now shows a file outside the workspace, such as your user `settings.json`, by its full path. Before, it dropped the leading `/` and put the workspace name in front.
 - Icons in the Output panel and in diffs now grow and shrink with the output font size. Before, only the text changed size.
 - The expand arrow beside each server on the **MCP Servers** page of Settings now shows. Before, the button was blank.
 - A pasted image no longer stays on "Pasting image…" for good when the browser dashboard reconnects while it is being saved, for example right after you open it on a phone. An image pasted while the connection is down is now sent once it comes back.

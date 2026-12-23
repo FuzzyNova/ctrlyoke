@@ -18,6 +18,7 @@ import {
   normalizePagedPath,
   pageOffset,
 } from "@utils/pagedListing";
+import { isOutsideWorkspaceViewerPath } from "@components/shared/fileBrowserShared";
 import { toError } from "@root/utils/ErrorUtils";
 
 export interface PagedWorkspaceDirectoryOptions {
@@ -67,6 +68,8 @@ export interface PagedWorkspaceDirectoryController {
   path: string;
   rootLabel: string;
   parentPath: string | null;
+  /** For a folder outside the workspace, the highest one that can be listed. */
+  externalRootPath: string | null;
   isGitRepo: boolean;
   isRootsList: boolean;
   listingId: string | null;
@@ -116,6 +119,7 @@ interface DirectoryState {
   path: string;
   rootLabel: string;
   parentPath: string | null;
+  externalRootPath: string | null;
   isGitRepo: boolean;
   isRootsList: boolean;
   listingId: string | null;
@@ -134,6 +138,7 @@ const EMPTY_STATE = (path: string, pageSize: number): DirectoryState => ({
   path,
   rootLabel: "",
   parentPath: null,
+  externalRootPath: null,
   isGitRepo: false,
   isRootsList: false,
   listingId: null,
@@ -400,12 +405,27 @@ export function usePagedWorkspaceDirectory(
         .current(request, controller.signal)
         .then((rawResponse) => {
           const response = normalizeResponse(rawResponse);
+          // The server answers an absolute path with its canonical spelling,
+          // such as the real path behind a link.
+          const listedPath = isOutsideWorkspaceViewerPath(normalizedPath)
+            ? response.path
+            : normalizedPath;
           if (
             !isCurrent(generation, normalizedPath, includeGitIgnored, sort) ||
-            !responseIsUsable(response, normalizedPath) ||
+            !responseIsUsable(response, listedPath) ||
             response.offset % response.pageSize !== 0
           ) {
             return;
+          }
+          if (listedPath !== normalizedPath) {
+            currentPathRef.current = listedPath;
+            // The consumer adopts this path, which must not list it again.
+            skipOptionStartRef.current = {
+              ...configRef.current,
+              path: listedPath,
+              includeGitIgnored,
+              sort,
+            };
           }
 
           const pages = new Map<number, readonly WorkspaceTreeEntry[]>();
@@ -430,9 +450,10 @@ export function usePagedWorkspaceDirectory(
           expirationRecoveryUsedRef.current = false;
           updateState((current) => ({
             ...current,
-            path: normalizedPath,
+            path: listedPath,
             rootLabel: response.rootLabel,
             parentPath: response.parentPath,
+            externalRootPath: response.externalRootPath ?? null,
             isGitRepo: response.isGitRepo,
             isRootsList: response.isRootsList,
             listingId: response.listingId,
@@ -768,6 +789,7 @@ export function usePagedWorkspaceDirectory(
     path: state.path,
     rootLabel: state.rootLabel,
     parentPath: state.parentPath,
+    externalRootPath: state.externalRootPath,
     isGitRepo: state.isGitRepo,
     isRootsList: state.isRootsList,
     listingId: state.listingId,

@@ -65,7 +65,10 @@ import {
   FILE_BROWSER_NARROW_THRESHOLD,
   FileBrowserSortHeader,
   renderBreadcrumb as renderBreadcrumbShared,
+  isOutsideWorkspaceViewerPath,
+  toForwardSlashPath,
   toWorkspaceRelative,
+  viewerParentPath,
 } from "../shared/fileBrowserShared";
 import type { WorkspaceEntrySortKey } from "@root/types/HostedWorkspaceViewerTypes";
 import { nextWorkspaceEntrySort } from "@utils/workspaceEntrySort";
@@ -77,6 +80,7 @@ import {
 } from "@root/types/DashboardConstants";
 import { getCtrlYokeFileKind } from "@root/utils/WorkflowFileKind";
 import { getPromptMarkdownText } from "@root/utils/MarkdownFrontmatter";
+import { requestExternalFileAccess } from "@utils/externalFileAccess";
 import { useAttachmentTokenCount } from "@hooks/useAttachmentTokenCount";
 import { isTouchContextMenuEvent } from "@hooks/useLongPress";
 import { Icon } from "../shared/Icon";
@@ -134,6 +138,12 @@ export const WorkspaceExplorerPane: React.FC = () => {
   const activeViewerTab = useWorkspaceViewerStore((s) => s.activeTab);
   const selectedFileExternal = useWorkspaceViewerStore(
     (s) => s.selectedFileExternal
+  );
+  const selectedFileParentListable = useWorkspaceViewerStore(
+    (s) => s.selectedFileParentListable
+  );
+  const setSelectedFileAccess = useWorkspaceViewerStore(
+    (s) => s.setSelectedFileAccess
   );
   const fileContent = useWorkspaceViewerStore((s) => s.fileContent);
   const fileDirty = useWorkspaceViewerStore((s) => s.fileDirty);
@@ -205,21 +215,6 @@ export const WorkspaceExplorerPane: React.FC = () => {
   const [pendingEditorSelection, setPendingEditorSelection] =
     useState<WorkspaceFileEditorPendingSelection | null>(null);
 
-  // A media file has no text content, but it still renders a preview in the
-  // editor area, so it never takes the "cannot be edited" placeholder.
-  const loadMedia = useCallback(
-    (
-      path: string,
-      media: NonNullable<WorkspaceFileResponse["media"]>,
-      modifiedAt: number | undefined
-    ) =>
-      setLoadedMedia(path, {
-        ...media,
-        rawUrl: workspaceRawUrl({ path, version: modifiedAt }),
-      }),
-    [setLoadedMedia]
-  );
-
   const updateWorkspaceFileWatch = useCallback((path: string | null) => {
     fileWatchQueueRef.current = fileWatchQueueRef.current
       .then(() => workspaceFileWatch(path))
@@ -268,6 +263,8 @@ export const WorkspaceExplorerPane: React.FC = () => {
   } = useWorkspaceEditorContextMenu({
     editorRef,
     filePath: selectedFilePath,
+    external: selectedFileExternal,
+    canReference: !selectedFileExternal || selectedFileParentListable,
   });
 
   const directoryScrollContainerRef = useRef<HTMLDivElement>(null);
@@ -282,6 +279,8 @@ export const WorkspaceExplorerPane: React.FC = () => {
     enabled: pendingNavigation === null,
   });
   const parentPath = directory.parentPath;
+  const externalRootPath = directory.externalRootPath;
+  const isExternalListing = isOutsideWorkspaceViewerPath(directory.path);
   const rootLabel = directory.rootLabel;
   const isRootsList = directory.isRootsList;
   const navigateDirectory = directory.navigate;
@@ -343,6 +342,47 @@ export const WorkspaceExplorerPane: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The one way a file response reaches the editor: open, change on disk,
+  // reload and discard all come through here, so they agree on what is
+  // external and what is read-only.
+  const applyFileResponse = useCallback(
+    (result: WorkspaceFileResponse, { discardDraft = false } = {}) => {
+      // The server's canonical path, so selectedFilePath is self-corrected
+      // even if the request used an absolute path that failed stripping.
+      const path = toForwardSlashPath(result.path);
+      setSelectedFileAccess(
+        result.external === true,
+        result.parentListable === true
+      );
+      if (
+        result.approvalRequired ||
+        (result.readOnly && typeof result.content !== "string")
+      ) {
+        // Show the reason without an editor, and keep any unsaved draft.
+        setFileReadOnly(true, result.reason);
+      } else if (result.media) {
+        setLoadedMedia(path, {
+          ...result.media,
+          rawUrl: workspaceRawUrl({ path, version: result.modifiedAt }),
+        });
+      } else if (result.readOnly) {
+        setLoadedReadOnlyFileContent(path, result.content, result.reason);
+      } else if (discardDraft) {
+        discardFileDraft(path, result.content);
+      } else {
+        setLoadedFileContent(path, result.content);
+      }
+    },
+    [
+      discardFileDraft,
+      setFileReadOnly,
+      setLoadedFileContent,
+      setLoadedMedia,
+      setLoadedReadOnlyFileContent,
+      setSelectedFileAccess,
+    ]
+  );
+
   const openFile = useCallback(
     async (filePath: string, external = false) => {
       const requestSeq = ++fileLoadRequestSeqRef.current;
@@ -353,49 +393,49 @@ export const WorkspaceExplorerPane: React.FC = () => {
       const isCurrentRequest = () =>
         requestSeq === fileLoadRequestSeqRef.current &&
         useWorkspaceViewerStore.getState().selectedFilePath === selectedPath;
-      setFileLoading(true);
+      // Returns null once the user has opened something else.
+      const load = async (path: string) => {
+        setFileLoading(true);
+        const result = await workspaceFile(path);
+        if (!isCurrentRequest()) return null;
+        if (!result.approvalRequired) {
+          const canonicalPath = toForwardSlashPath(result.path);
+          // A save that finished while another file was open recorded its
+          // mtime here. Prefer the newer of that and the fresh load, so a
+          // later external change is not hidden behind the saved value (a
+          // false 409).
+          const savedModifiedAt =
+            savedModifiedAtByPathRef.current.get(canonicalPath);
+          modifiedAtRef.current =
+            savedModifiedAt !== undefined && result.modifiedAt !== undefined
+              ? Math.max(savedModifiedAt, result.modifiedAt)
+              : (savedModifiedAt ?? result.modifiedAt);
+          savedModifiedAtByPathRef.current.delete(canonicalPath);
+        }
+        setExternalChange(undefined);
+        applyFileResponse(result);
+        // Loading content moves the selection to the canonical path.
+        selectedPath =
+          useWorkspaceViewerStore.getState().selectedFilePath ?? selectedPath;
+        setFileLoading(false);
+        return result;
+      };
       setError(null);
       selectFile(relPath, external);
       if (isMobile) setMobileEditorVisible(true);
       try {
-        const result = await workspaceFile(relPath);
-        // Use the server's canonical workspace-relative path so that
-        // selectedFilePath is self-corrected even if relPath was an absolute
-        // path that failed stripping (e.g. due to workspacePath being empty).
-        const canonicalPath = result.path.replace(/\\/g, "/");
-        if (!isCurrentRequest()) return;
-        selectedPath = canonicalPath;
-        // A save that finished while another file was open recorded its mtime
-        // here. Prefer the newer of that and the fresh load, so a later
-        // external change is not hidden behind the saved value (a false 409).
-        const savedModifiedAt =
-          savedModifiedAtByPathRef.current.get(canonicalPath);
-        modifiedAtRef.current =
-          savedModifiedAt !== undefined && result.modifiedAt !== undefined
-            ? Math.max(savedModifiedAt, result.modifiedAt)
-            : (savedModifiedAt ?? result.modifiedAt);
-        savedModifiedAtByPathRef.current.delete(canonicalPath);
-        setExternalChange(undefined);
-        if (result.media) {
-          loadMedia(canonicalPath, result.media, result.modifiedAt);
-        } else if (result.readOnly) {
-          if (typeof result.content === "string") {
-            setLoadedReadOnlyFileContent(
-              canonicalPath,
-              result.content,
-              result.reason
-            );
-          } else {
-            setFileReadOnly(true, result.reason);
-          }
-        } else {
-          setFileReadOnly(false);
-          setLoadedFileContent(canonicalPath, result.content);
+        const result = await load(relPath);
+        if (!result?.approvalRequired) return;
+        // Asked once per open: a second refusal stays on screen.
+        const granted = await requestExternalFileAccess(vscode, selectedPath);
+        if (!granted || !isCurrentRequest()) return;
+        if (await load(selectedPath)) {
+          // The server refused the watch while the file was untrusted.
+          updateWorkspaceFileWatch(selectedPath);
         }
       } catch (err) {
-        if (isCurrentRequest()) setError(String(err));
-      } finally {
         if (isCurrentRequest()) {
+          setError(String(err));
           setFileLoading(false);
         }
       }
@@ -403,15 +443,39 @@ export const WorkspaceExplorerPane: React.FC = () => {
     [
       workspacePath,
       isMobile,
+      vscode,
       selectFile,
       setFileLoading,
-      setLoadedFileContent,
-      setLoadedReadOnlyFileContent,
-      loadMedia,
-      setFileReadOnly,
+      applyFileResponse,
+      updateWorkspaceFileWatch,
       setMobileEditorVisible,
       setError,
     ]
+  );
+
+  // A file opened from a list has no requested line selection. Dropping an
+  // earlier one keeps a refused file's selection from landing on this file.
+  const openListedFile = useCallback(
+    (filePath: string) => {
+      setPendingEditorSelection(null);
+      void openFile(filePath);
+    },
+    [openFile]
+  );
+
+  // The folder the list should show for a file, or null to stay where it is:
+  // the server refuses to list an external folder that is not trusted.
+  const folderToShow = useCallback(
+    (filePath: string, external: boolean, parentListable: boolean) => {
+      const relativePath = toWorkspaceRelative(filePath, workspacePath);
+      const listable = external
+        ? parentListable
+        : !isOutsideWorkspaceViewerPath(relativePath);
+      return listable
+        ? { folder: viewerParentPath(relativePath), filePath: relativePath }
+        : null;
+    },
+    [workspacePath]
   );
 
   useEffect(() => {
@@ -423,17 +487,11 @@ export const WorkspaceExplorerPane: React.FC = () => {
       updateWorkspaceFileWatch(null);
       return;
     }
-    updateWorkspaceFileWatch(selectedFileExternal ? null : selectedFilePath);
+    updateWorkspaceFileWatch(selectedFilePath);
     return () => {
       updateWorkspaceFileWatch(null);
     };
-  }, [
-    activeViewerTab,
-    selectedFileExternal,
-    selectedFilePath,
-    updateWorkspaceFileWatch,
-    viewerOpen,
-  ]);
+  }, [activeViewerTab, selectedFilePath, updateWorkspaceFileWatch, viewerOpen]);
 
   useEffect(() => {
     const handleFileChanged = (event: Event) => {
@@ -464,14 +522,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
             return;
           }
           modifiedAtRef.current = result.modifiedAt;
-          // A changed media file reloads through a new versioned raw URL.
-          if (result.media)
-            loadMedia(
-              result.path.replace(/\\/g, "/"),
-              result.media,
-              result.modifiedAt
-            );
-          else setLoadedFileContent(result.path, result.content);
+          applyFileResponse(result);
         })
         .catch(() => undefined);
     };
@@ -485,12 +536,11 @@ export const WorkspaceExplorerPane: React.FC = () => {
         handleFileChanged
       );
   }, [
+    applyFileResponse,
     fileDirty,
-    loadMedia,
     myClientId,
     refreshDirectory,
     selectedFilePath,
-    setLoadedFileContent,
   ]);
 
   // Keep the directory listing in sync with the selected file.
@@ -505,23 +555,25 @@ export const WorkspaceExplorerPane: React.FC = () => {
   // directly to keep the "don't reload if already there" optimisation without
   // making explorerPath a trigger.
   useEffect(() => {
-    if (!selectedFilePath || pendingNavigation || selectedFileExternal) return;
-    const relativePath = toWorkspaceRelative(selectedFilePath, workspacePath);
-    const normalizedPath = relativePath.replace(/\\/g, "/");
-    const lastSep = Math.max(
-      normalizedPath.lastIndexOf("/"),
-      normalizedPath.lastIndexOf("\\")
+    if (!selectedFilePath || pendingNavigation) return;
+    const target = folderToShow(
+      selectedFilePath,
+      selectedFileExternal,
+      selectedFileParentListable
     );
-    const parentDir = lastSep > 0 ? normalizedPath.slice(0, lastSep) : "";
-    if (parentDir !== useWorkspaceViewerStore.getState().explorerPath) {
-      loadDirectory(parentDir, normalizedPath);
+    if (
+      target &&
+      target.folder !== useWorkspaceViewerStore.getState().explorerPath
+    ) {
+      loadDirectory(target.folder, target.filePath);
     }
   }, [
+    folderToShow,
     loadDirectory,
     pendingNavigation,
     selectedFileExternal,
+    selectedFileParentListable,
     selectedFilePath,
-    workspacePath,
   ]);
 
   // Consume pending navigation set externally (e.g. from CodeMirror link clicks)
@@ -536,29 +588,25 @@ export const WorkspaceExplorerPane: React.FC = () => {
       // be recognized as intentional rather than restarting the old path.
       setExplorerPath(normalizedPath);
       loadDirectory(normalizedPath);
-    } else if (pendingNavigation.external) {
-      // An external file (e.g. the user-scope settings.json) isn't part of
-      // the explorer tree, so there's no parent directory to navigate to.
-      setPendingEditorSelection(null);
-      openFile(pendingNavigation.filePath, true);
     } else {
-      const { filePath, startLine, endLine } = pendingNavigation;
-      const relativePath = toWorkspaceRelative(filePath, workspacePath);
-      const normalizedPath = relativePath.replace(/\\/g, "/");
-      const lastSlash = normalizedPath.lastIndexOf("/");
-      const parentDir = lastSlash > 0 ? normalizedPath.slice(0, lastSlash) : "";
-      setExplorerPath(parentDir);
-      loadDirectory(parentDir, normalizedPath);
-      if (startLine !== undefined && endLine !== undefined) {
-        setPendingEditorSelection({
-          requestId: ++selectionRequestSeqRef.current,
-          startLine,
-          endLine,
-        });
-      } else {
-        setPendingEditorSelection(null);
+      // `external` marks a path that is outside the workspace although it does
+      // not look it (the user settings alias).
+      const { filePath, startLine, endLine, external } = pendingNavigation;
+      const target = external ? null : folderToShow(filePath, false, false);
+      if (target) {
+        setExplorerPath(target.folder);
+        loadDirectory(target.folder, target.filePath);
       }
-      openFile(filePath);
+      setPendingEditorSelection(
+        startLine !== undefined && endLine !== undefined
+          ? {
+              requestId: ++selectionRequestSeqRef.current,
+              startLine,
+              endLine,
+            }
+          : null
+      );
+      openFile(filePath, external);
     }
     // File navigation updates selectedFilePath synchronously before its HTTP
     // request begins. Clear the request afterwards so navigation recording sees
@@ -570,7 +618,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
     loadDirectory,
     openFile,
     setExplorerPath,
-    workspacePath,
+    folderToShow,
   ]);
 
   const handlePendingSelectionApplied = useCallback((requestId: number) => {
@@ -579,11 +627,18 @@ export const WorkspaceExplorerPane: React.FC = () => {
     );
   }, []);
 
+  // Outside the workspace, the top of a trusted folder (or a folder the server
+  // refused) has no parent: Back returns to the workspace instead.
+  const canGoBack = parentPath !== null || isExternalListing;
   const handleBack = useCallback(() => {
     if (parentPath !== null) {
       loadDirectory(parentPath);
+    } else if (isExternalListing) {
+      loadDirectory(
+        useWorkspaceViewerStore.getState().lastWorkspaceExplorerPath
+      );
     }
-  }, [parentPath, loadDirectory]);
+  }, [parentPath, isExternalListing, loadDirectory]);
 
   const handleRefresh = useCallback(
     (affectedPath?: string) => {
@@ -593,17 +648,16 @@ export const WorkspaceExplorerPane: React.FC = () => {
     [loadGitStatus, refreshDirectory]
   );
 
+  const syncTarget = selectedFilePath
+    ? folderToShow(
+        selectedFilePath,
+        selectedFileExternal,
+        selectedFileParentListable
+      )
+    : null;
   const handleSyncExplorer = useCallback(() => {
-    if (!selectedFilePath || selectedFileExternal) return;
-    const relativePath = toWorkspaceRelative(selectedFilePath, workspacePath);
-    const normalizedPath = relativePath.replace(/\\/g, "/");
-    const lastSep = Math.max(
-      normalizedPath.lastIndexOf("/"),
-      normalizedPath.lastIndexOf("\\")
-    );
-    const parentDir = lastSep > 0 ? normalizedPath.slice(0, lastSep) : "";
-    loadDirectory(parentDir, normalizedPath);
-  }, [loadDirectory, selectedFileExternal, selectedFilePath, workspacePath]);
+    if (syncTarget) loadDirectory(syncTarget.folder, syncTarget.filePath);
+  }, [loadDirectory, syncTarget]);
 
   const {
     clipboard,
@@ -613,24 +667,43 @@ export const WorkspaceExplorerPane: React.FC = () => {
   } = useWorkspaceExplorerContextMenu({
     explorerPath,
     isRootsList,
+    isExternalListing,
     onRefresh: handleRefresh,
-    onOpenFile: openFile,
+    onOpenFile: openListedFile,
     onViewFileHistory: openToFileHistory,
   });
 
   // The open file's Add/History/Delete, shared with the explorer's context
-  // menu. A file outside the workspace has no entry to act on.
+  // menu. Outside the workspace only "Add File" can remain.
   const selectedFileActions = useMemo(
     () =>
-      selectedFilePath && !selectedFileExternal
-        ? getEntryActions({
-            name: selectedFilePath.slice(selectedFilePath.lastIndexOf("/") + 1),
-            path: selectedFilePath,
-            kind: WORKSPACE_ENTRY_KINDS.FILE,
-          })
+      selectedFilePath
+        ? getEntryActions(
+            {
+              name: selectedFilePath.slice(
+                selectedFilePath.lastIndexOf("/") + 1
+              ),
+              path: selectedFilePath,
+              kind: WORKSPACE_ENTRY_KINDS.FILE,
+            },
+            false,
+            selectedFileExternal
+              ? { trusted: selectedFileParentListable }
+              : undefined
+          )
         : null,
-    [getEntryActions, selectedFileExternal, selectedFilePath]
+    [
+      getEntryActions,
+      selectedFileExternal,
+      selectedFileParentListable,
+      selectedFilePath,
+    ]
   );
+  const toolbarActions = [
+    selectedFileActions?.addToCtrlYoke,
+    selectedFileActions?.viewFileHistory,
+    selectedFileActions?.delete,
+  ].filter((action) => !!action);
   const showPreviewToggle = isMarkdownFile && !fileReadOnly;
   const btnSize = isMobile
     ? HEADER_BUTTON_SIZES.touch
@@ -682,13 +755,13 @@ export const WorkspaceExplorerPane: React.FC = () => {
     try {
       const result = await workspaceFile(selectedFilePath);
       modifiedAtRef.current = result.modifiedAt;
-      discardFileDraft(selectedFilePath, result.content);
+      applyFileResponse(result, { discardDraft: true });
       setExternalChange(undefined);
       setError(null);
     } catch (err) {
       setError(String(err));
     }
-  }, [discardFileDraft, selectedFilePath, setError]);
+  }, [applyFileResponse, selectedFilePath, setError]);
 
   const keepLocalFile = useCallback(async () => {
     if (!selectedFilePath) return;
@@ -720,19 +793,9 @@ export const WorkspaceExplorerPane: React.FC = () => {
     try {
       const result = await workspaceFile(path);
       if (!isCurrentRequest()) return;
-      if (result.readOnly && typeof result.content === "string") {
-        selectedPath = result.path.replace(/\\/g, "/");
-        setLoadedReadOnlyFileContent(
-          selectedPath,
-          result.content,
-          result.reason
-        );
-      } else if (result.readOnly) {
-        setFileReadOnly(true, result.reason);
-      } else {
-        setFileReadOnly(false);
-        discardFileDraft(path, result.content);
-      }
+      applyFileResponse(result, { discardDraft: true });
+      selectedPath =
+        useWorkspaceViewerStore.getState().selectedFilePath ?? selectedPath;
     } catch (err) {
       if (isCurrentRequest()) setError(String(err));
     } finally {
@@ -740,14 +803,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
         setFileLoading(false);
       }
     }
-  }, [
-    selectedFilePath,
-    setFileLoading,
-    setFileReadOnly,
-    setLoadedReadOnlyFileContent,
-    discardFileDraft,
-    setError,
-  ]);
+  }, [applyFileResponse, selectedFilePath, setFileLoading, setError]);
 
   const handleUndo = useCallback(() => {
     editorRef.current?.undo();
@@ -778,9 +834,9 @@ export const WorkspaceExplorerPane: React.FC = () => {
       <div className="cy-touch-toolbar flex items-center gap-1 px-2 py-1.5 border-b border-panel-border shrink-0">
         <button
           onClick={handleBack}
-          disabled={parentPath === null}
+          disabled={!canGoBack}
           className={`flex items-center justify-center w-6 h-6 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded-sm transition-colors shrink-0 ${
-            parentPath === null
+            !canGoBack
               ? "opacity-30 cursor-default"
               : "hover:bg-btn-secondary-hover text-editor-fg"
           }`}
@@ -792,7 +848,12 @@ export const WorkspaceExplorerPane: React.FC = () => {
 
         <div className="flex-1 min-w-0 px-1 py-0.5">
           <div className="flex flex-wrap items-center min-w-0">
-            {renderBreadcrumbShared(explorerPath, rootLabel, loadDirectory)}
+            {renderBreadcrumbShared(
+              explorerPath,
+              rootLabel,
+              loadDirectory,
+              externalRootPath
+            )}
           </div>
         </div>
 
@@ -843,9 +904,9 @@ export const WorkspaceExplorerPane: React.FC = () => {
         {!isMobile && (
           <button
             onClick={handleSyncExplorer}
-            disabled={!selectedFilePath || selectedFileExternal}
+            disabled={!syncTarget}
             className={`flex items-center justify-center w-6 h-6 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded-sm transition-colors shrink-0 ${
-              selectedFilePath && !selectedFileExternal
+              syncTarget
                 ? "hover:bg-btn-secondary-hover text-editor-fg"
                 : "opacity-30 cursor-default"
             }`}
@@ -918,7 +979,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
                         if (entry.kind === WORKSPACE_ENTRY_KINDS.DIRECTORY) {
                           loadDirectory(entry.path);
                         } else {
-                          openFile(entry.path);
+                          openListedFile(entry.path);
                         }
                       }}
                       openContextMenu={openContextMenu}
@@ -1062,7 +1123,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
           )
         )}
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {(showPreviewToggle || selectedFileActions) && (
+          {(showPreviewToggle || toolbarActions.length > 0) && (
             <div
               className={`cy-button-group ${btnSize.groupContainer}`}
               role="group"
@@ -1083,32 +1144,26 @@ export const WorkspaceExplorerPane: React.FC = () => {
                     pressed={previewMode}
                     btnSize={btnSize}
                   />
-                  {selectedFileActions && (
+                  {toolbarActions.length > 0 && (
                     <div className="cy-button-group-divider" />
                   )}
                 </>
               )}
-              {[
-                selectedFileActions?.addToCtrlYoke ?? null,
-                selectedFileActions?.viewFileHistory ?? null,
-                selectedFileActions?.delete ?? null,
-              ]
-                .filter((action) => action !== null)
-                .map((action, index) => (
-                  <React.Fragment key={action.label}>
-                    {index > 0 && <div className="cy-button-group-divider" />}
-                    <ButtonGroupButton
-                      icon={action.icon}
-                      label={action.label}
-                      title={
-                        action.disabled ? action.disabledTitle : action.label
-                      }
-                      onClick={action.onClick}
-                      disabled={action.disabled}
-                      btnSize={btnSize}
-                    />
-                  </React.Fragment>
-                ))}
+              {toolbarActions.map((action, index) => (
+                <React.Fragment key={action.label}>
+                  {index > 0 && <div className="cy-button-group-divider" />}
+                  <ButtonGroupButton
+                    icon={action.icon}
+                    label={action.label}
+                    title={
+                      action.disabled ? action.disabledTitle : action.label
+                    }
+                    onClick={action.onClick}
+                    disabled={action.disabled}
+                    btnSize={btnSize}
+                  />
+                </React.Fragment>
+              ))}
             </div>
           )}
         </div>
@@ -1125,9 +1180,11 @@ export const WorkspaceExplorerPane: React.FC = () => {
           <button type="button" onClick={() => void reloadChangedFile()}>
             Reload
           </button>
-          <button type="button" onClick={compareChangedFile}>
-            Compare
-          </button>
+          {!selectedFileExternal && (
+            <button type="button" onClick={compareChangedFile}>
+              Compare
+            </button>
+          )}
           <button type="button" onClick={() => void keepLocalFile()}>
             Keep mine
           </button>
@@ -1178,6 +1235,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
                   content={fileContent}
                   media={fileMedia ?? undefined}
                   readOnly={fileReadOnly}
+                  external={selectedFileExternal}
                   onChange={(newContent) => setFileContent(newContent)}
                   onSave={handleSave}
                   saving={fileSaving}

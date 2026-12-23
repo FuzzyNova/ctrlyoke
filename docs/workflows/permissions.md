@@ -421,6 +421,15 @@ is under an approved trusted external root. Links that resolve back inside the
 workspace continue to work. To allow a deliberate link to another folder, add
 its target folder to `permissions.trustedExternalRoots`.
 
+These settings control what ctrlyoke opens and what it hands to the harness.
+They are not containment: they don't by themselves stop an agent's terminal
+commands from reaching other folders.
+
+A folder in your user settings, or an approved folder in the workspace settings,
+also lets the [workspace viewer](/guide/workspace-viewer#files-outside-the-workspace)
+in the browser dashboard browse, edit, and save the files in it. A folder listed
+only in a workflow file doesn't.
+
 An approved root also reaches the harness, so the agent can read and edit
 files there. Copilot CLI, Claude Code, Codex and Antigravity each receive it as
 `--add-dir`, and OpenCode as an `external_directory` allow rule. Qwen Code has
@@ -487,19 +496,20 @@ The workflow field has three states:
 - **Set it to `null`** to block every external folder for this workflow, even
   ones trusted in your settings.
 
-### Trust Parent Folder
+### Opening an untrusted file {#trust-parent-folder}
 
-When a file link in the output points outside every trusted root, opening it
-offers **Trust Parent Folder** instead of opening the file. It trusts the
-link's folder at the scope you pick:
+When a file link points outside every trusted folder, ctrlyoke doesn't open it
+right away. It shows **Open external file**:
 
-- **Trust for me (all workspaces)** adds it to your user settings.
-- **Trust for this workspace** adds it to the workspace settings and approves
-  it.
-- **Trust for this workflow** adds it to the workflow file's
-  `trustedExternalRoots` and approves it. If the workflow inherited its roots,
-  the current inherited roots are written into the file too, so the workflow
-  keeps access to them.
+- **Open once** opens the file and trusts nothing. In the browser dashboard this
+  is **Open once (read-only)**. A link to a folder doesn't have this choice.
+- **Trust folder for me** adds a folder to your user settings.
+- **Trust folder for this workspace** adds a folder to the workspace settings
+  and approves it.
+
+If you choose to trust, you then pick which folder: the file's folder or one of
+the folders above it. To give only one workflow a folder, add it to that
+workflow's [`trustedExternalRoots`](#per-workflow-roots) instead.
 
 Turn the offer off with
 [`ui.offerTrustForUntrustedFileLinks`](/reference/settings#ui-offertrustforuntrustedfilelinks);

@@ -4764,6 +4764,7 @@ suite("HostedWorkspaceViewerService external files", () => {
 
     const below = await list(service, child);
     assert.strictEqual(below.parentPath, viewerPathOf(folder));
+    assert.strictEqual(below.externalRootPath, viewerPathOf(folder));
     assert.deepStrictEqual(
       below.entries.map((entry) => entry.path),
       [viewerPathOf(path.join(child, "note.txt"))]

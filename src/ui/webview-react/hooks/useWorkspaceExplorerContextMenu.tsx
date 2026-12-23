@@ -44,6 +44,8 @@ export interface UseWorkspaceExplorerContextMenuOptions {
    * workspace root, not a real file or subdirectory.
    */
   isRootsList: boolean;
+  /** True when the listed folder is outside the workspace. */
+  isExternalListing: boolean;
   onRefresh: (affectedPath?: string) => void;
   onOpenFile: (path: string) => void;
   onViewFileHistory: (path: string) => void;
@@ -54,10 +56,18 @@ export interface UseWorkspaceExplorerContextMenuOptions {
  * toolbar, so both show the same labels, icons and disabled states.
  */
 export interface WorkspaceEntryActions {
-  addToCtrlYoke: ContextMenuItem;
-  /** Null for a directory. */
+  /** Null for a file opened once. */
+  addToCtrlYoke: ContextMenuItem | null;
+  /** Null for a directory, and outside the workspace. */
   viewFileHistory: ContextMenuItem | null;
-  delete: ContextMenuItem;
+  /** Null outside the workspace. */
+  delete: ContextMenuItem | null;
+}
+
+/** How an entry outside the workspace limits its actions. */
+export interface ExternalEntryAccess {
+  /** Its folder is trusted, so agents can be pointed at it. */
+  trusted: boolean;
 }
 
 const ROOT_DISABLED_TITLE = "Cannot modify a workspace root folder";
@@ -74,6 +84,7 @@ function buildPastedFilePath(sourcePath: string, destDir: string): string {
 export function useWorkspaceExplorerContextMenu({
   explorerPath,
   isRootsList,
+  isExternalListing,
   onRefresh,
   onOpenFile,
   onViewFileHistory,
@@ -187,18 +198,25 @@ export function useWorkspaceExplorerContextMenu({
   }, [clipboard, explorerPath, isRootsList, onOpenFile, onRefresh]);
 
   const getEntryActions = useCallback(
-    (entry: WorkspaceEntry, isRootEntry = false): WorkspaceEntryActions => ({
-      addToCtrlYoke: {
-        label:
-          entry.kind === WORKSPACE_ENTRY_KINDS.FILE
-            ? "Add File to ctrlyoke"
-            : "Add Directory to ctrlyoke",
-        icon: "codicon-add",
-        disabled: false,
-        onClick: () => handleAddToCtrlYoke(entry),
-      },
+    (
+      entry: WorkspaceEntry,
+      isRootEntry = false,
+      external?: ExternalEntryAccess
+    ): WorkspaceEntryActions => ({
+      addToCtrlYoke:
+        external && !external.trusted
+          ? null
+          : {
+              label:
+                entry.kind === WORKSPACE_ENTRY_KINDS.FILE
+                  ? "Add File to ctrlyoke"
+                  : "Add Directory to ctrlyoke",
+              icon: "codicon-add",
+              disabled: false,
+              onClick: () => handleAddToCtrlYoke(entry),
+            },
       viewFileHistory:
-        entry.kind === WORKSPACE_ENTRY_KINDS.FILE
+        !external && entry.kind === WORKSPACE_ENTRY_KINDS.FILE
           ? {
               label: "View File History",
               icon: "codicon-history",
@@ -206,27 +224,42 @@ export function useWorkspaceExplorerContextMenu({
               onClick: () => handleViewFileHistory(entry),
             }
           : null,
-      delete: {
-        label: "Delete",
-        icon: "codicon-trash",
-        disabled: entry.path.length === 0 || isRootEntry,
-        disabledTitle:
-          entry.path.length === 0
-            ? "Cannot delete workspace root"
-            : isRootEntry
-              ? ROOT_DISABLED_TITLE
-              : undefined,
-        onClick: () => {
-          if (!entry.path) return;
-          handleDelete(entry);
-        },
-      },
+      delete: external
+        ? null
+        : {
+            label: "Delete",
+            icon: "codicon-trash",
+            disabled: entry.path.length === 0 || isRootEntry,
+            disabledTitle:
+              entry.path.length === 0
+                ? "Cannot delete workspace root"
+                : isRootEntry
+                  ? ROOT_DISABLED_TITLE
+                  : undefined,
+            onClick: () => {
+              if (!entry.path) return;
+              handleDelete(entry);
+            },
+          },
     }),
     [handleAddToCtrlYoke, handleDelete, handleViewFileHistory]
   );
 
   const openContextMenu = useCallback(
     (x: number, y: number, entry: WorkspaceEntry) => {
+      if (isExternalListing) {
+        // Only trusted folders can be listed, and the server refuses every
+        // change to their entries.
+        const { addToCtrlYoke } = getEntryActions(entry, false, {
+          trusted: true,
+        });
+        setContextMenu({
+          x,
+          y,
+          items: addToCtrlYoke ? [addToCtrlYoke] : [],
+        });
+        return;
+      }
       const rootDisabledTitle = isRootsList ? ROOT_DISABLED_TITLE : undefined;
       const actions = getEntryActions(entry, isRootsList);
 
@@ -274,13 +307,14 @@ export function useWorkspaceExplorerContextMenu({
             },
           },
           { type: "divider" },
-          actions.addToCtrlYoke,
+          ...(actions.addToCtrlYoke ? [actions.addToCtrlYoke] : []),
           ...(actions.viewFileHistory ? [actions.viewFileHistory] : []),
           ...(entry.kind === WORKSPACE_ENTRY_KINDS.FILE
             ? buildWorkflowFileMenuItems(normalizePagedPath(entry.path))
             : []),
-          { type: "divider" },
-          actions.delete,
+          ...(actions.delete
+            ? [{ type: "divider" as const }, actions.delete]
+            : []),
         ],
       });
     },
@@ -289,6 +323,7 @@ export function useWorkspaceExplorerContextMenu({
       clipboard,
       getEntryActions,
       handlePaste,
+      isExternalListing,
       isRootsList,
     ]
   );

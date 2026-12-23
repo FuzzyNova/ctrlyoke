@@ -625,3 +625,29 @@ describe("openToFileHistory", () => {
     expect(store().mobileDiffVisible).toBe(false);
   });
 });
+
+describe("workspaceViewerStore outside the workspace", () => {
+  it("remembers the last workspace folder while an external one is shown", () => {
+    const store = useWorkspaceViewerStore.getState();
+    store.setExplorerPath("src");
+    store.setExplorerPath("/tmp/scratch");
+    store.setExplorerPath("D:/scratch");
+    store.setExplorerPath("../scratch");
+
+    expect(useWorkspaceViewerStore.getState().lastWorkspaceExplorerPath).toBe(
+      "src"
+    );
+  });
+
+  it("forgets the previous file's external access on selection", () => {
+    const store = useWorkspaceViewerStore.getState();
+    store.selectFile("/tmp/scratch/a.txt");
+    store.setSelectedFileAccess(true, true);
+    store.selectFile("src/a.ts");
+
+    expect(useWorkspaceViewerStore.getState()).toMatchObject({
+      selectedFileExternal: false,
+      selectedFileParentListable: false,
+    });
+  });
+});

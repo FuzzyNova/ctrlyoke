@@ -53,6 +53,7 @@ function TestHarness({
     useWorkspaceExplorerContextMenu({
       explorerPath,
       isRootsList: false,
+      isExternalListing: false,
       onRefresh: vi.fn(),
       onOpenFile,
       onViewFileHistory: onViewFileHistory,
@@ -372,5 +373,46 @@ describe("useWorkspaceExplorerContextMenu file mutations", () => {
       "archive/file.ts": { content: "draft" },
     });
     expect(onOpenFile).toHaveBeenCalledWith("archive/file.ts");
+  });
+});
+
+describe("useWorkspaceExplorerContextMenu outside the workspace", () => {
+  function ExternalHarness() {
+    const { openContextMenu, explorerContextMenuPortal } =
+      useWorkspaceExplorerContextMenu({
+        explorerPath: "/tmp/scratch",
+        isRootsList: false,
+        isExternalListing: true,
+        onRefresh: vi.fn(),
+        onOpenFile: vi.fn(),
+        onViewFileHistory,
+      });
+    const entry: WorkspaceEntry = {
+      name: "my flow.ctrlyoke.yaml",
+      path: "/tmp/scratch/my flow.ctrlyoke.yaml",
+      kind: "file",
+    };
+    return (
+      <>
+        <button onClick={() => openContextMenu(20, 20, entry)}>
+          Open menu
+        </button>
+        {explorerContextMenuPortal}
+      </>
+    );
+  }
+
+  it("offers only the reference, as a quoted absolute path", () => {
+    render(<ExternalHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+
+    const items = screen.getAllByRole("menuitem");
+    expect(items).toHaveLength(1);
+    fireEvent.click(items[0]);
+
+    expect(
+      useEditorStore.getState().pendingPromptEditorInserts.slice(-1)[0]
+        ?.references
+    ).toEqual(['@"/tmp/scratch/my flow.ctrlyoke.yaml"']);
   });
 });
