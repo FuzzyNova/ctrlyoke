@@ -6,6 +6,7 @@ import {
   buildCheckoutSessionParams,
   missingEnterpriseAcceptanceFields,
   parseCheckoutRequest,
+  wantsEmbeddedCheckout,
 } from "./checkout-request.ts";
 import { encodeStripeForm } from "./stripe-form.ts";
 
@@ -188,7 +189,36 @@ describe("buildCheckoutSessionParams", () => {
         Object.keys(buildCheckoutSessionParams(product, "price")).sort(),
         ["cancel_url", "line_items", "managed_payments", "mode", "success_url"]
       );
+      assert.deepEqual(
+        Object.keys(buildCheckoutSessionParams(product, "price", true)).sort(),
+        [
+          "branding_settings",
+          "line_items",
+          "managed_payments",
+          "mode",
+          "return_url",
+          "ui_mode",
+        ]
+      );
     }
+  });
+
+  it("returns an embedded checkout's buyer to the activation steps", () => {
+    const params = buildCheckoutSessionParams("pro", "price_pro", true);
+    assert.equal(params.ui_mode, "embedded");
+    assert.equal(
+      params.return_url,
+      buildCheckoutSessionParams("pro", "price_pro").success_url
+    );
+  });
+});
+
+describe("wantsEmbeddedCheckout", () => {
+  it("is on only when the page asks for it", () => {
+    assert.equal(wantsEmbeddedCheckout({ embedded: true }), true);
+    assert.equal(wantsEmbeddedCheckout({ embedded: "true" }), false);
+    assert.equal(wantsEmbeddedCheckout({}), false);
+    assert.equal(wantsEmbeddedCheckout(null), false);
   });
 });
 

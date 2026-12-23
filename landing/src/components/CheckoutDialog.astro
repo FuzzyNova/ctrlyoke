@@ -1,0 +1,30 @@
+---
+// The window Stripe's payment form opens in, on the pricing and Enterprise
+// checkout pages. Anything in the slot (Pro's terms step) shows first, and the
+// payment form replaces it. StripeCheckout.astro opens and closes it.
+interface Props {
+  title: string;
+}
+
+const { title } = Astro.props;
+// Stripe puts the order summary beside the payment form only when its frame is at
+// least 992px wide. Any width in between just adds empty space, so the window is
+// either wide enough for that or stays narrow.
+const payingWidth = "min-[1080px]:data-paying:max-w-[1040px]";
+---
+
+<dialog
+  data-checkout-dialog
+  aria-labelledby="checkout-dialog-title"
+  class={`group m-auto w-full max-w-lg rounded-2xl border border-white/10 bg-brand-900 p-5 text-left text-slate-200 backdrop:bg-black/60 sm:p-8 ${payingWidth}`}
+>
+  <div class="mb-4 flex items-center justify-between gap-4">
+    <h2 id="checkout-dialog-title" class="text-xl font-bold text-white">{title}</h2>
+    <button type="button" data-checkout-close aria-label="Close" class="-m-2 rounded-lg p-2 text-slate-400 hover:text-white">
+      <svg viewBox="0 0 20 20" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg>
+    </button>
+  </div>
+  <div class="group-data-paying:hidden"><slot /></div>
+  {/* Stripe's form brings its own side padding. */}
+  <div data-checkout-payment class="-mx-4 hidden min-h-96 group-data-paying:block sm:-mx-6"></div>
+</dialog>

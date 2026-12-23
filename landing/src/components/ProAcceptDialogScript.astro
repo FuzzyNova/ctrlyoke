@@ -1,22 +1,25 @@
 ---
-// Wires the pricing page's Pro terms dialog (see ProAcceptForm.astro). Without
+// Wires the pricing page's Pro window (see ProAcceptForm.astro). Without
 // JavaScript the Buy link opens /pricing/accept/ and its form posts to
-// create-checkout; with it, the same form opens in a dialog and starts checkout
-// without leaving the page until Stripe's URL comes back.
+// create-checkout; with it, the same form opens in a CheckoutDialog, and Stripe's
+// payment form then replaces it there.
 ---
 
 <script is:inline>
   // Block-scoped: classic scripts share one global scope, so top-level consts would collide.
   {
   const buy = document.querySelector("[data-pro-buy]");
-  const dialog = document.querySelector("[data-pro-dialog]");
+  const dialog = document.querySelector("[data-checkout-dialog]");
   const form = dialog?.querySelector("[data-pro-accept-form]");
   if (buy && dialog && form) {
     const checkboxes = [...form.querySelectorAll('input[name="accepted"]')];
     const submit = form.querySelector("[data-pro-continue]");
     const status = form.querySelector("[data-pro-status]");
+    const submitLabel = submit.textContent;
+    let opening = false;
     const sync = () => {
-      submit.disabled = !checkboxes.every((box) => box.checked);
+      submit.disabled = opening || !checkboxes.every((box) => box.checked);
+      submit.textContent = opening ? "Opening payment…" : submitLabel;
     };
     sync();
     checkboxes.forEach((box) => box.addEventListener("change", sync));
@@ -25,22 +28,26 @@
       status.textContent = "";
       dialog.showModal();
     });
-    dialog.querySelector("[data-pro-cancel]").addEventListener("click", () => dialog.close());
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (!form.checkValidity()) return;
-      submit.disabled = true;
+      if (opening || !form.checkValidity()) return;
+      opening = true;
+      sync();
       status.textContent = "";
       try {
-        await window.startStripeCheckout({
-          product: "pro",
-          accepted: checkboxes.map((box) => box.value),
-          shown: form.elements.shown.value,
-        });
+        opening = await window.openStripeCheckout(
+          {
+            product: "pro",
+            accepted: checkboxes.map((box) => box.value),
+            shown: form.elements.shown.value,
+          },
+          dialog
+        );
       } catch (error) {
+        opening = false;
         status.textContent = error.message;
-        sync();
       }
+      sync();
     });
   }
   }

@@ -92,7 +92,7 @@ details and your rights in the EU and UK.
 
 [**Get ctrlyoke Pro →**](https://ctrlyoke.dev/pricing/)
 
-You accept the license on the pricing page, then pay on Stripe's checkout page.
+You accept the license on the pricing page, then pay through Stripe's secure checkout.
 Link, a Stripe affiliate, is the Merchant of Record, so your receipt and card
 statement show Link or LINK.COM. Keygen is the licensing backend that issues and
 validates ctrlyoke license keys and signed license files. When the payment goes

@@ -1,12 +1,14 @@
-// Creates a Stripe Managed Payments Checkout Session server-side and returns its
-// URL. Before the buyer can pay, it saves the terms-acceptance record in our own
-// storage under the session id (netlify/lib/acceptance-records.ts). The time,
-// versions, and wording in it come from this function, never from the browser,
-// and none of it goes to Stripe (PRIVACY.md §3.3).
+// Creates a Stripe Managed Payments Checkout Session server-side and returns what
+// the page needs to open it. Before the buyer can pay, it saves the
+// terms-acceptance record in our own storage under the session id
+// (netlify/lib/acceptance-records.ts). The time, versions, and wording in it come
+// from this function, never from the browser, and none of it goes to Stripe
+// (PRIVACY.md §3.3).
 // See dev/backlog/STRIPE_MANAGED_PAYMENTS_MIGRATION_PLAN.md §4.2.
 //
 // POST { product: "pro" | "enterprise", accepted: [ids], shown, renewalDate?, acceptance?: {...} }
-//   JSON  -> 200 { url }
+//   JSON  -> 200 { url }, or with embedded: true
+//            200 { clientSecret, publishableKey } for the on-page payment form
 //   form  -> 303 redirect to the session (the no-JavaScript fallback)
 //   409 when the page showed an older agreement than the deployed one
 //
@@ -17,6 +19,7 @@ import registry from "../../legal/versions.json";
 import { FORM_CONTENT_TYPE } from "../../src/license/CheckoutConstants";
 import {
   STRIPE_PRICE_IDS,
+  STRIPE_PUBLISHABLE_KEYS,
   type StripeMode,
 } from "../../src/license/StripeConstants";
 import {
@@ -28,6 +31,7 @@ import {
   buildAcceptanceRecord,
   buildCheckoutSessionParams,
   parseCheckoutRequest,
+  wantsEmbeddedCheckout,
 } from "../lib/checkout-request";
 import { stripePost } from "../lib/stripe";
 
@@ -107,15 +111,29 @@ export default async (req: Request): Promise<Response> => {
 
   try {
     const record = buildAcceptanceRecord(request, now, registry);
-    const session = await stripePost<SessionRef & { url?: string }>(
+    const embedded = wantsEmbeddedCheckout(parsedBody.body);
+    const session = await stripePost<
+      SessionRef & { url?: string | null; client_secret?: string | null }
+    >(
       "/checkout/sessions",
       mode === "live",
-      buildCheckoutSessionParams(request.product, priceId)
+      buildCheckoutSessionParams(request.product, priceId, embedded)
     );
+    // Must succeed before the buyer can pay: no payment without a record.
+    await saveAcceptanceRecord(acceptanceStore(mode), session, record);
+    if (embedded) {
+      if (!session.client_secret)
+        throw new Error("Stripe returned a session without a client secret");
+      return json(
+        {
+          clientSecret: session.client_secret,
+          publishableKey: STRIPE_PUBLISHABLE_KEYS[mode],
+        },
+        200
+      );
+    }
     if (!session.url)
       throw new Error("Stripe returned a session without a url");
-    // Must succeed before the buyer gets the URL: no payment without a record.
-    await saveAcceptanceRecord(acceptanceStore(mode), session, record);
     return parsedBody.isForm
       ? Response.redirect(session.url, 303)
       : json({ url: session.url }, 200);

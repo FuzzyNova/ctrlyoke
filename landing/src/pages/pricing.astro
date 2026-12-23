@@ -3,6 +3,7 @@ import Layout from "../layouts/Layout.astro";
 import Cta from "../components/Cta.astro";
 import LemonCheckout from "../components/LemonCheckout.astro";
 import StripeCheckout from "../components/StripeCheckout.astro";
+import CheckoutDialog from "../components/CheckoutDialog.astro";
 import ProAcceptForm from "../components/ProAcceptForm.astro";
 import ProAcceptDialogScript from "../components/ProAcceptDialogScript.astro";
 import {
@@ -173,17 +174,9 @@ const faq = [
               >
                 Buy Pro — $59
               </a>
-              <dialog
-                data-pro-dialog
-                aria-labelledby="pro-accept-title"
-                class="m-auto w-full max-w-lg rounded-2xl border border-white/10 bg-brand-900 p-8 text-slate-200 backdrop:bg-black/60"
-              >
-                <h2 id="pro-accept-title" class="mb-4 text-xl font-bold text-white">Buy ctrlyoke Pro</h2>
+              <CheckoutDialog title="Buy ctrlyoke Pro">
                 <ProAcceptForm />
-                <button type="button" data-pro-cancel class="mt-4 w-full text-center text-sm text-slate-400 hover:text-white">
-                  Cancel
-                </button>
-              </dialog>
+              </CheckoutDialog>
             </>
           ) : LAUNCHED ? (
             <form action={CHECKOUT_URL} method="get" class="mb-8" data-pro-checkout>

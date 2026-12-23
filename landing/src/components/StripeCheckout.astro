@@ -1,15 +1,24 @@
 ---
 // Starts a Stripe Managed Payments checkout. The browser never builds a Stripe
-// URL itself: it POSTs the buyer's acceptance to the create-checkout function,
-// which stamps the acceptance record onto a server-created session and answers
-// with the hosted checkout URL. Pages call window.startStripeCheckout(body).
+// session itself: it POSTs the buyer's acceptance to the create-checkout
+// function, which saves the acceptance record and creates the session.
+//
+//   window.openStripeCheckout(body, dialog)
+//     Shows Stripe's payment form in a CheckoutDialog.astro window, opening it if
+//     needed. If the form can't be shown (for example, a blocker stops Stripe's
+//     script), it goes to Stripe's own page instead and resolves to true, so the
+//     caller can keep its button disabled while the browser leaves. Rejects with
+//     a message to show the buyer.
 import { CREATE_CHECKOUT_FUNCTION_PATH } from "../../../src/license/CheckoutConstants";
+import { STRIPE_JS_URL } from "../../../src/license/StripeConstants";
 ---
 
-<script is:inline define:vars={{ endpoint: CREATE_CHECKOUT_FUNCTION_PATH }}>
+<script is:inline define:vars={{ endpoint: CREATE_CHECKOUT_FUNCTION_PATH, stripeJsUrl: STRIPE_JS_URL }}>
   {
   const GENERIC_ERROR = "Could not start checkout. Please try again.";
-  window.startStripeCheckout = async (body) => {
+  const SCRIPT_TIMEOUT_MS = 10000;
+
+  const createSession = async (body) => {
     let response;
     try {
       response = await fetch(endpoint, {
@@ -21,8 +30,65 @@ import { CREATE_CHECKOUT_FUNCTION_PATH } from "../../../src/license/CheckoutCons
       throw new Error(GENERIC_ERROR);
     }
     const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data.url) throw new Error(data.error || GENERIC_ERROR);
-    window.location.assign(data.url);
+    if (!response.ok) throw new Error(data.error || GENERIC_ERROR);
+    return data;
+  };
+
+  let stripeJs;
+  const loadStripeJs = () => {
+    stripeJs ??= new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = stripeJsUrl;
+      script.onload = () => (window.Stripe ? resolve(window.Stripe) : reject(new Error("Stripe.js is empty")));
+      script.onerror = () => reject(new Error("Stripe.js did not load"));
+      setTimeout(() => reject(new Error("Stripe.js timed out")), SCRIPT_TIMEOUT_MS);
+      document.head.append(script);
+    });
+    return stripeJs;
+  };
+
+  const goToStripe = async (body) => {
+    const { url } = await createSession(body);
+    if (!url) throw new Error(GENERIC_ERROR);
+    window.location.assign(url);
+    return true;
+  };
+
+  // Stripe allows one payment form at a time, so closing the window removes it.
+  let checkout = null;
+  for (const dialog of document.querySelectorAll("[data-checkout-dialog]")) {
+    dialog.querySelector("[data-checkout-close]").addEventListener("click", () => dialog.close());
+    // Also runs when the buyer presses Escape.
+    dialog.addEventListener("close", () => {
+      checkout?.destroy();
+      checkout = null;
+      delete dialog.dataset.paying;
+    });
+  }
+
+  window.openStripeCheckout = async (body, dialog) => {
+    const wasOpen = dialog.open;
+    let Stripe;
+    try {
+      Stripe = await loadStripeJs();
+    } catch {
+      return goToStripe(body);
+    }
+    const { clientSecret, publishableKey } = await createSession({ ...body, embedded: true });
+    try {
+      const opened = await Stripe(publishableKey).initEmbeddedCheckout({ clientSecret });
+      if (wasOpen && !dialog.open) {
+        opened.destroy(); // closed while the payment form was loading
+        return false;
+      }
+      checkout = opened;
+      dialog.dataset.paying = "";
+      if (!dialog.open) dialog.showModal();
+      checkout.mount(dialog.querySelector("[data-checkout-payment]"));
+      return false;
+    } catch {
+      return goToStripe(body);
+    }
   };
   }
 </script>

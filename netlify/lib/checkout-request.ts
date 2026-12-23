@@ -44,6 +44,13 @@ const ENTERPRISE_BUYER_REQUIRED_FIELDS = [
   ENTERPRISE_CHECKOUT_FIELD.RENEWAL_SIGNER_NAME,
 ] as const;
 
+/** Makes the on-page payment form match CheckoutDialog.astro (`bg-brand-900`, `bg-sky-400`). */
+const EMBEDDED_BRANDING = {
+  background_color: "#07222e",
+  button_color: "#00bcff",
+  border_style: "rounded",
+} as const;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -178,22 +185,38 @@ export function missingEnterpriseAcceptanceFields(
   });
 }
 
+/** Whether the page asked to show the payment form itself instead of redirecting to Stripe. */
+export function wantsEmbeddedCheckout(body: unknown): boolean {
+  return isRecord(body) && body.embedded === true;
+}
+
 /**
  * Body for `POST /v1/checkout/sessions`: a one-time payment for Pro and a
- * subscription for Enterprise. It must never carry buyer data or the acceptance
+ * subscription for Enterprise. An embedded session is shown in a Stripe iframe
+ * on our page; otherwise the buyer is redirected to Stripe's page. It must never carry buyer data or the acceptance
  * record. DPA.md §2(b) and PRIVACY.md §3.3 say we send Stripe neither; the buyer
- * types what Stripe needs on Stripe's own page.
+ * types what Stripe needs into Stripe's own form.
  */
 export function buildCheckoutSessionParams(
   product: StripeProduct,
-  priceId: string
+  priceId: string,
+  embedded = false
 ): { [key: string]: StripeFormValue } {
   const isEnterprise = product === STRIPE_PRODUCT.ENTERPRISE;
+  const paidUrl = `${SITE_URL}${POST_PURCHASE_PATH}`;
   return {
     mode: isEnterprise ? "subscription" : "payment",
     managed_payments: { enabled: true },
     line_items: [{ price: priceId, quantity: 1 }],
-    success_url: `${SITE_URL}${POST_PURCHASE_PATH}`,
-    cancel_url: `${SITE_URL}${isEnterprise ? ENTERPRISE_CHECKOUT_PATH : PRICING_PATH}`,
+    ...(embedded
+      ? {
+          ui_mode: "embedded",
+          return_url: paidUrl,
+          branding_settings: EMBEDDED_BRANDING,
+        }
+      : {
+          success_url: paidUrl,
+          cancel_url: `${SITE_URL}${isEnterprise ? ENTERPRISE_CHECKOUT_PATH : PRICING_PATH}`,
+        }),
   };
 }

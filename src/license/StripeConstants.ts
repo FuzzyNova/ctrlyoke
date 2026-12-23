@@ -46,6 +46,23 @@ export const STRIPE_PRICE_IDS: Readonly<
 };
 
 /**
+ * Publishable keys for Stripe.js, which shows the on-page checkout. Stripe
+ * means these to be public; they can't read or change anything in the account.
+ */
+export const STRIPE_PUBLISHABLE_KEYS: Readonly<Record<StripeMode, string>> = {
+  live: "pk_live_51UorBWKE6SPSLNPk9REC7OCMvqKtf284uLdqDbGqnoPNkyEZb35vQmIz2rd1pGEYgP3VQ0UzxnnlssnMxqwuxPkv00FIIMF9Zi",
+  sandbox:
+    "pk_test_51UoqzWPIDBLgMDHnqsddAvmdvtzKRC7JBtDH4EjwdV5e3UUGLnZw6QUu9m5WcgEh8fEosTLXYJDtfJ8rFA2fjAfq00hib3TgbA",
+};
+
+/**
+ * Stripe's browser script, on the release that matches STRIPE_API_VERSION.
+ * Stripe requires loading it from their domain. Load it only once a buyer
+ * continues to payment, so visitors who are just browsing never fetch it.
+ */
+export const STRIPE_JS_URL = "https://js.stripe.com/basil/stripe.js";
+
+/**
  * Where buyers manage or cancel a subscription, change a payment method, and
  * find receipts. Managed Payments sends this to Link, the merchant of record.
  * Revisit if a Stripe Customer Portal works for Managed Payments (plan §8.3).

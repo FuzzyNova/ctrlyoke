@@ -319,10 +319,9 @@ event source for our Netlify glue. Everything that touches it:
 
 Managed Payments facts that shape the design:
 
-- **Surfaces:** Payment Links and hosted Checkout Sessions (`managed_payments[enabled]=true`,
-  API version `2025-03-31.basil` or later). Elements, PaymentIntents and Connect are **not**
-  supported. Embedded Checkout is not clearly documented either way. Custom domains are not
-  supported on checkout.
+- **Surfaces:** Payment Links, hosted Checkout Sessions, and embedded Checkout Sessions
+  (`managed_payments[enabled]=true`, API version `2025-03-31.basil` or later). Elements,
+  PaymentIntents and Connect are **not** supported. Custom domains are not supported on checkout.
 - **Removed Checkout params:** `automatic_tax`, `tax_id_collection`, `customer_update[name|address]`,
   `invoice_creation`, `payment_method_types`, statement descriptors, and others. Stripe
   calculates tax itself and requires a name and billing address.
@@ -358,10 +357,13 @@ Managed Payments facts that shape the design:
    without our acceptance step. A Netlify function checks the acceptance, creates the session, saves the
    acceptance record in our own storage under the session id, and returns `session.url`. The record is
    written by our server, not a browser-supplied query string, and none of it goes to Stripe.
-2. **Hosted redirect replaces the Lemon.js overlay.** Embedded Checkout is unconfirmed under
-   Managed Payments, and an overlay is not worth a dependency on undocumented behavior.
-   `success_url` points at `POST_PURCHASE_PATH`. Revisit embedded Checkout once Stripe documents
-   it.
+2. **Stripe's embedded form replaces the Lemon.js overlay** (changed December 22, 2026; the cutover
+   shipped with a redirect). Stripe now documents embedded Checkout for Managed Payments. Pro and
+   Enterprise both open it in `CheckoutDialog.astro`, and `return_url` points at
+   `POST_PURCHASE_PATH`. If Stripe's script can't load, the buyer goes to Stripe's hosted page
+   instead, and the no-JavaScript form still redirects there. The form shows the order summary beside
+   the payment fields only when its frame is at least 992px wide, so the window is either that wide or
+   narrow, never in between.
 3. **No Stripe SDK.** Keep the current dependency-free shape: Node 22 `fetch` against the REST
    API, and `node:crypto` for webhook verification. Verification means HMAC-SHA256 of
    `${t}.${rawBody}`, compared in constant time against each `v1=` entry of `Stripe-Signature`,
@@ -456,6 +458,9 @@ to sessions, line items, invoices and charges), plus the existing `KEYGEN_ADMIN_
   address are in the acceptance record emailed to billing@.
 
 ### 4.5 Landing site
+
+Where this section sends the buyer to Stripe's page, decision 2 now applies: the payment form opens on
+our page, and the redirect is only the fallback.
 
 - Delete `LemonCheckout.astro`, plus `LEMON_JS_URL`, `LS_OVERLAY_CLASS`, `LS_OVERLAY_PARAMS`,
   `CHECKOUT_URL`, and `ENTERPRISE_LS_CHECKOUT_URL` from `config.ts`.
