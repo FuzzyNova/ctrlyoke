@@ -1,6 +1,6 @@
 # Separate the Folders You Can Open from the Folders Agents Get
 
-**Status:** Not started. Written 2026-12-23 against current code.
+**Status:** In progress. Written 2026-12-23. See [Progress](#progress).
 **Priority:** P2
 
 **Builds on:**
@@ -135,15 +135,21 @@ functions, so every caller has to choose:
 | `cli.ts` and execution preview                                    | Agent                       |
 | Attachment token counts and prompt-file validation                | Agent                       |
 | `ContextMenuReferenceCommands` ("Add … to prompt")                | Agent                       |
-| `WorkflowLibraryHandlers`                                         | Check during implementation |
+| `WorkflowLibraryHandlers.analyzeSaveBundle`                       | Agent                       |
+| `DashboardSettingsSync.handleBrowseAndAddExternalRoot`            | Agent (Custom's start list) |
+| `getPendingWorkflowExternalFileRoots` (what skips approval)       | Agent                       |
 
-Two details:
+Three details:
 
 - `HarnessAdapterUtils.getWorkflowExternalRootsContext` returns `undefined`
   when a workflow has no usable source path, and callers then fall back to the
   base set. That fallback must apply the default too, or None leaks there.
 - Token counts and validation must match execution. An `@` reference to a
   folder the user can open but the agent does not get must not look attached.
+- `handleFileRefValidation` and the attachment token counts in
+  `PromptEditorSupportService` never pass the viewed workflow today, so they
+  already disagree with a workflow whose list is Custom or None. Stage 3 must
+  pass it.
 
 ### Approval rules
 
@@ -192,14 +198,25 @@ that getter would also enable delete, move, search, and git.
 | Search, git, language servers | Yes       | No             | No          |
 
 - Compare real paths, so a symlink cannot leave a trusted folder and `/tmp`
-  matches `/private/tmp` on macOS.
+  matches `/private/tmp` on macOS. One helper does this for the server and the VS
+  Code panel; `evaluateFileAccess` compares text only, so the panel would ask
+  again for `/tmp/x` after the user trusted `/private/tmp`.
+- An external file's viewer path is its absolute real path with forward
+  slashes. `toViewerPath` returns `../../` paths for these today. The user-scope
+  `settings.json` follows the same rule.
+- Saving never creates an external file, and it checks for secrets again on the
+  server, because the client's read-only state is not a guard.
+- The language-server callbacks in `CtrlYokeHostedServer` read and write through
+  the viewer service, so they must keep refusing external files.
 - Accept only regular files. `readFile` does not check this today, and reading
   a FIFO would hang.
 - Keep secret redaction: a file with detected secrets stays read-only. This
   matters for harness config folders, which can hold credentials.
 - Keep the save conflict check (`baseModifiedAt`).
-- Return `external: true` and whether the file is editable. The server decides
-  this; a client flag never grants access.
+- Return `external: true`, whether the file is editable (`readOnly`), and whether
+  its folder can be listed. The server decides this; a client flag never grants
+  access. For an untrusted file that exists, say that approval is required, so
+  the client knows to ask for the offer.
 
 **The offer.** For an untrusted path, use the existing `UserInteractionPort`
 choice dialog, showing the absolute path:
@@ -211,8 +228,17 @@ choice dialog, showing the absolute path:
 3. **Trust folder for this workspace.**
 
 For the trust choices, let the user pick the parent folder or one of its
-ancestors. Warn before trusting a filesystem root or the home folder. Say
-whether agents will also get the folder, which depends on the default.
+ancestors. Warn before trusting a filesystem root, the home folder, or a folder
+that contains it. Say whether agents will also get the folder, which depends on
+the default. These are follow-up questions through the same `requestChoice`
+call, so the dialog needs no new controls. Folders come from the file's real
+path, or trusting the folder of a symlink would not open its target.
+
+The browser reads files over HTTP but answers dialogs over its WebSocket. When
+the server says approval is required, the client sends a request message, and
+the reply says whether to load the file again. That message must be in
+`OFF_QUEUE_MESSAGE_TYPES`: a handler waiting on a dialog inside the router's
+shared queue would freeze every other client.
 
 Use the same dialog in the VS Code panel, where Open once simply opens the file
 in the editor. `ui.offerTrustForUntrustedFileLinks: false` hides the whole
@@ -237,6 +263,9 @@ never offers Open once. Under `"all"`, trusting the folder is enough, as today.
 - Back lists the parent folder if it is trusted, and otherwise returns to the
   last workspace folder.
 - Hide the actions the server refuses.
+- A file that changes on disk must reload with the same read-only state. The
+  change handler in `WorkspaceExplorerPane` calls `setLoadedFileContent`, which
+  makes any reloaded file editable.
 - Browser URLs that name an external file go through the same server check.
   Reloading one after an Open once grant has ended shows the offer again.
 
@@ -282,10 +311,11 @@ different settings.
 
 ## Stages
 
-1. **Browser opening.** Separate external resolution on the server, the new
+1. **Split the resolver.** No behavior change; every caller picks user or agent.
+   First, so the browser work starts on the right function.
+2. **Browser opening.** Separate external resolution on the server, the new
    dialog, the header and Back fixes, and editing in trusted folders. Ships on
    its own.
-2. **Split the resolver.** No behavior change; every caller picks user or agent.
 3. **The new default.** Schema, resolver, approval rules, sensitive workspace
    setting, CLI, and UI. Ship these together: the default without the approval
    rules has the leak described above.
@@ -334,3 +364,41 @@ that changes each behavior.
   needs it.
 - Should the dialog offer to add the folder to the agent default as well? Left
   out to keep opening a file separate from sharing it.
+
+## Progress
+
+### Done
+
+Nothing yet. The first pass (2026-12-23) checked this plan against the code and
+corrected it.
+
+### Next
+
+1. **Round 1: stages 1 and 2.** Split the resolver, resolve external paths on
+   the server, replace the file-open dialog, and update the browser viewer, with
+   docs and changelog.
+2. **Round 2: the core of stage 3.** The schema field, the resolver default, the
+   workflow approval rule, the sensitive workspace setting, and the CLI gate and
+   `trust-workspace-settings`. Also pass the viewed workflow to validation and
+   token counts.
+3. **Round 3: the rest of stage 3.** Settings and Workflow Properties UI, **Set
+   as default**, the "Add … to prompt" offer, docs, and instruction files.
+4. **Final check** of the whole plan against the code.
+
+Rounds 2 and 3 must reach a release together.
+
+### Decisions
+
+- The resolver split moved ahead of the browser work.
+- The folder choice and the warning are extra `requestChoice` questions, not a
+  new kind of dialog.
+- Open once grants live in one in-memory registry in the server's process and
+  are cleared when the server stops.
+- A link to an untrusted _folder_ in the browser is still refused with no offer;
+  this plan covers files. In the VS Code panel, folder links keep their offer.
+
+Open questions for Nathan (nothing is blocked on them):
+
+- Should the browser also offer to trust a folder when a folder link is refused?
+- The VS Code panel opens ctrlyoke's own run-state folder without asking. The
+  browser will show the offer for it. Should the browser match the panel?
