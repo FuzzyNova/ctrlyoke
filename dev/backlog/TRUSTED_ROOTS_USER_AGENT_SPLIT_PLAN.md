@@ -98,7 +98,9 @@ Rules:
   openable set is the trusted list plus an effective default list, so a folder
   never has to be entered twice.
 - The workflow field is unchanged: omitted is Inherit, a list is Custom, and
-  `null` is None. The workflow schema needs no change.
+  `null` is None. The workflow schema needs no new field, but its
+  descriptions must change: they say an omitted field inherits every trusted
+  folder, and that a trusted folder never needs a separate approval.
 
 ### Inherit is resolved live, not copied into the run
 
@@ -115,6 +117,11 @@ Inherit already resolves live today, so an omitted field stays omitted in the
 run file and the resolver applies the default. Do not add this setting to
 `RUN_SETTINGS_SNAPSHOT_FIELDS`. As a result, changing the default also changes
 existing Inherit workflows; the setting's description must say this.
+
+A harness process keeps the folders it was started with. With
+`execution.reuseRunningTerminal` on, the next step can run in the same process,
+so a changed folder set must count as a reason to start a new one, the way a
+changed `sandbox` does (`CliIntegration.getTerminalReuseIncompatibilityReason`).
 
 ### Split the resolver
 
@@ -264,10 +271,28 @@ remains the place to give one workflow a folder.
 **"Add … to prompt" needs a different offer.** `ContextMenuReferenceCommands`
 shares this dialog today, but there the folder has to reach the agent. Trusting
 it only for opening would leave the reference unresolved and ask again next
-time. When the default is a list or `null`, that flow offers **Give agents this
-folder by default** (adds it to the user's default list) and, when a workflow is
-active, **Give this workflow the folder** (starts from the agent default). It
-never offers Open once. Under `"all"`, trusting the folder is enough, as today.
+time. The check uses the folders the workflow in the panel gets
+(`getAgentExternalRootsForClient`) and compares real paths. When the folder is
+missing, the offer depends on that workflow:
+
+| Workflow in the panel      | Default          | Choices                                                                                        |
+| -------------------------- | ---------------- | ---------------------------------------------------------------------------------------------- |
+| None, or it inherits       | `"all"`          | Trust folder for me, or for this workspace, as today                                           |
+| None, or it inherits       | A list or `null` | **Give agents this folder by default**, and **Give this workflow the folder** if one is active |
+| Has its own list or `null` | Any              | **Give this workflow the folder**                                                              |
+
+- It never offers Open once. The folder question, the warning for a sensitive
+  folder, and `ui.offerTrustForUntrustedFileLinks` work as in the file dialog.
+- **Give agents this folder by default** adds the folder to the user's default
+  list. When the workspace sets its own value, that value wins and a change to
+  the user's list would do nothing, so the folder goes into the workspace's list
+  and the label says so.
+- **Give this workflow the folder** starts from the workflow's own list, or from
+  the agent default when it inherits, and records the approval. Leave it out
+  when the approval cannot be recorded or the list cannot be edited: a workflow
+  with no source path, or an inline sub-workflow view.
+- The inserted path must be one that a run accepts, also when the user picked the
+  file through a link.
 
 **Client.**
 
@@ -289,7 +314,8 @@ never offers Open once. Under `"all"`, trusting the folder is enough, as today.
 - **Settings → Workflow Defaults → Permissions:** rename the current list
   **Folders you can open**. Below it, add **Folders agents get by default**
   with All folders I trust, None, and Custom. Custom uses
-  `TrustedRootsListEditor`.
+  `TrustedRootsListEditor`. On the User tab it starts from the user's own folders
+  only, so one workspace's approved folders don't reach every other workspace.
 - **Workflow Properties:** the Inherit label shows the resolved default, such as
   "Inherit (1 folder)" or "Inherit (None)". Switching to Custom starts from the
   folders agents get by default, not the whole trusted list. Apply this to
@@ -359,8 +385,8 @@ that changes each behavior.
 - With a long trusted list and a one-folder default, the harness gets one
   folder and the user can open all of them.
 - A workflow with no usable source path still follows the default.
-- Changing the default affects the next step of an existing Inherit run.
-
+- Changing the default affects the next step of an existing Inherit run, also
+  when that step could have reused the running terminal.
 - "Add … to prompt" for an outside file adds the folder to the agent list, and
   the reference then resolves in a run.
 
@@ -394,24 +420,35 @@ that changes each behavior.
 - **Stage 2, the browser client**: d4856665f. It also added the
   `requestExternalFileAccess` and `externalFileAccessResult` messages, the docs,
   and the changelog entries.
-- **Stage 2, the dialog**: partly, in 49c0e6a61. The questions work, but the step
-  stopped early. 610c14099 fixed the check on the chosen folder. See Next.
+- **Stage 2, the dialog**: 49c0e6a61 and 610c14099, finished in round 2.
+
+**Round 2** (reviewed 2026-12-23; the full `npm test` passes):
+
+- **The dialog**: ee73373a6. `createUserFileAccessCheck()` in
+  `UserFileAccess.ts` compares real paths for the VS Code panel and prompt links.
+- **The setting, the resolver default, and the workflow approval rule**:
+  fe313c036. Runs read the current folders through
+  `getCurrentApprovedExternalRoots()`, not the snapshot.
+- **Token counts for the viewed workflow**: 56131e54a, without the tests it was
+  asked for. See Next.
+- **The sensitive workspace setting, CLI gate, and
+  `trust-workspace-settings`**: 22731f7b7, without its CLI tests. See Next.
+- **The Settings row and Workflow Properties**: 6b9a0d27a.
+- **Review fixes**: a link that leads back into the workspace opens without
+  asking, and every combination of user and workspace default is tested.
 
 ### Next
 
-1. **Round 2: finish the dialog, then the core of stage 3.**
-   - The dialog: its tests (six old ones fail), real-path checks in the VS Code
-     panel, dead code, and `ChoiceModal`'s layout.
-   - The schema field, the resolver default, and the workflow approval rule.
-   - Token counts for the viewed workflow, and a test that the harness arguments,
-     `@` expansion, token counts, and dry run agree.
-   - The sensitive workspace setting, the CLI gate, and
-     `trust-workspace-settings`.
-   - The Settings rows and Workflow Properties, with **Set as default**.
-2. **Round 3: the rest of stage 3.** The "Add … to prompt" offer, docs,
-   changelog, and instruction files.
-3. **Final check** of the whole plan against the code, with a pass through the
-   real dashboard.
+1. **Round 3: the rest of stage 3.**
+   - The "Add … to prompt" offer.
+   - A changed folder set starts a new harness process.
+   - The tests round 2 left out: the harness arguments, `@` expansion, token
+     counts, and dry run agree; token counts follow the viewed workflow; the CLI
+     stops for a folder that is trusted only for opening.
+   - Docs, changelog, workflow schema descriptions, and instruction files.
+2. **Final check** of the whole plan against the code, with a pass through the
+   real dashboard: opening files, both Settings rows in both scopes, a withheld
+   workspace value, Workflow Properties, and the sub-workflow read-only view.
 
 Rounds 2 and 3 must reach a release together.
 
@@ -431,6 +468,13 @@ Rounds 2 and 3 must reach a release together.
   to the shell it can already start.
 - Prompt-file validation does not take the viewed workflow, because execution
   does not either. An earlier version of this plan said it should.
+- The user-scope Custom list never starts with folders that only the workspace
+  approved.
+- A malformed default gives agents no folders, because it probably meant to
+  restrict something.
+- When `.ctrlyoke` sits outside the workspace folders and that location is
+  approved, agents also get it under `"all"`, but the dashboard's folder count
+  leaves it out. Accepted as rare and harmless.
 
 Open questions for Nathan (nothing is blocked on them):
 
