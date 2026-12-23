@@ -1,7 +1,8 @@
 ---
 // A set of 2× dashboard stills from `npm run media -- <shot>` (media/README.md),
-// one shown at a time behind a row of tabs. Without JavaScript the first still
-// shows and the tabs do nothing.
+// one shown at a time behind a row of tabs. The tabs advance on a timer until the
+// visitor picks one; a bar filling the active tab is that timer.
+// Without JavaScript the first still shows and the tabs do nothing.
 interface Shot {
   img: ImageMetadata;
   tab: string;
@@ -31,14 +32,17 @@ const { id, shots, width, height } = Astro.props;
           aria-controls={`${id}-panel-${index}`}
           aria-selected={index === 0 ? "true" : "false"}
           tabindex={index === 0 ? 0 : -1}
-          class="rounded-full border px-4 py-1.5 text-sm transition-colors"
+          class="relative cursor-pointer overflow-hidden rounded-full border px-4 py-1.5 text-sm transition-colors"
         >
           {shot.tab}
         </button>
       ))
     }
   </div>
-  <div class="overflow-hidden rounded-2xl border border-white/10 shadow-2xl shadow-black/50">
+  <div
+    class="stack overflow-hidden rounded-2xl border border-white/10 shadow-2xl shadow-black/50"
+    data-stage
+  >
     {
       shots.map((shot, index) => (
         <img
@@ -49,33 +53,33 @@ const { id, shots, width, height } = Astro.props;
           width={width}
           height={height}
           alt={shot.alt}
-          loading={index === 0 ? "eager" : "lazy"}
+          loading="lazy"
           decoding="async"
-          hidden={index !== 0}
+          data-active={index === 0 ? "" : undefined}
           class="block h-auto w-full"
         />
       ))
     }
   </div>
-  {
-    shots.map((shot, index) => (
-      <p
-        data-caption={index}
-        hidden={index !== 0}
-        class="mx-auto mt-4 max-w-2xl text-center text-sm text-slate-400"
-      >
-        {shot.caption}
-      </p>
-    ))
-  }
+  <div class="stack mx-auto mt-4 max-w-2xl text-center text-sm text-slate-400">
+    {
+      shots.map((shot, index) => (
+        <p data-caption data-active={index === 0 ? "" : undefined}>
+          {shot.caption}
+        </p>
+      ))
+    }
+  </div>
 </div>
 
 <style>
   [role="tab"] {
-    border-color: rgb(255 255 255 / 0.1);
-    color: rgb(148 163 184);
+    border-color: rgb(255 255 255 / 0.2);
+    background: rgb(255 255 255 / 0.05);
+    color: rgb(203 213 225);
   }
   [role="tab"]:hover {
+    border-color: rgb(255 255 255 / 0.35);
     color: white;
   }
   [role="tab"][aria-selected="true"] {
@@ -83,32 +87,91 @@ const { id, shots, width, height } = Astro.props;
     background: rgb(56 189 248 / 0.1);
     color: rgb(56 189 248);
   }
+
+  /* The rotation timer: when this bar fills, the script shows the next tab. It
+     pauses off screen, and never runs under reduced motion. */
+  @media (prefers-reduced-motion: no-preference) {
+    [data-rotating] [role="tab"][aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: rgb(56 189 248 / 0.2);
+      transform-origin: left;
+      animation: tab-timer 5s linear both paused;
+    }
+    [data-rotating][data-in-view] [role="tab"][aria-selected="true"]::after {
+      animation-play-state: running;
+    }
+  }
+  @keyframes tab-timer {
+    from {
+      transform: scaleX(0);
+    }
+  }
+
+  /* Every still and caption shares one grid cell, so the box keeps the height of
+     the tallest and the page below never moves when the tab changes. */
+  .stack {
+    display: grid;
+  }
+  .stack > * {
+    grid-area: 1 / 1;
+    visibility: hidden;
+    opacity: 0;
+  }
+  .stack > [data-active] {
+    visibility: visible;
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .stack > * {
+      transition:
+        opacity 400ms ease,
+        visibility 400ms;
+    }
+  }
 </style>
 
 <script>
   for (const root of document.querySelectorAll<HTMLElement>("[data-screenshot-tabs]")) {
+    const stage = root.querySelector<HTMLElement>("[data-stage]");
     const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     const panels = [...root.querySelectorAll<HTMLElement>('[role="tabpanel"]')];
     const captions = [...root.querySelectorAll<HTMLElement>("[data-caption]")];
-    const select = (selected: number, focus = false) => {
+    if (!stage) continue;
+
+    const select = (selected: number) => {
       tabs.forEach((tab, index) => {
         const active = index === selected;
         tab.setAttribute("aria-selected", String(active));
         tab.tabIndex = active ? 0 : -1;
-        panels[index].hidden = !active;
-        captions[index].hidden = !active;
+        panels[index].toggleAttribute("data-active", active);
+        captions[index].toggleAttribute("data-active", active);
       });
-      if (focus) tabs[selected].focus();
     };
+    // A visitor's own choice ends the rotation for good.
+    const choose = (selected: number) => {
+      root.removeAttribute("data-rotating");
+      select(selected);
+      tabs[selected].focus();
+    };
+
     tabs.forEach((tab, index) => {
-      tab.addEventListener("click", () => select(index));
+      tab.addEventListener("click", () => choose(index));
       // Arrow keys move between tabs, as in any tablist.
       tab.addEventListener("keydown", (event) => {
         const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
         if (!step) return;
         event.preventDefault();
-        select((index + step + tabs.length) % tabs.length, true);
+        choose((index + step + tabs.length) % tabs.length);
       });
+      tab.addEventListener("animationend", () => select((index + 1) % tabs.length));
     });
+
+    new IntersectionObserver(
+      ([entry]) => root.toggleAttribute("data-in-view", entry.isIntersecting),
+      { threshold: 0.5 }
+    ).observe(stage);
+    root.setAttribute("data-rotating", "");
   }
 </script>
