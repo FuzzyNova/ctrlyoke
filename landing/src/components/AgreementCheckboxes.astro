@@ -46,16 +46,16 @@ const linkOf = (part: AgreementTextPart) =>
     });
     if (!block.id) return <p class={textClass}>{text}</p>;
     const checkbox = (
-      <label class={block.nameField ? "flex items-center gap-3" : labelClass}>
+      <label class={block.nameField ? "flex items-center gap-3 self-center" : labelClass}>
         <input type="checkbox" name="accepted" value={block.id} required class={`h-4 w-4 shrink-0 accent-sky-400 ${block.nameField ? "" : "mt-0.5"}`} />
         <span>{text}</span>
       </label>
     );
     if (!block.nameField) return checkbox;
     return (
-      <div class={`${labelClass} flex-wrap items-center`}>
+      <div class={`${labelClass} flex-wrap`}>
         {checkbox}
-        <label class="flex min-w-60 flex-1 items-center gap-2">
+        <label class="flex min-w-60 flex-1 items-center gap-2 self-center">
           Name:
           <input
             type="text"

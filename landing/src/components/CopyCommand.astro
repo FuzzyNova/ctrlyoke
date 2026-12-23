@@ -11,7 +11,7 @@ const { command, compact = false } = Astro.props;
 ---
 
 <div
-  class="inline-flex max-w-full items-center gap-2 rounded-lg border border-white/10 bg-brand-900 py-1.5 pl-3 sm:pl-4 pr-1.5 text-left"
+  class="relative inline-flex max-w-full items-center gap-2 rounded-lg border border-white/10 bg-brand-900 py-1.5 pl-3 sm:pl-4 pr-1.5 text-left"
   data-copy-command={command}
 >
   <code class:list={[
@@ -23,10 +23,18 @@ const { command, compact = false } = Astro.props;
   <button
     type="button"
     aria-label={`Copy command: ${command}`}
-    class="w-16 shrink-0 cursor-pointer rounded-md bg-white/5 px-2 py-1.5 text-center text-xs font-medium text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
+    title="Copy"
+    class="group shrink-0 cursor-pointer rounded-md bg-white/5 p-2 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
   >
-    <span data-copy-label aria-live="polite">Copy</span>
+    <svg class="h-4 w-4 group-data-copied:hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="9" y="9" width="12" height="12" rx="2"></rect>
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+    </svg>
+    <svg class="hidden h-4 w-4 text-sky-400 group-data-copied:block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M5 13l4 4L19 7"></path>
+    </svg>
   </button>
+  <span class="sr-only" data-copy-status aria-live="polite"></span>
 </div>
 
 <script>
@@ -34,25 +42,28 @@ const { command, compact = false } = Astro.props;
 
   for (const root of document.querySelectorAll<HTMLElement>("[data-copy-command]")) {
     const button = root.querySelector("button");
-    const label = root.querySelector<HTMLElement>("[data-copy-label]");
+    const status = root.querySelector<HTMLElement>("[data-copy-status]");
     const code = root.querySelector("code");
     const command = root.dataset.copyCommand;
-    if (!button || !label || !code || !command) continue;
+    if (!button || !status || !code || !command) continue;
 
     let resetTimer: number | undefined;
     button.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(command);
-        label.textContent = "Copied";
+        button.toggleAttribute("data-copied", true);
+        status.textContent = "Copied";
       } catch {
         // Clipboard access can be denied; select the command for a manual copy.
         // The "$ " prompt is select-none, so it stays out of what gets copied.
         window.getSelection()?.selectAllChildren(code);
-        label.textContent = "Selected";
+        button.removeAttribute("data-copied");
+        status.textContent = "Selected";
       }
       window.clearTimeout(resetTimer);
       resetTimer = window.setTimeout(() => {
-        label.textContent = "Copy";
+        button.removeAttribute("data-copied");
+        status.textContent = "";
       }, LABEL_RESET_MS);
     });
   }
