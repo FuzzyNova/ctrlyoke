@@ -16,6 +16,7 @@ import {
   initializeCompletionHelpers,
 } from "./completions/CompletionHelpers";
 import { ContextMenuReferenceCommands } from "./completions/ContextMenuReferenceCommands";
+import { createPanelWorkflowFolders } from "./ui/PanelWorkflowFolders";
 import { CtrlYokeWebviewProvider } from "./ui/CtrlYokeWebviewProvider";
 import { DashboardApplication } from "./ui/DashboardApplication";
 import {
@@ -930,7 +931,9 @@ function registerCommands(
       await vscode.commands.executeCommand(VSCODE_COMMANDS.OPEN_PANEL);
       await webviewProvider.awaitPanelReady();
       return webviewProvider.getUserInteractionPort();
-    }
+    },
+    undefined,
+    createPanelWorkflowFolders(workflowOrchestrator, webviewProvider)
   );
 
   const resolveOutputCaptureCommand = registerNativeOutputCaptureCommand(

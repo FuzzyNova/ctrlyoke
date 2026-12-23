@@ -51,6 +51,10 @@ import {
   externalRootsTrustStore,
   type ExternalRootTrustDecision,
 } from "../config/ExternalRootsTrustStore";
+import {
+  addWorkflowAgentRoot,
+  defaultAgentRootsWith,
+} from "./AgentFolderGrants";
 import { Log } from "../utils/Log";
 import { buildHarnessModelOptions } from "../utils/HarnessModelOptions";
 import {
@@ -1743,38 +1747,15 @@ export class DashboardSettingsSync {
         );
       }
 
-      const currentRoots =
-        workflow.trustedExternalRoots === undefined
-          ? ConfigurationUtils.getAgentExternalRoots(
-              ExternalRootsTrustStore.canonicalizeRoot(
-                workflowIdentity.workspaceRoot
-              )
-            )
-          : (workflow.trustedExternalRoots ?? []);
-      const canonicalNewRoot =
-        ExternalRootsTrustStore.canonicalizeRoot(newRoot);
-      if (
-        currentRoots.some(
-          (root) =>
-            ExternalRootsTrustStore.canonicalizeRoot(root) === canonicalNewRoot
-        )
-      ) {
-        return;
-      }
-
-      const nextRoots = [...currentRoots, newRoot];
-      await orchestrator.updateWorkflowTrustedExternalRootsForClient(
-        clientId,
-        nextRoots
-      );
-      await externalRootsTrustStore.setDecisions(
-        ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
-          workflowIdentity.workspaceRoot,
-          workflowIdentity.workflowSourcePath
-        ),
-        [newRoot],
-        TRUST_DECISIONS.ALLOW
-      );
+      await addWorkflowAgentRoot(newRoot, {
+        ...workflowIdentity,
+        declaredRoots: workflow.trustedExternalRoots,
+        writeRoots: (roots) =>
+          orchestrator.updateWorkflowTrustedExternalRootsForClient(
+            clientId,
+            roots
+          ),
+      });
       await this.sendWorkflowPropertiesToSettings(postMessage, clientId);
       return;
     }
@@ -1810,51 +1791,20 @@ export class DashboardSettingsSync {
     await this.handleGlobalSettingsLoadRequest(postMessage);
   }
 
-  /**
-   * Append a folder to `scope`'s default agent list. When the value that scope
-   * shows is not a list, the new list starts from the folders agents get now.
-   */
   private async addDefaultAgentExternalRoot(
     newRoot: string,
     scope: SettingWriteScope,
     postMessage: PostMessageFn
   ): Promise<void> {
-    const layerValue = (layer: SettingWriteScope) =>
-      configService.getLayer(layer).defaults?.trustedExternalRoots;
-    let value = layerValue(scope);
-    if (value === undefined && scope === CONFIG_SCOPE.WORKSPACE) {
-      value = layerValue(CONFIG_SCOPE.USER);
-    }
-
-    let current: string[];
-    if (Array.isArray(value)) {
-      current = value.filter(
-        (root): root is string => typeof root === "string"
-      );
-      const canonicalNewRoot =
-        ExternalRootsTrustStore.canonicalizeRoot(newRoot);
-      if (
-        current.some(
-          (root) =>
-            ExternalRootsTrustStore.canonicalizeRoot(root) === canonicalNewRoot
-        )
-      ) {
-        return;
-      }
-    } else if (value === null) {
-      current = [];
-    } else if (scope === CONFIG_SCOPE.USER) {
-      // A workspace's approved folders must not end up in the user's list.
-      current = ConfigurationUtils.getTrustedExternalRootsByScope().user;
-    } else {
-      current = ConfigurationUtils.getAgentExternalRoots(
-        ExternalRootsTrustStore.canonicalizeRoot(this.host.getWorkspaceRoot()!)
-      );
-    }
-
+    const roots = defaultAgentRootsWith(
+      newRoot,
+      scope,
+      this.host.getWorkspaceRoot()
+    );
+    if (!roots) return;
     await this.handleUpdateGlobalSetting(
       CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS,
-      [...new Set([...current, newRoot])],
+      roots,
       scope,
       postMessage
     );

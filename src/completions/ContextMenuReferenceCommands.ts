@@ -11,6 +11,7 @@ import {
   EXTERNAL_FILE_TRUST_RESULTS,
   PROMPT_EDITOR_INSERT_MODES,
   VSCODE_URI_SCHEMES,
+  EXTERNAL_FILE_ACCESS_KINDS,
 } from "../types/DashboardConstants";
 import type { PromptEditorInsertRequest } from "../types/WebviewMessageTypes";
 import { Log } from "../utils/Log";
@@ -18,13 +19,26 @@ import { getOutputChannelSlug } from "./CompletionHelpers";
 import { mapSymbolKindToReferenceKind } from "./CompletionCore";
 import { writeOutputCaptureAttachment } from "../ui/OutputCaptureAttachments";
 import type { OutputCaptureEntry } from "./OutputCaptureCache";
-import { confirmExternalFileTrust } from "../ui/ExternalRootsApproval";
+import {
+  confirmExternalFileTrust,
+  offerAgentFolder,
+} from "../ui/ExternalRootsApproval";
+import {
+  addWorkflowAgentRoot,
+  defaultAgentRootsWith,
+} from "../ui/AgentFolderGrants";
 import type { UserInteractionPort } from "../ui/UserInteractionPort";
 import { NullUserInteractionPort } from "../ui/UserInteractionPort";
 import { getVsCodeTrustedWorkspaceRoots } from "../platform/VsCodeWorkspaceRoot";
 import { VsCodeSymbolIndex } from "../platform/VsCodeSymbolIndex";
 import { evaluateFileAccess } from "../utils/FileAccessPolicy";
-import { ConfigurationUtils } from "../utils/ConfigurationUtils";
+import { createExternalFileAccessCheck } from "../utils/ExternalFileAccess";
+import {
+  CONFIG_KEYS,
+  CONFIG_SCOPE,
+  ConfigurationUtils,
+} from "../utils/ConfigurationUtils";
+import { configService } from "../config/CtrlYokeConfigService";
 import { getInclusiveEndLine } from "../utils/InclusiveLineRange";
 import { ExternalRootsTrustStore } from "../config/ExternalRootsTrustStore";
 import { gitRefExists } from "../utils/GitUtils";
@@ -94,6 +108,33 @@ export interface ContextMenuPromptEditorInsertSink {
   enqueuePromptEditorInsert(request: PromptEditorInsertRequest): Promise<void>;
 }
 
+/** The workflow in the dashboard panel, as far as agent folders go. */
+export interface PanelWorkflowFolders {
+  /** The external folders its agents get. */
+  getAgentRoots(): string[];
+  /** Its own list as written: `undefined` inherits, also with no workflow. */
+  getDeclaredRoots(): readonly string[] | null | undefined;
+  /**
+   * The authored file a folder approval is recorded under, or `undefined`
+   * when this workflow can't be given a folder.
+   */
+  getGrantSourcePath(): string | undefined;
+  setDeclaredRoots(roots: string[]): Promise<void>;
+}
+
+/** With no panel to ask, only the default folders apply. */
+const NO_PANEL_WORKFLOW = (
+  getWorkspaceRoot: () => string
+): PanelWorkflowFolders => ({
+  getAgentRoots: () =>
+    ConfigurationUtils.getAgentExternalRoots(
+      ExternalRootsTrustStore.canonicalizeRoot(getWorkspaceRoot())
+    ),
+  getDeclaredRoots: () => undefined,
+  getGrantSourcePath: () => undefined,
+  setDeclaredRoots: async () => {},
+});
+
 type WorkspaceRelativeReferencePathResolver = (
   uri: vscode.Uri
 ) => string | null;
@@ -119,7 +160,10 @@ export class ContextMenuReferenceCommands {
     private readonly workspaceRelativeReferencePathResolver: WorkspaceRelativeReferencePathResolver = toWorkspaceRelativeReferencePath,
     private readonly prepareTrustPrompt: () => Promise<UserInteractionPort> = async () =>
       new NullUserInteractionPort(),
-    private readonly workspaceCommitChecker: WorkspaceCommitChecker = workspaceHasCommit
+    private readonly workspaceCommitChecker: WorkspaceCommitChecker = workspaceHasCommit,
+    private readonly panelWorkflow: PanelWorkflowFolders = NO_PANEL_WORKFLOW(
+      getWorkspaceRoot
+    )
   ) {}
 
   async addFileToPromptEditor(uri: vscode.Uri): Promise<void> {
@@ -231,9 +275,8 @@ export class ContextMenuReferenceCommands {
   /**
    * Resolve a context-menu target to the reference path that may be inserted.
    * Workspace targets keep the existing relative-reference behavior. External
-   * targets use an absolute path only when the same effective external-root
-   * policy used by file-link flows allows it, or after the shared trust prompt
-   * grants access.
+   * targets use an absolute path only when the panel's workflow gets a folder
+   * that holds them, by real path, or after the user gives agents one.
    */
   private async resolveReferencePath(
     uri: vscode.Uri
@@ -252,24 +295,83 @@ export class ContextMenuReferenceCommands {
       return undefined;
     }
 
-    const workspaceIdentity =
-      ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
-    const decision = evaluateFileAccess(uri.fsPath, {
-      workspaceRoots: getVsCodeTrustedWorkspaceRoots(),
-      approvedExternalRoots:
-        ConfigurationUtils.getAgentExternalRoots(workspaceIdentity),
-    });
-    if (decision.allowed) {
+    if (this.agentsCanRead(uri.fsPath)) {
       return uri.fsPath;
     }
 
-    const port = await this.prepareTrustPrompt();
-    return (await confirmExternalFileTrust(uri.fsPath, {
-      port,
-      workspaceRoot,
-    })) === EXTERNAL_FILE_TRUST_RESULTS.TRUSTED
+    return (await this.offerAccess(uri.fsPath, workspaceRoot))
       ? uri.fsPath
       : undefined;
+  }
+
+  private agentsCanRead(filePath: string): boolean {
+    const workspaceRoots = getVsCodeTrustedWorkspaceRoots();
+    const inWorkspace = evaluateFileAccess(filePath, {
+      workspaceRoots,
+      approvedExternalRoots: [],
+    }).allowed;
+    if (inWorkspace) return true;
+    // A run compares real paths, and folders are saved by real path.
+    const { kind } = createExternalFileAccessCheck({
+      openableRoots: [...this.panelWorkflow.getAgentRoots(), ...workspaceRoots],
+      grants: { has: () => false },
+    })(filePath);
+    return kind === EXTERNAL_FILE_ACCESS_KINDS.TRUSTED_FOLDER;
+  }
+
+  private async offerAccess(
+    filePath: string,
+    workspaceRoot: string
+  ): Promise<boolean> {
+    if (!ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks()) {
+      return false;
+    }
+    const port = await this.prepareTrustPrompt();
+    const declaredRoots = this.panelWorkflow.getDeclaredRoots();
+    const inherits = declaredRoots === undefined;
+    if (inherits && ConfigurationUtils.areTrustedFoldersSharedWithAgents()) {
+      // Every trusted folder reaches agents, so trusting one is enough.
+      return (
+        (await confirmExternalFileTrust(filePath, { port, workspaceRoot })) ===
+        EXTERNAL_FILE_TRUST_RESULTS.TRUSTED
+      );
+    }
+
+    const sourcePath = this.panelWorkflow.getGrantSourcePath();
+    return offerAgentFolder(filePath, {
+      port,
+      byDefault: inherits ? this.defaultListGrant(workspaceRoot) : undefined,
+      toWorkflow: sourcePath
+        ? (folder) =>
+            addWorkflowAgentRoot(folder, {
+              workspaceRoot,
+              workflowSourcePath: sourcePath,
+              // Read again: the list can change while the user answers.
+              declaredRoots: this.panelWorkflow.getDeclaredRoots(),
+              writeRoots: (roots) => this.panelWorkflow.setDeclaredRoots(roots),
+            })
+        : undefined,
+    });
+  }
+
+  /** The workspace's own default list wins, so write there when it has one. */
+  private defaultListGrant(workspaceRoot: string) {
+    const workspaceList =
+      configService.getLayer(CONFIG_SCOPE.WORKSPACE).defaults
+        ?.trustedExternalRoots !== undefined;
+    const scope = workspaceList ? CONFIG_SCOPE.WORKSPACE : CONFIG_SCOPE.USER;
+    return {
+      workspaceList,
+      give: async (folder: string) => {
+        const roots = defaultAgentRootsWith(folder, scope, workspaceRoot);
+        if (!roots) return;
+        await configService.set(
+          CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS,
+          roots,
+          scope
+        );
+      },
+    };
   }
 
   async addOutputSelectionToPromptEditor(uri?: vscode.Uri): Promise<void> {
