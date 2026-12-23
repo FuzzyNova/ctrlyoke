@@ -39,6 +39,7 @@ import {
   WORKTREE_MODES,
   WORKTREE_MODE_SELECTIONS,
   TRUSTED_ROOTS_MODES,
+  DEFAULT_TRUSTED_ROOTS_MODES,
   WORKFLOW_FILE_FORMATS,
   type BrowserNotificationMode,
   type CtrlYokeMcpMode,
@@ -436,6 +437,25 @@ export const TRUSTED_ROOTS_SELECTION_OPTIONS_META = {
     value: TRUSTED_ROOTS_MODES.CUSTOM,
     label: "Custom",
     pseudo: { writes: "trustedExternalRoots: [<paths>]" },
+  },
+} as const;
+
+/** `defaults.trustedExternalRoots` choices: the folders agents get by default. */
+export const DEFAULT_TRUSTED_ROOTS_OPTIONS_META = {
+  [DEFAULT_TRUSTED_ROOTS_MODES.ALL]: {
+    value: DEFAULT_TRUSTED_ROOTS_MODES.ALL,
+    label: "All folders I trust",
+    alias: { reason: "Says which folders all covers." },
+  },
+  [DEFAULT_TRUSTED_ROOTS_MODES.NONE]: {
+    value: DEFAULT_TRUSTED_ROOTS_MODES.NONE,
+    label: "None",
+    pseudo: { writes: "{path}: null" },
+  },
+  [DEFAULT_TRUSTED_ROOTS_MODES.CUSTOM]: {
+    value: DEFAULT_TRUSTED_ROOTS_MODES.CUSTOM,
+    label: "Custom",
+    pseudo: { writes: "{path}: [<paths>]" },
   },
 } as const;
 

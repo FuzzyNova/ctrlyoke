@@ -1013,7 +1013,7 @@ describe("WorkflowPropertiesPanel permissions", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Permissions" }));
 
     expect(
-      screen.getByText("Inherit (Custom)", { exact: false })
+      screen.getByText("Inherit (2 folders)", { exact: false })
     ).toBeInTheDocument();
 
     fireEvent.click(
@@ -1032,6 +1032,92 @@ describe("WorkflowPropertiesPanel permissions", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.queryByTestId(`trusted-root-row-${deniedRoot}`)
+    ).not.toBeInTheDocument();
+  });
+
+  const openTrustedRoots = () => {
+    fireEvent.click(screen.getByRole("tab", { name: "Permissions" }));
+    return screen.getByRole("button", { name: /^Trusted External Roots/ });
+  };
+
+  const setDefaultRoots = (
+    defaultTrustedExternalRoots: string[] | "all" | null | undefined
+  ) => {
+    useSettingsStore.getState().setGlobalSettings({
+      ...useSettingsStore.getState().globalSettings,
+      defaultTrustedExternalRoots,
+      externalFileRootsByScope: {
+        user: ["/trusted/a", "/trusted/b", "/trusted/c"],
+        workspace: [],
+      },
+    });
+  };
+
+  it.each([
+    ["unset", undefined, "Inherit (3 folders)"],
+    ["all", "all" as const, "Inherit (3 folders)"],
+    ["a one-folder list", ["/agents/only"], "Inherit (1 folder)"],
+    ["an empty list", [], "Inherit (None)"],
+    ["null", null, "Inherit (None)"],
+  ])("labels Inherit for a %s default", (_name, value, label) => {
+    setDefaultRoots(value);
+    render(<WorkflowPropertiesPanel />);
+
+    expect(openTrustedRoots()).toHaveTextContent(label);
+  });
+
+  it("starts Custom from the default folders, not the whole trusted list", () => {
+    setDefaultRoots(["/agents/only"]);
+    render(<WorkflowPropertiesPanel />);
+
+    fireEvent.click(openTrustedRoots());
+    fireEvent.click(screen.getByRole("button", { name: /^Custom/ }));
+
+    expect(postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        properties: expect.objectContaining({
+          trustedExternalRoots: ["/agents/only"],
+        }),
+      })
+    );
+  });
+
+  it.each([
+    ["a list", ["/workflow/only"]],
+    ["null", null],
+  ])("sets %s as the default", (_name, roots) => {
+    setDefaultRoots("all");
+    useSettingsStore.getState().setWorkflowProperties({
+      trustedExternalRoots: roots,
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: "Permissions" }));
+
+    fireEvent.click(screen.getByRole("button", { name: /Set as default/i }));
+
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.SET_AS_DEFAULT,
+        property: "trustedExternalRoots",
+        value: roots,
+      })
+    );
+  });
+
+  it.each([
+    ["the workflow inherits", undefined, ["/agents/only"]],
+    ["the list matches", ["/agents/only"], ["/agents/only"]],
+    ["None matches", null, null],
+  ])("hides Set as default when %s", (_name, roots, value) => {
+    setDefaultRoots(value);
+    useSettingsStore.getState().setWorkflowProperties({
+      trustedExternalRoots: roots,
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: "Permissions" }));
+
+    expect(
+      screen.queryByRole("button", { name: /Set as default/i })
     ).not.toBeInTheDocument();
   });
 });

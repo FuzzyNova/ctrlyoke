@@ -11,6 +11,8 @@ import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
 import { WorktreePresetsEditor } from "../shared/WorktreePresetsEditor";
 import { StepPresetsEditor } from "../shared/StepPresetsEditor";
 import { openPresetInEditor } from "@utils/presetEditor";
+import { pluralize } from "@utils/string";
+import { defaultAgentExternalRoots } from "@utils/trustedExternalRoots";
 import { reasoningEffortPickerOptions } from "@utils/reasoningEffortPicker";
 import {
   replaceWorkflowStepPresets,
@@ -57,7 +59,6 @@ import {
   CONDITION_USE_SITES,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   PANEL_SHORTCUT_TARGETS,
-  TRUST_DECISIONS,
   WORKFLOW_PROPERTY_KEYS,
 } from "@root/types/DashboardConstants";
 import { withPanelShortcutHint } from "@utils/platform";
@@ -562,37 +563,31 @@ const WorkflowPropertiesPanelInner: React.FC<{
         : undefined,
     [globalSettings.workspaceRoot, workflowSourcePath]
   );
-  const liveTrustedExternalRoots = useMemo(() => {
-    const roots = globalSettings.externalFileRootsByScope;
-    if (!roots) {
-      return [];
-    }
-    const approvedWorkspaceRoots = roots.workspace
-      .filter((entry) => entry.decision === TRUST_DECISIONS.ALLOW)
-      .map((entry) => entry.path);
-    const seen = new Set<string>();
-    return [...roots.user, ...approvedWorkspaceRoots].filter((root) => {
-      const key = root.replace(/\\/g, "/").toLowerCase().replace(/\/+$/, "");
-      if (seen.has(key)) {
-        return false;
-      }
-      seen.add(key);
-      return true;
-    });
-  }, [globalSettings.externalFileRootsByScope]);
+  // What an inheriting workflow gets.
+  const defaultTrustedRoots = useMemo(
+    () =>
+      defaultAgentExternalRoots(
+        globalSettings.defaultTrustedExternalRoots,
+        globalSettings.externalFileRootsByScope
+      ),
+    [
+      globalSettings.defaultTrustedExternalRoots,
+      globalSettings.externalFileRootsByScope,
+    ]
+  );
 
   const [trustedRootsMode, setTrustedRootsMode] = useState<TrustedRootsMode>(
     trustedRootsModeForValue(workflowProperties.trustedExternalRoots)
   );
   const [trustedRootsInput, setTrustedRootsInput] = useState<string[]>(
-    workflowProperties.trustedExternalRoots ?? liveTrustedExternalRoots
+    workflowProperties.trustedExternalRoots ?? defaultTrustedRoots
   );
 
   useEffect(() => {
     const authoredRoots = workflowProperties.trustedExternalRoots;
     setTrustedRootsMode(trustedRootsModeForValue(authoredRoots));
-    setTrustedRootsInput(authoredRoots ?? liveTrustedExternalRoots);
-  }, [liveTrustedExternalRoots, workflowProperties.trustedExternalRoots]);
+    setTrustedRootsInput(authoredRoots ?? defaultTrustedRoots);
+  }, [defaultTrustedRoots, workflowProperties.trustedExternalRoots]);
 
   const compatibility = useCompatibilityDiagnostics();
   const permissionDiagnostics = diagnosticsForPermissions(
@@ -855,6 +850,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
             normalize(workflowProperties.worktree, worktreePresetCatalog)
           ) !==
           JSON.stringify(normalize(resolvedGlobalWorktree(globalSettings)))
+        );
+      }
+      // A list and None are both explicit values beside the settings default.
+      if (property === PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS) {
+        return (
+          JSON.stringify(workflowValue) !==
+          JSON.stringify(globalSettings.defaultTrustedExternalRoots)
         );
       }
       if (property === PROMPT_PROPERTIES.USAGE_GUARD) {
@@ -1227,7 +1229,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     (mode: string) => {
       if (mode === TRUSTED_ROOTS_MODES.INHERIT) {
         setTrustedRootsMode(TRUSTED_ROOTS_MODES.INHERIT);
-        setTrustedRootsInput(liveTrustedExternalRoots);
+        setTrustedRootsInput(defaultTrustedRoots);
         postWorkflowPropertiesUpdate({
           trustedExternalRoots: undefined,
         });
@@ -1242,13 +1244,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
       }
 
       const seededRoots =
-        workflowProperties.trustedExternalRoots ?? liveTrustedExternalRoots;
+        workflowProperties.trustedExternalRoots ?? defaultTrustedRoots;
       setTrustedRootsMode(TRUSTED_ROOTS_MODES.CUSTOM);
       setTrustedRootsInput(seededRoots);
       postWorkflowPropertiesUpdate({ trustedExternalRoots: seededRoots });
     },
     [
-      liveTrustedExternalRoots,
+      defaultTrustedRoots,
       postWorkflowPropertiesUpdate,
       workflowProperties.trustedExternalRoots,
     ]
@@ -3328,7 +3330,23 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     label="Trusted External Roots"
                     schemaPath="trustedExternalRoots"
                     htmlFor="settings-trusted-external-roots-mode"
-                    description="Restrict this workflow to selected external directories, inherit the user and workspace roots, or disable external-root access."
+                    description="Outside folders this workflow's agents get: the ones agents get by default (set in Settings), your own list, or none."
+                    setAsDefaultButton={
+                      isInlineProjection ? undefined : (
+                        <SetAsDefaultButton
+                          property={PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS}
+                          show={isDifferentFromGlobal(
+                            PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS
+                          )}
+                          onSetDefault={() =>
+                            handleSetAsDefault(
+                              PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
+                              workflowProperties.trustedExternalRoots
+                            )
+                          }
+                        />
+                      )
+                    }
                   >
                     {isInlineProjection ? (
                       <InlineTrustedRootsReadOnly
@@ -3342,10 +3360,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
                           isFileFrame
                             ? workflowProperties.trustedExternalRoots ===
                               undefined
-                              ? liveTrustedExternalRoots
+                              ? defaultTrustedRoots
                               : workflowProperties.trustedExternalRoots
                             : inheritedTrustedRoots === undefined
-                              ? liveTrustedExternalRoots
+                              ? defaultTrustedRoots
                               : inheritedTrustedRoots
                         }
                       />
@@ -3363,7 +3381,14 @@ const WorkflowPropertiesPanelInner: React.FC<{
                           option.value === TRUSTED_ROOTS_MODES.INHERIT
                             ? {
                                 ...option,
-                                label: `Inherit (${liveTrustedExternalRoots.length > 0 ? "Custom" : "None"})`,
+                                label: `Inherit (${
+                                  defaultTrustedRoots.length > 0
+                                    ? pluralize(
+                                        defaultTrustedRoots.length,
+                                        "folder"
+                                      )
+                                    : "None"
+                                })`,
                               }
                             : option
                         )}

@@ -2749,6 +2749,7 @@ suite("DashboardSettingsSync", () => {
       "preCondition",
       "worktree",
       "usageGuard",
+      "trustedExternalRoots",
     ]);
 
     async function captureSetAsDefaultWrite(
@@ -2955,6 +2956,19 @@ suite("DashboardSettingsSync", () => {
             allowedTools: ["read", "write"],
             deniedTools: ["bash"],
           },
+        },
+        {
+          property: PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
+          value: ["/shared/docs"],
+          expectedKey: CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS,
+          expectedValue: ["/shared/docs"],
+        },
+        {
+          // None is a real value, not a reset to "all".
+          property: PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
+          value: null,
+          expectedKey: CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS,
+          expectedValue: null,
         },
         {
           property: PROMPT_PROPERTIES.SANDBOX,
@@ -3712,6 +3726,196 @@ suite("DashboardSettingsSync external root decisions", () => {
       restoreWorkspaceFolders();
     }
   });
+});
+
+suite("DashboardSettingsSync default agent folders", () => {
+  const workspaceRoot = externalRootTestPath("default-workspace");
+  const trusted = externalRootTestPath("default-trusted");
+  const workspaceTrusted = externalRootTestPath("default-workspace-trusted");
+  const agentOnly = externalRootTestPath("default-agent-only");
+  const newRoot = externalRootTestPath("default-new");
+  const originals = {
+    get: configService.get,
+    getLayer: configService.getLayer,
+    getRoots: ConfigurationUtils.getTrustedExternalRootsByScope,
+    setDecisions: externalRootsTrustStore.setDecisions,
+  };
+
+  afterEach(() => {
+    configService.get = originals.get;
+    configService.getLayer = originals.getLayer;
+    ConfigurationUtils.getTrustedExternalRootsByScope = originals.getRoots;
+    externalRootsTrustStore.setDecisions = originals.setDecisions;
+  });
+
+  function setDefault(layers: Partial<Record<SettingWriteScope, unknown>>) {
+    const effective =
+      layers.workspace !== undefined ? layers.workspace : layers.user;
+    const defaults = {
+      ...(originals.get.call(
+        configService,
+        CONFIG_KEYS.DEFAULTS
+      ) as typeof CTRLYOKE_SETTINGS_DEFAULTS.defaults),
+      trustedExternalRoots: effective === undefined ? "all" : effective,
+    };
+    configService.get = ((key: string) =>
+      key === CONFIG_KEYS.DEFAULTS
+        ? defaults
+        : originals.get.call(
+            configService,
+            key as "defaults"
+          )) as typeof configService.get;
+    configService.getLayer = ((scope: SettingWriteScope) =>
+      layers[scope] === undefined
+        ? {}
+        : {
+            defaults: { trustedExternalRoots: layers[scope] },
+          }) as typeof configService.getLayer;
+  }
+
+  function createSync() {
+    const writes: unknown[][] = [];
+    const sync = new DashboardSettingsSync(
+      () => {},
+      () => undefined,
+      undefined,
+      undefined,
+      undefined,
+      nodeSettingsHost(workspaceRoot, async () => newRoot)
+    );
+    sync.handleUpdateGlobalSetting = async (key, value, scope) => {
+      writes.push([key, value, scope]);
+    };
+    return { sync, writes };
+  }
+
+  function browse(sync: DashboardSettingsSync, scope: SettingWriteScope) {
+    return sync.handleBrowseAndAddExternalRoot(
+      scope,
+      () => {},
+      undefined,
+      PANEL_CLIENT_ID,
+      SETTING_PATHS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS
+    );
+  }
+
+  function trustFolders(): void {
+    ConfigurationUtils.getTrustedExternalRootsByScope = () => ({
+      user: [trusted],
+      workspace: [],
+    });
+  }
+
+  const cases: Array<{
+    name: string;
+    layers: Partial<Record<SettingWriteScope, unknown>>;
+    scope: SettingWriteScope;
+    expected: string[];
+  }> = [
+    {
+      name: "appends to the scope's list",
+      layers: { user: [agentOnly] },
+      scope: "user",
+      expected: [agentOnly, newRoot],
+    },
+    {
+      name: "starts a workspace list from the inherited user list",
+      layers: { user: [agentOnly] },
+      scope: "workspace",
+      expected: [agentOnly, newRoot],
+    },
+    {
+      name: "starts from the trusted folders when the default is all",
+      layers: {},
+      scope: "workspace",
+      expected: [trusted, newRoot],
+    },
+    {
+      name: "keeps a workspace list out of the user's list",
+      layers: { workspace: [workspaceTrusted] },
+      scope: "user",
+      expected: [trusted, newRoot],
+    },
+    {
+      name: "starts empty when the default is None",
+      layers: { user: null },
+      scope: "user",
+      expected: [newRoot],
+    },
+  ];
+
+  for (const { name, layers, scope, expected } of cases) {
+    test(`browsing for the default list ${name}`, async () => {
+      trustFolders();
+      setDefault(layers);
+      const { sync, writes } = createSync();
+
+      await browse(sync, scope);
+
+      assert.deepStrictEqual(writes, [
+        [CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS, expected, scope],
+      ]);
+    });
+  }
+
+  test("browsing a folder already in the default list writes nothing", async () => {
+    setDefault({ user: [newRoot] });
+    const { sync, writes } = createSync();
+
+    await browse(sync, "user");
+
+    assert.deepStrictEqual(writes, []);
+  });
+
+  test("a browsed workflow root starts from the default folders", async () => {
+    ConfigurationUtils.getTrustedExternalRootsByScope = () => ({
+      user: [trusted, workspaceTrusted],
+      workspace: [],
+    });
+    setDefault({ user: [agentOnly] });
+    externalRootsTrustStore.setDecisions =
+      (async () => {}) as typeof externalRootsTrustStore.setDecisions;
+    let updatedRoots: string[] | undefined;
+    const sync = new DashboardSettingsSync(
+      () => {},
+      () =>
+        ({
+          getActivePromptQueue: () => ({
+            getWorkflowFile: () => ({ trustedExternalRoots: undefined }),
+          }),
+          updateWorkflowTrustedExternalRootsForClient: async (
+            _clientId: string,
+            roots: readonly string[]
+          ) => {
+            updatedRoots = [...roots];
+          },
+        }) as any,
+      undefined,
+      undefined,
+      undefined,
+      nodeSettingsHost(workspaceRoot, async () => newRoot)
+    );
+    sync.sendWorkflowPropertiesToSettings = async () => {};
+
+    await sync.handleBrowseAndAddExternalRoot("workspace", undefined, {
+      workspaceRoot,
+      workflowSourcePath: path.join(workspaceRoot, "workflow.json"),
+    });
+
+    assert.deepStrictEqual(updatedRoots, [agentOnly, newRoot]);
+  });
+
+  for (const value of [null, "all", ["/shared/docs"]] as const) {
+    test(`mirrors the default ${JSON.stringify(value)} to the webview`, () => {
+      setDefault({ user: value });
+      const { sync } = createSync();
+
+      assert.deepStrictEqual(
+        sync.buildGlobalSettings().defaultTrustedExternalRoots,
+        value
+      );
+    });
+  }
 });
 
 function externalRootTestPath(name: string): string {

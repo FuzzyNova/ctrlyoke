@@ -90,6 +90,8 @@ import {
   type InlineCopyProvenanceAction,
   type InlineExtractPhase,
   type InlineExtractRefusalCode,
+  type DefaultTrustedExternalRoots,
+  SETTING_PATHS,
 } from "./DashboardConstants";
 import type {
   InlineCopyProvenance,
@@ -711,6 +713,8 @@ export interface InitMessageData {
     accessibility?: UiAccessibilitySettings;
     spelling?: SpellingSettings;
     externalFileRootsByScope?: ExternalFileRootsByScope;
+    /** Mirrored `defaults.trustedExternalRoots`. */
+    defaultTrustedExternalRoots?: DefaultTrustedExternalRoots;
     /** Whether standalone prompt paths use folder-qualified multi-root syntax. */
     isMultiRoot: boolean;
     terminal?: TerminalSettings;
@@ -2222,6 +2226,7 @@ export interface GlobalSettingsUpdatedMessage {
     worktree?: CtrlYokeGlobalSettings["defaults"]["worktree"];
     worktrees?: CtrlYokeGlobalSettings["worktrees"];
     externalFileRootsByScope?: ExternalFileRootsByScope;
+    defaultTrustedExternalRoots?: DefaultTrustedExternalRoots;
     terminal?: TerminalSettings;
   };
   /** The host terminal's font family; "" means use the editor font. */
@@ -2354,6 +2359,16 @@ export interface SpellingAddWordMessage {
   type: typeof MESSAGE_TYPES.SPELLING_ADD_WORD;
   word: string;
   scope: SettingWriteScope;
+}
+
+/** Webview -> Extension: pick a folder and add it to an external-root list. */
+export interface BrowseAndAddExternalRootMessage {
+  type: typeof MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT;
+  scope: SettingWriteScope;
+  /** Add to this workflow's list instead of a setting. */
+  workflowIdentity?: { workspaceRoot: string; workflowSourcePath: string };
+  /** Add to the default agent list instead of the folders you can open. */
+  target?: typeof SETTING_PATHS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS;
 }
 
 /** Webview -> Extension: change a workspace-scope external-root decision. */

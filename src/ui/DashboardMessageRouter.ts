@@ -139,6 +139,7 @@ import type {
   DisableStatusLineTrackingMessage,
   SetStatusLineFormatModeMessage,
   UpdateExternalRootDecisionMessage,
+  BrowseAndAddExternalRootMessage,
   SpellingAddWordMessage,
   CreateEndConditionScriptMessage,
   RetryHarnessDetectionMessage,
@@ -4284,11 +4285,13 @@ export class DashboardMessageRouter {
     });
 
     table.set(MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT, (message, ctx) => {
+      const request = message as BrowseAndAddExternalRootMessage;
       return this.settingsSync.handleBrowseAndAddExternalRoot(
-        message.scope,
+        request.scope,
         ctx.postMessage,
-        message.workflowIdentity,
-        ctx.clientId
+        request.workflowIdentity,
+        ctx.clientId,
+        request.target
       );
     });
 

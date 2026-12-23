@@ -12,6 +12,7 @@ import { useVsCodeApi } from "@hooks/useVsCodeApi";
 import { SettingInputRow } from "../../shared/SettingInputRow";
 import { SettingToggleRow } from "../../shared/SettingToggleRow";
 import { TrustedRootsListEditor } from "../../shared/TrustedRootsListEditor";
+import { DefaultTrustedRootsRow } from "./DefaultTrustedRootsRow";
 
 interface Props {
   settings: FullGlobalSettings;
@@ -21,9 +22,9 @@ interface Props {
 }
 
 /**
- * `permissions.trustedExternalRoots` and the file-link trust offer that adds
- * to it. Rendered at the end of Workflow Defaults → Permissions: a workflow's
- * own `trustedExternalRoots` are added to these.
+ * External folders in Workflow Defaults → Permissions: the ones you can open
+ * (`permissions.trustedExternalRoots`), the ones agents get by default, and the
+ * file-link offer that trusts a folder.
  */
 export function TrustedExternalRootsRows({
   settings,
@@ -89,13 +90,13 @@ export function TrustedExternalRootsRows({
           }
           onDecisionChange={isWorkspaceScope ? handleDecisionChange : undefined}
         />
-        <p className="text-xs text-description-fg mt-1">
-          Absolute directories outside the workspace that ctrlyoke may read for
-          prompt attachments and open from file links, and that harnesses are
-          given access to. Workspace files are always allowed. Entries added at
-          workspace scope need a one-time approval before they take effect.
-        </p>
       </SettingInputRow>
+      <DefaultTrustedRootsRow
+        settings={settings}
+        activeScope={activeScope}
+        onUpdate={onUpdate}
+        onReset={onReset}
+      />
       <SettingToggleRow
         settingKey="ui.offerTrustForUntrustedFileLinks"
         checked={ui.offerTrustForUntrustedFileLinks}

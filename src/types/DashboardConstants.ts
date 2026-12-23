@@ -884,7 +884,7 @@ export const MESSAGE_TYPES = {
   GET_CONFIG: "getConfig", // Webview -> Extension: Request config value
   UPDATE_CONFIG: "updateConfig", // Webview -> Extension: Update config value
   CONFIG_VALUE: "configValue", // Extension -> Webview: Send config value
-  BROWSE_AND_ADD_EXTERNAL_ROOT: "browseAndAddExternalRoot", // Webview -> Extension: { scope } OS folder picker, appends result to permissions.trustedExternalRoots for that scope
+  BROWSE_AND_ADD_EXTERNAL_ROOT: "browseAndAddExternalRoot", // Webview -> Extension: { scope, workflowIdentity?, target? } OS folder picker, appends result to permissions.trustedExternalRoots for that scope, the workflow, or (target) defaults.trustedExternalRoots
   UPDATE_EXTERNAL_ROOT_DECISION: "updateExternalRootDecision", // Webview -> Extension: change a workspace-scope external-root trust decision
   SPELLING_ADD_WORD: "spellingAddWord", // Webview -> Extension: { word, scope } append one word to that scope's spelling.words if missing
   DISABLE_STATUS_LINE_TRACKING: "disableStatusLineTracking", // Webview -> Extension: disable one harness's global statusline tracking
@@ -9026,6 +9026,15 @@ export const TRUSTED_EXTERNAL_ROOTS_ALL = "all";
 /** `defaults.trustedExternalRoots`: every trusted folder, these folders, or none. */
 export type DefaultTrustedExternalRoots =
   typeof TRUSTED_EXTERNAL_ROOTS_ALL | string[] | null;
+
+/** Choices the dashboard offers for `defaults.trustedExternalRoots`. */
+export const DEFAULT_TRUSTED_ROOTS_MODES = {
+  ALL: TRUSTED_EXTERNAL_ROOTS_ALL,
+  NONE: TRUSTED_ROOTS_MODES.NONE,
+  CUSTOM: TRUSTED_ROOTS_MODES.CUSTOM,
+} as const;
+export type DefaultTrustedRootsMode =
+  (typeof DEFAULT_TRUSTED_ROOTS_MODES)[keyof typeof DEFAULT_TRUSTED_ROOTS_MODES];
 
 /** How to allow a folder that a blocked reference points at. */
 export const BLOCKED_EXTERNAL_ROOT_HINT =
