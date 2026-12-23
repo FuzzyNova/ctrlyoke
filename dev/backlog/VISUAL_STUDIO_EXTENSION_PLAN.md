@@ -1,9 +1,15 @@
 # Visual Studio Extension Plan
 
-**Status (2026-10-10):** Proposed and researched. Not started. The blocker is now
-**unblocked**: `ctrlyoke server` exists (`src/cli/ServerCommand.ts`,
-`createNodeHostedServer` in `src/platform/NodeHostServices.ts`), and both prerequisite plans
-are in `dev/implemented/`. The Phase 1 spike can run now.
+**Status (2026-12-22):** Proposed and researched. Not started. The Phase 1 spike can run now
+against a manually started `ctrlyoke server`. Everything after it waits for Phases 0–2 of
+[`BACKGROUND_WORKSPACE_HOST_PLAN.md`](BACKGROUND_WORKSPACE_HOST_PLAN.md) and that plan's reverse
+RPC.
+
+> **2026-12-22 redesign:** Visual Studio no longer starts its own server. It attaches to the
+> **one background host per project** that VS Code and other editors share, so runs outlive the
+> IDE and several editors can show the same runs. This replaces the per-instance sidecar, its
+> stdio JSON-RPC channel, the ready line and the `--parent-pid` watchdog. Priority against other
+> editors is in [`EDITOR_SUPPORT_PLAN.md`](EDITOR_SUPPORT_PLAN.md).
 
 > **2026-10-10 audit:** Updated "What ctrlyoke Already Has", Phase 0 and Phase 4 to match
 > the current code:
@@ -14,22 +20,24 @@ are in `dev/implemented/`. The Phase 1 spike can run now.
 >   `isVsCodeContext()`, and `PlatformAdapter.isVsCode()` is deleted. A server-wide host
 >   capability list exists (`DASHBOARD_HOST_CAPABILITIES`, `hostCapabilities` in the
 >   settings payload, d0e62a32e).
-> - **Still missing for an embedding host:** a machine-readable ready line (the server
->   prints a human banner plus QR code), `--parent-pid`, a host-push theme channel,
->   per-client capabilities, and removal of `isStandalone` (still about 84 references
->   across 27 dashboard files).
+> - **Still missing for an embedding host:** per-client themes, per-client capabilities, and
+>   removal of `isStandalone` (still about 84 references across 27 dashboard files).
 > - **Fixed since ([`standalone-server-interactive-steps-never-start.md`](../bugs/implemented/standalone-server-interactive-steps-never-start.md), e0ced15ce):**
 >   `createNodeHostedServer` now calls `initPtyProcessManager` (`src/platform/NodeHostServices.ts`),
 >   so interactive steps in `ctrlyoke server` launch in a dashboard terminal.
 >
-> Last reviewed against code: 2026-10-26. Still missing: the ready line, `--parent-pid`, a
-> host-push theme channel, per-client capabilities, and removal of `isStandalone` (about 88
-> references across 27 dashboard files).
+> Last full review against code: 2026-10-26 (`isStandalone` then had about 88 references across
+> 27 dashboard files).
 
 **Related plans:**
 
-- [`STANDALONE_SERVER_PLAN.md`](../implemented/STANDALONE_SERVER_PLAN.md): the Node process this
-  extension hosts.
+- [`BACKGROUND_WORKSPACE_HOST_PLAN.md`](BACKGROUND_WORKSPACE_HOST_PLAN.md): the shared
+  per-project host this extension attaches to. It owns the host lock, lifecycle, version
+  handshake and reverse RPC.
+- [`EDITOR_SUPPORT_PLAN.md`](EDITOR_SUPPORT_PLAN.md): which editors to support, and in what
+  order.
+- [`STANDALONE_SERVER_PLAN.md`](../implemented/STANDALONE_SERVER_PLAN.md): the server composition
+  the background host is built from.
 - [`VSCODE_DEPENDENCY_DECOUPLING_PLAN.md`](../implemented/VSCODE_DEPENDENCY_DECOUPLING_PLAN.md): the
   canonical stage order and the `DashboardHostActions` port this plan implements for a
   third host.
@@ -41,33 +49,32 @@ are in `dev/implemented/`. The Phase 1 spike can run now.
 What would it take for ctrlyoke to run as an extension for Visual Studio, the Windows IDE (not
 VS Code)?
 
-The fallback, which needs no Visual Studio work, is to finish the standalone server. Visual
-Studio users then run `ctrlyoke server` and use the dashboard in a browser next to the IDE.
+The fallback needs no Visual Studio work and is available today: Visual Studio users run `ctrlyoke server` and use the dashboard in a browser next to the IDE.
 
 ## Short Answer
 
 **A Visual Studio extension is feasible and much cheaper than it sounds, but only after the
-standalone server exists.** The work is not "port ctrlyoke to Visual Studio." It is "put a
-thin native shell around `ctrlyoke server`":
+background host exists.** The work is not "port ctrlyoke to Visual Studio." It is "put a thin
+native shell around the project's background host":
 
 1. **A small C# VSIX.** It uses the VSSDK, or VisualStudio.Extensibility in its in-process
    "hybrid" mode. It opens a tool window that hosts a **WebView2** control.
-2. **The unmodified Node sidecar.** The extension launches `ctrlyoke server` as a child
-   process on a loopback port, and WebView2 navigates to the tokenized URL. The React
-   dashboard, the orchestrator, node-pty terminals and harness execution all run exactly as
-   they do in the standalone browser case. No C# port of any core logic is needed.
+2. **The shared background host.** The extension finds the project's running host, or starts one,
+   and WebView2 navigates to its tokenized loopback URL. The React dashboard, the orchestrator,
+   node-pty terminals and harness execution all run in that host. No C# port of any core logic is
+   needed. Closing Visual Studio only disconnects; the host keeps running its workflows.
 3. **Two thin bridges** make it feel native rather than like a browser tab:
    - A **theme bridge:** Visual Studio colours become `--vscode-*` CSS variables.
    - A **host-actions channel:** open a file at a line in the VS editor, native folder
      picker, solution root, notifications.
 
-A shipping extension already uses this architecture: Windsurf (Codeium) for Visual Studio. Its
+Windsurf (Codeium) for Visual Studio already ships the same WebView2-plus-local-server shape. Its
 `ChatToolWindow : ToolWindowPane` hosts a WebView2 that loads `http://127.0.0.1:{port}`. It
 also maps VS theme colours to CSS variables literally named `--vscode-*`
 ([source](https://github.com/Exafunction/WindsurfVisualStudio/blob/main/CodeiumVS/Windows/ChatToolWindow.cs)).
 
-Almost all of the cost is in the prerequisite standalone server work, which is valuable on its
-own anyway. Beyond that, the Visual Studio-specific cost is:
+Most of the cost is in the prerequisite background host, which is valuable on its own because it
+keeps runs alive when an editor closes. Beyond that, the Visual Studio-specific cost is:
 
 - a new toolchain: C#, MSBuild, VSIX signing, and a Windows-only CI job;
 - about four small host features;
@@ -87,10 +94,13 @@ extension. The extension adds these things:
 | Marketplace discoverability for Visual Studio users        | No                                | Yes          |
 | Native folder picker                                       | No, `FileBrowserModal`            | Yes          |
 
-**Recommendation:** ship the standalone server first and document the browser workflow for
-Visual Studio users. Start this plan only if there is demand, or if Marketplace discovery
-matters commercially. Phase 1 below is a cheap spike that de-risks everything else. Run it
-as soon as `ctrlyoke server` boots, even if the full extension is deferred.
+The background host adds one more: a run started in Visual Studio survives closing it, and shows
+up in VS Code or a browser attached to the same project.
+
+**Recommendation:** document the browser workflow for Visual Studio users now
+(`EDITOR_SUPPORT_PLAN.md` Phase 2). Start this plan only if there is demand, or if Marketplace
+discovery matters commercially, and only after the background host ships. Phase 1 below is a cheap
+spike that needs only today's `ctrlyoke server`, so it can run at any time.
 
 ## Research Findings
 
@@ -211,8 +221,8 @@ Audited against `src/` on 2026-09-28.
   `<style>` block (`CtrlYokeHostedServer.buildThemeStyleBlock` / `updateThemeVars`). Sources:
   in VS Code, the webview's `CAPTURE_THEME_VARS` round trip; in `ctrlyoke server`, a
   **static** theme chosen by `--theme` / `server.theme` (`HostedThemeDefaults.ts`,
-  `src/server/themes/vscode-default-{dark,light}.css`). **No external host-push theme source
-  exists yet.** That is still a Phase 3 requirement.
+  `src/server/themes/vscode-default-{dark,light}.css`). **`updateThemeVars` sends one theme to
+  every client**, which does not work once two IDEs share a host. See Decision 3.
 - **Secrets:** `OsCredentialStore` already uses Windows Credential Manager, and it is the
   `NodePlatformAdapter` default. `ctrlyoke server` builds `LicenseService` over `OsCredentialStore`
   with no `trialState`. The remote-access trial is deliberately extension-only, so no
@@ -240,45 +250,77 @@ Audited against `src/` on 2026-09-28.
 devenv.exe (Visual Studio 2022 17.9+ / 2026)
 └─ CtrlYoke.VisualStudio.vsix  (C#, hybrid in-proc, .NET Framework 4.7.2)
    ├─ AsyncPackage / extension entry: commands, settings, solution events
-   ├─ SidecarHost ── spawns ──► node <ext>/out/cli.js server --host visualstudio ...
-   │     ▲  stdio JSON-RPC (StreamJsonRpc ↔ vscode-jsonrpc)
-   │     │  host → node:  setThemeVars, setWorkspaceRoot, shutdown
-   │     │  node → host:  ready{url}, openFile, pickFolder, notify, focusDashboard
-   ├─ ThemeBridge   VSColorTheme → --vscode-* map → setThemeVars
+   ├─ HostConnector ── runs ──► node <ext>/out/cli.js host --ensure --json ...
+   │     (finds or starts the project's host, prints its connection details, exits)
+   ├─ HostClient ══ WebSocket ══► host      (reverse RPC: open file, picker, notify, focus)
+   ├─ ThemeBridge   VSColorTheme → --vscode-* map → injected into this WebView2 only
    └─ DashboardToolWindow : ToolWindowPane
-        └─ WebView2 ── navigates ──► http://127.0.0.1:<port>/?token=…
-                                      (standalone-shim.js + React dashboard, unchanged)
+        └─ WebView2 ══ HTTP + WebSocket ══► host  http://127.0.0.1:<port>/?token=…
+                                            (standalone-shim.js + React dashboard)
 
-node sidecar = the standalone `ctrlyoke server`, unchanged except:
-   --host visualstudio → composes a `JsonRpcHostActions` (DashboardHostActions over stdio)
-   and advertises host capabilities to clients
+background host: one detached Node process per project state root
+   ├─ orchestrator, PTYs, dashboard router, run history
+   └─ clients: Visual Studio, VS Code, browser tabs, other IDE shells
 ```
+
+The host belongs to no IDE. It is not a child of `devenv.exe`, has no stdio connection to it, and
+exits by the background plan's idle rule.
 
 ### Decisions
 
-1. **Load the UI from the sidecar's loopback server, not virtual-host plus `postMessage`.**
+1. **Load the UI from the host's loopback server, not virtual-host plus `postMessage`.**
    - The shim, token auth, reconnect and READY replay already exist and are tested.
    - A `chrome.webview` transport would duplicate the shim's buffering and state logic, and
      would add C# relaying of every dashboard message.
-   - Browser tabs and the docked panel then share one server, which the standalone server
-     supports as multi-client.
+   - The page and the router come from the same process, so they always match, even when the VSIX
+     is a different version from the host.
    - Revisit only if the spike finds a real problem with loopback in WebView2, such as
      enterprise proxy or loopback policy.
-2. **Host-native actions travel over the sidecar's stdio, not through the WebView.** The
-   React client asks the server as it does today (the typed router request). The server's
-   injected `DashboardHostActions` implementation forwards the request to C#. This is exactly
-   the decoupling plan's host-actions port with a third implementation. **There is no generic
-   command passthrough**, in line with the plan's Open Question 2.
-3. **Theme reaches browsers through the server.** C# pushes `setThemeVars` to the sidecar,
-   which reuses `updateThemeVars` → `THEME_VARS_UPDATED`. The docked panel and any extra
-   browser tabs stay in sync, and the standalone server gains the pluggable theme source it
-   needs anyway: static defaults for plain `ctrlyoke server`, host-pushed for Visual Studio.
+2. **Editor actions use the background plan's reverse RPC over WebSocket, not stdio.** A detached
+   host has no stdio link to any IDE, and several IDEs can be attached at once. The C# shell opens
+   its own authenticated WebSocket and answers `HOST_ACTION_REQUEST` messages.
+   - **Two connections, one window.** The WebView2 page and the C# shell connect separately. Both
+     carry the same random window ID, so the host sends a request from that page to that shell,
+     never to another IDE.
+   - Requests from an ordinary browser tab use `NodeDashboardHostActions`, as in the background
+     plan.
+   - If the shell has disconnected, the request fails fast with a clear message.
+   - **There is no generic command passthrough**, in line with the decoupling plan's Open
+     Question 2.
+3. **The theme belongs to the client, not the host.** C# injects the `--vscode-*` variables into
+   its own WebView2: a document-created script for first paint, then a script call on each theme
+   change. The host is not involved, so Visual Studio and VS Code can show different themes on the
+   same project. The shim needs a way to mark a client as host-themed, so it ignores the server's
+   initial theme and `THEME_VARS_UPDATED`.
 4. **Hybrid in-process model**, not pure out-of-process. Pure out-of-process cannot host
    WebView2 today. Revisit if Microsoft ships web tool windows for Remote UI.
-5. **One sidecar per VS instance, one root per sidecar.** This matches the standalone
-   single-root decision. On a solution or folder change, the C# host either restarts the
-   sidecar with the new root or tells it to rebind, whichever is cleaner once the standalone
-   server exists.
+5. **One host per project, shared by every client.** The key is the project state root, as in the
+   background plan. Two Visual Studio instances on the same project attach to the same host. When
+   the solution or folder changes, the extension disconnects and attaches to the new project's
+   host. It never stops the old one, which may still be running workflows.
+6. **C# does not read or write the host lock.** Project keys, stale-lock rules, spawning and
+   version checks stay in Node, behind one CLI call. Reimplementing them in C# (and later in
+   Kotlin for JetBrains) would create copies that drift.
+
+### Requirements on the background host
+
+These go beyond what `BACKGROUND_WORKSPACE_HOST_PLAN.md` describes, because it assumes VS Code is
+the only IDE client. Any other IDE shell needs them too.
+
+- **An "ensure" mode for the hidden `host` subcommand**, for example `host --ensure --json`. It
+  attaches to a live host or spawns one detached, prints the URL, token, protocol version and host
+  instance ID as JSON on stdout, then exits. The token never goes on a command line.
+- **Reverse-RPC routing by window ID**, as in Decision 2.
+- **Capabilities per client.** The shell declares what it supports when it connects, and only its
+  own page sees those capabilities.
+- **Client-owned themes**, as in Decision 3.
+- **An embedded client counts as connected** for the idle-exit rule.
+- **Version rules for separately updated clients.** The VSIX, the VS Code extension and the npm CLI
+  update on their own schedules. Under the background plan's "exit and respawn on mismatch" rule,
+  two IDEs on different versions could keep replacing each other's idle host. Proposed rule: a
+  client may replace an idle _older_ host, but never a newer one. An older client asks the user to
+  update it. Since the page always matches the host, it can still show the dashboard with editor
+  actions turned off.
 
 ## Implementation Plan
 
@@ -289,13 +331,15 @@ node sidecar = the standalone `ctrlyoke server`, unchanged except:
 - ~~PTY-backed interactive runs in the standalone server.~~ Done (e0ced15ce).
 - ~~A file-backed license trial state store.~~ Not needed: the trial is extension-only by
   design (`LicenseService` `trialState` is optional).
-- **Standalone CLI hooks** for any embedding host. `STANDALONE_SERVER_PLAN.md` is now
-  implemented, so add the missing ones to `src/cli/ServerCommandDefinitions.ts` directly:
-  - ~~`--port 0`, which picks a free port~~ (done: `--port` accepts 0);
-  - a **machine-readable ready line** on stdout (`{"event":"ready","url":…}`), with the token
-    delivered on stdout and never on the command line;
-  - a **parent-PID watchdog** (`--parent-pid`), so an orphaned sidecar exits when
-    `devenv.exe` dies.
+- **Background host Phases 0–2:** the survival spike, the `WorkspaceHost` composition, and the
+  host lock, `host` subcommand, idle exit and handshake.
+- **Reverse RPC** from background host Phase 3. Moving the VS Code panel onto the host is not
+  required first, but until VS Code has cut over (Phase 4) its runs live in its own extension host,
+  and Visual Studio sees them only as external runs.
+- **The additions** listed under "Requirements on the background host".
+
+No longer needed: a ready line on `ctrlyoke server`, because `host --ensure` returns the
+connection details, and a `--parent-pid` watchdog, because the host is meant to outlive the IDE.
 
 ### Phase 1: Feasibility spike (1–3 days, throwaway)
 
@@ -312,26 +356,34 @@ Build a minimal VSIX whose tool window is a WebView2 pointed at a manually start
    Marketplace accepts it. **If the limit is the blocker,** the fallback is a small VSIX that
    uses the npm-installed `ctrlyoke` (see Phase 6).
 3. Check that the per-process user data folder avoids the two-instance blank-view bug.
-4. First-paint theme: confirm `DefaultBackgroundColor` plus the initial style block avoids a
-   white flash.
+4. First-paint theme: confirm `DefaultBackgroundColor` plus variables injected by a
+   document-created script avoid a white flash.
+5. Does a detached process started from `devenv.exe` survive closing Visual Studio? Check for job
+   objects that kill child processes. The background plan's own spike only covers VS Code.
 
-### Phase 2: Sidecar lifecycle (C#)
+### Phase 2: Attach to the host (C#)
 
 - **Resolve Node.** Use the `ctrlyoke.nodePath` setting, then `PATH`, and require ≥ 22.12,
   matching `engines.node`. If Node is missing, show an info bar with install guidance and a
   link to the browser fallback docs. Bundling `node.exe` (about 86 MB) is **not** v1: the
   hooks, the MCP configs and most harness CLIs need Node on `PATH` regardless, so bundling it
   would not remove the requirement.
-- Spawn the sidecar with the solution or folder root as `--cwd`, and prepend the extension's
-  `bin/` to the child `PATH`. In VS Code this is done by `environmentVariableCollection`.
-  Here the sidecar must do the equivalent for the harness processes it spawns. That belongs
-  in the Node host services, so `ctrlyoke server` does the same.
-- Handle the ready handshake, a crash with a backoff restart, a "sidecar stopped" state in
-  the tool window (native WPF, since the web UI is gone), and clean shutdown on VS exit.
-- **Proxy:** forward the VS proxy settings into the sidecar environment (the Copilot-for-VS
-  lesson).
-- **Log** the sidecar's stderr to a VS Output window pane. ctrlyoke's own session logs stay
-  in `.ctrlyoke/logs/`.
+- **Connect.** Run `host --ensure --json` with the solution or folder root, read the result, open
+  the shell's WebSocket, then navigate WebView2.
+- **Reconnect.** If the connection drops, retry with backoff. If the host is gone, run
+  `host --ensure` again. While there is no host, the tool window shows a native WPF state with a
+  retry button, since the web UI is gone too.
+- **Disconnect.** On VS exit or a solution change, close the connections and leave the host
+  running. Offer the background plan's **Stop Background Host** command for users who want to stop
+  everything.
+- **Trust.** The background plan never spawns a host for an untrusted workspace and takes the trust
+  decision from VS Code. Visual Studio needs its own source for that decision (Open Question 5).
+- **Environment and proxy.** The host keeps the environment of whichever client started it, so
+  Visual Studio's proxy settings apply only when Visual Studio spawns the host. Pass them then, and
+  document proxy settings that work for every client. Adding the extension's `bin/` to the harness
+  `PATH` belongs in the Node host services, so every host does it.
+- **Logs.** The host writes its own log file (`.ctrlyoke/logs/ctrlyoke-host-<ts>.log`). The VS
+  Output pane shows connection events and that file's path.
 
 ### Phase 3: Theme bridge
 
@@ -344,7 +396,8 @@ Build a minimal VSIX whose tool window is a WebView2 pointed at a manually start
     neither a mapping nor a fallback in the Phase 4 static theme of `STANDALONE_SERVER_PLAN.md`.
 - Also send the synthetic `--cy-color-theme-kind` and the body class (dark, light, or high
   contrast), derived from the background luminance and `SystemParameters.HighContrast`.
-- Re-push on `VSColorTheme.ThemeChanged`. Use Windsurf's `ChatToolWindow.cs` as the reference
+- Inject the variables into this extension's WebView2 only (Decision 3), and again on
+  `VSColorTheme.ThemeChanged`. Use Windsurf's `ChatToolWindow.cs` as the reference
   implementation.
 
 ### Phase 4: Host capabilities in the React client
@@ -364,12 +417,13 @@ Build a minimal VSIX whose tool window is a WebView2 pointed at a manually start
   - Constants go in `DashboardConstants.ts`.
 - This is worth doing even without Visual Studio: the VS Code-hosted browser and the
   standalone browser already differ in ways the boolean hides.
-- **The Visual Studio panel advertises native open and picker.** Additional browser tabs
-  connected to the same sidecar do not, because they are clients of the same server. **The
-  capability set is per client, not per server.** The WebView2 client identifies itself,
-  for example with a host-issued client key on its URL.
+- **The capability set is per client, not per server.** The Visual Studio shell declares native
+  open and picker when it connects, and the host sends them only to the page with the same window
+  ID. Browser tabs and other IDEs on the same host keep their own capabilities.
 
-### Phase 5: Host actions (C# side of `DashboardHostActions`)
+### Phase 5: Host actions (C# side of the reverse RPC)
+
+The host's forwarding `DashboardHostActions` sends these requests to the shell:
 
 | Action                                    | Visual Studio implementation                                          | Notes                                                        |
 | ----------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -393,18 +447,22 @@ decoupling plan's native-versus-built-in-modal policy. No native VS dialogs for 
   `runtime-deps`, and node-pty prebuilds for x64 and arm64.
 - **Install target** `[17.9,)`, which covers VS 2022 17.9+ and VS 2026. Architectures: amd64
   and arm64.
+- **Updates on Windows.** A host started from the VSIX folder may still be running when Visual
+  Studio updates or removes the extension, and loaded files such as node-pty's native binary could
+  block that. Test it. If it is a problem, run the host from a versioned copy outside the extension
+  folder.
 - **Signing:** needs a CA-issued certificate, which is new release-checklist work.
 - **If the size limit bites** (Phase 1), ship a thin VSIX that runs the npm-installed
-  `ctrlyoke` (`npm i -g ctrlyoke`). The info bar offers the install command, and a version
-  check refuses a mismatched CLI.
+  `ctrlyoke` (`npm i -g ctrlyoke`). The info bar offers the install command, and the protocol
+  handshake refuses an incompatible CLI.
 - **Licensing and telemetry:**
-  - `LicenseService` works unchanged in the sidecar.
-  - Telemetry needs a host tag (`visualstudio`) with the same opt-out semantics as the
-    other hosts.
-  - `@vscode/extension-telemetry` is VS Code-only. Today the CLI and `ctrlyoke server` send
-    no telemetry at all, and `PRIVACY.md` §3.1 says so. Telemetry from a Visual Studio
-    sidecar would need a new non-VS Code telemetry path and a privacy-policy update, or
-    ship v1 without telemetry.
+  - `LicenseService` works unchanged in the host. The docked panel uses loopback, which needs no
+    Pro license.
+  - The background plan adds a host-side telemetry sink. Runs from Visual Studio need a client tag
+    (`visualstudio`) and the same opt-out. With several clients attached, telemetry stays off if
+    any of them has opted out.
+  - `PRIVACY.md` §3.1 says the CLI and `ctrlyoke server` send no telemetry. Host telemetry may
+    need a privacy-policy update, or v1 ships without it.
 - **Docs:** add a `docs/` page for Visual Studio setup, including the Node requirement and
   the browser fallback.
 
@@ -414,7 +472,7 @@ These are the VS Code features that sit outside the dashboard. None of them is n
 
 - **Solution Explorer context menu:** "Add to ctrlyoke prompt" and "Run workflow". This is the
   equivalent of `ContextMenuReferenceCommands`. Reuse `ContextReferenceBuilder`, which has no
-  `vscode` dependency, through a host-to-sidecar request.
+  `vscode` dependency, through a request to the host.
 - **Prompt-file IntelliSense** for `.ctrlyoke.yaml` / `.prompt.md`:
   - VS supports LSP clients (`ILanguageClient`), so this should come from a ctrlyoke
     prompt-file language server. None exists yet. `src/server/lsp/`
@@ -425,16 +483,16 @@ These are the VS Code features that sit outside the dashboard. None of them is n
     support.
 - **Commit-message generation** for VS's Git Changes window. There is no public extension
   point for the message box; investigate before promising it.
-- **Status-bar queue indicator:** a VS status bar text item fed by the sidecar.
+- **Status-bar queue indicator:** a VS status bar text item fed by the host.
 
 ## Non-Goals
 
 - Porting any orchestration, harness or UI logic to C#. C# is a shell only.
 - The pure out-of-process VisualStudio.Extensibility model (cannot host WebView2 today).
-- Visual Studio for Mac (retired) or JetBrains Rider (a different platform; could reuse the
-  same "WebView plus sidecar" shape later).
-- Multi-root: one solution or folder per VS instance is one root, matching the standalone
-  server.
+- Visual Studio for Mac (retired). JetBrains IDEs, including Rider, would get their own shell on
+  the same host; see `EDITOR_SUPPORT_PLAN.md`.
+- A server owned by Visual Studio, or one per VS instance. See Decision 5.
+- Multi-root: one solution or folder per VS instance is one root.
 - Driving Visual Studio's integrated terminal (there is no public API, and it is not needed).
 - A second transport inside the React client (`chrome.webview` bridge). See Decision 1.
 
@@ -448,33 +506,43 @@ These are the VS Code features that sit outside the dashboard. None of them is n
 | C# and MSBuild toolchain and signing cost for one developer | High (certain) | Keep the C# surface tiny; everything testable lives in Node            |
 | VisualStudio.Extensibility API churn (still preview)        | Low–Medium     | Use hybrid mode; lean on the stable VSSDK surface for the tool window  |
 | Theme mapping drifts as the React app adds variables        | Medium         | Phase 3 mapping-coverage test                                          |
+| The background host is delayed or changes shape             | Medium         | Only the Phase 1 spike runs before it lands                            |
+| IDEs on different versions fight over one host              | Medium         | Never replace a newer host; see the version rules above                |
+| Visual Studio kills the detached host when it closes        | Unknown        | Phase 1 spike question 5                                               |
 
 ## Testing
 
 - **Node (Mocha):**
-  - JSON-RPC host-actions contract tests against a fake host;
-  - ready handshake, `--port 0` and parent-PID watchdog tests on `ctrlyoke server`;
+  - reverse-RPC contract tests against a fake shell, including two shells on one host: each
+    request reaches only the shell with the matching window ID;
+  - `host --ensure` attaches to a live host, spawns when there is none, and never replaces a newer
+    one;
   - theme-mapping coverage test.
 - **React (Vitest):** capability-set branching, meaning the Visual Studio client opens files
-  natively and browser tabs on the same server do not.
-- **C#:** a minimal unit test project for Node resolution and ready-line parsing. Everything
-  else is covered by a manual smoke checklist on VS 2022 and VS 2026, x64 and arm64:
+  natively and browser tabs on the same host do not. A host-themed client ignores
+  `THEME_VARS_UPDATED`.
+- **C#:** a minimal unit test project for Node resolution and parsing the `host --ensure` output.
+  Everything else is covered by a manual smoke checklist on VS 2022 and VS 2026, x64 and arm64:
   - dock and undock during a run;
-  - theme switch;
-  - solution switch;
-  - VS crash leaves no orphaned sidecar;
-  - two VS instances open at once.
+  - theme switch, with VS Code attached to the same project in a different theme;
+  - solution switch during a run: the first project's run keeps going;
+  - close or crash VS during a run: the run finishes, the host exits after its idle time, and
+    reopening VS before then reattaches;
+  - two VS instances on the same project, and on different projects.
 
 ## Open Questions
 
 1. **Demand gate.** Is there enough Visual Studio demand to take on a second IDE toolchain,
    or does the documented browser workflow suffice until users ask? This decides whether the
    plan moves past the Phase 1 spike.
-2. **Solution change:** restart the sidecar, or add a rebind-root capability to the standalone
-   server? This depends on how expensive orchestrator start-up turns out to be.
+2. ~~**Solution change:** restart the sidecar, or rebind its root?~~ Resolved: disconnect and attach
+   to the other project's host (Decision 5).
 3. **Open Folder mode versus `.sln`:** is the root the solution directory or the git top level
-   (`git rev-parse --show-toplevel`)? ctrlyoke's state and run storage key on the workspace
-   root, so pick one rule and apply it everywhere.
+   (`git rev-parse --show-toplevel`)? This now decides which host Visual Studio joins. If it picks
+   a different root from VS Code for the same repo, the two get separate hosts and separate
+   history. Leaning toward the git top level, since that is the folder VS Code users usually open.
 4. **Bundled Node in v2?** Revisit only if the Node-missing info bar turns out to be a
    meaningful drop-off. Bundling does not remove the need for Node on `PATH` for hooks
    unless hook commands also switch to an absolute node path, which would affect every host.
+5. **Trust source.** What stands in for VS Code's workspace trust: a Visual Studio trust setting,
+   if extensions can read one, or ctrlyoke's own prompt before the first host starts?
