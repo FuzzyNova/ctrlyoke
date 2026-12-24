@@ -1,12 +1,12 @@
 # Separate the Folders You Can Open from the Folders Agents Get
 
-**Status:** In progress. Written 2026-12-23. See [Progress](#progress).
+**Status:** Implemented 2026-12-23. See [Progress](#progress).
 **Priority:** P2
 
 **Builds on:**
 
-- [`ALLOWED_EXTERNAL_FILE_ROOTS_PLAN.md`](../implemented/ALLOWED_EXTERNAL_FILE_ROOTS_PLAN.md)
-- [`TRUSTED_ROOTS_SCOPE_REFACTOR_PLAN.md`](../implemented/TRUSTED_ROOTS_SCOPE_REFACTOR_PLAN.md).
+- [`ALLOWED_EXTERNAL_FILE_ROOTS_PLAN.md`](ALLOWED_EXTERNAL_FILE_ROOTS_PLAN.md)
+- [`TRUSTED_ROOTS_SCOPE_REFACTOR_PLAN.md`](TRUSTED_ROOTS_SCOPE_REFACTOR_PLAN.md).
   This plan reverses its 2026-09-02 decision not to add
   `defaults.trustedExternalRoots`. See "Why the earlier decision changes".
 
@@ -193,7 +193,8 @@ other edit to the list.
 lineage folder (`.runs/<workflowKey>`), which stays the same from the draft to every
 run. The path of the working copy does not work: it changes with each run. Every
 place that records, checks, or uses an approval must derive the identity the same
-way. When the user saves the workflow as a file, the approvals of the folders it
+way, also when a working copy is run by its path (`ctrlyoke run <working copy>`).
+`resolveWorkflowTrustSourcePath` is the one place that decides this. When the user saves the workflow as a file, the approvals of the folders it
 lists move along, but they never replace a decision already recorded for that file.
 An imported run starts with no approvals.
 
@@ -255,8 +256,8 @@ that getter would also enable delete, move, search, and git.
   server, because the client's read-only state is not a guard.
 - The language-server callbacks in `CtrlYokeHostedServer` read and write through
   the viewer service, so they must keep refusing external files.
-- Accept only regular files. `readFile` does not check this today, and reading
-  a FIFO would hang.
+- Accept only regular files, for reading, saving, and watching. Reading a FIFO would
+  hang, and on macOS so does watching one.
 - Keep secret redaction: a file with detected secrets stays read-only. This
   matters for harness config folders, which can hold credentials.
 - Keep the save conflict check (`baseModifiedAt`).
@@ -328,7 +329,8 @@ missing, the offer depends on that workflow:
 
 - Show the absolute path, without the workspace name, for external files.
 - Back lists the parent folder if it is trusted, and otherwise returns to the
-  last workspace folder.
+  last workspace folder. A folder counts as one only after the server has listed it,
+  because a link in the workspace can lead out.
 - Hide the actions the server refuses. The server's `external` field decides what is
   external, not the shape of the path: ctrlyoke's runtime worktrees have absolute
   viewer paths and still offer every action.
@@ -519,16 +521,29 @@ read-only list in an inline sub-workflow. It also checked the whole plan against
 code again. No path hands agents a folder without a user action, and no operation in
 the "No" cells gets through. The two gaps it found are round 5.
 
+**Round 5** (reviewed 2026-12-23):
+
+- **The last two approval gaps**: 99dfe3e37. A workflow that was never saved is
+  identified by its lineage folder, saving it as a file carries the approvals over, and
+  **Set as default** leaves out the folders the workflow's agents don't get.
+- **Review fixes**: c6bd5dcae. The final check of the whole plan against the code found
+  these:
+  - `ctrlyoke run <working copy>` asked under one identity and gave the harness folders
+    under another, so a denied folder could still reach agents.
+  - "Add … to prompt" replaced a panel view of another process's run with a blank
+    workflow.
+  - Watching a FIFO froze `ctrlyoke server` on macOS.
+  - A link in the workspace that leads out showed an empty folder, and Back returned to
+    the link.
+  - A refused workspace file, such as a binary one, kept the requested spelling of its
+    path, so **Delete** and **View File History** failed on it.
+
+The full `npm test` passes with these fixes. They were tested with unit, component, and
+integration tests, not in the real dashboard.
+
 ### Next
 
-1. **Round 5: the last approval gaps.** Both are described under "Approval rules".
-   - A folder added to a workflow that was never saved stays pending, and nothing in
-     the dashboard can approve it, so **Run** stays blocked. Released versions refuse
-     the run too, but a list or `null` default makes it more common.
-   - **Set as default** shares folders the user denied or never approved.
-2. **Final check** of round 5, then the plan is complete.
-
-Rounds 2 to 5 must reach a release together.
+Nothing. The plan is complete. Rounds 2 to 5 must reach a release together.
 
 ### Decisions
 
@@ -574,6 +589,9 @@ Rounds 2 to 5 must reach a release together.
 - Folders that the old undo bug approved stay approved. They look the same as real
   approvals, so the changelog tells users to check what a borrowed workflow lists.
 - An inline workflow cannot declare `trustedExternalRoots`; validation refuses it.
+- Decisions that 0.14.0 recorded for a workflow that was never saved are not carried
+  over. They were stored under the path of one working copy, so they already ended with
+  the next run. The folder is asked about again, and agents don't get it until then.
 
 Open questions for Nathan (nothing is blocked on them):
 
