@@ -791,7 +791,17 @@ export class HostedWorkspaceViewerService {
     if (lexicalMatch) {
       return { repoRoot: lexicalMatch.rootPath, lexicalPath };
     }
-    const realMatch = findRepoForPath(absolutePath, repos);
+    const realMatch =
+      findRepoForPath(absolutePath, repos) ??
+      // A runtime worktree is its own checkout, outside every workspace repo.
+      findRepoForPath(
+        absolutePath,
+        await discoverReposCached(
+          runtimeTrustedRootRegistry
+            .getRoots()
+            .map((fsPath) => ({ name: path.basename(fsPath), fsPath }))
+        )
+      );
     if (realMatch) {
       return { repoRoot: realMatch.rootPath, lexicalPath: absolutePath };
     }
@@ -1347,7 +1357,14 @@ export class HostedWorkspaceViewerService {
     } else if (this.isMultiRoot && !relDir.includes("/")) {
       parentPath = "";
     } else {
-      parentPath = this.relativePath(path.dirname(resolved));
+      // The top of a runtime worktree has a parent that cannot be listed.
+      const parent = path.dirname(resolved);
+      const viewerParent = this.relativePath(parent);
+      parentPath =
+        this.safeResolve(viewerParent) !== null ||
+        this.isInTrustedExternalFolder(parent)
+          ? viewerParent
+          : null;
     }
     let dirents: fs.Dirent[];
     try {
@@ -1580,7 +1597,11 @@ export class HostedWorkspaceViewerService {
     try {
       stat = await fs.promises.stat(resolved);
     } catch {
-      return this.rejectedFileResponse(requestedPath, "File not found");
+      return this.rejectedFileResponse(
+        requestedPath,
+        "File not found",
+        view.external ? { external: true } : {}
+      );
     }
     if (untrusted) {
       return this.rejectedFileResponse(

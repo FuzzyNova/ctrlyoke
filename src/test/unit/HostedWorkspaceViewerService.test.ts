@@ -50,6 +50,10 @@ import {
   secretRedactionService,
 } from "../../utils/SecretRedactionService";
 import { symlinkOrSkip } from "../helpers/symlinks";
+import {
+  runtimeTrustedRootRegistry,
+  type RuntimeTrustedRootHandle,
+} from "../../utils/RuntimeTrustedRootRegistry";
 
 /**
  * Small enough that "budget exceeded" is a handful of files rather than the
@@ -4776,5 +4780,118 @@ suite("HostedWorkspaceViewerService external files", () => {
       service.listDirectory({ listingId: top.listingId, offset: 0 }),
       WorkspaceTreeExpiredError
     );
+  });
+
+  test("marks a missing outside file external without asking for approval", async () => {
+    const { workspace, outside, trusted, service } = setupFolders();
+    for (const folder of [outside, path.join(outside, "trusted")]) {
+      const missing = await service.readFile(path.join(folder, "missing.txt"));
+      assert.strictEqual(missing.reason, "File not found");
+      assert.strictEqual(missing.external, true);
+      assert.strictEqual(missing.approvalRequired, undefined);
+      trusted.push(outside);
+    }
+
+    const inside = await service.readFile(path.join(workspace, "missing.txt"));
+    assert.strictEqual(inside.reason, "File not found");
+    assert.strictEqual(inside.external, undefined);
+  });
+
+  test("refuses delete, move, and copy in a trusted outside folder", async () => {
+    const { outside, trusted, service } = setupFolders();
+    trusted.push(outside);
+    const file = writeFile(outside, "note.txt");
+
+    await assert.rejects(service.deleteEntry(file), /Path not allowed/);
+    await assert.rejects(
+      service.moveEntry({
+        sourcePath: file,
+        destDir: outside,
+        newName: "b.txt",
+      })
+    );
+    await assert.rejects(
+      service.copyEntry({
+        sourcePath: file,
+        destDir: outside,
+        newName: "c.txt",
+      })
+    );
+    assert.deepStrictEqual(fs.readdirSync(outside), ["note.txt"]);
+  });
+
+  suite("in a runtime worktree", () => {
+    let handle: RuntimeTrustedRootHandle | undefined;
+
+    teardown(() => handle?.release());
+
+    async function setupWorktree() {
+      const folders = setupFolders();
+      const git = (cwd: string, ...args: string[]) =>
+        execFileSync("git", ["-C", cwd, ...args], { stdio: "ignore" });
+      git(folders.workspace, "init");
+      git(folders.workspace, "config", "user.name", "ctrlyoke Test");
+      git(folders.workspace, "config", "user.email", "ctrlyoke@example.com");
+      fs.mkdirSync(path.join(folders.workspace, "src"));
+      writeFile(path.join(folders.workspace, "src"), "note.txt");
+      git(folders.workspace, "add", ".");
+      git(folders.workspace, "commit", "-m", "Add note");
+      const worktree = path.join(folders.outside, "lane");
+      git(folders.workspace, "worktree", "add", "-b", "lane", worktree);
+      handle = await runtimeTrustedRootRegistry.register({
+        rootPath: worktree,
+        repositoryRoot: folders.workspace,
+      });
+      return { ...folders, worktree: handle.rootPath };
+    }
+
+    test("gives the top no parent and a folder below it one", async () => {
+      const { worktree, service } = await setupWorktree();
+
+      const top = await list(service, worktree);
+      assert.strictEqual(top.parentPath, null);
+      assert.strictEqual(top.external, undefined);
+
+      const below = await list(service, path.join(worktree, "src"));
+      assert.strictEqual(below.parentPath, viewerPathOf(worktree));
+    });
+
+    test("allows delete, move, and copy", async () => {
+      const { worktree, service } = await setupWorktree();
+      const source = path.join(worktree, "src", "note.txt");
+
+      await service.copyEntry({
+        sourcePath: source,
+        destDir: worktree,
+        newName: "copy.txt",
+      });
+      await service.moveEntry({
+        sourcePath: path.join(worktree, "copy.txt"),
+        destDir: worktree,
+        newName: "moved.txt",
+      });
+      await service.deleteEntry(source);
+
+      assert.ok(fs.existsSync(path.join(worktree, "moved.txt")));
+      assert.ok(!fs.existsSync(path.join(worktree, "copy.txt")));
+      assert.ok(!fs.existsSync(source));
+    });
+
+    test("shows a file's history and its diff", async () => {
+      const { worktree, service } = await setupWorktree();
+      const file = viewerPathOf(path.join(worktree, "src", "note.txt"));
+
+      const history = await service.getFileHistory(file);
+      assert.deepStrictEqual(
+        history.entries.map((entry) => [entry.subject, entry.path]),
+        [["Add note", file]]
+      );
+
+      const diff = await service.getFileHistoryDiff(
+        file,
+        history.entries[0].hash
+      );
+      assert.strictEqual(diff.path, file);
+    });
   });
 });

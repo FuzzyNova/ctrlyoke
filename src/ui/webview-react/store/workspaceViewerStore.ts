@@ -138,6 +138,8 @@ interface WorkspaceViewerState {
   selectedFileExternal: boolean;
   /** Set with `selectedFileExternal`: its folder can be listed (trusted). */
   selectedFileParentListable: boolean;
+  /** False until the server has said whether the selected file is external. */
+  selectedFileAccessKnown: boolean;
   fileContent: string;
   originalFileContent: string;
   fileDirty: boolean;
@@ -380,6 +382,7 @@ const INITIAL_STATE: WorkspaceViewerState = {
   selectedFilePath: null,
   selectedFileExternal: false,
   selectedFileParentListable: false,
+  selectedFileAccessKnown: false,
   fileContent: "",
   originalFileContent: "",
   fileDirty: false,
@@ -453,6 +456,21 @@ const INITIAL_STATE: WorkspaceViewerState = {
 // Store
 // ============================================================================
 
+/**
+ * True while the selected file may be outside the workspace and the server has
+ * not said yet. A workspace-relative path is not, so its actions never flicker.
+ */
+export function selectFileAccessPending(state: {
+  selectedFilePath: string | null;
+  selectedFileAccessKnown: boolean;
+}): boolean {
+  return (
+    !state.selectedFileAccessKnown &&
+    state.selectedFilePath !== null &&
+    isOutsideWorkspaceViewerPath(state.selectedFilePath)
+  );
+}
+
 export const useWorkspaceViewerStore = create<
   WorkspaceViewerState & WorkspaceViewerActions
 >()(
@@ -520,6 +538,7 @@ export const useWorkspaceViewerStore = create<
           selectedFilePath: path,
           selectedFileExternal: external,
           selectedFileParentListable: false,
+          selectedFileAccessKnown: external,
           fileContent: draft?.content ?? "",
           originalFileContent: "",
           fileDirty: draft !== undefined,
@@ -534,6 +553,7 @@ export const useWorkspaceViewerStore = create<
         set({
           selectedFileExternal: external,
           selectedFileParentListable: parentListable,
+          selectedFileAccessKnown: true,
         });
       },
 
@@ -620,6 +640,7 @@ export const useWorkspaceViewerStore = create<
                 selectedFilePath: null,
                 selectedFileExternal: false,
                 selectedFileParentListable: false,
+                selectedFileAccessKnown: false,
                 fileContent: "",
                 originalFileContent: "",
                 fileDirty: false,
@@ -736,6 +757,7 @@ export const useWorkspaceViewerStore = create<
           selectedFilePath: null,
           selectedFileExternal: false,
           selectedFileParentListable: false,
+          selectedFileAccessKnown: false,
           fileContent: "",
           originalFileContent: "",
           fileDirty: false,
