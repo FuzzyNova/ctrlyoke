@@ -170,6 +170,23 @@ export class ExternalRootsTrustStore {
   }
 
   /**
+   * Give `toIdentity` the `"allow"` decisions `fromIdentity` has for `roots`.
+   * A root `toIdentity` already has a decision for keeps it.
+   */
+  async copyApprovals(
+    fromIdentity: string,
+    toIdentity: string,
+    roots: readonly string[]
+  ): Promise<void> {
+    const undecided = this.getPendingRoots(toIdentity, roots);
+    await this.setDecisions(
+      toIdentity,
+      this.getApprovedRoots(fromIdentity, undecided),
+      TRUST_DECISIONS.ALLOW
+    );
+  }
+
+  /**
    * Run `listener` after each decision this process records. Writes made by
    * another process (the standalone CLI) are not observed.
    */

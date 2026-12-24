@@ -222,6 +222,7 @@ import {
   resolveEffectiveMaxSteps,
 } from "../utils/QueueLimitUtils";
 import { buildQueueSizeLimitStopReason } from "../utils/GuardrailStopMessages";
+import { resolveWorkflowTrustSourcePath } from "../utils/WorkflowTrustIdentity";
 import {
   SettingsPropertyResolver,
   type ResolvedExecutionTarget,
@@ -241,7 +242,6 @@ import {
 } from "../platform/PlatformAdapter";
 import {
   getExecutionWorkspaceIdentity,
-  resolveWorkflowTrustSourcePath,
   type ExecutionWorkspace,
   type HeadlessApprovalRequestContext,
   type HeadlessApprovalResolution,
@@ -2285,15 +2285,18 @@ export class WorkflowInstance
   }
 
   /**
-   * The path workflow-scoped trust approvals are keyed by: the authored file.
-   * Once a run starts, the current prompt file is the run's working copy, so
-   * it is only the fallback for workflows with no authored file.
+   * The path workflow-scoped trust approvals are keyed by: the authored file,
+   * or the lineage folder of a workflow that has none.
    */
   getWorkflowTrustSourcePath(): string | undefined {
     return resolveWorkflowTrustSourcePath({
       workflowTrustSourcePath: this.inheritedTrustIdentityPath,
       sourceDefinitionPath: this.sourceDefinitionPath,
-      filePath: this.currentPromptFile?.filePath,
+      // The working file, since the loaded file of a new workflow can be
+      // only a display name.
+      filePath:
+        this.promptQueue.getState().workingFilePath ??
+        this.currentPromptFile?.filePath,
     });
   }
 

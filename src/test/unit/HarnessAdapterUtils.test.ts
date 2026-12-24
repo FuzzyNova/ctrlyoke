@@ -13,7 +13,7 @@ import { QwenHarnessAdapter } from "../../core/harness/qwen/QwenHarnessAdapter";
 import { CopilotHarnessAdapter } from "../../core/harness/copilot/CopilotHarnessAdapter";
 import { CliMcpConfigGenerator } from "../../core/harness/shared/CliMcpConfigGenerator";
 import { HarnessAdapterUtils } from "../../core/harness/shared/HarnessAdapterUtils";
-import { resolveWorkflowTrustSourcePath } from "../../types/WorkflowContextTypes";
+import { resolveWorkflowTrustSourcePath } from "../../utils/WorkflowTrustIdentity";
 import { canonicalizeDriveLetter } from "../../utils/PathCasing";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 

@@ -4268,11 +4268,13 @@ export class DashboardMessageRouter {
       );
     });
 
-    table.set(MESSAGE_TYPES.SET_AS_DEFAULT, (message) => {
-      this.settingsSync.handleSetAsDefault(
+    table.set(MESSAGE_TYPES.SET_AS_DEFAULT, (message, ctx) => {
+      return this.settingsSync.handleSetAsDefault(
         message.property,
         message.value,
-        message.harness
+        message.harness,
+        ctx.postMessage,
+        ctx.clientId
       );
     });
 
@@ -4284,16 +4286,23 @@ export class DashboardMessageRouter {
       this.settingsSync.handleUpdateConfig(message.key, message.value);
     });
 
-    table.set(MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT, (message, ctx) => {
-      const request = message as BrowseAndAddExternalRootMessage;
-      return this.settingsSync.handleBrowseAndAddExternalRoot(
-        request.scope,
-        ctx.postMessage,
-        request.workflowIdentity,
-        ctx.clientId,
-        request.target
-      );
-    });
+    table.set(
+      MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT,
+      async (message, ctx) => {
+        const request = message as BrowseAndAddExternalRootMessage;
+        const changedWorkflow =
+          await this.settingsSync.handleBrowseAndAddExternalRoot(
+            request.scope,
+            ctx.postMessage,
+            ctx.clientId,
+            request.target
+          );
+        // The write moved the workflow's revision, or created its draft.
+        if (changedWorkflow) {
+          await this.mutationCoordinator.publishViewIdentity(ctx);
+        }
+      }
+    );
 
     table.set(MESSAGE_TYPES.UPDATE_EXTERNAL_ROOT_DECISION, (message, ctx) => {
       const request = message as UpdateExternalRootDecisionMessage;

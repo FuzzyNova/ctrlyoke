@@ -560,7 +560,8 @@ A listed folder skips approval only when the default already gives it to agents:
 Every other folder needs a one-time approval, even one you can open.
 
 **Set as default** in Workflow Properties saves the workflow's choice as
-`defaults.trustedExternalRoots`.
+`defaults.trustedExternalRoots`. From a list, it saves only the folders the
+workflow's agents get now, and names any folder it leaves out.
 
 ### Opening an untrusted file {#trust-parent-folder}
 

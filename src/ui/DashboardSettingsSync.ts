@@ -66,6 +66,7 @@ import {
 import { readJsonFile } from "../utils/FileSystemUtils";
 import { WorkspaceInitializer } from "../core/orchestration/WorkspaceInitializer";
 import { getErrorMessage } from "../utils/ErrorUtils";
+import { escapeUntrustedDisplayText } from "../utils/EscapeUntrustedDisplayText";
 import { ServerCertificateService } from "../server/ServerCertificateService";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
 import { AgentDiscovery } from "../utils/AgentDiscovery";
@@ -101,11 +102,6 @@ import type { HarnessAvailabilityReport } from "../types/WebviewMessageTypes";
 import { toHarnessStatusInfo } from "../core/harness/shared/HarnessDetection";
 
 import type { HarnessStatus, PostMessageFn } from "./DashboardClientEndpoint";
-
-export interface WorkflowExternalRootIdentity {
-  workspaceRoot: string;
-  workflowSourcePath: string;
-}
 
 type StatuslineManagerFactory = (
   harnessId: StatusLineHarnessId
@@ -725,6 +721,15 @@ export class DashboardSettingsSync {
     // file on the parent for a property meant for the projection. The property
     // reaches the projection through its own dispatch arm and commits to the
     // parent's existing wrapper.
+    const writtenRoots = properties[PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS];
+    // Only the folders an edit adds are approved, and undo and redo approve
+    // nothing. Read the list before anything writes it: the file created for a
+    // new workflow already holds the new properties.
+    const listBeforeWrite =
+      Array.isArray(writtenRoots) && !restoreUndoSnapshot
+        ? await this.readDeclaredExternalRoots(clientId)
+        : undefined;
+
     let createdWorkingFile = false;
     if (
       mutation?.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
@@ -748,14 +753,6 @@ export class DashboardSettingsSync {
         return false;
       }
     }
-
-    const writtenRoots = properties[PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS];
-    // Only the folders an edit adds are approved, and undo and redo approve
-    // nothing. Read the list before the write replaces it.
-    const listBeforeWrite =
-      Array.isArray(writtenRoots) && !restoreUndoSnapshot
-        ? await this.readDeclaredExternalRoots(clientId)
-        : undefined;
 
     const result = await orchestrator.updateWorkingFileProperties(
       mutation,
@@ -832,7 +829,9 @@ export class DashboardSettingsSync {
   async handleSetAsDefault(
     property: string,
     value: any,
-    harness?: string
+    harness?: string,
+    postMessage: PostMessageFn = this.postMessage,
+    clientId: string = PANEL_CLIENT_ID
   ): Promise<void> {
     if (property === PROMPT_PROPERTIES.HARNESS) {
       await ConfigurationUtils.setIntegrationMode(value as HarnessId);
@@ -908,10 +907,7 @@ export class DashboardSettingsSync {
         value
       );
     } else if (property === PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS) {
-      await ConfigurationUtils.updateSetting(
-        CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS,
-        value
-      );
+      await this.setExternalRootsAsDefault(value, postMessage, clientId);
     } else if (property === PROMPT_PROPERTIES.REASONING_EFFORT && harness) {
       // The default is never "inherit": clearing it means None (harness default).
       await ConfigurationUtils.setReasoningEffortForHarness(
@@ -924,6 +920,75 @@ export class DashboardSettingsSync {
     } else {
       await ConfigurationUtils.updateSetting(property, value);
     }
+  }
+
+  /**
+   * Make the folders of the workflow a client views the default. Only the
+   * folders its agents get now are written, so a listed folder the user denied
+   * or never approved does not reach every workflow that inherits.
+   */
+  private async setExternalRootsAsDefault(
+    value: unknown,
+    postMessage: PostMessageFn,
+    clientId: string
+  ): Promise<void> {
+    const write = (roots: string[] | null) =>
+      ConfigurationUtils.updateSetting(
+        CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS,
+        roots
+      );
+    if (value === null) {
+      await write(null);
+      return;
+    }
+
+    // The list is read here: the one in the message is only the client's copy.
+    const orchestrator = this.getOrchestrator();
+    const workspaceRoot = this.host.getWorkspaceRoot();
+    const declaredRoots = (await orchestrator?.getViewDefinition(clientId))
+      ?.definition.trustedExternalRoots;
+    if (!orchestrator || !workspaceRoot || !Array.isArray(declaredRoots)) {
+      return;
+    }
+    const sourcePath = await orchestrator.getViewTrustSourcePath(clientId);
+    const allowed = ConfigurationUtils.getAgentExternalRoots(
+      ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot),
+      {
+        identity: sourcePath
+          ? ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
+              workspaceRoot,
+              sourcePath
+            )
+          : undefined,
+        declaredRoots,
+      }
+    );
+    const allowedKeys = new Set(
+      allowed.map((root) => ExternalRootsTrustStore.canonicalizeRoot(root))
+    );
+    const leftOut = declaredRoots.filter(
+      (root) => !allowedKeys.has(ExternalRootsTrustStore.canonicalizeRoot(root))
+    );
+
+    if (allowed.length > 0 || leftOut.length === 0) {
+      await write(allowed);
+    }
+    if (leftOut.length === 0) return;
+    const names = leftOut
+      .map((root) => escapeUntrustedDisplayText(root, { escapeNewlines: true }))
+      .join(", ");
+    this.emitMessage(
+      {
+        type: MESSAGE_TYPES.USER_FEEDBACK,
+        id: "ctrlyoke-default-roots-left-out",
+        severity: USER_FEEDBACK_SEVERITY.WARNING,
+        message:
+          `${allowed.length > 0 ? "Left out of the default" : "The default did not change"} ` +
+          `because this workflow's agents don't get: ${names}. ` +
+          "To include a folder, delete it from the list and add it again, or add it in Settings.",
+      },
+      postMessage
+    );
   }
 
   async handleGetConfig(
@@ -1752,40 +1817,41 @@ export class DashboardSettingsSync {
 
   /**
    * Handle BROWSE_AND_ADD_EXTERNAL_ROOT: open a native folder picker and, if
-   * the user selects a folder, append it to either
-   * `permissions.trustedExternalRoots`, the active workflow's
-   * `trustedExternalRoots`, or (with `target`)
-   * `defaults.trustedExternalRoots` (deduping). No-op on cancel. See
+   * the user selects a folder, append it to
+   * `permissions.trustedExternalRoots` or, with `target`, to the active
+   * workflow's `trustedExternalRoots` or `defaults.trustedExternalRoots`
+   * (deduping). Returns true when the workflow's list changed. See
    * dev/backlog/ALLOWED_EXTERNAL_FILE_ROOTS_PLAN.md.
    */
   async handleBrowseAndAddExternalRoot(
     scope: SettingWriteScope,
     postMessage: PostMessageFn = this.postMessage,
-    workflowIdentity?: WorkflowExternalRootIdentity,
     clientId: string = PANEL_CLIENT_ID,
     target?: BrowseAndAddExternalRootMessage["target"]
-  ): Promise<void> {
+  ): Promise<boolean> {
     const newRoot = await this.host.selectWorkspacePath?.({
       kind: PATH_SELECTION_KINDS.FOLDER,
       title: "Select External File Root",
     });
     if (!newRoot) {
-      return;
+      return false;
     }
-    if (workflowIdentity) {
+    if (target === PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS) {
       const orchestrator = this.getOrchestrator();
-      const workflow = orchestrator
-        ?.getActivePromptQueue(clientId)
-        ?.getWorkflowFile();
-      if (!orchestrator || !workflow) {
+      const workflow =
+        orchestrator?.getWorkflowExternalRootsForClient(clientId);
+      const workspaceRoot = this.host.getWorkspaceRoot();
+      if (!orchestrator || !workflow || !workspaceRoot) {
         throw new Error(
           "Cannot add a trusted external root without an active workflow."
         );
       }
 
       await addWorkflowAgentRoot(newRoot, {
-        ...workflowIdentity,
-        declaredRoots: workflow.trustedExternalRoots,
+        workspaceRoot,
+        getWorkflowSourcePath: () =>
+          orchestrator.getViewTrustSourcePath(clientId),
+        declaredRoots: workflow.declaredRoots,
         writeRoots: (roots) =>
           orchestrator.updateWorkflowTrustedExternalRootsForClient(
             clientId,
@@ -1795,12 +1861,12 @@ export class DashboardSettingsSync {
       // The folder may have been listed already and waiting for approval.
       orchestrator.publishWorkflowExternalRootsApprovalState(clientId);
       await this.sendWorkflowPropertiesToSettings(postMessage, clientId);
-      return;
+      return true;
     }
 
     if (target === CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS) {
       await this.addDefaultAgentExternalRoot(newRoot, scope, postMessage);
-      return;
+      return false;
     }
 
     const { user, workspace } =
@@ -1813,7 +1879,7 @@ export class DashboardSettingsSync {
           ExternalRootsTrustStore.canonicalizeRoot(root) === canonicalNewRoot
       )
     ) {
-      return;
+      return false;
     }
 
     await configService.set(
@@ -1827,6 +1893,7 @@ export class DashboardSettingsSync {
       TRUST_DECISIONS.ALLOW
     );
     await this.handleGlobalSettingsLoadRequest(postMessage);
+    return false;
   }
 
   private async addDefaultAgentExternalRoot(
@@ -1858,10 +1925,7 @@ export class DashboardSettingsSync {
     const workspaceRoot = this.host.getWorkspaceRoot();
     const orchestrator = this.getOrchestrator();
     const workflowSourcePath =
-      orchestrator &&
-      typeof orchestrator.getViewSourceDefinitionPath === "function"
-        ? await orchestrator.getViewSourceDefinitionPath(clientId)
-        : undefined;
+      await orchestrator?.getViewTrustSourcePath(clientId);
     if (!workspaceRoot || !workflowSourcePath) {
       Log.debug(
         `[DashboardSettingsSync] Unable to record workflow external-root decisions for ${clientId}: workflow identity unavailable`

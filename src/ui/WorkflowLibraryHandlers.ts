@@ -27,7 +27,10 @@ import {
   PATH_CONSTANTS,
 } from "../utils/ConfigurationUtils";
 import { configService } from "../config/CtrlYokeConfigService";
-import { ExternalRootsTrustStore } from "../config/ExternalRootsTrustStore";
+import {
+  ExternalRootsTrustStore,
+  externalRootsTrustStore,
+} from "../config/ExternalRootsTrustStore";
 import { AsyncWriteQueue } from "../config/AsyncWriteQueue";
 import { Log } from "../utils/Log";
 import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
@@ -366,6 +369,52 @@ export class WorkflowLibraryHandlers {
           ? ((await manager.getViewSourceDefinitionPath(clientId)) ?? undefined)
           : undefined,
     };
+  }
+
+  /**
+   * The trust identity of the workflow being saved, when it has no authored
+   * file and lists folders whose approvals the saved file should keep.
+   */
+  private async readUnsavedIdentityPath(
+    clientId: string,
+    source: SaveSource,
+    workflow: Record<string, unknown>,
+    manager: WorkflowOrchestrator
+  ): Promise<string | undefined> {
+    if (
+      source.sourceDefinitionPath ||
+      !Array.isArray(workflow[PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS])
+    ) {
+      return undefined;
+    }
+    return manager.getViewTrustSourcePath(clientId);
+  }
+
+  private async carryExternalRootApprovals(
+    fromPath: string,
+    savedPath: string,
+    workflow: Record<string, unknown>
+  ): Promise<void> {
+    const workspaceRoot = this.workspaceRoot;
+    if (!workspaceRoot) return;
+    try {
+      await externalRootsTrustStore.copyApprovals(
+        ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
+          workspaceRoot,
+          fromPath
+        ),
+        ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
+          workspaceRoot,
+          savedPath
+        ),
+        workflow[PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS] as string[]
+      );
+    } catch (error) {
+      // The file is saved; its folders only wait for approval again.
+      Log.warn(
+        `[WorkflowLibraryHandlers] Could not copy folder approvals to ${savedPath}: ${getErrorMessage(error)}`
+      );
+    }
   }
 
   /** Whether the client still views `address`, checked again right before a write. */
@@ -764,11 +813,25 @@ export class WorkflowLibraryHandlers {
       if (!this.stillViews(clientId, address, manager)) {
         throw new Error(VIEW_CHANGED_BEFORE_SAVE);
       }
+      // Read while the client is known to view what is being saved.
+      const unsavedIdentityPath = await this.readUnsavedIdentityPath(
+        clientId,
+        source,
+        analysis.workflow,
+        manager
+      );
       const writeResult = await writeWorkflowBundle({
         workflowPath: absolutePath,
         serializedWorkflow: serialized,
         plan: analysis.plan,
       });
+      if (unsavedIdentityPath) {
+        await this.carryExternalRootApprovals(
+          unsavedIdentityPath,
+          absolutePath,
+          analysis.workflow
+        );
+      }
       for (const warning of writeResult.warnings) {
         Log.warn(
           `[WorkflowLibraryHandlers] Save As bundle warning: ${warning}`

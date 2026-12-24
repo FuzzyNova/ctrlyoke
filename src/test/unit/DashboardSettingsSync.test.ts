@@ -2962,12 +2962,8 @@ suite("DashboardSettingsSync", () => {
           },
         },
         {
-          property: PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
-          value: ["/shared/docs"],
-          expectedKey: CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS,
-          expectedValue: ["/shared/docs"],
-        },
-        {
+          // A list is filtered by the viewed workflow's approvals; see
+          // unsavedWorkflowFolders.integration.test.ts.
           // None is a real value, not a reset to "all".
           property: PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
           value: null,
@@ -3506,9 +3502,11 @@ suite("DashboardSettingsSync external root decisions", () => {
         () => {},
         () =>
           ({
-            getActivePromptQueue: () => ({
-              getWorkflowFile: () => ({ trustedExternalRoots: undefined }),
+            getWorkflowExternalRootsForClient: () => ({
+              declaredRoots: undefined,
             }),
+            getViewTrustSourcePath: async () =>
+              `${workspaceRoot}\\workflow.json`,
             publishWorkflowExternalRootsApprovalState: (clientId: string) => {
               approvalsPublishedFor.push(clientId);
             },
@@ -3529,11 +3527,8 @@ suite("DashboardSettingsSync external root decisions", () => {
       await sync.handleBrowseAndAddExternalRoot(
         "workspace",
         undefined,
-        {
-          workspaceRoot,
-          workflowSourcePath: `${workspaceRoot}\\workflow.json`,
-        },
-        "panel"
+        "panel",
+        PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS
       );
 
       assert.deepStrictEqual(updatedRoots, [inheritedRoot, newRoot]);
@@ -3592,9 +3587,11 @@ suite("DashboardSettingsSync external root decisions", () => {
         () => {},
         () =>
           ({
-            getActivePromptQueue: () => ({
-              getWorkflowFile: () => ({ trustedExternalRoots: undefined }),
+            getWorkflowExternalRootsForClient: () => ({
+              declaredRoots: undefined,
             }),
+            getViewTrustSourcePath: async () =>
+              `${workspaceRoot}\\workflow.json`,
             publishWorkflowExternalRootsApprovalState: () => {},
             updateWorkflowTrustedExternalRootsForClient: async (
               _clientId: string,
@@ -3613,11 +3610,8 @@ suite("DashboardSettingsSync external root decisions", () => {
       await sync.handleBrowseAndAddExternalRoot(
         "workspace",
         undefined,
-        {
-          workspaceRoot,
-          workflowSourcePath: `${workspaceRoot}\\workflow.json`,
-        },
-        "panel"
+        "panel",
+        PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS
       );
 
       assert.deepStrictEqual(updatedRoots, [approvedWorkspaceRoot, newRoot]);
@@ -3803,7 +3797,6 @@ suite("DashboardSettingsSync default agent folders", () => {
     return sync.handleBrowseAndAddExternalRoot(
       scope,
       () => {},
-      undefined,
       PANEL_CLIENT_ID,
       SETTING_PATHS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS
     );
@@ -3890,9 +3883,10 @@ suite("DashboardSettingsSync default agent folders", () => {
       () => {},
       () =>
         ({
-          getActivePromptQueue: () => ({
-            getWorkflowFile: () => ({ trustedExternalRoots: undefined }),
+          getWorkflowExternalRootsForClient: () => ({
+            declaredRoots: undefined,
           }),
+          getViewTrustSourcePath: async () => `${workspaceRoot}\\workflow.json`,
           publishWorkflowExternalRootsApprovalState: () => {},
           updateWorkflowTrustedExternalRootsForClient: async (
             _clientId: string,
@@ -3908,10 +3902,12 @@ suite("DashboardSettingsSync default agent folders", () => {
     );
     sync.sendWorkflowPropertiesToSettings = async () => {};
 
-    await sync.handleBrowseAndAddExternalRoot("workspace", undefined, {
-      workspaceRoot,
-      workflowSourcePath: path.join(workspaceRoot, "workflow.json"),
-    });
+    await sync.handleBrowseAndAddExternalRoot(
+      "workspace",
+      undefined,
+      PANEL_CLIENT_ID,
+      PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS
+    );
 
     assert.deepStrictEqual(updatedRoots, [agentOnly, newRoot]);
   });
@@ -4422,7 +4418,7 @@ suite("DashboardSettingsSync workflow folder approvals", () => {
     await fs.writeFile(filePath, JSON.stringify(definition));
     const orchestrator = {
       ...makeOrchestrator(filePath, filePath),
-      getViewSourceDefinitionPath: async () => sourcePath,
+      getViewTrustSourcePath: async () => sourcePath,
       updateWorkingFileProperties: async (
         _mutation: unknown,
         properties: Record<string, unknown>

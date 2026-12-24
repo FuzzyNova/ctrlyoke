@@ -820,6 +820,26 @@ export function parseTreeWorkingFileAddressFromPath(
   return { workflowKey, runRef, childPath };
 }
 
+/**
+ * The lineage folder (`.runs/<workflowKey>`) that holds a draft, run, or child
+ * run working file, by the path's shape alone, so it works in both storage
+ * modes. Undefined for any other file, including a user's own
+ * `…/draft/workflow.ctrlyoke.json` outside a `.runs` folder.
+ */
+export function lineageDirOfWorkingFile(filePath: string): string | undefined {
+  const address = parseTreeWorkingFileAddressFromPath(filePath);
+  if (!address) return undefined;
+  // `draft` or `run-<ts>`, then three folders for each child level.
+  let dir = runDirectoryForWorkingFile(filePath);
+  for (let level = 0; level < (address.childPath?.length ?? 0); level++) {
+    dir = path.dirname(path.dirname(path.dirname(dir)));
+  }
+  const lineage = path.dirname(dir);
+  return path.basename(path.dirname(lineage)) === PATH_CONSTANTS.RUNS_DIR
+    ? lineage
+    : undefined;
+}
+
 export async function* listChildRunDirs(
   runDirPath: string
 ): AsyncGenerator<{ path: ChildRunPath; dir: string }> {

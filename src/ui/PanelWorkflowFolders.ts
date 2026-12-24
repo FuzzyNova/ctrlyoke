@@ -7,6 +7,7 @@ export type PanelWorkflowOrchestrator = Pick<
   | "getAgentExternalRootsForClient"
   | "getWorkflowExternalRootsForClient"
   | "viewsInlineProjection"
+  | "getQueueState"
   | "updateWorkflowTrustedExternalRootsForClient"
   | "publishViewIdentityToViewers"
   | "publishWorkflowExternalRootsApprovalState"
@@ -25,11 +26,18 @@ export function createPanelWorkflowFolders(
     getAgentRoots: () =>
       orchestrator.getAgentExternalRootsForClient(PANEL_CLIENT_ID),
     getDeclaredRoots: () => workflow()?.declaredRoots,
-    // An inline sub-workflow view is read-only.
-    getGrantSourcePath: () =>
-      orchestrator.viewsInlineProjection(PANEL_CLIENT_ID)
-        ? undefined
-        : workflow()?.sourcePath,
+    // An inline sub-workflow view is read-only. A workflow with no identity
+    // yet gets one from the file the first write creates.
+    canGrantToWorkflow: () => {
+      if (orchestrator.viewsInlineProjection(PANEL_CLIENT_ID)) return false;
+      const current = workflow();
+      return (
+        current !== undefined &&
+        (current.sourcePath !== undefined ||
+          !orchestrator.getQueueState(PANEL_CLIENT_ID)?.workingFilePath)
+      );
+    },
+    getGrantSourcePath: () => workflow()?.sourcePath,
     setDeclaredRoots: async (roots) => {
       await orchestrator.updateWorkflowTrustedExternalRootsForClient(
         PANEL_CLIENT_ID,

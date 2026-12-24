@@ -19,6 +19,7 @@ import {
   INLINE_FRAME_MODES,
   LICENSE_ACTIONS,
   MESSAGE_TYPES,
+  PROMPT_PROPERTIES,
   COMPLETION_TRIGGERS,
   SETTING_SCOPES,
   FINAL_STEP_PHASES,
@@ -4880,7 +4881,7 @@ suite("DashboardMessageRouter — inline message classification", () => {
       isInlineProjectionAllowedRequest({
         type: MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT,
         scope: "workflow",
-        workflowIdentity: { workspaceRoot: "/w" },
+        target: PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
       }),
       false
     );
@@ -4942,7 +4943,7 @@ suite("DashboardMessageRouter — inline message classification", () => {
       {
         type: MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT,
         scope: "workflow",
-        workflowIdentity: { workspaceRoot: "/w" },
+        target: PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
       },
       ctx
     );

@@ -119,6 +119,8 @@ export interface PanelWorkflowFolders {
    * when this workflow can't be given a folder.
    */
   getGrantSourcePath(): string | undefined;
+  /** Whether this workflow can be given a folder. */
+  canGrantToWorkflow(): boolean;
   setDeclaredRoots(roots: string[]): Promise<void>;
   /** Called after a folder is approved for this workflow. */
   onFolderApproved(): void;
@@ -134,6 +136,7 @@ const NO_PANEL_WORKFLOW = (
     ),
   getDeclaredRoots: () => undefined,
   getGrantSourcePath: () => undefined,
+  canGrantToWorkflow: () => false,
   setDeclaredRoots: async () => {},
   onFolderApproved: () => {},
 });
@@ -340,15 +343,15 @@ export class ContextMenuReferenceCommands {
       );
     }
 
-    const sourcePath = this.panelWorkflow.getGrantSourcePath();
     return offerAgentFolder(filePath, {
       port,
       byDefault: inherits ? this.defaultListGrant(workspaceRoot) : undefined,
-      toWorkflow: sourcePath
+      toWorkflow: this.panelWorkflow.canGrantToWorkflow()
         ? async (folder) => {
             await addWorkflowAgentRoot(folder, {
               workspaceRoot,
-              workflowSourcePath: sourcePath,
+              getWorkflowSourcePath: () =>
+                this.panelWorkflow.getGrantSourcePath(),
               // Read again: the list can change while the user answers.
               declaredRoots: this.panelWorkflow.getDeclaredRoots(),
               writeRoots: (roots) => this.panelWorkflow.setDeclaredRoots(roots),

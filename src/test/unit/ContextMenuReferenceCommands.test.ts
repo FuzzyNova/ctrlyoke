@@ -35,6 +35,7 @@ import {
   workspaceSettingsTrustStore,
 } from "../../config/WorkspaceSettingsTrustStore";
 import type { PanelWorkflowFolders } from "../../completions/ContextMenuReferenceCommands";
+import type { QueueState } from "../../types/CtrlYokeTypes";
 import {
   createPanelWorkflowFolders,
   type PanelWorkflowOrchestrator,
@@ -951,6 +952,7 @@ suite("ContextMenuReferenceCommands agent folders", () => {
       ),
     getDeclaredRoots: () => declared,
     getGrantSourcePath: () => (hasSource ? sourcePath : undefined),
+    canGrantToWorkflow: () => hasSource,
     setDeclaredRoots: async (roots) => {
       writes.push(roots);
       declared = roots;
@@ -1275,6 +1277,7 @@ suite("ContextMenuReferenceCommands agent folders", () => {
         sourcePath,
       }),
       viewsInlineProjection: () => inline,
+      getQueueState: () => ({}) as QueueState,
       updateWorkflowTrustedExternalRootsForClient: async (clientId, roots) => {
         calls.push(clientId, roots);
       },
@@ -1290,8 +1293,9 @@ suite("ContextMenuReferenceCommands agent folders", () => {
     });
 
     assert.strictEqual(folders.getGrantSourcePath(), sourcePath);
+    assert.strictEqual(folders.canGrantToWorkflow(), true);
     inline = true;
-    assert.strictEqual(folders.getGrantSourcePath(), undefined);
+    assert.strictEqual(folders.canGrantToWorkflow(), false);
     assert.deepStrictEqual(folders.getAgentRoots(), [outside]);
     assert.strictEqual(folders.getDeclaredRoots(), null);
     await folders.setDeclaredRoots([outside]);

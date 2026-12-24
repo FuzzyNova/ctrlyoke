@@ -403,13 +403,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     hiddenDropdownOptions,
     hideDropdownOption,
     unhideDropdownOption,
-    loadedWorkflows,
-    activeWorkflowId,
   } = useUiStore();
-  const activeWorkflow = loadedWorkflows.find(
-    (workflow) => workflow.id === activeWorkflowId
-  );
-  const workflowFileName = useWorkflowStore((s) => s.fileName);
 
   // Inside an inline workflow: values layer under the parent's.
   const isInlineProjection = useIsViewingInlineProjection();
@@ -552,17 +546,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
   const effectivePriorContext = getEffectivePriorContext();
   const effectiveMaxSteps = getEffectiveMaxSteps();
   const effectiveAdditionalArgs = getEffectiveAdditionalArgs();
-  const workflowSourcePath = activeWorkflow?.filePath ?? workflowFileName;
-  const workflowIdentity = useMemo(
-    () =>
-      globalSettings.workspaceRoot && workflowSourcePath
-        ? {
-            workspaceRoot: globalSettings.workspaceRoot,
-            workflowSourcePath,
-          }
-        : undefined,
-    [globalSettings.workspaceRoot, workflowSourcePath]
-  );
   // What an inheriting workflow gets.
   const defaultTrustedRoots = useMemo(
     () =>
@@ -1278,9 +1261,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
     vscode.postMessage({
       type: MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT,
       scope: SETTING_SCOPES.WORKSPACE,
-      workflowIdentity,
+      target: PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
     });
-  }, [vscode, workflowIdentity]);
+  }, [vscode]);
 
   const handleAgentChange = useCallback(
     (agent: string) => {

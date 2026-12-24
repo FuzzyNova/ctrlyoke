@@ -54,7 +54,10 @@ export interface ExecutionWorkspace {
   readonly worktree?: WorktreeResolution;
 }
 
-/** The three facts a workflow's trust identity is resolved from. */
+/**
+ * The three facts a workflow's trust identity is resolved from
+ * (`resolveWorkflowTrustSourcePath` in `utils/WorkflowTrustIdentity`).
+ */
 export interface WorkflowTrustSource {
   /** An identity set explicitly, e.g. the one an inline child inherits. */
   workflowTrustSourcePath?: string;
@@ -62,21 +65,6 @@ export interface WorkflowTrustSource {
   sourceDefinitionPath?: string;
   /** The loaded file (a run's working copy); the fallback when nothing is authored. */
   filePath?: string;
-}
-
-/**
- * The path `trustedExternalRoots` approvals are keyed by: an explicit identity,
- * else the authored file, else the loaded file. The single source of this rule
- * for `WorkflowInstance.getWorkflowTrustSourcePath` and the harness side.
- */
-export function resolveWorkflowTrustSourcePath(
-  source: WorkflowTrustSource
-): string | undefined {
-  return (
-    source.workflowTrustSourcePath ??
-    source.sourceDefinitionPath ??
-    source.filePath
-  );
 }
 
 /** Stable identity used to decide whether a retained integration may be reused. */

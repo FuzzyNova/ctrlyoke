@@ -13,10 +13,8 @@ import { ctrlyokeStateHome } from "../../../utils/ProjectStatePaths";
 import { canonicalizeDriveLetter } from "../../../utils/PathCasing";
 import type { ResolvedProperties } from "../../../utils/SettingsPropertyResolver";
 import { ctrlYokeToolFamilies } from "../../../types/ExecutionPropertyResolver";
-import {
-  resolveWorkflowTrustSourcePath,
-  type WorkflowTrustSource,
-} from "../../../types/WorkflowContextTypes";
+import type { WorkflowTrustSource } from "../../../types/WorkflowContextTypes";
+import { resolveWorkflowTrustSourcePath } from "../../../utils/WorkflowTrustIdentity";
 import { retryWithBackoff, stopRetrying } from "../../../utils/RetryUtils";
 import { withCtrlyokeBinOnPath } from "../../../utils/CtrlyokeCliPath";
 import { parseArgString } from "../../../utils/CliArgParser";
@@ -383,22 +381,20 @@ export class HarnessAdapterUtils {
     workflowContext: HarnessAdapterWorkflowContext
   ): WorkflowExternalRootsContext | undefined {
     if (!workflowContext.workflowFile) return undefined;
-    // Approvals are recorded against the authored file. In a real run
-    // `filePath` is the run's working copy, which has none of them. Without a
-    // usable path there is no identity, but the declaration still applies.
+    // Without a usable path there is no identity, but the declaration still
+    // applies.
     const workflowSourcePath = resolveWorkflowTrustSourcePath(workflowContext);
 
     const trustWorkspaceRoot = workflowContext.stateRoot ?? workspaceRoot;
     return {
       workspaceIdentity:
         ExternalRootsTrustStore.canonicalizeRoot(trustWorkspaceRoot),
-      identity:
-        workflowSourcePath && !workflowSourcePath.startsWith("<")
-          ? ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
-              trustWorkspaceRoot,
-              workflowSourcePath
-            )
-          : undefined,
+      identity: workflowSourcePath
+        ? ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
+            trustWorkspaceRoot,
+            workflowSourcePath
+          )
+        : undefined,
       declaredRoots: workflowContext.workflowFile.trustedExternalRoots,
     };
   }

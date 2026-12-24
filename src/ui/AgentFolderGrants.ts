@@ -74,8 +74,11 @@ export function defaultAgentRootsWith(
 
 export interface WorkflowAgentRootTarget {
   workspaceRoot: string;
-  /** The authored file the approval is recorded under. */
-  workflowSourcePath: string;
+  /**
+   * The workflow's trust identity path. Read after the write, which gives a
+   * new workflow the file its identity comes from.
+   */
+  getWorkflowSourcePath(): string | undefined | Promise<string | undefined>;
   /** The workflow's own list as written: `undefined` inherits. */
   declaredRoots: readonly string[] | null | undefined;
   writeRoots(roots: string[]): Promise<void>;
@@ -86,7 +89,7 @@ export async function addWorkflowAgentRoot(
   folder: string,
   {
     workspaceRoot,
-    workflowSourcePath,
+    getWorkflowSourcePath,
     declaredRoots,
     writeRoots,
   }: WorkflowAgentRootTarget
@@ -99,6 +102,10 @@ export async function addWorkflowAgentRoot(
       : (declaredRoots ?? []);
   // A folder can be listed and still wait for approval.
   if (!includesRoot(current, folder)) await writeRoots([...current, folder]);
+  const workflowSourcePath = await getWorkflowSourcePath();
+  if (!workflowSourcePath) {
+    throw new Error("Could not record the approval for this workflow.");
+  }
   await externalRootsTrustStore.setDecisions(
     ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
       workspaceRoot,

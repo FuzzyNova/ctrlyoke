@@ -4176,7 +4176,7 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.UPDATE_CONFIRM_CONTINUATION_DISCARD]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.UPDATE_CONFIRM_RERUN]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.UPDATE_EXTERNAL_ROOT_DECISION]: IP.WORKSPACE_GLOBAL, // workspace trust store only
-  // Adds to `permissions.trustedExternalRoots`, or, with `workflowIdentity`,
+  // Adds to `permissions.trustedExternalRoots`, or, with a workflow `target`,
   // to the bound workflow's own list: the parent's.
   [MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT]: IP.CONDITIONAL,
   [MESSAGE_TYPES.ENABLE_SERVER]: IP.WORKSPACE_GLOBAL,
@@ -4381,18 +4381,18 @@ export function isInlineProjectionQueueAction(action: unknown): boolean {
 
 /**
  * Payload rule for a `CONDITIONAL` type. `EXECUTE_PROMPT` is served only for
- * its queue actions; `BROWSE_AND_ADD_EXTERNAL_ROOT` only without a
- * `workflowIdentity`, since that form edits the bound parent's own roots.
+ * its queue actions; `BROWSE_AND_ADD_EXTERNAL_ROOT` only without a workflow
+ * `target`, since that form edits the bound parent's own roots.
  */
 function isInlineProjectionConditionMet(
   type: ClientMessageType,
-  message: { action?: unknown; workflowIdentity?: unknown }
+  message: { action?: unknown; target?: unknown }
 ): boolean {
   switch (type) {
     case MESSAGE_TYPES.EXECUTE_PROMPT:
       return isInlineProjectionQueueAction(message.action);
     case MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT:
-      return message.workflowIdentity === undefined;
+      return message.target !== PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS;
     default:
       return false;
   }
@@ -4407,7 +4407,7 @@ export function isInlineProjectionAllowedRequest(message: unknown): boolean {
   const request = (message ?? {}) as {
     type?: unknown;
     action?: unknown;
-    workflowIdentity?: unknown;
+    target?: unknown;
   };
   if (!isClientMessageType(request.type)) {
     return false;

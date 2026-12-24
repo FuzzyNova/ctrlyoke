@@ -370,6 +370,7 @@ import {
 } from "../platform/PlatformAdapter";
 import { mapExecutionPathToSourceCheckout } from "../platform/WorkspaceRootResolver";
 import type { SubWorkflowQueueTarget } from "../platform/QueueAsSubWorkflowCommand";
+import { resolveWorkflowTrustSourcePath } from "../utils/WorkflowTrustIdentity";
 import { SettingsPropertyResolver } from "../utils/SettingsPropertyResolver";
 import type { ExecutionPropertyDefaults } from "../types/ExecutionPropertyResolver";
 import type { UserFeedbackSink } from "./UserFeedbackSink";
@@ -3970,6 +3971,33 @@ export class WorkflowOrchestrator
   }
 
   /**
+   * The path the approvals of the workflow a client views are keyed by, for
+   * code that records or reads them for that client.
+   */
+  async getViewTrustSourcePath(clientId: string): Promise<string | undefined> {
+    if (this.viewsInlineProjection(clientId)) {
+      const view = await this.getViewDefinition(clientId);
+      return view
+        ? resolveWorkflowTrustSourcePath({
+            workflowTrustSourcePath: view.trustIdentityPath,
+            sourceDefinitionPath: view.sourceDefinitionPath,
+          })
+        : undefined;
+    }
+    const instance =
+      clientId === this.PANEL_CLIENT_ID
+        ? this.getInstanceForClient(clientId)
+        : this.getBoundInstance(clientId);
+    const sources = await this.getViewDefinitionSources(clientId, instance);
+    return resolveWorkflowTrustSourcePath({
+      ...sources,
+      filePath:
+        this.getViewFilePath(clientId) ??
+        instance?.promptQueue?.getState().workingFilePath,
+    });
+  }
+
+  /**
    * The reference base and trust identity a client's addressed workflow
    * executes with. When `instance` owns the exact addressed draft or run
    * they come from it, as execution reads them: an inline child (D13)
@@ -4165,11 +4193,13 @@ export class WorkflowOrchestrator
     }
     const instance =
       clientId === this.PANEL_CLIENT_ID
-        ? this.getActiveInstance()
+        ? this.getInstanceForClient(clientId)
         : this.getBoundInstance(clientId);
     if (!instance) {
       throw new Error("The active workflow is unavailable.");
     }
+    // A new workflow has no file yet, and so no identity to approve under.
+    await instance.ensureEphemeralWorkingFile();
     await instance.updateWorkingFileProperties({
       trustedExternalRoots: [...roots],
     });
