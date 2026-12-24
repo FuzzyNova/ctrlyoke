@@ -9,10 +9,14 @@ per-project host every editor should attach to),
 [`GROK_BUILD_HARNESS_PLAN.md`](GROK_BUILD_HARNESS_PLAN.md) (the former Cursor CLI as a harness).
 
 > **2026-12-24:** Cursor is now Grok Build
-> ([announced 2026-11-30](https://grok.com/news/cursor-is-now-grok-build)). The Cursor findings below
-> have not been re-checked against the renamed app. Before starting Phase 1, confirm that it still
-> installs from Open VSX, still reserves the secondary sidebar, and what name it reports to
-> extensions. The public release of Phase 1 should ship with the Grok harness.
+> ([announced 2026-11-30](https://grok.com/news/cursor-is-now-grok-build)). "Cursor" below means that
+> app. It [still installs extensions from Open VSX](https://docs.grok.com/build/agents-window/help/customization/extensions).
+> Not yet re-checked: whether it still reserves the secondary sidebar, and what name it reports to
+> extensions.
+>
+> **Phase 1 ships first and on its own.** It does not wait for the Grok harness, because users of these
+> editors can already run ctrlyoke with the six harnesses it supports. Phase 1 also measures demand for
+> that harness.
 
 ## Question
 
@@ -22,7 +26,8 @@ building, does ctrlyoke already work in Cursor, and which other editors deserve 
 ## Decision
 
 1. **Cursor and VSCodium: support them now.** Both run VS Code extensions. The work is an Open
-   VSX listing and a panel location that Cursor accepts.
+   VSX listing and a panel location that Cursor accepts. The same listing reaches
+   [other editors](#other-editors-that-use-open-vsx) as best effort.
 2. **Zed: no extension.** Zed extensions cannot show custom UI. Document `ctrlyoke server` in a
    browser instead.
 3. **JetBrains: the best next plugin, if users ask for it.** Build it after the background host.
@@ -70,6 +75,34 @@ Research was done 2026-12-22. Nothing here has been tested in Cursor, Zed or a J
 - **Our engine floor looks fine.** We need `^1.106.0`. A third-party project
   [saw 1.128.0](https://github.com/cluesmith/codev/issues/1608) in Cursor 3.19.7 and 3.22.12.
   Older Cursor builds reported 1.105 and would not qualify.
+
+### Other editors that use Open VSX
+
+One Open VSX listing can reach every editor that installs from it. Being listed only makes ctrlyoke
+installable. It does not prove that it works there.
+
+| Editor              | Uses Open VSX?                                                                          |
+| ------------------- | --------------------------------------------------------------------------------------- |
+| Cursor (Grok Build) | Yes, through its own proxy, so a new release may appear later ([docs][grok-ext])        |
+| VSCodium            | Yes, by default ([docs][codium-ext])                                                    |
+| Windsurf            | Yes, per the [Eclipse Foundation][eclipse-ovsx]                                         |
+| Google Antigravity  | Yes, per the [Eclipse Foundation][eclipse-ovsx]. This is the IDE, not our CLI harness   |
+| Kiro (AWS)          | Yes, per the [Eclipse Foundation][eclipse-ovsx]                                         |
+| code-server         | Yes ([FAQ][code-server-ext]). It runs in a browser                                      |
+| Positron            | Yes, through a mirror by default ([docs][positron-ext])                                 |
+| Eclipse Theia       | Yes, per code-server's FAQ. It reimplements the VS Code API, so it is the least certain |
+| Trae                | Probably. Only indirect evidence was found                                              |
+
+- **Engine version decides who can install it.** We need VS Code `^1.106.0`, and none of the pages read
+  give the version each editor is based on. Check each one before naming it in the docs.
+- **VS Code features may differ.** The secondary sidebar and the built-in `vscode.git` extension are the
+  likely trouble spots.
+
+[grok-ext]: https://docs.grok.com/build/agents-window/help/customization/extensions
+[codium-ext]: https://github.com/VSCodium/vscodium/blob/master/docs/extensions.md
+[eclipse-ovsx]: https://newsroom.eclipse.org/node/43804
+[code-server-ext]: https://coder.com/docs/code-server/FAQ
+[positron-ext]: https://positron.posit.co/extensions.html
 
 ### Zed
 
@@ -138,11 +171,25 @@ lifecycle, which would then be thrown away.
    - Text that says "secondary side bar" needs to cover both cases: `StartupOverlay.tsx`,
      `README.md`, `docs/guide/dashboard.md`, `docs/guide/installation.md` and the tech-support
      agent template.
-3. **Publish to Open VSX.** Claim the `fuzzynova` namespace, add an `OVSX_PAT` secret, and add an
-   `ovsx publish` step to `release.yml` that uploads the same VSIX. A failure there must not block
-   the npm step. Pin the `ovsx` version, because the job holds publish secrets.
-4. **Update the docs and changelog.** Add Cursor and VSCodium to `docs/guide/installation.md`, and
-   an **Added** entry to `CHANGELOG.md`.
+3. **Set up Open VSX.** Only Nathan can do the account steps: create an Eclipse account linked to the
+   GitHub login, sign the Publisher Agreement, and create an access token. Read the agreement for any
+   conflict with our proprietary license; its text was not readable without signing in. Then create the
+   `fuzzynova` namespace and
+   [claim ownership](https://github.com/eclipse-openvsx/openvsx/wiki/Namespace-Access) with a public
+   GitHub issue. Without ownership the listing is unverified, and an upload whose name matches a
+   Marketplace extension
+   [can be held for review](https://github.com/EclipseFdn/open-vsx.org/wiki/Publishing-Extensions).
+   Start early, because the claim depends on someone else.
+4. **Publish from `release.yml`.** Add an `OVSX_PAT` secret and an `ovsx publish` step that uploads the
+   same VSIX. A failure there must not block the npm step. Pin the `ovsx` version, because the job holds
+   publish secrets.
+5. **Try the other editors.** Install the VSIX in Windsurf, Antigravity, and Kiro, open the dashboard,
+   and run one step in each. Name an editor as supported only if this passes.
+6. **Update the docs and changelog.** Add Cursor, VSCodium, and any editor that passed to
+   `docs/guide/installation.md`, and an **Added** entry to `CHANGELOG.md`.
+7. **Ask about the Grok harness.** Say in the installation page and release notes that these editors work
+   with the harnesses ctrlyoke supports today, and link a GitHub issue where people can ask for Grok
+   Build.
 
 ### Phase 2: Document the browser workflow (Small)
 

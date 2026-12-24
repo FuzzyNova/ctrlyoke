@@ -12,10 +12,31 @@ harness checklist, corrected in [Appendix A](#appendix-a-corrections-to-the-clin
 ## Goal
 
 Make `grok` a seventh harness with the same standing as the other six: headless and interactive
-steps, resume, permissions, MCP, steering, usage, and docs. It ships before or with the release that
-announces support for the Grok Build editor.
+steps, resume, permissions, MCP, steering, usage, and docs.
+
+**Editor support comes first.** Phase 1 of `EDITOR_SUPPORT_PLAN.md` ships on its own, and this harness
+follows if there is demand. See [When to build this](#when-to-build-this).
 
 **Interactive support is required.** A headless-only release is not acceptable (Nathan, 2026-12-24).
+
+## When to build this
+
+**Build it after editor support ships, when either is true:**
+
+- Several people ask for it, for example on the GitHub issue linked from that release.
+- Open VSX installs show that ctrlyoke has real use in these editors.
+
+**Why it is worth doing:** in the
+[2026 Stack Overflow survey](https://survey.stackoverflow.co/2026/ai/data) (n = 12,255, several answers
+allowed), 25.5% had used Cursor in the past year. That is the highest share of any agent ctrlyoke does
+not support, and more than Antigravity (16.0%) or OpenCode (13.6%), which it does.
+
+**Why it can wait:**
+
+- The survey does not say how many Cursor users work in the terminal, which is what a harness serves.
+- Many of them probably also use Claude Code, Copilot, or Codex, and so can use ctrlyoke already.
+- Each of the three smaller harnesses is 4,400–5,800 lines plus steady upkeep.
+- The merged CLI is only weeks old. Waiting lets it settle.
 
 ## Summary
 
@@ -324,8 +345,8 @@ fixtures, from a paid plan if one is available.
 
 ### Phase 4: Release
 
-Docs, landing page, icon, screenshots, changelog, and the new legal versions, together with Phase 1 of
-`EDITOR_SUPPORT_PLAN.md`.
+Docs, landing page, icon, screenshots, changelog, and the new legal versions. Update the text that
+editor support added to `docs/guide/installation.md`.
 
 ## Registration checklist
 
@@ -417,10 +438,16 @@ TypeScript and the unit tests do not catch a missing entry here. Do them first.
 | Grok also loads Claude and Cursor hooks and MCP servers    | Document it, and avoid duplicates in discovery and export                                                                                           |
 | Legal approval holds up the release                        | Send the text during Phase 1                                                                                                                        |
 
-## Open questions for Nathan
+## Open questions
 
-1. **Will a paid plan be available for Phase 3?** The free plan offers one model, so third-party models,
-   effort levels, and cost can't be tested on it. The harness suite may also exceed its quota.
+None. For Phase 3, buy one month of a paid plan when testing starts, not before.
+[Prices](https://docs.grok.com/x-subscription/pricing) as of 2026-12-24:
+
+- **Plus ($8)** adds quota but has no third-party models and fixes effort at medium.
+- **Premium ($30)** is the lowest plan with effort choice and third-party models, which also need prepaid
+  credit.
+- Check which account to buy it on. The CLI here signed in through cursor.com, and one user reported that
+  this showed their paid plan as free.
 
 ## Appendix A: Corrections to the Cline checklist
 
