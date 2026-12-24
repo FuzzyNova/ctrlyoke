@@ -5640,10 +5640,6 @@ export class WorkflowOrchestrator
       trustedRoots: () => this.platform.getWorkspaceRoots(),
       readWrapper: (id, address, target) =>
         this.readExtractWrapper(id, address, target),
-      inheritedExternalRoots: () =>
-        ConfigurationUtils.getAgentExternalRoots(
-          ExternalRootsTrustStore.canonicalizeRoot(this.requireWorkspaceRoot())
-        ),
       pendingExternalRoots: (identityPath, roots) => {
         const workspaceRoot = this.requireWorkspaceRoot();
         return ConfigurationUtils.getPendingWorkflowExternalFileRoots(

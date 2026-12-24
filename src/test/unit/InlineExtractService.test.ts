@@ -102,7 +102,6 @@ class FakeHost implements InlineExtractHost {
   pending: string[] = [];
   unapproved: string[] = [];
   /** Roots a file with no restriction of its own falls back to. */
-  inherited: string[] = [];
   secretsError?: Error;
   /** The parent's wrapper `workflow` value: what a refused edit must leave alone. */
   parentWorkflow: unknown;
@@ -130,9 +129,6 @@ class FakeHost implements InlineExtractHost {
   }
   async readWrapper(): Promise<InlineExtractWrapper | undefined> {
     return this.wrapper;
-  }
-  inheritedExternalRoots(): readonly string[] {
-    return this.inherited;
   }
   pendingExternalRoots(
     identityPath: string,
@@ -387,7 +383,7 @@ suite("InlineExtractService (I12)", () => {
     assert.ok((await fs.readFile(file, "utf8")).length > 0);
   });
 
-  test("a file with no restriction of its own reports the roots it falls back to as pending", async () => {
+  test("a file with no restriction of its own asks for no approval", async () => {
     host.wrapper = {
       ...host.wrapper!,
       parent: {
@@ -395,7 +391,6 @@ suite("InlineExtractService (I12)", () => {
         workingRoot: workingRoot({}),
       },
     };
-    host.inherited = [path.join(tempRoot, "user-root")];
     host.pending = [path.join(tempRoot, "user-root")];
     const reply = expectOk(
       await service.extract(CLIENT, request(INLINE_EXTRACT_PHASES.PREVIEW))
@@ -403,10 +398,8 @@ suite("InlineExtractService (I12)", () => {
     assert.deepStrictEqual(reply.report.trust, {
       scope: INLINE_EXTRACT_TRUST_SCOPES.INHERIT,
     });
-    assert.deepStrictEqual(host.pendingRequests, [
-      [path.join(ws, "flows", "lane.ctrlyoke.yaml"), host.inherited],
-    ]);
-    assert.deepStrictEqual(reply.report.pendingExternalRoots, host.pending);
+    assert.deepStrictEqual(host.pendingRequests, []);
+    assert.deepStrictEqual(reply.report.pendingExternalRoots, []);
   });
 
   test("a secret check that cannot run is reported as unchecked, not as no grants", async () => {

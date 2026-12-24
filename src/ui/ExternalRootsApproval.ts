@@ -202,63 +202,56 @@ function askHowToOpen(
   return askChoice(context.port, "Open external file", detail, choices);
 }
 
+function folderAndAncestors(folder: string): string[] {
+  const parent = path.dirname(folder);
+  return parent === folder ? [folder] : [folder, ...folderAndAncestors(parent)];
+}
+
 /** Offer `folder` and every folder above it. */
 function askWhichFolder(
   folder: string,
   detail: string,
   port: UserInteractionPort
 ): Promise<string | undefined> {
-  const folders = [folder];
-  for (let current = folder; current !== path.dirname(current);) {
-    current = path.dirname(current);
-    folders.push(current);
-  }
   return askChoice(
     port,
     "Choose a folder",
     detail,
-    folders.map((value) => ({ value, label: displayPath(value) }))
+    folderAndAncestors(folder).map((value) => ({
+      value,
+      label: displayPath(value),
+    }))
   );
 }
 
-/** A filesystem root, the home folder, or a folder that contains it. */
+/**
+ * A filesystem root, the home folder, or a folder that contains it, in any
+ * spelling: a file system can ignore case, and macOS also has every folder
+ * under `/System/Volumes/Data`.
+ */
 function isSensitiveFolder(folder: string): boolean {
   const home = realpathOrSelf(os.homedir());
-  const homeAncestors = new Set<string>();
-  for (let current = home; ; current = path.dirname(current)) {
-    homeAncestors.add(current);
-    if (current === path.dirname(current)) break;
-  }
-  const resolvedFolder = realpathOrSelf(folder);
-  if (homeAncestors.has(resolvedFolder)) return true;
+  if (folder === path.parse(folder).root || isPathWithinDirectory(home, folder))
+    return true;
+  const identity = folderIdentity(folder);
+  return (
+    identity !== undefined &&
+    folderAndAncestors(home).some(
+      (ancestor) => folderIdentity(ancestor) === identity
+    )
+  );
+}
 
-  // Device/inode identity handles alternate spellings, links, and macOS's
-  // /System/Volumes/Data aliases. Windows inode values are not dependable.
-  if (process.platform !== "win32") {
-    try {
-      const folderStat = fsSync.statSync(resolvedFolder);
-      const ancestors = new Set<string>();
-      for (let current = home; ; current = path.dirname(current)) {
-        ancestors.add(current);
-        if (current === path.dirname(current)) break;
-      }
-      if (ancestors.size > 0) {
-        for (const ancestor of ancestors) {
-          const stat = fsSync.statSync(ancestor);
-          if (folderStat.dev === stat.dev && folderStat.ino === stat.ino)
-            return true;
-        }
-      }
-      const parent = path.dirname(resolvedFolder);
-      if (parent === resolvedFolder) return true;
-    } catch {
-      // Fall through to the text comparison when a path cannot be read.
-    }
-  } else {
-    if (resolvedFolder === path.parse(resolvedFolder).root) return true;
-    if (isPathWithinDirectory(home, resolvedFolder)) return true;
+/** Equal for two spellings of one folder; `undefined` when it can't be read. */
+function folderIdentity(folder: string): string | undefined {
+  try {
+    // Inode numbers are not dependable on Windows.
+    if (process.platform === "win32") return fsSync.realpathSync.native(folder);
+    const { dev, ino } = fsSync.statSync(folder);
+    return `${dev}:${ino}`;
+  } catch {
+    return undefined;
   }
-  return isPathWithinDirectory(home, folder);
 }
 
 async function confirmTrust(

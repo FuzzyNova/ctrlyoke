@@ -1,4 +1,5 @@
 import * as assert from "assert";
+import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
@@ -251,6 +252,54 @@ suite("ExternalFileTrustPrompt", () => {
       assertNothingWritten();
     });
   }
+
+  for (const [label, levels] of [
+    ["the home folder", 0],
+    ["a folder above home", 1],
+  ] as const) {
+    test(`warns before trusting ${label} typed in another case`, async function () {
+      const otherCase = path.join(temp, "PEOPLE", "ME");
+      if (!fsSync.existsSync(otherCase)) this.skip();
+      const sensitive = levels ? path.dirname(otherCase) : otherCase;
+      const port = new ScriptedPort(USER, sensitive, CANCEL);
+
+      assert.strictEqual(
+        await confirmExternalFileTrust(
+          path.join(otherCase, "note.txt"),
+          context(port)
+        ),
+        DENIED
+      );
+      assert.strictEqual(port.requests.length, 3);
+      assertNothingWritten();
+    });
+  }
+
+  test("warns when home itself is a link and its target is chosen", async function () {
+    const link = path.join(temp, "home-link");
+    await symlinkOrSkip(this, home, link, "dir");
+    restoreHome();
+    restoreHome = useFakeUserHome(link);
+    const port = new ScriptedPort(USER, home, CANCEL);
+
+    await confirmExternalFileTrust(path.join(home, "note.txt"), context(port));
+
+    assert.strictEqual(port.requests.length, 3);
+    assertNothingWritten();
+  });
+
+  test("does not warn for an ordinary folder inside home", async () => {
+    const inside = path.join(home, "notes");
+    await fs.mkdir(inside);
+    const port = new ScriptedPort(USER, inside);
+
+    assert.strictEqual(
+      await confirmExternalFileTrust(path.join(inside, "a.txt"), context(port)),
+      TRUSTED
+    );
+    assert.strictEqual(port.requests.length, 2);
+    assert.deepStrictEqual(userRoots, [inside]);
+  });
 
   test("writes nothing when a question is dismissed", async () => {
     for (const port of [

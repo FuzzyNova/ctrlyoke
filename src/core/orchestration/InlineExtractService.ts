@@ -65,11 +65,6 @@ export interface InlineExtractHost {
     target: InlineWrapperTarget
   ): Promise<InlineExtractWrapper | undefined>;
   /**
-   * The external roots a file with no `trustedExternalRoots` of its own falls
-   * back to: those requested at user and workspace scope.
-   */
-  inheritedExternalRoots(): readonly string[];
-  /**
    * Of `roots`, those with no recorded decision under the workflow identity
    * of the file at `identityPath` and that agents do not get by default.
    */
@@ -312,9 +307,9 @@ export class InlineExtractService {
   }
 
   /**
-   * The external roots the new file needs a decision for: its restricted
-   * roots, or, when it declares none, the roots it falls back to. Decisions
-   * recorded under the parent file's identity do not transfer.
+   * The external roots the new file needs a decision for. Decisions recorded
+   * under the parent file's identity do not transfer. A file that declares none
+   * gets the default agent folders, which never need its own approval.
    */
   private pendingExternalRoots(
     trust: InlineExtractReport["trust"],
@@ -324,10 +319,6 @@ export class InlineExtractService {
       case INLINE_EXTRACT_TRUST_SCOPES.RESTRICTED:
         return this.host.pendingExternalRoots(identityPath, trust.roots);
       case INLINE_EXTRACT_TRUST_SCOPES.INHERIT:
-        return this.host.pendingExternalRoots(
-          identityPath,
-          this.host.inheritedExternalRoots()
-        );
       case INLINE_EXTRACT_TRUST_SCOPES.NONE:
         return [];
       default:

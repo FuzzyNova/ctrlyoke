@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Editing a workflow's **Trusted External Roots**, or undoing or redoing an edit, no longer approves folders you never approved. Before, an unrelated change followed by **Undo**, or adding another folder, approved every folder the workflow listed, including ones you had denied. Now only the folders you add are approved. If you used a workflow from someone else, check which folders it lists.
+- The workspace viewer's read-only notice, for example on a file with detected secrets, no longer covers the first line of the file.
 - The workspace viewer's header now shows a file outside the workspace, such as your user `settings.json`, by its full path. Before, it dropped the leading `/` and put the workspace name in front.
 - Attachment token counts now follow the open workflow's own trusted external roots. Before, a file in a folder that the workflow's list left out, or added, was counted wrongly.
 - A step that reuses an open terminal now starts a new harness process when the trusted external folders change. Before, the running harness kept a folder you had removed.
