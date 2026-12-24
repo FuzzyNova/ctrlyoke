@@ -68,6 +68,8 @@ export interface PagedWorkspaceDirectoryController {
   path: string;
   rootLabel: string;
   parentPath: string | null;
+  /** The server's word that the folder is outside the workspace. */
+  external: boolean;
   /** For a folder outside the workspace, the highest one that can be listed. */
   externalRootPath: string | null;
   isGitRepo: boolean;
@@ -119,6 +121,7 @@ interface DirectoryState {
   path: string;
   rootLabel: string;
   parentPath: string | null;
+  external: boolean;
   externalRootPath: string | null;
   isGitRepo: boolean;
   isRootsList: boolean;
@@ -138,6 +141,7 @@ const EMPTY_STATE = (path: string, pageSize: number): DirectoryState => ({
   path,
   rootLabel: "",
   parentPath: null,
+  external: false,
   externalRootPath: null,
   isGitRepo: false,
   isRootsList: false,
@@ -453,6 +457,7 @@ export function usePagedWorkspaceDirectory(
             path: listedPath,
             rootLabel: response.rootLabel,
             parentPath: response.parentPath,
+            external: response.external === true,
             externalRootPath: response.externalRootPath ?? null,
             isGitRepo: response.isGitRepo,
             isRootsList: response.isRootsList,
@@ -789,6 +794,7 @@ export function usePagedWorkspaceDirectory(
     path: state.path,
     rootLabel: state.rootLabel,
     parentPath: state.parentPath,
+    external: state.external,
     externalRootPath: state.externalRootPath,
     isGitRepo: state.isGitRepo,
     isRootsList: state.isRootsList,

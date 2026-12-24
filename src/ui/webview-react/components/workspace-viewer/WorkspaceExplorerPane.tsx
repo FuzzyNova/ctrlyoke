@@ -14,7 +14,10 @@ import {
   WORKSPACE_VIEWER_SIDE_PANEL_MIN_SIZE,
 } from "@/constants";
 import { useUiStore } from "@store/uiStore";
-import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
+import {
+  selectFileAccessPending,
+  useWorkspaceViewerStore,
+} from "@store/workspaceViewerStore";
 import {
   selectSettingWriteScope,
   useSettingsStore,
@@ -142,6 +145,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
   const selectedFileParentListable = useWorkspaceViewerStore(
     (s) => s.selectedFileParentListable
   );
+  const fileAccessPending = useWorkspaceViewerStore(selectFileAccessPending);
   const setSelectedFileAccess = useWorkspaceViewerStore(
     (s) => s.setSelectedFileAccess
   );
@@ -263,8 +267,10 @@ export const WorkspaceExplorerPane: React.FC = () => {
   } = useWorkspaceEditorContextMenu({
     editorRef,
     filePath: selectedFilePath,
-    external: selectedFileExternal,
-    canReference: !selectedFileExternal || selectedFileParentListable,
+    external: selectedFileExternal || fileAccessPending,
+    canReference:
+      !fileAccessPending &&
+      (!selectedFileExternal || selectedFileParentListable),
   });
 
   const directoryScrollContainerRef = useRef<HTMLDivElement>(null);
@@ -280,7 +286,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
   });
   const parentPath = directory.parentPath;
   const externalRootPath = directory.externalRootPath;
-  const isExternalListing = isOutsideWorkspaceViewerPath(directory.path);
+  const isExternalListing = directory.external;
   const rootLabel = directory.rootLabel;
   const isRootsList = directory.isRootsList;
   const navigateDirectory = directory.navigate;
@@ -465,17 +471,42 @@ export const WorkspaceExplorerPane: React.FC = () => {
 
   // The folder the list should show for a file, or null to stay where it is:
   // the server refuses to list an external folder that is not trusted.
+  // Without the server's answer, only a workspace-relative path is safe.
   const folderToShow = useCallback(
-    (filePath: string, external: boolean, parentListable: boolean) => {
+    (
+      filePath: string,
+      access?: { external: boolean; parentListable: boolean }
+    ) => {
       const relativePath = toWorkspaceRelative(filePath, workspacePath);
-      const listable = external
-        ? parentListable
+      const listable = access
+        ? !access.external || access.parentListable
         : !isOutsideWorkspaceViewerPath(relativePath);
       return listable
         ? { folder: viewerParentPath(relativePath), filePath: relativePath }
         : null;
     },
     [workspacePath]
+  );
+  const selectedFileTarget = useMemo(
+    () =>
+      selectedFilePath
+        ? folderToShow(
+            selectedFilePath,
+            fileAccessPending
+              ? undefined
+              : {
+                  external: selectedFileExternal,
+                  parentListable: selectedFileParentListable,
+                }
+          )
+        : null,
+    [
+      fileAccessPending,
+      folderToShow,
+      selectedFileExternal,
+      selectedFileParentListable,
+      selectedFilePath,
+    ]
   );
 
   useEffect(() => {
@@ -555,26 +586,15 @@ export const WorkspaceExplorerPane: React.FC = () => {
   // directly to keep the "don't reload if already there" optimisation without
   // making explorerPath a trigger.
   useEffect(() => {
-    if (!selectedFilePath || pendingNavigation) return;
-    const target = folderToShow(
-      selectedFilePath,
-      selectedFileExternal,
-      selectedFileParentListable
-    );
     if (
-      target &&
-      target.folder !== useWorkspaceViewerStore.getState().explorerPath
+      selectedFileTarget &&
+      !pendingNavigation &&
+      selectedFileTarget.folder !==
+        useWorkspaceViewerStore.getState().explorerPath
     ) {
-      loadDirectory(target.folder, target.filePath);
+      loadDirectory(selectedFileTarget.folder, selectedFileTarget.filePath);
     }
-  }, [
-    folderToShow,
-    loadDirectory,
-    pendingNavigation,
-    selectedFileExternal,
-    selectedFileParentListable,
-    selectedFilePath,
-  ]);
+  }, [loadDirectory, pendingNavigation, selectedFileTarget]);
 
   // Consume pending navigation set externally (e.g. from CodeMirror link clicks)
   useEffect(() => {
@@ -592,7 +612,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
       // `external` marks a path that is outside the workspace although it does
       // not look it (the user settings alias).
       const { filePath, startLine, endLine, external } = pendingNavigation;
-      const target = external ? null : folderToShow(filePath, false, false);
+      const target = external ? null : folderToShow(filePath);
       if (target) {
         setExplorerPath(target.folder);
         loadDirectory(target.folder, target.filePath);
@@ -627,18 +647,20 @@ export const WorkspaceExplorerPane: React.FC = () => {
     );
   }, []);
 
-  // Outside the workspace, the top of a trusted folder (or a folder the server
-  // refused) has no parent: Back returns to the workspace instead.
-  const canGoBack = parentPath !== null || isExternalListing;
+  // The top of a trusted folder or a runtime worktree (or a folder the server
+  // refused) has no parent: Back returns to the workspace instead. This goes
+  // by the path, because a runtime worktree is not `external`.
+  const isOutsidePath = isOutsideWorkspaceViewerPath(directory.path);
+  const canGoBack = parentPath !== null || isOutsidePath;
   const handleBack = useCallback(() => {
     if (parentPath !== null) {
       loadDirectory(parentPath);
-    } else if (isExternalListing) {
+    } else if (isOutsidePath) {
       loadDirectory(
         useWorkspaceViewerStore.getState().lastWorkspaceExplorerPath
       );
     }
-  }, [parentPath, isExternalListing, loadDirectory]);
+  }, [parentPath, isOutsidePath, loadDirectory]);
 
   const handleRefresh = useCallback(
     (affectedPath?: string) => {
@@ -648,16 +670,11 @@ export const WorkspaceExplorerPane: React.FC = () => {
     [loadGitStatus, refreshDirectory]
   );
 
-  const syncTarget = selectedFilePath
-    ? folderToShow(
-        selectedFilePath,
-        selectedFileExternal,
-        selectedFileParentListable
-      )
-    : null;
   const handleSyncExplorer = useCallback(() => {
-    if (syncTarget) loadDirectory(syncTarget.folder, syncTarget.filePath);
-  }, [loadDirectory, syncTarget]);
+    if (selectedFileTarget) {
+      loadDirectory(selectedFileTarget.folder, selectedFileTarget.filePath);
+    }
+  }, [loadDirectory, selectedFileTarget]);
 
   const {
     clipboard,
@@ -674,7 +691,8 @@ export const WorkspaceExplorerPane: React.FC = () => {
   });
 
   // The open file's Add/History/Delete, shared with the explorer's context
-  // menu. Outside the workspace only "Add File" can remain.
+  // menu. Outside the workspace only "Add File" can remain, and nothing is
+  // offered until the server has said where the file is.
   const selectedFileActions = useMemo(
     () =>
       selectedFilePath
@@ -687,12 +705,15 @@ export const WorkspaceExplorerPane: React.FC = () => {
               kind: WORKSPACE_ENTRY_KINDS.FILE,
             },
             false,
-            selectedFileExternal
-              ? { trusted: selectedFileParentListable }
-              : undefined
+            fileAccessPending
+              ? { trusted: false }
+              : selectedFileExternal
+                ? { trusted: selectedFileParentListable }
+                : undefined
           )
         : null,
     [
+      fileAccessPending,
       getEntryActions,
       selectedFileExternal,
       selectedFileParentListable,
@@ -904,9 +925,9 @@ export const WorkspaceExplorerPane: React.FC = () => {
         {!isMobile && (
           <button
             onClick={handleSyncExplorer}
-            disabled={!syncTarget}
+            disabled={!selectedFileTarget}
             className={`flex items-center justify-center w-6 h-6 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded-sm transition-colors shrink-0 ${
-              syncTarget
+              selectedFileTarget
                 ? "hover:bg-btn-secondary-hover text-editor-fg"
                 : "opacity-30 cursor-default"
             }`}
@@ -1180,7 +1201,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
           <button type="button" onClick={() => void reloadChangedFile()}>
             Reload
           </button>
-          {!selectedFileExternal && (
+          {!selectedFileExternal && !fileAccessPending && (
             <button type="button" onClick={compareChangedFile}>
               Compare
             </button>
@@ -1207,53 +1228,56 @@ export const WorkspaceExplorerPane: React.FC = () => {
               </p>
             </div>
           ) : (
-            <div className="relative flex min-h-0 flex-1 overflow-hidden">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {/* Its own row, so it never covers the file's first line. */}
               {fileReadOnly && !fileMedia && (
                 <div
                   role="status"
-                  className="absolute inset-x-0 top-0 z-10 border-b border-panel-border bg-panel-bg px-3 py-2 text-xs text-editor-fg"
+                  className="shrink-0 border-b border-panel-border bg-panel-bg px-3 py-2 text-xs text-editor-fg"
                 >
                   {fileReadOnlyReason ?? "This file cannot be edited"}
                 </div>
               )}
-              {/* Editor stays mounted while previewing so undo history and
+              <div className="relative flex min-h-0 flex-1 overflow-hidden">
+                {/* Editor stays mounted while previewing so undo history and
                   scroll position survive toggling back to edit mode. */}
-              <div
-                className={`h-full min-w-0 w-full flex-1 ${showPreview ? "hidden" : ""}`}
-                role="presentation"
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  // A touch long press is handled by editorLongPressHandlers.
-                  if (isTouchContextMenuEvent(e.nativeEvent)) return;
-                  openEditorContextMenu(e.clientX, e.clientY);
-                }}
-                {...editorLongPressHandlers}
-              >
-                <WorkspaceFileEditor
-                  ref={editorRef}
-                  filePath={selectedFilePath}
-                  content={fileContent}
-                  media={fileMedia ?? undefined}
-                  readOnly={fileReadOnly}
-                  external={selectedFileExternal}
-                  onChange={(newContent) => setFileContent(newContent)}
-                  onSave={handleSave}
-                  saving={fileSaving}
-                  onUndoRedoChange={handleUndoRedoChange}
-                  pendingSelection={pendingEditorSelection}
-                  onPendingSelectionApplied={handlePendingSelectionApplied}
-                />
-              </div>
-              {showPreview && (
-                <div className="absolute inset-0 overflow-y-auto overflow-x-hidden bg-editor-bg px-4 py-3">
-                  {/* tableFullscreen=false: streamdown's table fullscreen
+                <div
+                  className={`h-full min-w-0 w-full flex-1 ${showPreview ? "hidden" : ""}`}
+                  role="presentation"
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    // A touch long press is handled by editorLongPressHandlers.
+                    if (isTouchContextMenuEvent(e.nativeEvent)) return;
+                    openEditorContextMenu(e.clientX, e.clientY);
+                  }}
+                  {...editorLongPressHandlers}
+                >
+                  <WorkspaceFileEditor
+                    ref={editorRef}
+                    filePath={selectedFilePath}
+                    content={fileContent}
+                    media={fileMedia ?? undefined}
+                    readOnly={fileReadOnly}
+                    external={selectedFileExternal}
+                    onChange={(newContent) => setFileContent(newContent)}
+                    onSave={handleSave}
+                    saving={fileSaving}
+                    onUndoRedoChange={handleUndoRedoChange}
+                    pendingSelection={pendingEditorSelection}
+                    onPendingSelectionApplied={handlePendingSelectionApplied}
+                  />
+                </div>
+                {showPreview && (
+                  <div className="absolute inset-0 overflow-y-auto overflow-x-hidden bg-editor-bg px-4 py-3">
+                    {/* tableFullscreen=false: streamdown's table fullscreen
                       overlay portals to document.body and doesn't surface from
                       this preview pane — hide the button (copy/download stay). */}
-                  <MarkdownText tableFullscreen={false}>
-                    {fileContent}
-                  </MarkdownText>
-                </div>
-              )}
+                    <MarkdownText tableFullscreen={false}>
+                      {fileContent}
+                    </MarkdownText>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
