@@ -155,7 +155,8 @@ Three details:
   base set. That fallback must apply the default too, or None leaks there. Such
   a workflow can still say what it wants: `null` gives it no folders, and a list
   gives it only the listed folders that the default already gives, because
-  there is no identity to record an approval under.
+  there is no identity to record an approval under. A workflow that was never saved
+  as a file does have an identity; see "Approval rules".
 - Token counts and validation must match execution. An `@` reference to a
   folder the user can open but the agent does not get must not look attached.
 - The attachment token counts in `PromptEditorSupportService` never pass the
@@ -187,6 +188,19 @@ Properties is the user's approval of that folder. Folders that were already list
 keep their state, and undo or redo approves nothing. Otherwise a downloaded
 workflow's folder that the user left undecided or denied would be approved by any
 other edit to the list.
+
+**A workflow that was never saved as a file** has approvals too. Its identity is its
+lineage folder (`.runs/<workflowKey>`), which stays the same from the draft to every
+run. The path of the working copy does not work: it changes with each run. Every
+place that records, checks, or uses an approval must derive the identity the same
+way. When the user saves the workflow as a file, the approvals of the folders it
+lists move along, but they never replace a decision already recorded for that file.
+An imported run starts with no approvals.
+
+**Set as default** in Workflow Properties writes only the folders that the workflow's
+agents get now. A listed folder that is undecided or denied is left out, and a message
+names it. Otherwise one click on a downloaded workflow's list would give a denied
+folder to every workflow that inherits.
 
 The dashboard's **Run** button follows the pending folders, so every change that can
 alter them must refresh it: the workflow's list, the user's or workspace's default,
@@ -231,7 +245,9 @@ that getter would also enable delete, move, search, and git.
   Code panel; `evaluateFileAccess` compares text only, so the panel would ask
   again for `/tmp/x` after the user trusted `/private/tmp`. On a file system that
   ignores case, `/Users/me/docs` and `/Users/me/Docs` are the same folder, both here
-  and in the check for a sensitive folder.
+  and in the check for a sensitive folder. Workspace folders are matched the same way,
+  and `/System/Volumes/Data/Users` on macOS counts as `/Users`.
+  `resolveExternalRealPath` is the one place that decides this.
 - An external file's viewer path is its absolute real path with forward
   slashes. `toViewerPath` returns `../../` paths for these today. The user-scope
   `settings.json` follows the same rule.
@@ -338,7 +354,8 @@ missing, the offer depends on that workflow:
   folders agents get by default, not the whole trusted list. Apply this to
   `liveTrustedExternalRoots` in `WorkflowPropertiesPanel.tsx` and to
   `DashboardSettingsSync.handleBrowseAndAddExternalRoot`.
-- Add the usual **Set as default** button for the workflow field.
+- Add the usual **Set as default** button for the workflow field. It leaves out folders
+  the workflow has no approval for; see "Approval rules".
 
 ## Security notes
 
@@ -415,6 +432,9 @@ that changes each behavior.
 - A workspace value that widens the user's default is withheld until approved;
   one that narrows it applies at once.
 - Switching Inherit to Custom starts from the agent default.
+- In a workflow that was never saved, a folder the user adds is approved: **Run** stays
+  available, the harness gets the folder, and saving the workflow keeps the approval.
+- **Set as default** leaves out an undecided and a denied folder and says so.
 
 ## Open questions
 
@@ -476,27 +496,39 @@ on the Workspace tab with a withheld workspace value, the offer dialog, Open onc
 staying read-only after a change on disk, saving in a trusted folder, and Back out
 of a trusted folder. The gaps found are round 4.
 
+**Round 4** (reviewed 2026-12-23; the full `npm test` passes):
+
+- **Approvals**: 7af93c5fa. An edit approves only the folders it adds, and undo and
+  redo approve nothing. A malformed default counts as None everywhere.
+  `followExternalRootsApprovalInputs()` keeps **Run** in step with the lists, the
+  default, and the approvals, for every client.
+- **Letter case**: e372cd7c5. Its tests for the home folder warning were missing, so the
+  review added them and simplified the check in e7c06cdc3.
+- **The browser viewer**: cdb617e53. The server's `external` field decides the actions,
+  also while a file loads, and the read-only notice has its own row.
+- **Review fixes**: e7c06cdc3 (Extract to file… never reports folders for an inheriting
+  workflow), 91fba5834 (breadcrumb links in runtime worktrees), and 6795aa251 (one
+  spelling for every folder, a folder requested as a file, and two wrong docs
+  statements about what the dashboard waits for).
+
+The review used the real dashboard for everything that round 3 had not tried, and all
+of it worked: the Settings rows on the User tab, approving a withheld workspace value,
+the trust choices with the folder question and the home folder warning, Workflow
+Properties with undo and redo, **Set as default**, a runtime worktree, and the
+read-only list in an inline sub-workflow. It also checked the whole plan against the
+code again. No path hands agents a folder without a user action, and no operation in
+the "No" cells gets through. The two gaps it found are round 5.
+
 ### Next
 
-1. **Round 4: gaps from the check.**
-   - _Approval_: undo, redo, and unrelated edits approve a workflow's undecided
-     folders. "Give agents this folder by default" shares every trusted folder when
-     the current default is malformed. The report of **Extract to file…** names
-     folders that need no approval. **Run** does not follow a changed list or
-     default. There is no test that the dashboard holds back a workflow that lists a
-     folder trusted only for opening.
-   - _Comparing paths_: a different upper or lower case makes a trusted folder look
-     untrusted and skips the warning for the home folder (macOS and Windows).
-   - _Browser viewer_: runtime worktrees lost Cut, Copy, Paste, History, Delete, and
-     Sync. Back at the top of one goes to a refused folder. A missing or loading
-     external file shows actions the server refuses. The read-only notice covers the
-     file's first line.
-2. **Final check** of round 4, then the parts of the dashboard not tried yet: the
-   Settings rows on the User tab, approving a withheld workspace value, the trust
-   choices with the folder question and warning, Workflow Properties, a runtime
-   worktree, and the sub-workflow read-only view.
+1. **Round 5: the last approval gaps.** Both are described under "Approval rules".
+   - A folder added to a workflow that was never saved stays pending, and nothing in
+     the dashboard can approve it, so **Run** stays blocked. Released versions refuse
+     the run too, but a list or `null` default makes it more common.
+   - **Set as default** shares folders the user denied or never approved.
+2. **Final check** of round 5, then the plan is complete.
 
-Rounds 2 to 4 must reach a release together.
+Rounds 2 to 5 must reach a release together.
 
 ### Decisions
 
@@ -507,8 +539,10 @@ Rounds 2 to 4 must reach a release together.
   are cleared when the server stops.
 - A link to an untrusted _folder_ in the browser is still refused with no offer;
   this plan covers files. In the VS Code panel, folder links keep their offer.
-- ctrlyoke's runtime worktrees count as workspace files, so every action works
-  there. Their viewer paths are now absolute.
+- ctrlyoke's runtime worktrees count as workspace files, so every file action works
+  there. Their viewer paths are now absolute. Language features never worked there and
+  are filed as
+  [`no-language-features-in-runtime-worktrees.md`](../bugs/backlog/no-language-features-in-runtime-worktrees.md).
 - A missing external file says "File not found" even in an untrusted folder. A
   connected client can therefore tell whether a file exists, which adds nothing
   to the shell it can already start.
@@ -533,6 +567,13 @@ Rounds 2 to 4 must reach a release together.
 - The browser's breadcrumb starts with the workspace name for external folders too.
   It is the link back to the workspace, not part of the path. The header shows the
   absolute path alone.
+
+- `ctrlyoke server` does not watch the settings files, for this or any other setting, so
+  a change made by hand or by `ctrlyoke trust-…` shows in an open dashboard only after
+  its next update. A run always reads the current values. VS Code does watch them.
+- Folders that the old undo bug approved stay approved. They look the same as real
+  approvals, so the changelog tells users to check what a borrowed workflow lists.
+- An inline workflow cannot declare `trustedExternalRoots`; validation refuses it.
 
 Open questions for Nathan (nothing is blocked on them):
 
