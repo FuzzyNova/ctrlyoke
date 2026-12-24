@@ -364,6 +364,23 @@ describe("WorkspaceExplorerPane external files", () => {
     expect(new Set(listedPaths())).toEqual(new Set([""]));
   });
 
+  it("treats a worktree file as external only until the server places it", async () => {
+    const path = "/worktrees/lane/src/app.ts";
+    mocks.workspaceFile.mockResolvedValue({ path, content: "code" });
+    render(<WorkspaceExplorerPane />);
+    await open(path);
+
+    expect(mocks.editor).toHaveBeenLastCalledWith(
+      expect.objectContaining({ external: false })
+    );
+    act(() =>
+      useWorkspaceViewerStore.setState({ selectedFileAccessKnown: false })
+    );
+    expect(mocks.editor).toHaveBeenLastCalledWith(
+      expect.objectContaining({ external: true })
+    );
+  });
+
   it("saves a file in a trusted folder", async () => {
     mocks.workspaceFile.mockResolvedValue(trusted);
     mocks.workspaceSaveFile.mockResolvedValue({ modifiedAt: 9 });

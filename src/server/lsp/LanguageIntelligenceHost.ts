@@ -18,7 +18,18 @@ import { getCtrlYokeFileKind } from "../../utils/WorkflowFileKind";
 import { LspSessionProxy } from "./LspSessionProxy";
 import type { SharedDocument } from "./LspSharedDocument";
 import type { WorkspacePathContext } from "./WorkspacePathContainment";
-import { safeResolveWorkspacePath } from "./WorkspacePathContainment";
+import {
+  containmentRoots,
+  safeResolveWorkspacePath,
+  workspaceTrustedRoots,
+} from "./WorkspacePathContainment";
+import type { ViewerRootContext } from "../../platform/WorkspaceViewerPath";
+import {
+  isPathWithinAnyDirectory,
+  isPathWithinDirectory,
+  realpathOrSelf,
+} from "../../utils/PathSecurity";
+import { runtimeTrustedRootRegistry } from "../../utils/RuntimeTrustedRootRegistry";
 import type { LanguageServerStatusChange } from "./ManagedLanguageServerBackend";
 import {
   LANGUAGE_SERVER_STATUSES,
@@ -61,12 +72,24 @@ export class LanguageIntelligenceHost {
   private readonly warmupDocuments = new Map<string, Set<string>>();
   private readonly statusEvents = new EventEmitter();
   private readonly backendStatusSubscription?: { dispose(): void };
+  private readonly rootReleaseSubscription: { dispose(): void };
 
   constructor(private readonly options: LanguageIntelligenceHostOptions) {
+    const viewerRoots: ViewerRootContext = {
+      primaryRoot: options.workspaceRoot,
+      namedRoots: options.namedWorkspaceRoots,
+    };
     this.roots = {
       workspaceRoot: options.workspaceRoot,
       namedRoots: options.namedWorkspaceRoots,
+      // A getter, because proxies keep this object while worktrees come and go.
+      get trustedRoots() {
+        return workspaceTrustedRoots(viewerRoots);
+      },
     };
+    this.rootReleaseSubscription = runtimeTrustedRootRegistry.onRootReleased(
+      (rootPath) => this.retireRoot(rootPath)
+    );
     const statusSource = options.backend as LanguageServerBackend & {
       onStatusChanged?: (
         listener: (event: LanguageServerStatusChange) => void
@@ -88,6 +111,45 @@ export class LanguageIntelligenceHost {
   } {
     this.statusEvents.on("change", listener);
     return { dispose: () => this.statusEvents.off("change", listener) };
+  }
+
+  /** Fires with a test for the server roots that a released worktree took away. */
+  onRootsRetired(
+    listener: (isRetired: (rootPath: string) => boolean) => void
+  ): {
+    dispose(): void;
+  } {
+    this.statusEvents.on("rootsRetired", listener);
+    return { dispose: () => this.statusEvents.off("rootsRetired", listener) };
+  }
+
+  /** Stop the servers in a worktree whose run let go of it. */
+  private async retireRoot(releasedRoot: string): Promise<void> {
+    // A run can execute in the very checkout this workspace shows. Its release
+    // must not stop the workspace's own servers.
+    const keptRoots = containmentRoots(this.roots)
+      .map(realpathOrSelf)
+      .filter((root) => isPathWithinDirectory(root, releasedRoot));
+    const isRetired = (rootPath: string): boolean =>
+      isPathWithinDirectory(rootPath, releasedRoot) &&
+      !isPathWithinAnyDirectory(rootPath, keptRoots);
+    await this.options.backend.stopServersInRoots?.(isRetired);
+    this.statusEvents.emit("rootsRetired", isRetired);
+  }
+
+  /** A worktree can be released while a server for it is still starting. */
+  private async requireServedRoot(rootPath: string): Promise<void> {
+    if (
+      isPathWithinAnyDirectory(
+        realpathOrSelf(rootPath),
+        containmentRoots(this.roots).map(realpathOrSelf)
+      )
+    )
+      return;
+    await this.options.backend.stopServersInRoots?.(
+      (candidate) => candidate === rootPath
+    );
+    throw new Error(`${rootPath} is no longer part of the workspace.`);
   }
 
   async startLanguages(languageIds: readonly string[]): Promise<void> {
@@ -356,6 +418,7 @@ export class LanguageIntelligenceHost {
 
   async dispose(): Promise<void> {
     this.disposed = true;
+    this.rootReleaseSubscription.dispose();
     const pendingSessions = [...this.sessions.values()];
     const results = await Promise.allSettled(pendingSessions);
     for (const result of results) {
@@ -387,7 +450,8 @@ export class LanguageIntelligenceHost {
     if (existing) return existing;
     const created = Promise.resolve(
       this.options.backend.getConnection(descriptor, origin)
-    ).then((connection) => {
+    ).then(async (connection) => {
+      await this.requireServedRoot(root);
       const session: SharedServerSession = {
         id: randomUUID(),
         descriptor: { ...descriptor, rootPath: root },

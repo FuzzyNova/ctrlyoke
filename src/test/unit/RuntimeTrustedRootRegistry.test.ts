@@ -72,6 +72,29 @@ suite("RuntimeTrustedRootRegistry", () => {
     assert.deepStrictEqual(registry.getRoots(), []);
   });
 
+  test("reports a root once its last owner lets go, and waits for listeners", async () => {
+    const root = await repository();
+    const registry = new RuntimeTrustedRootRegistry();
+    const first = await registry.register({ rootPath: root, ownerToken: "a" });
+    const second = await registry.register({ rootPath: root, ownerToken: "b" });
+    const finished: string[] = [];
+    registry.onRootReleased(() => {
+      throw new Error("a failing listener must not block the others");
+    });
+    registry.onRootReleased(async (rootPath) => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      finished.push(rootPath);
+    });
+
+    first.release();
+    await registry.whenReleaseWorkSettles();
+    assert.deepStrictEqual(finished, []);
+
+    second.release();
+    await registry.whenReleaseWorkSettles();
+    assert.deepStrictEqual(finished, [second.rootPath]);
+  });
+
   test("drops a root when its directory disappears", async () => {
     const root = await repository();
     const registry = new RuntimeTrustedRootRegistry();

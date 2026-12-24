@@ -4,7 +4,7 @@
 held until after 0.2.1.
 **Priority:** P2
 
-Last reviewed against code: 2026-10-26.
+Last reviewed against code: 2026-10-26 (language intelligence: 2026-12-23).
 
 ## Problem
 
@@ -137,10 +137,26 @@ How to enforce it:
   worktree's repository are remapped; roots from other repositories stay put.
   Viewer path prefixes (root folder names) stay the same, so stored refs,
   back/forward history and `prefixRepoIds` keep working.
-- **Language intelligence** (`server/lsp/`) is rooted at the workspace roots.
-  Phase 1 disables references/definitions while a non-current worktree is
-  selected and says so in `WorkspaceLanguageReferencesPanel`. Starting language
-  servers per worktree is a follow-up, if anyone wants it.
+- **Language intelligence** (`server/lsp/`) already works in the worktree of a
+  live run, without this plan: `LanguageIntelligenceHost` allows the roots in
+  `workspaceTrustedRoots()`, `findServerRoot` starts a server in the containing
+  worktree, so navigation stays in that copy, and releasing the root stops its
+  servers. `languageServers.maxRunning` and the idle shutdown bound the cost.
+  Two things are left for a selected worktree:
+  - **Roots.** A worktree no run holds is not in `runtimeTrustedRootRegistry`,
+    so the host refuses it. Allow the eligible worktrees from the rule above the
+    same way, and stop their servers when a worktree stops being eligible and
+    before ctrlyoke removes it (`WorktreeManager.removeCheckout` waits only for
+    registry releases).
+  - **Paths.** The host and `LspSessionProxy` name a worktree file by its
+    absolute path (`toServedViewerPath`), and the browser matches documents by
+    that name. A selected worktree uses workspace-relative paths instead, so
+    session lookup and the proxy need the request's root context too. One
+    server can then have clients that name the same file differently.
+
+  Until both are done, disable references/definitions while a worktree is
+  selected and say so in `WorkspaceLanguageReferencesPanel`.
+
 - **Change notifications.** Whatever pushes explorer/SCM refreshes for the
   primary root must either watch the selected worktree too, or the client
   falls back to polling and refresh-on-focus while one is selected. Check which
@@ -226,10 +242,18 @@ VS Code keeps the native-window buttons and gets no viewer.
 3. Header picker, store, navState, and state reset.
 4. Browser **Open in viewer** buttons in `WorktreesSection` and
    `RunSummaryBanner`.
-5. Follow-up, optional: language servers per worktree.
+5. Follow-up: language features in a selected worktree (roots and paths, see
+   **Language intelligence**). Per-worktree servers already exist.
 
 ## Open questions
 
+- **Should opening a worktree file select its worktree?** A link in a run's
+  output can open a file in that run's worktree while the viewer shows another
+  checkout. Selecting the worktree would make Explorer, Source Control, and
+  Search match the open file. But it also resets per-checkout state and can be
+  blocked by unsaved edits, which is a lot for following one link. An
+  alternative is to open the file as today and offer **Switch to this
+  worktree** in the header. Go to Definition stays in the worktree either way.
 - **Worktrees outside the workspace's parent directory.** They are allowed by
   the rule, since `git worktree list` is the boundary rather than a location.
   Confirm that is still the intent once it is built.

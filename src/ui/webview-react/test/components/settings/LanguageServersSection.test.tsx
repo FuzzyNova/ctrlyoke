@@ -119,6 +119,23 @@ describe("LanguageServersSection", () => {
     }
   );
 
+  it("shows a server as running when only its worktree copy stopped", () => {
+    seed(LANGUAGE_SERVER_STATUSES.RUNNING);
+    useLanguageServerStore.setState((state) => ({
+      statuses: [
+        ...state.statuses,
+        {
+          id: "pyright",
+          rootPath: "/worktrees/lane",
+          status: LANGUAGE_SERVER_STATUSES.STOPPED,
+        },
+      ],
+    }));
+    render(<LanguageServersSection activeScope={SETTING_SCOPES.WORKSPACE} />);
+    expect(screen.getByText("Running")).toBeTruthy();
+    expect(screen.queryByText("Stopped")).toBeNull();
+  });
+
   it("writes the selected language server to the active scope", () => {
     render(<LanguageServersSection activeScope={SETTING_SCOPES.USER} />);
     chooseCustomSelectOption(

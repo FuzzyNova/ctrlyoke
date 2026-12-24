@@ -42,7 +42,10 @@ import type {
 } from "./LanguageServerBackend";
 import { LANGUAGE_SERVER_RESOLUTION_REASONS } from "./LanguageServerBackend";
 import type { WorkspacePathContext } from "./WorkspacePathContainment";
-import { safeResolveWorkspacePath } from "./WorkspacePathContainment";
+import {
+  containmentRoots,
+  safeResolveWorkspacePath,
+} from "./WorkspacePathContainment";
 import { LANGUAGE_SERVER_CATALOG } from "./LanguageServerCatalog";
 import { ctrlyokeStateHome } from "../../utils/ProjectStatePaths";
 import { Log } from "../../utils/Log";
@@ -521,22 +524,24 @@ export class ManagedLanguageServerBackend implements LanguageServerBackend {
         "The workspace must be trusted before restarting a language server."
       );
     }
-    const server = [...this.servers.values()].find(
-      (entry) => entry.resolved.id === id
-    );
+    // One id can run in several roots: the workspace and any run's worktree.
+    const running = this.serversWithId(id);
     this.userStoppedServers.delete(id);
     const stopped = this.userStoppedDetails.get(id);
     this.userStoppedDetails.delete(id);
-    if (server) {
-      const { descriptor, resolved, key } = server;
-      const restartCount = server.restartCount;
-      await this.stopServer(server, LANGUAGE_SERVER_STATUSES.STOPPED);
-      await this.startRegistered(
-        key,
-        resolved,
-        descriptor,
-        restartCount,
-        LANGUAGE_SERVER_REQUEST_ORIGINS.EDITOR
+    if (running.length) {
+      await Promise.all(
+        running.map(async (server) => {
+          const { descriptor, resolved, key, restartCount } = server;
+          await this.stopServer(server, LANGUAGE_SERVER_STATUSES.STOPPED);
+          await this.startRegistered(
+            key,
+            resolved,
+            descriptor,
+            restartCount,
+            LANGUAGE_SERVER_REQUEST_ORIGINS.EDITOR
+          );
+        })
       );
       return;
     }
@@ -570,23 +575,56 @@ export class ManagedLanguageServerBackend implements LanguageServerBackend {
 
   async stopManagedServer(id: string): Promise<void> {
     this.userStoppedServers.add(id);
-    const server = [...this.servers.values()].find(
-      (entry) => entry.resolved.id === id
-    );
-    if (server) {
+    const running = this.serversWithId(id);
+    if (running.length) {
+      // Restart brings back the first; the others start again on demand.
+      const [server] = running;
       this.userStoppedDetails.set(id, {
         key: server.key,
         resolved: server.resolved,
         descriptor: server.descriptor,
         restartCount: server.restartCount,
       });
-      await this.stopServer(server, LANGUAGE_SERVER_STATUSES.STOPPED);
+      await Promise.all(
+        running.map((entry) =>
+          this.stopServer(entry, LANGUAGE_SERVER_STATUSES.STOPPED)
+        )
+      );
       return;
     }
     const starts = [...this.starting.entries()]
       .filter(([key]) => key.startsWith(`${id}\n`))
       .map(([, pending]) => pending);
     await Promise.allSettled(starts);
+  }
+
+  async stopServersInRoots(
+    matches: (rootPath: string) => boolean
+  ): Promise<void> {
+    const matchesKey = (key: string): boolean =>
+      matches(key.slice(key.indexOf("\n") + 1));
+    for (const [key, timer] of this.restartTimers) {
+      if (!matchesKey(key)) continue;
+      (this.options.clearTimer ?? clearTimeout)(timer);
+      this.restartTimers.delete(key);
+      this.restartCounts.delete(key);
+    }
+    // Restart must not bring back a server in a directory that may be gone.
+    for (const [id, stopped] of this.userStoppedDetails)
+      if (matchesKey(stopped.key)) this.userStoppedDetails.delete(id);
+    await Promise.all(
+      [...this.servers.values()]
+        .filter((server) => matchesKey(server.key))
+        .map((server) =>
+          this.stopServer(server, LANGUAGE_SERVER_STATUSES.STOPPED)
+        )
+    );
+  }
+
+  private serversWithId(id: string): RunningServer[] {
+    return [...this.servers.values()].filter(
+      (server) => server.resolved.id === id
+    );
   }
 
   async dispose(): Promise<void> {
@@ -849,11 +887,10 @@ export class ManagedLanguageServerBackend implements LanguageServerBackend {
     const resolveRealRoot = (rootPath: string): string => {
       return realpathOrSelf(path.resolve(rootPath));
     };
-    const containingRoots = (
-      roots.namedRoots.length
-        ? roots.namedRoots.map((root) => resolveRealRoot(root.fsPath))
-        : [resolveRealRoot(roots.workspaceRoot)]
-    )
+    // Includes the worktrees of live runs, so a worktree file gets a server
+    // rooted in that worktree and navigation stays in its own copy.
+    const containingRoots = containmentRoots(roots)
+      .map(resolveRealRoot)
       .filter((root) => isPathWithinDirectory(filePath, root))
       .sort((a, b) => b.length - a.length);
     const workspaceRoot =

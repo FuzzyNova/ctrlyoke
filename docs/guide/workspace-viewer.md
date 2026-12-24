@@ -162,6 +162,13 @@ you first open a file it handles and stops it after it has been idle for a
 while. If a server is stopped, the workspace isn't trusted, or a server needs
 approval, a note under the editor says so.
 
+These also work in the [worktree](/workflows/worktrees) of a run while ctrlyoke
+is using it. The worktree gets its own language server, so **Go to Definition**
+opens the worktree's copy of a file, not the workspace's. If the worktree's
+dependencies aren't installed, imports from packages may not resolve; the
+workflow's [`setup` command](/workflows/worktrees#managed-worktrees) can install
+them.
+
 **Find All References** opens a **References** panel beside the editor (over it,
 on a phone) listing each result by file and line. Select a result to jump to
 it, or **Add reference to ctrlyoke** to use it in a prompt. On a phone the panel

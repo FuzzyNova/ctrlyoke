@@ -45,6 +45,8 @@ export interface LanguageServerBackend {
   getApprovedWorkspaceDefinitionIds?(): string[];
   getApprovedWorkspaceDefinitionIds?(): string[];
   stopManagedServer?(id: string): Promise<void>;
+  /** Stop every server whose root matches, and forget any pending restart. */
+  stopServersInRoots?(matches: (rootPath: string) => boolean): Promise<void>;
   dispose?(): void | Promise<void>;
 }
 
