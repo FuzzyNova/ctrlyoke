@@ -4118,6 +4118,24 @@ export class WorkflowOrchestrator
     );
   }
 
+  /**
+   * {@link publishWorkflowExternalRootsApprovalState} for every connected
+   * client, after a change to the settings, approvals, or workflow lists that
+   * the pending folders come from. A client with no workflow has nothing to
+   * update.
+   */
+  publishWorkflowExternalRootsApprovalStates(): void {
+    const clientIds = new Set(
+      this.workflowInstanceRegistry.getViewMessageSinks().keys()
+    );
+    if (this.storedPanelSend) clientIds.add(this.PANEL_CLIENT_ID);
+    for (const clientId of clientIds) {
+      if (this.getBoundInstance(clientId)) {
+        this.publishWorkflowExternalRootsApprovalState(clientId);
+      }
+    }
+  }
+
   private emitWorkflowExternalRootsApprovalState(
     clientId: string,
     workflowId: string,
@@ -5623,7 +5641,9 @@ export class WorkflowOrchestrator
       readWrapper: (id, address, target) =>
         this.readExtractWrapper(id, address, target),
       inheritedExternalRoots: () =>
-        ConfigurationUtils.getTrustedExternalRoots(),
+        ConfigurationUtils.getAgentExternalRoots(
+          ExternalRootsTrustStore.canonicalizeRoot(this.requireWorkspaceRoot())
+        ),
       pendingExternalRoots: (identityPath, roots) => {
         const workspaceRoot = this.requireWorkspaceRoot();
         return ConfigurationUtils.getPendingWorkflowExternalFileRoots(

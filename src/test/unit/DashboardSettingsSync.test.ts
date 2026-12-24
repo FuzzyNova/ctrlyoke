@@ -4,7 +4,7 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import { suite, test, afterEach } from "mocha";
+import { suite, test, setup, teardown, afterEach } from "mocha";
 import { DashboardSettingsSync } from "../../ui/DashboardSettingsSync";
 import { DashboardMessageRouter } from "../../ui/DashboardMessageRouter";
 import { CtrlYokeMCPServer } from "../../mcp-server";
@@ -55,6 +55,10 @@ import {
 import { CodexHarnessAdapter } from "../../core/harness/codex/CodexHarnessAdapter";
 import { VsCodeDashboardHostActions } from "../../platform/VsCodeDashboardHostActions";
 import { snapshotProperty } from "../helpers/propertySnapshot";
+import {
+  isolateExternalRoots,
+  type IsolatedExternalRoots,
+} from "../helpers/isolatedExternalRoots";
 import { FileLockTimeoutError } from "../../utils/FileLockUtils";
 
 function nodeSettingsHost(
@@ -4367,5 +4371,187 @@ suite("DashboardMessageRouter client scoping", () => {
       [],
       "nothing may leak to the panel transport"
     );
+  });
+});
+
+suite("DashboardSettingsSync workflow folder approvals", () => {
+  const CLIENT = "browser:approvals";
+  let roots: IsolatedExternalRoots;
+  let filePath: string;
+  let sourcePath: string;
+  let undecided: string;
+  let denied: string;
+  let added: string;
+  let published: number;
+
+  setup(async () => {
+    roots = await isolateExternalRoots();
+    filePath = path.join(roots.home, "working.json");
+    sourcePath = path.join(roots.workspace, "flow.ctrlyoke.yaml");
+    undecided = path.join(roots.home, "undecided");
+    denied = path.join(roots.home, "denied");
+    added = path.join(roots.home, "added");
+    published = 0;
+    await externalRootsTrustStore.setDecisions(
+      identity(),
+      [denied],
+      TRUST_DECISIONS.DENY
+    );
+  });
+
+  teardown(async () => {
+    await roots.restore();
+  });
+
+  const identity = () =>
+    ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
+      roots.workspace,
+      sourcePath
+    );
+  const decisions = () =>
+    [undecided, denied, added].map((root) =>
+      externalRootsTrustStore.getDecision(identity(), root)
+    );
+  const UNTOUCHED = [undefined, TRUST_DECISIONS.DENY, undefined];
+
+  /** A sync whose orchestrator writes properties into one definition file. */
+  async function syncFor(
+    definition: Record<string, unknown>,
+    overrides: Record<string, unknown> = {}
+  ) {
+    await fs.writeFile(filePath, JSON.stringify(definition));
+    const orchestrator = {
+      ...makeOrchestrator(filePath, filePath),
+      getViewSourceDefinitionPath: async () => sourcePath,
+      updateWorkingFileProperties: async (
+        _mutation: unknown,
+        properties: Record<string, unknown>
+      ) => {
+        const current = JSON.parse(await fs.readFile(filePath, "utf-8"));
+        await fs.writeFile(
+          filePath,
+          JSON.stringify({ ...current, ...properties })
+        );
+        return { workingFile: {}, appliedKeys: Object.keys(properties) };
+      },
+      publishWorkflowExternalRootsApprovalStates: () => {
+        published += 1;
+      },
+      ...overrides,
+    };
+    const sync = new DashboardSettingsSync(
+      () => {},
+      () => orchestrator as any,
+      undefined,
+      undefined,
+      undefined,
+      nodeSettingsHost(roots.workspace)
+    );
+    sync.sendWorkflowPropertiesToSettings = async () => {};
+    return (properties: Record<string, unknown>, restoreUndoSnapshot = false) =>
+      sync.handleUpdateWorkflowProperties(
+        undefined,
+        properties,
+        () => {},
+        CLIENT,
+        undefined,
+        restoreUndoSnapshot
+      );
+  }
+
+  test("an unrelated edit, undo, and redo approve nothing", async () => {
+    const list = [undecided, denied];
+    const write = await syncFor({ trustedExternalRoots: list });
+
+    await write({ model: "other" });
+    // The whole property set comes back with an unrelated edit, undo, and redo.
+    await write({ trustedExternalRoots: list, model: "other" });
+    assert.deepStrictEqual(decisions(), UNTOUCHED);
+    await write({ trustedExternalRoots: list, model: undefined }, true);
+    assert.deepStrictEqual(decisions(), UNTOUCHED);
+    await write({ trustedExternalRoots: list, model: "other" }, true);
+    assert.deepStrictEqual(decisions(), UNTOUCHED);
+  });
+
+  test("adding a folder approves only that folder, through undo and redo", async () => {
+    const before = [undecided, denied];
+    const write = await syncFor({ trustedExternalRoots: before });
+    const approvedOnlyAdded = [
+      undefined,
+      TRUST_DECISIONS.DENY,
+      TRUST_DECISIONS.ALLOW,
+    ];
+
+    await write({ trustedExternalRoots: [...before, added] });
+    assert.deepStrictEqual(decisions(), approvedOnlyAdded);
+    await write({ trustedExternalRoots: before }, true);
+    await write({ trustedExternalRoots: [...before, added] }, true);
+    assert.deepStrictEqual(decisions(), approvedOnlyAdded);
+  });
+
+  test("undo and redo never approve, even a folder they put back", async () => {
+    const write = await syncFor({});
+
+    await write({ trustedExternalRoots: [added] }, true);
+
+    assert.strictEqual(
+      externalRootsTrustStore.getDecision(identity(), added),
+      undefined
+    );
+  });
+
+  test("switching an inheriting workflow to a list approves its entries", async () => {
+    const write = await syncFor({});
+
+    await write({ trustedExternalRoots: [undecided, added] });
+
+    assert.deepStrictEqual(decisions(), [
+      TRUST_DECISIONS.ALLOW,
+      TRUST_DECISIONS.DENY,
+      TRUST_DECISIONS.ALLOW,
+    ]);
+  });
+
+  test("an inline view is compared with the list it holds", async () => {
+    const write = await syncFor(
+      {},
+      {
+        viewsInlineProjection: () => true,
+        getViewDefinition: async () => ({
+          definition: { trustedExternalRoots: [undecided] },
+        }),
+      }
+    );
+
+    await write({ trustedExternalRoots: [undecided, added] });
+
+    assert.deepStrictEqual(decisions(), [
+      undefined,
+      TRUST_DECISIONS.DENY,
+      TRUST_DECISIONS.ALLOW,
+    ]);
+  });
+
+  test("approves nothing when the list before the write cannot be read", async () => {
+    const write = await syncFor(
+      {},
+      { getViewFilePath: () => path.join(roots.home, "gone.json") }
+    );
+
+    await write({ trustedExternalRoots: [added] });
+
+    assert.deepStrictEqual(decisions(), UNTOUCHED);
+  });
+
+  test("publishes the approval state after each write of the list, undo included", async () => {
+    const write = await syncFor({});
+
+    await write({ model: "other" });
+    assert.strictEqual(published, 0);
+    await write({ trustedExternalRoots: [added] });
+    await write({ trustedExternalRoots: undefined }, true);
+    await write({ trustedExternalRoots: [added] }, true);
+
+    assert.strictEqual(published, 3);
   });
 });

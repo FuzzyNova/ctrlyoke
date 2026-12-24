@@ -40,6 +40,7 @@ import type { ResolverWorkspaceFolder } from "../../platform/WorkspaceRootResolv
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { isolateExternalRoots } from "../helpers/isolatedExternalRoots";
 
 const CLIENT = "client-1";
 const QUEUE_0: InlineWrapperTarget = {
@@ -637,6 +638,49 @@ suite("WorkflowOrchestrator.extractInlineDefinition", () => {
       { action: INLINE_COPY_PROVENANCE_ACTIONS.CLEAR },
     ]);
   });
+
+  for (const value of [[], null]) {
+    test(`an inheriting workflow reports no pending folder under a ${JSON.stringify(value)} default`, async () => {
+      const roots = await isolateExternalRoots();
+      try {
+        await roots.writeUserSettings({
+          permissions: {
+            trustedExternalRoots: [path.join(roots.home, "open-only")],
+          },
+          defaults: { trustedExternalRoots: value },
+        });
+        await writeTrustedRunFile(WorkflowPaths.draftFilePath(ws, parentKey), {
+          definitionRevision: 1,
+          _runtime: { settingsDefaultedKeys: [] },
+          steps: [
+            {
+              type: STEP_TYPES.WORKFLOW,
+              workflow: { steps: [{ prompt: "lane" }] },
+            },
+          ],
+        });
+        const { orchestrator } = orchestratorFor({ viewed: base });
+
+        const reply = expectOk(
+          await extract(
+            orchestrator,
+            base,
+            QUEUE_0,
+            INLINE_EXTRACT_PHASES.PREVIEW,
+            "flows/lane.ctrlyoke.yaml"
+          )
+        );
+
+        assert.strictEqual(
+          reply.report.trust.scope,
+          INLINE_EXTRACT_TRUST_SCOPES.INHERIT
+        );
+        assert.deepStrictEqual(reply.report.pendingExternalRoots, []);
+      } finally {
+        await roots.restore();
+      }
+    });
+  }
 
   test("a nested wrapper inside a projection inherits through the frames and commits through the projection edit", async () => {
     await writeTrustedRunFile(WorkflowPaths.draftFilePath(ws, parentKey), {

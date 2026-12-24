@@ -69,6 +69,10 @@ import {
   type SandboxRequest,
   TRUSTED_EXTERNAL_ROOTS_ALL,
 } from "../types/DashboardConstants";
+import {
+  isDefaultTrustedExternalRoots,
+  readDefaultTrustedExternalRoots,
+} from "./DefaultTrustedExternalRoots";
 import { configService } from "../config/CtrlYokeConfigService";
 import { Log } from "./Log";
 import {
@@ -174,20 +178,19 @@ function getDefaultAgentExternalRoots(
   trustStore: ExternalRootsTrustStoreLike
 ): string[] {
   // `configService` already leaves out unapproved workspace values.
-  const value: unknown = configService.get(
+  const configured: unknown = configService.get(
     CONFIG_KEYS.DEFAULTS
   ).trustedExternalRoots;
+  if (configured !== undefined && !isDefaultTrustedExternalRoots(configured)) {
+    Log.warn(
+      `[ConfigurationUtils] Ignoring ${CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS}: expected "${TRUSTED_EXTERNAL_ROOTS_ALL}", a list of folders, or null. Agents get no external folders.`
+    );
+  }
+  const value = readDefaultTrustedExternalRoots(configured);
   if (value === TRUSTED_EXTERNAL_ROOTS_ALL) {
     return getBaseExternalRoots(workspaceIdentity, trustStore);
   }
-  if (value === null) return [];
-  if (Array.isArray(value) && value.every((root) => typeof root === "string")) {
-    return dedupeExternalRoots(value);
-  }
-  Log.warn(
-    `[ConfigurationUtils] Ignoring ${CONFIG_KEYS.DEFAULTS_TRUSTED_EXTERNAL_ROOTS}: expected "${TRUSTED_EXTERNAL_ROOTS_ALL}", a list of folders, or null. Agents get no external folders.`
-  );
-  return [];
+  return value === null ? [] : dedupeExternalRoots(value);
 }
 
 /**
