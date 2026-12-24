@@ -466,9 +466,9 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
                         : steerTarget.title,
                     icon: <Icon name="arrow-up" />,
                     // Alt+Enter sends to a lone destination; with several it
-                    // opens this menu, so no single item owns the shortcut. The
-                    // no-destination placeholder has nothing to send to.
-                    ...(steerTargets.length === 1 && steerTarget.sessionId
+                    // opens this menu, so no single item owns the shortcut.
+                    // Shown while disabled too, like the other items'.
+                    ...(steerTargets.length === 1
                       ? { shortcut: formatSteerShortcut() }
                       : {}),
                   })),

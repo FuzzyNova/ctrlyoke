@@ -6,6 +6,7 @@ import { useClickOutside } from "@hooks/useClickOutside";
 import { useAnchoredPopupPosition } from "@hooks/useAnchoredPopupPosition";
 import { DropdownPortal } from "./DropdownPortal";
 import { Icon } from "./Icon";
+import { ShortcutKeys } from "./ShortcutKeys";
 import { EDITOR_BUTTON_SIZES, HEADER_BUTTON_SIZES } from "@/constants";
 import type { AnchoredPopupPlacement } from "@hooks/useAnchoredPopupPosition";
 
@@ -394,14 +395,7 @@ ${MENU_GESTURE_HINT}`
             squeezes the label into wrapping. */}
         <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
           <span>{option.label}</span>
-          {option.shortcut && (
-            <kbd
-              aria-hidden="true"
-              className="text-xs text-description-fg bg-keybinding-bg px-1.5 py-0.5 rounded-sm font-mono whitespace-nowrap"
-            >
-              {option.shortcut}
-            </kbd>
-          )}
+          {option.shortcut && <ShortcutKeys shortcut={option.shortcut} />}
         </span>
       </button>
     )
