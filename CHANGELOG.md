@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Markdown shortcuts in the prompt editor.** `Ctrl+B` makes text bold, `Ctrl+I` italic, `Ctrl+K` inserts a link, `Ctrl+E` makes inline code (or a code block when several lines are selected), and `Ctrl+Shift+E` always makes a code block. Press a formatting key again to remove it. `Ctrl+L` selects the line, and `Alt+Click` adds a cursor. On macOS, use `Cmd` for `Ctrl` and `Option` for `Alt`. See [Formatting and editing](https://ctrlyoke.dev/docs/guide/prompt-editor#formatting-and-editing).
 - **Shortcuts for the rest of the Run menu.** In the prompt editor, `Alt+Shift+Enter` runs the prompt in parallel with the running step, and `Ctrl+Alt+Shift+Enter` runs it in a new workflow (`Option+Shift+Enter` and `Ctrl+Option+Shift+Enter` on macOS). The Run menu now shows each shortcut below its command, so the names no longer wrap. See [The Run menu](https://ctrlyoke.dev/docs/guide/dashboard#the-run-menu).
 - **ctrlyoke in more editors.** The extension is now on [Open VSX](https://open-vsx.org/extension/fuzzynova/ctrlyoke), so you can install it in Grok Build (formerly Cursor), Devin (formerly Windsurf), Google Antigravity IDE, Kiro, and VSCodium. In Grok Build, the panel opens in its own left side bar, because the right one is reserved for its chat. See [Other editors](https://ctrlyoke.dev/docs/guide/installation#other-editors).
 - **Open files outside the workspace in the browser dashboard.** A link, reference, or URL that points outside the workspace now opens in the workspace viewer. If its folder isn't trusted yet, choose **Open once (read-only)**, **Trust folder for me**, or **Trust folder for this workspace**. In a trusted folder you can browse, edit, and save files. See [Files outside the workspace](https://ctrlyoke.dev/docs/guide/workspace-viewer#files-outside-the-workspace).
@@ -16,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- In the prompt editor, `Shift+Tab` now unindents instead of moving focus out, and `Tab` indents a list item. Indenting uses four spaces instead of two, so an item also nests under a numbered one. To leave the editor with the keyboard, press `Esc`, then `Tab` or `Shift+Tab`. `Ctrl+I` (`Cmd+I` on macOS) is now italic instead of expanding the selection.
 - The **Trust Parent Folder** prompt for a link outside your trusted folders is now **Open external file**. It can open a file once without trusting anything, and when you trust a folder, you pick the file's folder or one above it. **Trust for this workflow** is gone from this prompt; add the folder to the workflow's **Trusted External Roots** instead.
 - **Settings → Workflow Defaults → Permissions** now calls the trusted external roots list **Folders you can open**, because which folders agents get is a separate setting below it.
 - When you use **Add File to ctrlyoke** (or the Directory, Selection, or Symbol version) on an outside file that agents can't read, the choices now depend on the open workflow. If it has its own folder list, or the default for agents is **None** or a list, you can choose **Give agents this folder by default** or **Give this workflow the folder** instead of trusting a folder. With the default settings and an inheriting workflow, you trust a folder as before.
@@ -27,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Selecting several matches in the prompt editor now works, with `Ctrl+D`, `Ctrl+Shift+L`, or `Alt+Enter` in the find bar, and so does adding cursors with `Ctrl+Alt+Up` and `Ctrl+Alt+Down`. Before, only one selection was kept.
 - A sub-workflow file that lists a trusted external folder you haven't approved now shows a warning on its step. It still runs without the folder, as before, but nothing said so.
 - Approving a sub-workflow file's trusted external folders now also works when the sub-workflow runs from a worktree. Before, the approval didn't match the worktree's copy of the file, so agents didn't get the folder.
 - A folder you add to **Trusted External Roots** in a workflow you haven't saved as a file is now approved, so **Run** works. Before, the run was refused and the dashboard had no way to approve the folder. Saving the workflow keeps the approval.

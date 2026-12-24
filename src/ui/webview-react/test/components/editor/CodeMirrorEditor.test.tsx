@@ -153,6 +153,98 @@ describe("CodeMirrorEditor ui.wordWrap", () => {
   });
 });
 
+describe("CodeMirrorEditor editing shortcuts", () => {
+  function setup(
+    value: string,
+    selection: { anchor: number; head?: number },
+    mode: CodeMirrorEditorMode = CODE_MIRROR_EDITOR_MODES.PROMPT
+  ) {
+    const { container } = render(
+      <CodeMirrorEditor
+        value={value}
+        onChange={vi.fn()}
+        affUri=""
+        dicUri=""
+        mode={mode}
+      />
+    );
+    const view = EditorView.findFromDOM(
+      container.querySelector(".cm-editor") as HTMLElement
+    )!;
+    view.dispatch({ selection });
+    // Returns whether the key reached the window, where VS Code's webview
+    // would forward it to the workbench.
+    const press = (key: string, keyCode: number, modifiers = {}) => {
+      const onWindow = vi.fn();
+      window.addEventListener("keydown", onWindow);
+      fireEvent.keyDown(view.contentDOM, { key, keyCode, ...modifiers });
+      window.removeEventListener("keydown", onWindow);
+      return onWindow.mock.calls.length > 0;
+    };
+    return { view, press };
+  }
+  const ctrl = { ctrlKey: true };
+  const ctrlShift = { ctrlKey: true, shiftKey: true };
+
+  it.each([
+    ["b", 66, ctrl, "**word**"],
+    ["i", 73, ctrl, "_word_"],
+    ["k", 75, ctrl, "[word]()"],
+    ["e", 69, ctrl, "`word`"],
+    ["E", 69, ctrlShift, "```\nword\n```"],
+  ])("formats on Ctrl+%s and keeps the key", (key, code, modifiers, text) => {
+    const { view, press } = setup("word", { anchor: 0, head: 4 });
+    expect(press(key, code, modifiers)).toBe(false);
+    expect(view.state.doc.toString()).toBe(text);
+  });
+
+  it("still toggles an HTML comment on Ctrl+/", () => {
+    const { view, press } = setup("word", { anchor: 0 });
+    press("/", 191, ctrl);
+    expect(view.state.doc.toString()).toBe("<!-- word -->");
+  });
+
+  it("does not format in a script editor", () => {
+    const { view, press } = setup(
+      "word",
+      { anchor: 0, head: 4 },
+      CODE_MIRROR_EDITOR_MODES.END_CONDITION
+    );
+    expect(press("b", 66, ctrl)).toBe(true);
+    expect(view.state.doc.toString()).toBe("word");
+  });
+
+  it("indents with Tab and unindents with Shift+Tab", () => {
+    const { view, press } = setup("- a", { anchor: 3 });
+    press("Tab", 9);
+    expect(view.state.doc.toString()).toBe("    - a");
+    press("Tab", 9, { shiftKey: true });
+    expect(view.state.doc.toString()).toBe("- a");
+  });
+
+  it("lets Tab leave the editor after Escape", () => {
+    const { view, press } = setup("- a", { anchor: 3 });
+    press("Escape", 27);
+    press("Tab", 9);
+    expect(view.state.doc.toString()).toBe("- a");
+  });
+
+  it("selects the line on Ctrl+L", () => {
+    const { view, press } = setup("one\ntwo", { anchor: 1 });
+    expect(press("l", 76, ctrl)).toBe(false);
+    expect(view.state.selection.main).toMatchObject({ from: 0, to: 4 });
+  });
+
+  it("keeps every selection on Ctrl+D and Ctrl+Shift+L", () => {
+    const { view, press } = setup("a b a b a", { anchor: 0, head: 1 });
+    press("d", 68, ctrl);
+    expect(view.state.selection.ranges).toHaveLength(2);
+    view.dispatch({ selection: { anchor: 0, head: 1 } });
+    press("L", 76, ctrlShift);
+    expect(view.state.selection.ranges).toHaveLength(3);
+  });
+});
+
 // Tab/Enter out of the workflow name hands focus to the prompt editor.
 describe("CodeMirrorEditor focus requests", () => {
   const renderEditor = (

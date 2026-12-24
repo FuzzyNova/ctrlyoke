@@ -105,6 +105,11 @@ const yamlFenceLanguage = LanguageDescription.of({
 export const PROMPT_MARKDOWN_NODE_NAMES = {
   FENCED_CODE: "FencedCode",
   CODE_MARK: "CodeMark",
+  INLINE_CODE: "InlineCode",
+  EMPHASIS: "Emphasis",
+  STRONG_EMPHASIS: "StrongEmphasis",
+  LINK: "Link",
+  URL: "URL",
 } as const;
 
 /**

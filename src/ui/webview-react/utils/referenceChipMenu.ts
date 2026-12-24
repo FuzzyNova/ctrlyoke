@@ -72,6 +72,15 @@ export function buildReferenceChipMenuItems({
   return items;
 }
 
+/** Length of the longest run of consecutive backticks in `text`. */
+export function longestBacktickRun(text: string): number {
+  let longest = 0;
+  for (const match of text.matchAll(/`+/g)) {
+    longest = Math.max(longest, match[0].length);
+  }
+  return longest;
+}
+
 /**
  * Wrap `text` in an inline code span, which every reference parser treats as
  * literal (see `findCodeRanges`). The delimiter is one backtick longer than
@@ -79,11 +88,7 @@ export function buildReferenceChipMenuItems({
  * with a backtick, so the span always closes where it should.
  */
 export function wrapInInlineCode(text: string): string {
-  let longestRun = 0;
-  for (const match of text.matchAll(/`+/g)) {
-    longestRun = Math.max(longestRun, match[0].length);
-  }
-  const fence = "`".repeat(longestRun + 1);
+  const fence = "`".repeat(longestBacktickRun(text) + 1);
   const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
   return `${fence}${pad}${text}${pad}${fence}`;
 }

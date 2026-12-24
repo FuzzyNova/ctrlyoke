@@ -20,6 +20,10 @@ import {
   createThemeExtension,
 } from "@utils/codemirrorTheme";
 import { createPromptMarkdownExtension } from "@utils/codemirrorLanguage";
+import {
+  createMarkdownEditingExtension,
+  indentListItemOrInsertTab,
+} from "@utils/codemirrorMarkdownEditing";
 import { createSearchPanelExtension } from "@utils/codemirrorSearchPanel";
 import {
   DEFAULT_COMPLETION_ICON,
@@ -37,7 +41,13 @@ import { Compartment, EditorState } from "@codemirror/state";
 import { minimalSetup } from "codemirror";
 import { completionKeymap, completionStatus } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
-import { history, historyKeymap, insertTab } from "@codemirror/commands";
+import {
+  history,
+  historyKeymap,
+  indentLess,
+  insertTab,
+  selectLine,
+} from "@codemirror/commands";
 import {
   searchKeymap,
   highlightSelectionMatches,
@@ -727,7 +737,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
         // precedence its span nests inside ours, where the markdown colour
         // would override `.cm-link`'s.
         ...(mode === CODE_MIRROR_EDITOR_MODES.PROMPT
-          ? [createPromptMarkdownExtension()]
+          ? [createPromptMarkdownExtension(), createMarkdownEditingExtension()]
           : []),
         createFindKeyHandlerExtension(),
         ...(atomicContextReferences
@@ -746,6 +756,12 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
         ),
         EditorState.readOnly.of(readOnlyRef.current),
         history(),
+        // Without this, Mod-d, Mod-Shift-l, Mod-Alt-arrows and the find bar's
+        // select-all silently collapse to one selection. Alt+Click adds a
+        // cursor, as in VS Code: CodeMirror's default, Ctrl/Cmd+Click, opens
+        // links here.
+        EditorState.allowMultipleSelections.of(true),
+        EditorView.clickAddsSelectionRange.of((event) => event.altKey),
         // Highest precedence: minimalSetup's defaultKeymap already binds
         // Mod-Enter (= Ctrl-Enter on Windows/Linux) to insertBlankLine, which
         // would otherwise swallow Ctrl-Enter before it reaches onRun.
@@ -804,7 +820,19 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
           // completionKeymap binds Tab to acceptCompletion (returns true only
           // when a completion dropdown is open), so this only fires when there
           // is nothing to accept — preventing Tab from moving DOM focus away.
-          { key: "Tab", run: insertTab },
+          // Esc then Tab or Shift-Tab still leaves the editor (CodeMirror's
+          // built-in escape hatch for keyboard users).
+          {
+            key: "Tab",
+            run:
+              mode === CODE_MIRROR_EDITOR_MODES.PROMPT
+                ? indentListItemOrInsertTab
+                : insertTab,
+            shift: indentLess,
+          },
+          // defaultKeymap's Alt-l never arrives on Windows/Linux: the
+          // dashboard's Alt+L shortcut takes it first.
+          { key: "Mod-l", run: selectLine, stopPropagation: true },
         ]),
         placeholderCompartmentRef.current.of(placeholder(placeholderText)),
         createThemeExtension(surface),

@@ -177,6 +177,14 @@ Prec.highest(
 
 **`Alt-Shift-Enter` (Run in Parallel) and `Ctrl-Alt-Shift-Enter` (Run in New Workflow):** Run in Parallel is the steer shortcut plus Shift, so its label follows the platform (`formatRunInParallelShortcut()`). In Run in New Workflow, Ctrl is literal on every platform, as for Run, and only Alt is relabelled on macOS (`formatRunInNewWorkflowShortcut()`); it is the exception to "Ctrl+Alt is out" because Enter types no AltGr character. Don't use plain `Ctrl+Alt+Enter`: the macOS window managers Rectangle and Magnet use `Ctrl+Option+Enter` for Maximize by default, and on Windows AltGr+Enter can count as Ctrl+Alt+Enter.
 
+### Prompt editor formatting keys
+
+`utils/codemirrorMarkdownEditing.ts` binds `Mod-b/i/k/e` and `Mod-Shift-e` in prompt mode only. They are the exception to "Ctrl/Cmd is left to the host": they are standard text-editing keys and only act while the editor has focus.
+
+- **Set `stopPropagation: true` on any CodeMirror binding that VS Code also binds.** The webview's bootstrap page forwards every keydown that reaches its window to the workbench and doesn't check `defaultPrevented`, so `Ctrl+B` would also toggle the side bar. The cost is that `Ctrl+K` chords can't start from the prompt editor.
+- **`Mod-/` stays CodeMirror's `<!-- -->` toggle**, matching VS Code. ctrlyoke sends comments to the harness on purpose: stripping them would silently drop part of a prompt that contains pasted HTML.
+- **No `Mod-Shift-/` for code blocks**: `/` is `Shift+7` on German and similar layouts, so it can't be told apart from `Mod-/`.
+
 ### Triggering extension host actions from the webview
 
 When a webview shortcut needs to trigger extension host logic, use `postMessage` with constants from `src/types/messages.ts`, handled in `DashboardMessageRouter.ts`.

@@ -116,6 +116,51 @@ export function getKeyboardShortcutGroups(
       ],
     },
     {
+      title: "Prompt editor",
+      entries: [
+        { keys: formatShortcut("Ctrl", "B"), action: "Bold" },
+        { keys: formatShortcut("Ctrl", "I"), action: "Italic" },
+        { keys: formatShortcut("Ctrl", "K"), action: "Insert a link" },
+        {
+          keys: formatShortcut("Ctrl", "E"),
+          action: "Inline code, or a code block for several lines",
+        },
+        { keys: formatShortcut("Ctrl", "Shift", "E"), action: "Code block" },
+        {
+          keys: formatShortcut("Ctrl", "/"),
+          action: "Comment or uncomment (comments are still sent)",
+        },
+        { keys: "Tab", action: "Indent the selection or list item" },
+        { keys: "Shift+Tab", action: "Unindent" },
+        { keys: "Esc, then Tab", action: "Move focus out of the editor" },
+        { keys: formatShortcut("Ctrl", "L"), action: "Select the line" },
+        {
+          keys: formatShortcut("Alt", "Up/Down"),
+          action: "Move the line up or down",
+        },
+        {
+          keys: formatShortcut("Shift", "Alt", "Up/Down"),
+          action: "Copy the line up or down",
+        },
+        {
+          keys: formatShortcut("Ctrl", "Shift", "K"),
+          action: "Delete the line",
+        },
+        {
+          keys: formatShortcut("Ctrl", "D"),
+          action: "Select the next match of the selection",
+        },
+        {
+          keys: formatShortcut("Ctrl", "Shift", "L"),
+          action: "Select every match of the selection",
+        },
+        {
+          keys: formatShortcut("Ctrl", "Alt", "Up/Down"),
+          action: "Add a cursor above or below",
+        },
+      ],
+    },
+    {
       title: "Panels",
       entries: Object.values(PANEL_SHORTCUT_TARGETS)
         .filter(

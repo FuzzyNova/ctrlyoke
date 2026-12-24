@@ -192,6 +192,34 @@ See the [compatibility matrix](/harnesses/compatibility).
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo                           |
 | `Ctrl+Space`              | Open the completion list              |
 
+### Formatting and editing {#formatting-and-editing}
+
+On macOS, use `Cmd` for `Ctrl` and `Option` for `Alt` in these.
+
+| Keys                   | Action                                                       |
+| ---------------------- | ------------------------------------------------------------ |
+| `Ctrl+B`               | Bold                                                         |
+| `Ctrl+I`               | Italic                                                       |
+| `Ctrl+K`               | Insert a link, or select the URL of the link you're in       |
+| `Ctrl+E`               | Inline code, or a code block when several lines are selected |
+| `Ctrl+Shift+E`         | Code block around the selected lines or the current line     |
+| `Ctrl+/`               | Comment or uncomment with `<!-- -->`                         |
+| `Tab` / `Shift+Tab`    | Indent / unindent the selected lines or list item            |
+| `Ctrl+L`               | Select the line                                              |
+| `Alt+Up` / `Alt+Down`  | Move the line (add `Shift` to copy it)                       |
+| `Ctrl+Shift+K`         | Delete the line                                              |
+| `Ctrl+D`               | Select the next match of the selection                       |
+| `Ctrl+Shift+L`         | Select every match of the selection                          |
+| `Ctrl+Alt+Up` / `Down` | Add a cursor above / below (`Alt+Click` adds one anywhere)   |
+
+Press a formatting key again to remove the formatting. References inside code
+are sent as plain text and never expanded.
+
+Comments are still sent to the agent, and references inside them still expand.
+
+`Tab` stays in the editor. To move focus out with the keyboard, press `Esc`, then
+`Tab` or `Shift+Tab` within two seconds.
+
 See [Adding steps: Append and Run](/guide/dashboard#adding-steps-queue-and-run)
 for what **Run** and **Append** do in each workflow state.
 
