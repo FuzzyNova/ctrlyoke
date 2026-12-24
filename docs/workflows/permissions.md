@@ -516,8 +516,11 @@ workflow loads.
 
 Your decisions are stored on your machine only, in
 `~/.ctrlyoke/external-roots-trust.json`, and never in the workspace or workflow
-file. A run whose workflow or workspace still has an undecided folder does not
-start. From a terminal, review them with:
+file. The dashboard and `ctrlyoke run` do not start a workflow while it or its
+workspace has an undecided folder. A folder listed by a sub-workflow is not
+asked about when its step starts: the step runs without the folder until you
+approve it. The same goes for a workflow's folders with `ctrlyoke rerun`,
+`ctrlyoke continue`, and `ctrlyoke append`. From a terminal, review them with:
 
 ```bash
 ctrlyoke trust-external-roots                                   # the workspace's roots
