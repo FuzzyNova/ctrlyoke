@@ -28,11 +28,15 @@ suite("WorkflowTrustIdentity", () => {
           lineage,
           filePath
         );
-        // An identity recorded as a working copy means the same workflow.
-        assert.strictEqual(
-          resolveWorkflowTrustSourcePath({ workflowTrustSourcePath: filePath }),
-          lineage
-        );
+        // A working copy recorded as the identity, or run by its path as if it
+        // were authored, means the same workflow.
+        for (const source of [
+          { workflowTrustSourcePath: filePath },
+          { sourceDefinitionPath: filePath },
+          { workflowTrustSourcePath: lineage },
+        ]) {
+          assert.strictEqual(resolveWorkflowTrustSourcePath(source), lineage);
+        }
       }
     });
   }
@@ -73,6 +77,10 @@ suite("WorkflowTrustIdentity", () => {
   test("a placeholder path is no identity", () => {
     assert.strictEqual(
       resolveWorkflowTrustSourcePath({ filePath: "<inline>" }),
+      undefined
+    );
+    assert.strictEqual(
+      resolveWorkflowTrustSourcePath({ sourceDefinitionPath: "<inline>" }),
       undefined
     );
     assert.strictEqual(resolveWorkflowTrustSourcePath({}), undefined);

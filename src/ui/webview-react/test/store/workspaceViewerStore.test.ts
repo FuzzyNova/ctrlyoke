@@ -627,12 +627,12 @@ describe("openToFileHistory", () => {
 });
 
 describe("workspaceViewerStore outside the workspace", () => {
-  it("remembers the last workspace folder while an external one is shown", () => {
+  it("keeps the last workspace folder when the explorer moves", () => {
     const store = useWorkspaceViewerStore.getState();
-    store.setExplorerPath("src");
+    store.setLastWorkspaceExplorerPath("src");
     store.setExplorerPath("/tmp/scratch");
-    store.setExplorerPath("D:/scratch");
-    store.setExplorerPath("../scratch");
+    // It can be a link that leads out, so it counts only once it is listed.
+    store.setExplorerPath("docs-link");
 
     expect(useWorkspaceViewerStore.getState().lastWorkspaceExplorerPath).toBe(
       "src"

@@ -28,6 +28,7 @@ import {
 } from "../../types/DashboardConstants";
 import type { RunRef } from "../../types/CtrlYokeTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { resolveWorkflowTrustSourcePath } from "../../utils/WorkflowTrustIdentity";
 import { createExecutionHarness } from "./helpers/executionHarness";
 import {
   isolateExternalRoots,
@@ -214,6 +215,32 @@ suite("Folders of a workflow that was never saved", () => {
       }
     });
   }
+
+  test("a working copy run by its path keeps the lineage's decisions", async () => {
+    await write({ trustedExternalRoots: [outside] });
+    // What a run hands the harness when `ctrlyoke run` is given the draft.
+    const rootsOf = (workflowTrustSourcePath?: string) =>
+      HarnessAdapterUtils.getDeclaredAgentExternalRoots(roots.workspace, {
+        filePath: workingFilePath(),
+        sourceDefinitionPath: workingFilePath(),
+        workflowTrustSourcePath,
+        stateRoot: roots.workspace,
+        workflowFile: { trustedExternalRoots: [outside] },
+      });
+    const identityPath = resolveWorkflowTrustSourcePath({
+      sourceDefinitionPath: workingFilePath(),
+    })!;
+    assert.strictEqual(identityOf(identityPath), lineageIdentity());
+    assert.deepStrictEqual(rootsOf(), [outside]);
+
+    await externalRootsTrustStore.setDecisions(
+      identityOf(identityPath),
+      [outside],
+      TRUST_DECISIONS.DENY
+    );
+    assert.deepStrictEqual(rootsOf(), []);
+    assert.deepStrictEqual(rootsOf(identityPath), []);
+  });
 
   test("another lineage and a duplicated workflow start without the approval", async () => {
     await write({ trustedExternalRoots: [outside] });

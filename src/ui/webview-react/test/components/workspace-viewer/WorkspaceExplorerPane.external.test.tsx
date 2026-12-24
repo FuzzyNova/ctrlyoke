@@ -295,6 +295,57 @@ describe("WorkspaceExplorerPane external files", () => {
     ).toBeDisabled();
   });
 
+  describe("through a workspace link that leads out", () => {
+    const LINK = "docs-link";
+    const goBack = () =>
+      screen.getByRole("button", { name: "Go to parent directory" });
+
+    it("lists the trusted folder, and Back returns to the last workspace folder", async () => {
+      mocks.workspaceTree.mockImplementation(
+        async (request: { path: string }) =>
+          listing(request.path === LINK ? FOLDER : request.path, null)
+      );
+      mocks.workspaceFile.mockImplementation(async (path: string) =>
+        path.startsWith(LINK) ? trusted : { path, content: "code" }
+      );
+      render(<WorkspaceExplorerPane />);
+      await open("src/a.ts");
+
+      await open(`${LINK}/note.txt`);
+
+      await waitFor(() =>
+        expect(useWorkspaceViewerStore.getState().explorerPath).toBe(FOLDER)
+      );
+      await act(async () => {
+        fireEvent.click(goBack());
+      });
+      expect(useWorkspaceViewerStore.getState().explorerPath).toBe("src");
+    });
+
+    it("lets Back leave the link when its folder is refused", async () => {
+      mocks.workspaceTree.mockImplementation(
+        async (request: { path: string }) => {
+          if (request.path === LINK) throw new Error("Path is not allowed");
+          return listing(request.path, null);
+        }
+      );
+      mocks.workspaceFile.mockImplementation(async (path: string) =>
+        path.startsWith(LINK) ? openedOnce : { path, content: "code" }
+      );
+      render(<WorkspaceExplorerPane />);
+      await open("src/a.ts");
+      await open(`${LINK}/note.txt`);
+
+      await waitFor(() => expect(goBack()).toBeEnabled());
+      await act(async () => {
+        fireEvent.click(goBack());
+      });
+
+      expect(useWorkspaceViewerStore.getState().explorerPath).toBe("src");
+      expect(goBack()).toBeDisabled();
+    });
+  });
+
   it("does not request the folder of the user settings alias", async () => {
     mocks.workspaceFile.mockResolvedValue({
       ...openedOnce,

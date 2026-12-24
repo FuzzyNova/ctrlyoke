@@ -261,6 +261,7 @@ interface WorkspaceViewerActions {
 
   // Explorer
   setExplorerPath(path: string): void;
+  setLastWorkspaceExplorerPath(path: string): void;
 
   // File editor
   selectFile(path: string, external?: boolean): void;
@@ -522,12 +523,11 @@ export const useWorkspaceViewerStore = create<
       // --- Explorer ---
 
       setExplorerPath(path) {
-        set({
-          explorerPath: path,
-          ...(isOutsideWorkspaceViewerPath(path)
-            ? {}
-            : { lastWorkspaceExplorerPath: path }),
-        });
+        set({ explorerPath: path });
+      },
+
+      setLastWorkspaceExplorerPath(path) {
+        set({ lastWorkspaceExplorerPath: path });
       },
 
       // --- File editor ---

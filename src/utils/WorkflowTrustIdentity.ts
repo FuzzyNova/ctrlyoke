@@ -6,17 +6,17 @@ import { lineageDirOfWorkingFile } from "./WorkflowPaths";
  * explicit identity, else the authored file, else the loaded file. The single
  * source of this rule for everything that records, checks, or uses an approval.
  *
- * A workflow with no authored file is identified by its lineage folder. Its
- * loaded file is a working copy, and the draft and each run have their own.
- * Undefined means there is no identity.
+ * A working copy in run storage stands for its lineage folder, since the draft
+ * and each run have their own copy. That holds for all three facts, so a copy
+ * run by its path (`ctrlyoke run <working copy>`) keeps one identity, and
+ * resolving a result again returns it. Undefined means there is no identity.
  */
 export function resolveWorkflowTrustSourcePath(
   source: WorkflowTrustSource
 ): string | undefined {
-  const explicit = source.workflowTrustSourcePath;
-  const authored = explicit === undefined && source.sourceDefinitionPath;
-  if (authored) return authored;
-  const candidate = explicit ?? source.filePath;
+  const candidate =
+    source.workflowTrustSourcePath ??
+    (source.sourceDefinitionPath || source.filePath);
   if (!candidate || candidate.startsWith("<")) return undefined;
   return lineageDirOfWorkingFile(candidate) ?? candidate;
 }

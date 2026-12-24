@@ -1475,6 +1475,36 @@ suite("WorkflowOrchestrator agent folders for a client", () => {
     );
   });
 
+  test("a panel that shows a run of another process keeps showing it", () => {
+    useDefault([shared]);
+    const orchestrator = createTestOrchestrator();
+    const internal = orchestrator as any;
+    internal.currentWorkspaceFolderPath = workspace;
+    // A run no instance here holds is bound by its lineage key.
+    internal.workflowInstanceRegistry.setViewedWorkflowId(
+      PANEL_CLIENT_ID,
+      "external-lineage"
+    );
+    const held = internal.workflowInstanceRegistry.getAllWorkflows().length;
+
+    assert.deepStrictEqual(
+      orchestrator.getAgentExternalRootsForClient(PANEL_CLIENT_ID, store),
+      [shared]
+    );
+    assert.strictEqual(
+      orchestrator.getWorkflowExternalRootsForClient(PANEL_CLIENT_ID),
+      undefined
+    );
+    assert.strictEqual(
+      internal.workflowInstanceRegistry.getViewedWorkflowId(PANEL_CLIENT_ID),
+      "external-lineage"
+    );
+    assert.strictEqual(
+      internal.workflowInstanceRegistry.getAllWorkflows().length,
+      held
+    );
+  });
+
   test("an inheriting workflow gets the default, whatever the default is", () => {
     useDefault("all");
     assert.deepStrictEqual(

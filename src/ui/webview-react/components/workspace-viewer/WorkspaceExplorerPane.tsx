@@ -128,6 +128,12 @@ function getEntryStatusColorClass(
 export const WorkspaceExplorerPane: React.FC = () => {
   const explorerPath = useWorkspaceViewerStore((s) => s.explorerPath);
   const setExplorerPath = useWorkspaceViewerStore((s) => s.setExplorerPath);
+  const lastWorkspaceExplorerPath = useWorkspaceViewerStore(
+    (s) => s.lastWorkspaceExplorerPath
+  );
+  const setLastWorkspaceExplorerPath = useWorkspaceViewerStore(
+    (s) => s.setLastWorkspaceExplorerPath
+  );
   const setActiveTab = useWorkspaceViewerStore((s) => s.setActiveTab);
   const openToDiff = useWorkspaceViewerStore((s) => s.openToDiff);
   const sourceControlFiles = useWorkspaceViewerStore(
@@ -306,6 +312,20 @@ export const WorkspaceExplorerPane: React.FC = () => {
       setExplorerPath(directory.path);
     }
   }, [directory.path, setExplorerPath]);
+
+  // Back returns here from outside the workspace. Only a finished listing tells
+  // whether a folder is in the workspace: it can be a link that leads out.
+  const listedWorkspaceFolder =
+    directory.listingId !== null &&
+    !isExternalListing &&
+    !isOutsideWorkspaceViewerPath(directory.path)
+      ? directory.path
+      : null;
+  useEffect(() => {
+    if (listedWorkspaceFolder !== null) {
+      setLastWorkspaceExplorerPath(listedWorkspaceFolder);
+    }
+  }, [listedWorkspaceFolder, setLastWorkspaceExplorerPath]);
 
   const loadDirectory = useCallback(
     (dirPath: string, anchorPath?: string) => {
@@ -650,17 +670,24 @@ export const WorkspaceExplorerPane: React.FC = () => {
   // The top of a trusted folder or a runtime worktree (or a folder the server
   // refused) has no parent: Back returns to the workspace instead. This goes
   // by the path, because a runtime worktree is not `external`.
-  const isOutsidePath = isOutsideWorkspaceViewerPath(directory.path);
-  const canGoBack = parentPath !== null || isOutsidePath;
+  // A refused folder can also be a workspace link that leads out.
+  const returnsToWorkspace =
+    isOutsideWorkspaceViewerPath(directory.path) ||
+    (directory.initialError !== null &&
+      directory.path !== lastWorkspaceExplorerPath);
+  const canGoBack = parentPath !== null || returnsToWorkspace;
   const handleBack = useCallback(() => {
     if (parentPath !== null) {
       loadDirectory(parentPath);
-    } else if (isOutsidePath) {
-      loadDirectory(
-        useWorkspaceViewerStore.getState().lastWorkspaceExplorerPath
-      );
+    } else if (returnsToWorkspace) {
+      loadDirectory(lastWorkspaceExplorerPath);
     }
-  }, [parentPath, isOutsidePath, loadDirectory]);
+  }, [
+    parentPath,
+    returnsToWorkspace,
+    lastWorkspaceExplorerPath,
+    loadDirectory,
+  ]);
 
   const handleRefresh = useCallback(
     (affectedPath?: string) => {

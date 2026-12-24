@@ -3401,7 +3401,7 @@ export class CtrlYokeHostedServer
   }
 
   private watchWorkspaceFile(clientId: string, viewerPath: string): void {
-    const absolutePath = this.viewerService.resolveWorkspacePath(viewerPath);
+    const absolutePath = this.viewerService.resolveWatchablePath(viewerPath);
     if (!absolutePath) {
       this.unwatchWorkspaceFile(clientId);
       return;

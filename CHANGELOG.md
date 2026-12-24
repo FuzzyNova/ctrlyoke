@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A folder you add to **Trusted External Roots** in a workflow you haven't saved as a file is now approved, so **Run** works. Before, the run was refused and the dashboard had no way to approve the folder. Saving the workflow keeps the approval.
 - Editing a workflow's **Trusted External Roots**, or undoing or redoing an edit, no longer approves folders you never approved. Before, an unrelated change followed by **Undo**, or adding another folder, approved every folder the workflow listed, including ones you had denied. Now only the folders you add are approved. If you used a workflow from someone else, check which folders it lists.
+- On macOS, opening a named pipe in the workspace viewer no longer freezes `ctrlyoke server`.
+- Opening a linked folder in the workspace viewer now lists its files. Before, the list said the folder was empty.
 - The workspace viewer's read-only notice, for example on a file with detected secrets, no longer covers the first line of the file.
 - The workspace viewer's header now shows a file outside the workspace, such as your user `settings.json`, by its full path. Before, it dropped the leading `/` and put the workspace name in front.
 - Attachment token counts now follow the open workflow's own trusted external roots. Before, a file in a folder that the workflow's list left out, or added, was counted wrongly.

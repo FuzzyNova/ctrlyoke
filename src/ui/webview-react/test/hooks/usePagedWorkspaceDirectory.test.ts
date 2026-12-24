@@ -291,6 +291,19 @@ describe("usePagedWorkspaceDirectory", () => {
     expect((fetchPage.mock.calls[0]?.[1] as AbortSignal).aborted).toBe(true);
   });
 
+  it("adopts the folder behind a link without listing it twice", async () => {
+    const fetchPage = vi
+      .fn<PagedWorkspaceDirectoryFetcher>()
+      .mockResolvedValue(initialResponse(LISTING_A, "packages/core"));
+    const { result, rerender } = renderDirectory(fetchPage);
+
+    await waitFor(() => expect(result.current.path).toBe("packages/core"));
+    rerender({ path: "packages/core", includeGitIgnored: true });
+
+    expect(result.current.totalCount).toBe(10);
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores responses with the wrong path, listing, or options", async () => {
     const fetchPage = vi
       .fn<PagedWorkspaceDirectoryFetcher>()

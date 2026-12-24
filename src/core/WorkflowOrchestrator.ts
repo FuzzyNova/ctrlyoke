@@ -4236,15 +4236,20 @@ export class WorkflowOrchestrator
 
   /**
    * The external roots a client's workflow states, and the authored file its
-   * approvals are recorded under. `undefined` when the client has no workflow.
+   * approvals are recorded under. `undefined` when the client has no workflow,
+   * or views one no instance here holds, such as a run of another process.
    */
   getWorkflowExternalRootsForClient(
     clientId: string
   ):
     | { declaredRoots: string[] | null | undefined; sourcePath?: string }
     | undefined {
+    // For a panel that views nothing, getInstanceForClient makes the blank
+    // workflow. It would also replace a viewed one that is not held here.
+    const viewsNothing =
+      !this.getViewedWorkflowId(clientId) && !this.getViewAddress(clientId);
     const instance =
-      clientId === this.PANEL_CLIENT_ID
+      clientId === this.PANEL_CLIENT_ID && viewsNothing
         ? this.getInstanceForClient(clientId)
         : this.getBoundInstance(clientId);
     const workflow = instance?.promptQueue?.getWorkflowFile();

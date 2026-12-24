@@ -4762,6 +4762,8 @@ suite("HostedWorkspaceViewerService external files", () => {
     for (const requested of ["pipe", path.join(outside, "pipe")]) {
       const result = await service.readFile(requested);
       assert.strictEqual(result.reason, "Not a regular file");
+      // Watching a FIFO blocks the process on macOS.
+      assert.strictEqual(service.resolveWatchablePath(requested), undefined);
       await assert.rejects(
         service.saveFile({
           path: requested,
@@ -4771,6 +4773,35 @@ suite("HostedWorkspaceViewerService external files", () => {
         WorkspaceViewerRefusedError
       );
     }
+  });
+
+  test("watches a file that can be viewed, also before it exists", () => {
+    const { workspace, outside, trusted, service } = setupFolders();
+    const file = writeFile(outside, "note.txt");
+    fs.mkdirSync(path.join(workspace, "dir"));
+
+    assert.strictEqual(service.resolveWatchablePath(file), undefined);
+    trusted.push(outside);
+    assert.strictEqual(service.resolveWatchablePath(file), file);
+    assert.strictEqual(
+      service.resolveWatchablePath("later.txt"),
+      path.join(workspace, "later.txt")
+    );
+    assert.strictEqual(service.resolveWatchablePath("dir"), undefined);
+  });
+
+  test("names a refused workspace file by its workspace path", async function () {
+    const { workspace, outside, service } = setupFolders();
+    fs.writeFileSync(path.join(workspace, "data.bin"), Buffer.from([0, 1]));
+    const alias = path.join(outside, "alias");
+    await symlinkOrSkip(this, workspace, alias, "dir");
+
+    const result = await service.readFile(path.join(alias, "data.bin"));
+
+    assert.strictEqual(result.reason, "Binary file");
+    assert.strictEqual(result.path, "data.bin");
+    await service.deleteEntry(result.path);
+    assert.strictEqual(fs.existsSync(path.join(workspace, "data.bin")), false);
   });
 
   test("keeps an external file with a secret read-only on the server", async () => {

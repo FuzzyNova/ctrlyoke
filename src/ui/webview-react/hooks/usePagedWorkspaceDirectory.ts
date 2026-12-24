@@ -18,7 +18,6 @@ import {
   normalizePagedPath,
   pageOffset,
 } from "@utils/pagedListing";
-import { isOutsideWorkspaceViewerPath } from "@components/shared/fileBrowserShared";
 import { toError } from "@root/utils/ErrorUtils";
 
 export interface PagedWorkspaceDirectoryOptions {
@@ -409,11 +408,9 @@ export function usePagedWorkspaceDirectory(
         .current(request, controller.signal)
         .then((rawResponse) => {
           const response = normalizeResponse(rawResponse);
-          // The server answers an absolute path with its canonical spelling,
-          // such as the real path behind a link.
-          const listedPath = isOutsideWorkspaceViewerPath(normalizedPath)
-            ? response.path
-            : normalizedPath;
+          // The server answers with the folder's canonical path, such as the
+          // real path behind a link.
+          const listedPath = response.path;
           if (
             !isCurrent(generation, normalizedPath, includeGitIgnored, sort) ||
             !responseIsUsable(response, listedPath) ||

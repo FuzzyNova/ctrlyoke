@@ -502,6 +502,22 @@ export class HostedWorkspaceViewerService {
       : resolution.path;
   }
 
+  /**
+   * The path to watch for a viewed file. A FIFO is refused: on macOS, watching
+   * one opens it, which blocks the whole process.
+   */
+  resolveWatchablePath(requestedPath: string): string | undefined {
+    const resolved = this.resolveWorkspacePath(requestedPath);
+    if (!resolved) return undefined;
+    try {
+      const stat = fs.statSync(resolved, { throwIfNoEntry: false });
+      // A missing file is watched for its creation.
+      return !stat || stat.isFile() ? resolved : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   async getRawMedia(
     requestedPath: string,
     repoId?: string,
@@ -1602,6 +1618,9 @@ export class HostedWorkspaceViewerService {
     const view = this.resolveForViewing(requestedPath);
     const resolved = view.path;
     const untrusted = view.access === EXTERNAL_FILE_ACCESS_KINDS.UNTRUSTED;
+    // Refusals name the canonical path too, so that Delete and the other
+    // actions work on it. An untrusted path is not resolved for the client.
+    const refusedPath = untrusted ? requestedPath : this.relativePath(resolved);
 
     // Stat before anything opens the path: opening a FIFO blocks.
     let stat: fs.Stats;
@@ -1609,14 +1628,14 @@ export class HostedWorkspaceViewerService {
       stat = await fs.promises.stat(resolved);
     } catch {
       return this.rejectedFileResponse(
-        requestedPath,
+        refusedPath,
         "File not found",
         view.external ? { external: true } : {}
       );
     }
     if (untrusted) {
       return this.rejectedFileResponse(
-        requestedPath,
+        refusedPath,
         WORKSPACE_VIEWER_PATH_NOT_ALLOWED,
         { external: true, ...(stat.isFile() ? { approvalRequired: true } : {}) }
       );
@@ -1632,7 +1651,7 @@ export class HostedWorkspaceViewerService {
         }
       : {};
     const reject = (reason: string): WorkspaceFileResponse =>
-      this.rejectedFileResponse(requestedPath, reason, externalFields);
+      this.rejectedFileResponse(refusedPath, reason, externalFields);
     if (!stat.isFile()) return reject(NOT_REGULAR_FILE_REASON);
 
     const mediaInfo = workspaceMediaInfoForPath(resolved);
@@ -1677,7 +1696,7 @@ export class HostedWorkspaceViewerService {
   }
 
   private rejectedFileResponse(
-    requestedPath: string,
+    viewerPath: string,
     reason: string,
     extra: Pick<
       WorkspaceFileResponse,
@@ -1685,8 +1704,8 @@ export class HostedWorkspaceViewerService {
     > = {}
   ): WorkspaceFileResponse {
     return {
-      path: requestedPath,
-      name: path.basename(requestedPath),
+      path: viewerPath,
+      name: path.basename(viewerPath),
       size: 0,
       eol: "lf",
       content: "",

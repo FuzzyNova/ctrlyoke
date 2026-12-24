@@ -712,15 +712,6 @@ export class DashboardSettingsSync {
       return false;
     }
 
-    // An addressed run mutation writes straight to that run's file and needs no
-    // instance-owned working file. Seeding one here would create a whole extra
-    // lineage for a client whose bound instance happens to be blank — while the
-    // property itself still lands on the addressed run.
-    // An inline projection must never seed a working file either: its client
-    // stays bound to the parent's instance, so a seed would create a working
-    // file on the parent for a property meant for the projection. The property
-    // reaches the projection through its own dispatch arm and commits to the
-    // parent's existing wrapper.
     const writtenRoots = properties[PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS];
     // Only the folders an edit adds are approved, and undo and redo approve
     // nothing. Read the list before anything writes it: the file created for a
@@ -730,6 +721,15 @@ export class DashboardSettingsSync {
         ? await this.readDeclaredExternalRoots(clientId)
         : undefined;
 
+    // An addressed run mutation writes straight to that run's file and needs no
+    // instance-owned working file. Seeding one here would create a whole extra
+    // lineage for a client whose bound instance happens to be blank — while the
+    // property itself still lands on the addressed run.
+    // An inline projection must never seed a working file either: its client
+    // stays bound to the parent's instance, so a seed would create a working
+    // file on the parent for a property meant for the projection. The property
+    // reaches the projection through its own dispatch arm and commits to the
+    // parent's existing wrapper.
     let createdWorkingFile = false;
     if (
       mutation?.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN &&

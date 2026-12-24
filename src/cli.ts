@@ -156,6 +156,7 @@ import {
   getAuthoredSourcePath,
   PromptFileParser,
 } from "./core/PromptFileParser";
+import { resolveWorkflowTrustSourcePath } from "./utils/WorkflowTrustIdentity";
 import * as WorkflowPaths from "./utils/WorkflowPaths";
 import {
   resolveCliChildRun,
@@ -2081,6 +2082,15 @@ function workspaceExternalRootsTrustRequest(
   };
 }
 
+/** The path a workflow file's folder approvals are keyed by. */
+function workflowTrustPath(workflowFile: string): string {
+  const authoredPath = getAuthoredSourcePath(workflowFile);
+  return (
+    resolveWorkflowTrustSourcePath({ sourceDefinitionPath: authoredPath }) ??
+    authoredPath
+  );
+}
+
 /** The workflow's undecided `trustedExternalRoots`. */
 function workflowExternalRootsTrustRequest(
   workflow: PromptFile,
@@ -2089,7 +2099,7 @@ function workflowExternalRootsTrustRequest(
 ): CliTrustRequest {
   const workflowIdentity = ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
     workingDir,
-    getAuthoredSourcePath(workflowFile)
+    workflowTrustPath(workflowFile)
   );
   const pendingRoots =
     workflow.trustedExternalRoots === undefined ||
@@ -3193,7 +3203,7 @@ async function trustWorkflowExternalRootsCommand(
 
   const workflowIdentity = ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
     workingDir,
-    getAuthoredSourcePath(resolvedFile)
+    workflowTrustPath(resolvedFile)
   );
   const pendingRoots = ConfigurationUtils.getPendingWorkflowExternalFileRoots(
     ExternalRootsTrustStore.canonicalizeRoot(workingDir),
