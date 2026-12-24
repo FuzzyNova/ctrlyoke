@@ -37,6 +37,7 @@ Activation reads the window's root once (`windowWorkspaceRoot`) and uses it for 
 Important `extension.ts` conventions:
 
 - `workflowOrchestrator`, `webviewProvider`, `hostedServer`, and `notificationManager` are intentionally module-scoped so registered commands can close over them. Do not move them into a separate service locator.
+- **`package.json` declares the `ctrlyoke` view container twice on purpose, `secondarySidebar` before `activitybar`.** Editors register locations in declaration order and ignore a repeated ID, so the first one the editor accepts wins: VS Code uses the secondary side bar, and Cursor (Grok Build), which rejects that location for extensions, uses the activity bar. Reordering them moves the panel for every VS Code user. `scripts/view-container-locations.test.mjs` guards the order.
 - Everything VS Code should auto-dispose belongs in `context.subscriptions`. The notable exceptions are:
   - `hostedServer`, disposed manually by `disableServer` and `deactivate()`
   - `notificationManager`, owned through `DashboardBroadcastHub.addClient(...)`

@@ -11,8 +11,13 @@ per-project host every editor should attach to),
 > **2026-12-24:** Cursor is now Grok Build
 > ([announced 2026-11-30](https://grok.com/news/cursor-is-now-grok-build)). "Cursor" below means that
 > app. It [still installs extensions from Open VSX](https://docs.grok.com/build/agents-window/help/customization/extensions).
-> Not yet re-checked: whether it still reserves the secondary sidebar, and what name it reports to
-> extensions.
+> Checked in Grok Build 3.36.4 on macOS: it is based on VS Code 1.151, still reserves the secondary
+> sidebar, and still calls itself "Cursor" in `product.json`.
+>
+> **Only its editor runs our extension.** The new main window, the Agents Window, is
+> [no longer built on VS Code](https://grok.com/news/cursor-is-now-grok-build), and nothing in the docs
+> says that extensions run there. The editor is still supported (**Open IDE** in the command palette),
+> but the 14.9% usage below overstates who Phase 1 reaches.
 >
 > **Phase 1 ships first and on its own.** It does not wait for the Grok harness, because users of these
 > editors can already run ctrlyoke with the six harnesses it supports. Phase 1 also measures demand for
@@ -56,13 +61,14 @@ of its IDEs on all three operating systems.
 
 ## Findings
 
-Research was done 2026-12-22. Nothing here has been tested in Cursor, Zed or a JetBrains IDE.
+Research was done 2026-12-22. Cursor (Grok Build) was tested on 2026-12-24. Zed and the JetBrains IDEs
+have not been tested.
 
 ### Cursor
 
 - **Not in its marketplace.** Cursor installs extensions from [Open VSX](https://open-vsx.org/),
   and the Open VSX API returned 404 for `fuzzynova/ctrlyoke`. Users can install the VSIX by hand.
-- **The panel would land in the wrong place.** `package.json` puts the ctrlyoke view container in
+- **The panel landed in the wrong place** until Phase 1 step 2 fixed it. `package.json` put the ctrlyoke view container in
   `viewsContainers.secondarySidebar`. Cursor staff say that sidebar is reserved for Cursor's agent
   UI and extensions
   ["can't add their own view containers there"](https://forum.cursor.com/t/cursor-3-27-22-rejects-the-codex-ide-extension-secondary-sidebar-container-and-the-codex-ui-does-not-start/176467).
@@ -159,34 +165,30 @@ lifecycle, which would then be thrown away.
 
 ### Phase 1: Cursor and VSCodium (Small)
 
-1. **Smoke-test the current VSIX in Cursor.** Record where the panel appears, and check
-   activation, an interactive terminal step, opening files and diffs, and commit-message
-   generation, which relies on the built-in `vscode.git` extension.
-2. **Fix the panel location without moving it for VS Code users.** One approach to try: declare a
-   second container in `activitybar` or `panel`, with its own view, and use `when` clauses so only
-   one shows. Detect the host by what it supports, or by name if there is no better signal. Do not
-   use the VS Code version.
-   - `ctrlyoke.dashboard.focus` is hard-coded in `extension.ts`, `CtrlYokeWebviewProvider.ts` and
-     `VsCodeDashboardHostActions.ts`. A second view ID means single-sourcing that command first.
-   - Text that says "secondary side bar" needs to cover both cases: `StartupOverlay.tsx`,
-     `README.md`, `docs/guide/dashboard.md`, `docs/guide/installation.md` and the tech-support
-     agent template.
-3. **Set up Open VSX.** Only Nathan can do the account steps: create an Eclipse account linked to the
-   GitHub login, sign the Publisher Agreement, and create an access token. Read the agreement for any
-   conflict with our proprietary license; its text was not readable without signing in. Then create the
-   `fuzzynova` namespace and
-   [claim ownership](https://github.com/eclipse-openvsx/openvsx/wiki/Namespace-Access) with a public
-   GitHub issue. Without ownership the listing is unverified, and an upload whose name matches a
-   Marketplace extension
-   [can be held for review](https://github.com/EclipseFdn/open-vsx.org/wiki/Publishing-Extensions).
-   Start early, because the claim depends on someone else.
-4. **Publish from `release.yml`.** Add an `OVSX_PAT` secret and an `ovsx publish` step that uploads the
-   same VSIX. A failure there must not block the npm step. Pin the `ovsx` version, because the job holds
-   publish secrets.
+1. **Done: smoke-test the current VSIX in Cursor.** Tested by Nathan in Grok Build 3.36.4 on macOS. The
+   dashboard, files, diffs, commit-message generation, and the server all work. The only problem was the
+   panel, which landed at the bottom of Explorer.
+2. **Done: fix the panel location without moving it for VS Code users.** `package.json` declares the same
+   container ID in `secondarySidebar` and then `activitybar`, and the first location the editor accepts
+   wins. This needs no second view or host detection. Checked in VS Code 1.151, Grok Build 3.36.4, and
+   the VS Code 1.106 source.
+3. **Set up Open VSX.** The account, Publisher Agreement, access token, and `fuzzynova` namespace are done.
+   Ownership is [claimed and waiting for approval](https://github.com/EclipseFdn/open-vsx.org/issues/17855).
+   Do not publish before it is granted:
+   [Open VSX requires ownership first](https://github.com/EclipseFdn/open-vsx.org/wiki/Managing-Namespaces)
+   for an extension that is already on the VS Code Marketplace.
+4. **Publish.** Publish the first version by hand with the access token, because
+   [trusted publishing](https://github.com/eclipse-openvsx/openvsx/wiki/Trusted-Publishing) only works for
+   an extension that is already listed. Then register `release.yml` as the trusted publisher, delete the
+   token, and add an `ovsx publish --trusted-publishing` step that uploads the same VSIX. The job already
+   has `id-token: write`. No Open VSX secret is stored in GitHub. A failure there must not block the npm
+   step. Pin the `ovsx` version, because the job holds publish secrets.
 5. **Try the other editors.** Install the VSIX in Windsurf, Antigravity, and Kiro, open the dashboard,
    and run one step in each. Name an editor as supported only if this passes.
 6. **Update the docs and changelog.** Add Cursor, VSCodium, and any editor that passed to
-   `docs/guide/installation.md`, and an **Added** entry to `CHANGELOG.md`.
+   `docs/guide/installation.md`, and an **Added** entry to `CHANGELOG.md`. Say that the panel opens on
+   the left in Cursor; `README.md`, `docs/guide/dashboard.md`, and the tech-support agent template
+   mention only the secondary side bar.
 7. **Ask about the Grok harness.** Say in the installation page and release notes that these editors work
    with the harnesses ctrlyoke supports today, and link a GitHub issue where people can ask for Grok
    Build.
@@ -231,7 +233,4 @@ ctrlyoke.
 
 ## Open questions
 
-1. Does anything besides the panel location break in Cursor? Only the smoke test can say.
-2. Should the Cursor panel go in the activity bar or the bottom panel? The activity bar is easier
-   to find; the bottom panel gives the dashboard more width.
-3. Is Cursor officially supported and tested every release, or best effort?
+1. Is Cursor officially supported and tested every release, or best effort?

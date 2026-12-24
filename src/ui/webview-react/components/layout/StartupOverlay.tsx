@@ -241,9 +241,8 @@ const LayoutPreferenceStep: React.FC<{ onChoose: (show: boolean) => void }> = ({
         One quick tip
       </span>
       <span className="text-xs text-description-fg select-none leading-relaxed">
-        ctrlyoke lives in the secondary side bar (far right) by default,
-        alongside chat. Prefer a wider, horizontal layout instead? Drag the
-        ctrlyoke tab down to the bottom panel.
+        ctrlyoke opens in a side bar by default. Prefer a wider, horizontal
+        layout instead? Drag the ctrlyoke tab down to the bottom panel.
       </span>
       <button className={`mt-1 ${PRIMARY_BUTTON_CLASS}`} onClick={dismiss}>
         Got it
