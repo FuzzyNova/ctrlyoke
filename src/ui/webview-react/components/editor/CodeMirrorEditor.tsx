@@ -188,6 +188,10 @@ interface CodeMirrorEditorProps {
   onQueue?: () => void;
   /** Called when Alt+Enter (Option+Enter on macOS) is pressed. */
   onSteer?: () => void;
+  /** Called when Alt+Shift+Enter (Option+Shift+Enter on macOS) is pressed. */
+  onRunInParallel?: () => void;
+  /** Called when Ctrl+Alt+Shift+Enter is pressed. */
+  onRunInNewWorkflow?: () => void;
   /** Number of steps that precede the currently-edited prompt (for $prior-context validation). */
   stepCount?: number;
   /** Whether a final step is configured (for $finalStep/$allFinalStep validation). */
@@ -324,6 +328,8 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
     onRun,
     onQueue,
     onSteer,
+    onRunInParallel,
+    onRunInNewWorkflow,
     onBlur,
     pendingInsertRequest,
     onInsertApplied,
@@ -370,6 +376,8 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
   const onRunRef = useRef(onRun);
   const onQueueRef = useRef(onQueue);
   const onSteerRef = useRef(onSteer);
+  const onRunInParallelRef = useRef(onRunInParallel);
+  const onRunInNewWorkflowRef = useRef(onRunInNewWorkflow);
   const onBlurRef = useRef(onBlur);
   const readOnlyRef = useRef(readOnly);
   // Tracks last reported signed-overflow to avoid redundant events
@@ -436,6 +444,14 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
   useEffect(() => {
     onSteerRef.current = onSteer;
   }, [onSteer]);
+
+  useEffect(() => {
+    onRunInParallelRef.current = onRunInParallel;
+  }, [onRunInParallel]);
+
+  useEffect(() => {
+    onRunInNewWorkflowRef.current = onRunInNewWorkflow;
+  }, [onRunInNewWorkflow]);
 
   useEffect(() => {
     onBlurRef.current = onBlur;
@@ -758,6 +774,22 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
               run: () => {
                 if (!onSteerRef.current) return false;
                 onSteerRef.current();
+                return true;
+              },
+            },
+            {
+              key: "Alt-Shift-Enter",
+              run: () => {
+                if (!onRunInParallelRef.current) return false;
+                onRunInParallelRef.current();
+                return true;
+              },
+            },
+            {
+              key: "Ctrl-Alt-Shift-Enter",
+              run: () => {
+                if (!onRunInNewWorkflowRef.current) return false;
+                onRunInNewWorkflowRef.current();
                 return true;
               },
             },

@@ -134,7 +134,11 @@ describe("EditorFooter run menu", () => {
 
     expect(
       screen.getAllByRole("option").map((option) => option.textContent)
-    ).toEqual(["Send Steer Message", "Run in Parallel", "Run in New Workflow"]);
+    ).toEqual([
+      "Send Steer Message",
+      "Run in ParallelAlt+Shift+Enter",
+      "Run in New WorkflowCtrl+Alt+Shift+Enter",
+    ]);
     expect(
       screen.getByRole("option", { name: "Send Steer Message" })
     ).toBeDisabled();
@@ -253,8 +257,8 @@ describe("EditorFooter run menu", () => {
 
     expect(await screen.findByRole("listbox")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "More options" })).toHaveFocus();
-    // Several destinations: Alt+Enter opened the menu, so no item claims it.
-    for (const option of screen.getAllByRole("option")) {
+    // Several destinations: Alt+Enter opened the menu, so no steer item claims it.
+    for (const option of screen.getAllByRole("option", { name: /^Steer/ })) {
       expect(option).not.toHaveAttribute("aria-keyshortcuts");
     }
   });
@@ -285,8 +289,8 @@ describe("EditorFooter run menu", () => {
     ).toEqual([
       "Steer Step 2 · Claude Code",
       "Steer Step 3 · Qwen Code (after turn)",
-      "Run in Parallel",
-      "Run in New Workflow",
+      "Run in ParallelAlt+Shift+Enter",
+      "Run in New WorkflowCtrl+Alt+Shift+Enter",
     ]);
     await user.click(
       screen.getByRole("option", {

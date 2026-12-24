@@ -390,15 +390,19 @@ ${MENU_GESTURE_HINT}`
         } ${focusedIndex === index ? "bg-dropdown-selected-bg text-list-active-fg cy-dropdown-row-selected" : ""}`}
       >
         {option.icon && <span className="shrink-0">{option.icon}</span>}
-        <span className="flex-1">{option.label}</span>
-        {option.shortcut && (
-          <kbd
-            aria-hidden="true"
-            className="text-xs text-description-fg bg-keybinding-bg px-1.5 py-0.5 rounded-sm font-mono"
-          >
-            {option.shortcut}
-          </kbd>
-        )}
+        {/* The shortcut sits below the label: beside it, a long combination
+            squeezes the label into wrapping. */}
+        <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+          <span>{option.label}</span>
+          {option.shortcut && (
+            <kbd
+              aria-hidden="true"
+              className="text-xs text-description-fg bg-keybinding-bg px-1.5 py-0.5 rounded-sm font-mono whitespace-nowrap"
+            >
+              {option.shortcut}
+            </kbd>
+          )}
+        </span>
       </button>
     )
   );

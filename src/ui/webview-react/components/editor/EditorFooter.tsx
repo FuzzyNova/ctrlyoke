@@ -17,7 +17,12 @@ import {
   BULK_EDIT_DISABLED_REASONS,
   PANEL_SHORTCUT_TARGETS,
 } from "@root/types/DashboardConstants";
-import { formatSteerShortcut, withPanelShortcutHint } from "@utils/platform";
+import {
+  formatRunInNewWorkflowShortcut,
+  formatRunInParallelShortcut,
+  formatSteerShortcut,
+  withPanelShortcutHint,
+} from "@utils/platform";
 import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
 import { Icon } from "../shared/Icon";
 import { ParallelStepsIcon } from "../shared/ParallelStepsIcon";
@@ -481,6 +486,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
                         ? "Enter a prompt first"
                         : runInParallelTarget.title,
                     icon: <ParallelStepsIcon />,
+                    shortcut: formatRunInParallelShortcut(),
                   },
                   {
                     label: "",
@@ -502,6 +508,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
                         ? "Enter a prompt first"
                         : newWorkflowTarget.title,
                     icon: <Icon name="empty-window" />,
+                    shortcut: formatRunInNewWorkflowShortcut(),
                   },
                 ]}
               />

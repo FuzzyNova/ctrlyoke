@@ -43,7 +43,7 @@ VS Code resolves conflicts by **specificity** — a more specific `when` clause 
 
 ### `Ctrl+Enter` in the webview is not a VS Code-layer conflict
 
-The Prompt Editor's `Ctrl+Enter` (Run), `Ctrl+Shift+Enter` (Append) and `Alt+Enter` (steer) are wired entirely inside the CodeMirror instance in the webview iframe — they are **not** registered in `package.json`, so they never go through VS Code's command/keybinding resolution at all. There is no `when`-clause conflict to manage for them; the only thing that matters is precedence _inside_ CodeMirror's own keymap facet (see below).
+The Prompt Editor's `Ctrl+Enter` (Run), `Ctrl+Shift+Enter` (Append), `Alt+Enter` (steer), `Alt+Shift+Enter` (Run in Parallel) and `Ctrl+Alt+Shift+Enter` (Run in New Workflow) are wired entirely inside the CodeMirror instance in the webview iframe — they are **not** registered in `package.json`, so they never go through VS Code's command/keybinding resolution at all. There is no `when`-clause conflict to manage for them; the only thing that matters is precedence _inside_ CodeMirror's own keymap facet (see below).
 
 ### Known VS Code built-in conflicts to watch (for future `package.json` bindings)
 
@@ -175,6 +175,8 @@ Prec.highest(
 
 **Why literal `Ctrl-Enter`, not `Mod-Enter`:** The Run shortcut intentionally uses literal `Ctrl` on every platform, including macOS (rather than `Mod-Enter`, which would map to `Cmd-Enter` there). This is a deliberate branding choice — leaning into the "ctrlyoke" name — not an oversight.
 
+**`Alt-Shift-Enter` (Run in Parallel) and `Ctrl-Alt-Shift-Enter` (Run in New Workflow):** Run in Parallel is the steer shortcut plus Shift, so its label follows the platform (`formatRunInParallelShortcut()`). In Run in New Workflow, Ctrl is literal on every platform, as for Run, and only Alt is relabelled on macOS (`formatRunInNewWorkflowShortcut()`); it is the exception to "Ctrl+Alt is out" because Enter types no AltGr character. Don't use plain `Ctrl+Alt+Enter`: the macOS window managers Rectangle and Magnet use `Ctrl+Option+Enter` for Maximize by default, and on Windows AltGr+Enter can count as Ctrl+Alt+Enter.
+
 ### Triggering extension host actions from the webview
 
 When a webview shortcut needs to trigger extension host logic, use `postMessage` with constants from `src/types/messages.ts`, handled in `DashboardMessageRouter.ts`.
@@ -185,13 +187,15 @@ When a webview shortcut needs to trigger extension host logic, use `postMessage`
 
 ### Prompt Editor (CodeMirror keymap — `CodeMirrorEditor.tsx`)
 
-| Key                | Effect                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------ |
-| `Ctrl+Enter`       | Run — append the prompt (to the front of the queue when steps are pending) and run   |
-| `Ctrl+Shift+Enter` | Append — add the prompt to the end of the queue without running                      |
-| `Alt+Enter`        | Steer — send the prompt to the lone live session, or open the Run menu to pick one   |
-| `Ctrl+F` / `Cmd+F` | Open CodeMirror's search panel (editor-scoped find)                                  |
-| `Tab`              | Accept the active completion if a dropdown is open; otherwise insert a tab character |
+| Key                    | Effect                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| `Ctrl+Enter`           | Run — append the prompt (to the front of the queue when steps are pending) and run   |
+| `Ctrl+Shift+Enter`     | Append — add the prompt to the end of the queue without running                      |
+| `Alt+Enter`            | Steer — send the prompt to the lone live session, or open the Run menu to pick one   |
+| `Alt+Shift+Enter`      | Run in Parallel — start the prompt beside the running step                           |
+| `Ctrl+Alt+Shift+Enter` | Run in New Workflow — start a separate workflow with the prompt                      |
+| `Ctrl+F` / `Cmd+F`     | Open CodeMirror's search panel (editor-scoped find)                                  |
+| `Tab`                  | Accept the active completion if a dropdown is open; otherwise insert a tab character |
 
 ### Global (window/document-level, work anywhere in the webview)
 

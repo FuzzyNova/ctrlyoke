@@ -64,6 +64,23 @@ export function formatSteerShortcut(): string {
   return formatShortcut("Alt", "Enter");
 }
 
+/**
+ * The prompt editor's Run in Parallel shortcut, "Alt+Shift+Enter"
+ * ("Option+Shift+Enter" on macOS): the steer shortcut plus Shift.
+ */
+export function formatRunInParallelShortcut(): string {
+  return formatShortcut("Alt", "Shift", "Enter");
+}
+
+/**
+ * The Run in New Workflow shortcut, "Ctrl+Alt+Shift+Enter". Its Ctrl is literal
+ * on every platform, like Run's; only Alt follows the platform
+ * ("Ctrl+Option+Shift+Enter" on macOS).
+ */
+export function formatRunInNewWorkflowShortcut(): string {
+  return `Ctrl+${formatShortcut("Alt", "Shift", "Enter")}`;
+}
+
 /** Label for an Alt shortcut, e.g. "Alt+Shift+M" ("Option+Shift+M" on macOS). */
 export function formatAltShortcut({
   shift,

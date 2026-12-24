@@ -1518,6 +1518,21 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     }
   }, [isEditMode, isExternallyManaged, promptText, executePrompt]);
 
+  // The Run menu's own shortcuts work only where the footer shows that menu:
+  // both destinations act on the bound parent, never on an inline projection.
+  const hasRunMenu = !isEditMode && !viewingInlineProjection;
+
+  const handleEditorRunInParallel = useCallback(() => {
+    // runInParallel itself checks that the destination is enabled.
+    if (hasRunMenu) runInParallel();
+  }, [hasRunMenu, runInParallel]);
+
+  const handleEditorRunInNewWorkflow = useCallback(() => {
+    if (hasRunMenu && runDispatchTargets.newWorkflow.enabled) {
+      runInNewWorkflow();
+    }
+  }, [hasRunMenu, runDispatchTargets.newWorkflow.enabled, runInNewWorkflow]);
+
   // Handle editor text change
   const handleTextChange = useCallback(
     (text: string) => {
@@ -1667,6 +1682,8 @@ export const StepEditor: React.FC<StepEditorProps> = ({
             onRun={handleEditorRun}
             onQueue={handleEditorQueue}
             onSteer={handleEditorSteer}
+            onRunInParallel={handleEditorRunInParallel}
+            onRunInNewWorkflow={handleEditorRunInNewWorkflow}
             stepCount={stepCount}
             hasFinalStep={hasFinalStep}
             hasPreCondition={hasPreCondition}

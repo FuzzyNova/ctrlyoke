@@ -1015,6 +1015,89 @@ describe("StepEditor — Run in Parallel", () => {
   });
 });
 
+describe("StepEditor — Run menu shortcuts", () => {
+  function pressAltShiftEnter(container: HTMLElement, ctrlKey = false) {
+    fireEvent.keyDown(container.querySelector(".cm-content") as HTMLElement, {
+      key: "Enter",
+      ctrlKey,
+      altKey: true,
+      shiftKey: true,
+    });
+  }
+
+  function startRunningStep() {
+    useUiStore.setState({ activeWorkflowId: "workflow-1" });
+    useWorkflowStore.setState({
+      executionState: EXECUTION_STATES.RUNNING,
+      currentStep: 1,
+      activeStepIndices: [1],
+      finalStepPhase: null,
+    });
+    useSettingsStore.setState((state) => ({
+      globalSettings: {
+        ...state.globalSettings,
+        effectiveParallelGroupWidth: 2,
+      },
+    }));
+  }
+
+  it("runs in parallel with Alt+Shift+Enter", () => {
+    startRunningStep();
+    useEditorStore.getState().setPromptText("beside it");
+    const { container } = render(<StepEditor />);
+
+    pressAltShiftEnter(container);
+
+    expect(findExecutePromptMessage()).toMatchObject({
+      text: "beside it",
+      action: ACTION_TYPES.RUN_PARALLEL,
+    });
+    expect(findNewWorkflowMessage()).toBeUndefined();
+    expect(useEditorStore.getState().promptText).toBe("");
+  });
+
+  it("keeps the draft when no step is running to run beside", () => {
+    useWorkflowStore.setState({
+      executionState: EXECUTION_STATES.IDLE,
+      activeStepIndices: [],
+    });
+    useEditorStore.getState().setPromptText("nothing to join");
+    const { container } = render(<StepEditor />);
+
+    pressAltShiftEnter(container);
+
+    expect(findExecutePromptMessage()).toBeUndefined();
+    expect(useEditorStore.getState().promptText).toBe("nothing to join");
+  });
+
+  it("runs in a new workflow with Ctrl+Alt+Shift+Enter", () => {
+    startRunningStep();
+    useEditorStore.getState().setPromptText("on its own");
+    const { container } = render(<StepEditor />);
+
+    pressAltShiftEnter(container, true);
+
+    expect(findNewWorkflowMessage()).toMatchObject({ text: "on its own" });
+    expect(findExecutePromptMessage()).toBeUndefined();
+    expect(useEditorStore.getState().promptText).toBe("");
+  });
+
+  it("does nothing while editing an existing step, which has no Run menu", () => {
+    startRunningStep();
+    useEditorStore.setState({
+      selectionTarget: { kind: "queue", index: 2 },
+      promptText: "an existing step",
+    });
+    const { container } = render(<StepEditor />);
+
+    pressAltShiftEnter(container);
+    pressAltShiftEnter(container, true);
+
+    expect(findExecutePromptMessage()).toBeUndefined();
+    expect(findNewWorkflowMessage()).toBeUndefined();
+  });
+});
+
 describe("StepEditor — Send Steer Message", () => {
   function enableSteerDispatch() {
     useUiStore.setState({ activeWorkflowId: "workflow-1" });

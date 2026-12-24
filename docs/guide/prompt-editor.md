@@ -181,14 +181,16 @@ See the [compatibility matrix](/harnesses/compatibility).
 
 ## Keyboard shortcuts
 
-| Keys                      | Action                         |
-| ------------------------- | ------------------------------ |
-| `Ctrl+Enter`              | **Run** a new prompt           |
-| `Ctrl+Shift+Enter`        | **Append** a new prompt        |
-| `Alt+Enter`               | Steer the running step         |
-| `Ctrl+F`                  | Find and replace in the prompt |
-| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo                    |
-| `Ctrl+Space`              | Open the completion list       |
+| Keys                      | Action                                |
+| ------------------------- | ------------------------------------- |
+| `Ctrl+Enter`              | **Run** a new prompt                  |
+| `Ctrl+Shift+Enter`        | **Append** a new prompt               |
+| `Alt+Enter`               | Steer the running step                |
+| `Alt+Shift+Enter`         | Run in parallel with the running step |
+| `Ctrl+Alt+Shift+Enter`    | Run in a new workflow                 |
+| `Ctrl+F`                  | Find and replace in the prompt        |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo                           |
+| `Ctrl+Space`              | Open the completion list              |
 
 See [Adding steps: Append and Run](/guide/dashboard#adding-steps-queue-and-run)
 for what **Run** and **Append** do in each workflow state.

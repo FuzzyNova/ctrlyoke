@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   detectPlatform,
   formatPickerShortcut,
+  formatRunInNewWorkflowShortcut,
+  formatRunInParallelShortcut,
   formatShortcut,
   isIosDevice,
   withPickerShortcutHint,
@@ -15,6 +17,24 @@ function mockNavigator(platform: string, userAgent: string) {
   vi.spyOn(window.navigator, "platform", "get").mockReturnValue(platform);
   vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(userAgent);
 }
+
+describe("Run menu shortcut labels", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("keeps Ctrl literal on macOS and only renames Alt", () => {
+    mockNavigator("MacIntel", "Mozilla/5.0 (Macintosh)");
+    expect(formatRunInParallelShortcut()).toBe("Option+Shift+Enter");
+    expect(formatRunInNewWorkflowShortcut()).toBe("Ctrl+Option+Shift+Enter");
+  });
+
+  it("uses Ctrl and Alt elsewhere", () => {
+    mockNavigator("Win32", "Mozilla/5.0 (Windows NT 10.0)");
+    expect(formatRunInParallelShortcut()).toBe("Alt+Shift+Enter");
+    expect(formatRunInNewWorkflowShortcut()).toBe("Ctrl+Alt+Shift+Enter");
+  });
+});
 
 describe("detectPlatform", () => {
   afterEach(() => {

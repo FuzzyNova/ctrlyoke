@@ -15,6 +15,8 @@ import {
   formatPanelShortcut,
   formatPickerShortcut,
   formatShortcut,
+  formatRunInNewWorkflowShortcut,
+  formatRunInParallelShortcut,
   formatSteerShortcut,
 } from "./platform";
 
@@ -92,6 +94,15 @@ export function getKeyboardShortcutGroups(
           keys: formatSteerShortcut(),
           action:
             "Send the prompt in the editor to the running step as a steer",
+        },
+        {
+          keys: formatRunInParallelShortcut(),
+          action:
+            "Run the prompt in the editor in parallel with the running step",
+        },
+        {
+          keys: formatRunInNewWorkflowShortcut(),
+          action: "Run the prompt in the editor in a new workflow",
         },
         { keys: formatShortcut("Ctrl", "F"), action: "Find in the output" },
         {
