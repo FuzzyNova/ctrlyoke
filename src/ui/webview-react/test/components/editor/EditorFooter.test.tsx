@@ -135,12 +135,11 @@ describe("EditorFooter run menu", () => {
     expect(
       screen.getAllByRole("option").map((option) => option.textContent)
     ).toEqual([
-      "Send Steer MessageAlt+",
-      "Run in ParallelAlt++",
-      "Run in New WorkflowCtrl+Alt++",
+      "Send Steer MessageALT+⏎",
+      "Run in ParallelALT+⇧+⏎",
+      "Run in New WorkflowCTRL+ALT+⇧+⏎",
     ]);
-    // Shift and Enter are drawn as icons; every item, disabled or not,
-    // carries its full shortcut.
+    // Every item, disabled or not, announces its shortcut by key name.
     expect(
       screen
         .getAllByRole("option")
@@ -232,7 +231,7 @@ describe("EditorFooter run menu", () => {
       "Sends to the live Codex session (step 3). Prompt overrides are ignored."
     );
     expect(steer).toHaveAttribute("aria-keyshortcuts", "Alt+Enter");
-    expect(steer.querySelector("kbd .codicon-newline")).not.toBeNull();
+    expect(steer).toHaveTextContent("ALT+⏎");
     await user.click(steer);
     expect(defaultProps.onSendSteerMessage).toHaveBeenCalledTimes(1);
     expect(defaultProps.onSendSteerMessage).toHaveBeenCalledWith("session-3");
@@ -296,8 +295,8 @@ describe("EditorFooter run menu", () => {
     ).toEqual([
       "Steer Step 2 · Claude Code",
       "Steer Step 3 · Qwen Code (after turn)",
-      "Run in ParallelAlt++",
-      "Run in New WorkflowCtrl+Alt++",
+      "Run in ParallelALT+⇧+⏎",
+      "Run in New WorkflowCTRL+ALT+⇧+⏎",
     ]);
     await user.click(
       screen.getByRole("option", {
