@@ -4628,6 +4628,54 @@ suite("HostedWorkspaceViewerService external files", () => {
     }
   });
 
+  test("marks an untrusted folder requested as a file external", async () => {
+    const { outside, service } = setupFolders();
+    fs.mkdirSync(path.join(outside, "dir"));
+
+    const result = await service.readFile(path.join(outside, "dir"));
+
+    assert.strictEqual(result.external, true);
+    assert.strictEqual(result.approvalRequired, undefined);
+  });
+
+  test("lists a workspace folder reached through a linked parent", async function () {
+    const { workspace, outside, service } = setupFolders();
+    fs.mkdirSync(path.join(workspace, "src"));
+    writeFile(path.join(workspace, "src"), "a.txt");
+    const alias = path.join(outside, "alias");
+    await symlinkOrSkip(this, workspace, alias, "dir");
+
+    const listing = await list(service, path.join(alias, "src"));
+
+    assert.strictEqual(listing.path, "src");
+    assert.strictEqual(listing.external, undefined);
+    assert.deepStrictEqual(
+      listing.entries.map((entry) => entry.path),
+      ["src/a.txt"]
+    );
+  });
+
+  test("knows the workspace when its folder is configured in another case", async function () {
+    const { outside } = setupFolders();
+    const onDisk = path.join(outside, "project");
+    fs.mkdirSync(onDisk);
+    const configured = path.join(outside, "PROJECT");
+    if (!fs.existsSync(configured)) this.skip();
+    const file = writeFile(onDisk, "a.txt");
+    const service = new HostedWorkspaceViewerService(
+      configured,
+      [],
+      undefined,
+      () => []
+    );
+
+    const opened = await service.readFile(file);
+    assert.strictEqual(opened.content, "hello");
+    assert.strictEqual(opened.path, "a.txt");
+    assert.strictEqual(opened.external, undefined);
+    assert.strictEqual((await list(service, onDisk)).path, "");
+  });
+
   test("opens a file granted once read-only, and nothing else", async () => {
     const { outside, service } = setupFolders();
     const file = writeFile(outside, "note.txt");

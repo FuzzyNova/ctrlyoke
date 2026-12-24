@@ -260,7 +260,8 @@ suite("ExternalFileTrustPrompt", () => {
     test(`warns before trusting ${label} typed in another case`, async function () {
       const otherCase = path.join(temp, "PEOPLE", "ME");
       if (!fsSync.existsSync(otherCase)) this.skip();
-      const sensitive = levels ? path.dirname(otherCase) : otherCase;
+      // The folders on offer are spelled as they are on disk.
+      const sensitive = levels ? path.dirname(home) : home;
       const port = new ScriptedPort(USER, sensitive, CANCEL);
 
       assert.strictEqual(

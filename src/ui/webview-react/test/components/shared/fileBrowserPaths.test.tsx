@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   renderBreadcrumb,
+  toWorkspaceRelative,
   viewerParentPath,
 } from "@components/shared/fileBrowserShared";
 
@@ -58,5 +59,18 @@ describe("viewerParentPath", () => {
     ["/tmp/a.txt", "/tmp"],
   ])("finds the folder of %s", (path, parent) => {
     expect(viewerParentPath(path)).toBe(parent);
+  });
+});
+
+describe("toWorkspaceRelative", () => {
+  it.each([
+    ["/home/me/App/x.png", "/home/me/App", "x.png"],
+    ["/home/me/App", "/home/me/App/", ""],
+    // Another folder where case matters, so the server has to decide.
+    ["/home/me/app/x.png", "/home/me/App", "/home/me/app/x.png"],
+    ["C:\\Dev\\app\\x.png", "c:/dev/App", "x.png"],
+    ["//Server/Share/x.png", "//server/share", "x.png"],
+  ])("maps %s in %s", (path, root, expected) => {
+    expect(toWorkspaceRelative(path, root)).toBe(expected);
   });
 });

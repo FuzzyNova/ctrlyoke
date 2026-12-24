@@ -87,7 +87,8 @@ The workspace's `.ctrlyoke/settings.json` lists `permissions.trustedExternalRoot
 has reviewed on this machine. Approve them when VS Code prompts you, or run
 `ctrlyoke trust-external-roots`. The related message "This workflow requests external file roots
 that have not been approved yet" refers to a workflow's `trustedExternalRoots`; run
-`ctrlyoke trust-workflow-external-roots <file>`. Both block the run until approved.
+`ctrlyoke trust-workflow-external-roots <file>`. Both stop `ctrlyoke run` until you decide.
+The dashboard waits only for the workflow's own folders.
 
 ## "This workspace's settings choose programs for ctrlyoke to run"
 

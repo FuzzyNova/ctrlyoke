@@ -83,6 +83,16 @@ suite("ExternalFileAccess", () => {
     assert.strictEqual(opened.kind, EXTERNAL_FILE_ACCESS_KINDS.OPENED_ONCE);
   });
 
+  test("reads a macOS data volume path as the ordinary one", function () {
+    const long = path.join("/System/Volumes/Data", base, "out.txt");
+    if (process.platform !== "darwin" || !fs.existsSync(long)) this.skip();
+    assert.strictEqual(evaluate(long).realPath, path.join(base, "out.txt"));
+    assert.strictEqual(
+      evaluate(long, [base]).kind,
+      EXTERNAL_FILE_ACCESS_KINDS.TRUSTED_FOLDER
+    );
+  });
+
   test("keeps folders differing only by case separate when the filesystem does", function () {
     const lower = path.join(base, "casefolder");
     const upper = path.join(base, "CASEFOLDER");

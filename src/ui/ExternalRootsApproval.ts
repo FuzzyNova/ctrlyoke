@@ -17,6 +17,7 @@ import type { UserInteractionPort } from "./UserInteractionPort";
 import { NullUserInteractionPort } from "./UserInteractionPort";
 import { escapeUntrustedDisplayText } from "../utils/EscapeUntrustedDisplayText";
 import { isPathWithinDirectory, realpathOrSelf } from "../utils/PathSecurity";
+import { resolveExternalRealPath } from "../utils/ExternalFileAccess";
 import * as os from "os";
 
 export interface ExternalFileTrustContext {
@@ -38,7 +39,7 @@ export async function confirmExternalFileTrust(
   const { DENIED, OPEN_ONCE, TRUSTED } = EXTERNAL_FILE_TRUST_RESULTS;
   if (!ConfigurationUtils.shouldOfferTrustForUntrustedFileLinks())
     return DENIED;
-  const realPath = realpathOrSelf(path.resolve(candidatePath));
+  const realPath = resolveExternalRealPath(path.resolve(candidatePath));
   const isDirectory = await isExistingDirectory(realPath);
 
   const choice = await askHowToOpen(
@@ -106,7 +107,7 @@ export async function offerAgentFolder(
     });
   if (choices.length === 0) return false;
 
-  const realPath = realpathOrSelf(path.resolve(candidatePath));
+  const realPath = resolveExternalRealPath(path.resolve(candidatePath));
   const choice = await askChoice(
     port,
     "Add outside file to prompt",

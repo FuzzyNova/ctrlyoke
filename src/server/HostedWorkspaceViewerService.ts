@@ -79,7 +79,10 @@ import {
   type ViewerRootContext,
 } from "../platform/WorkspaceViewerPath";
 import { safeResolveWorkspacePath } from "./lsp/WorkspacePathContainment";
-import { evaluateExternalFileAccess } from "../utils/ExternalFileAccess";
+import {
+  evaluateExternalFileAccess,
+  resolveExternalRealPath,
+} from "../utils/ExternalFileAccess";
 import { oneTimeFileGrantRegistry } from "../utils/OneTimeFileGrantRegistry";
 import { IdleLruSnapshotStore } from "./IdleLruSnapshotStore";
 import {
@@ -890,10 +893,15 @@ export class HostedWorkspaceViewerService {
       this.resolveAgainstRoots(requestedPath)
     );
     // Another spelling of a workspace file, such as through a linked parent.
-    if (
-      isPathWithinAnyDirectory(realPath, this.realpathsOf(this.trustedRoots))
-    ) {
-      return { path: realPath, external: false };
+    for (const root of this.trustedRoots) {
+      const realRoot = resolveExternalRealPath(root);
+      if (!isPathWithinDirectory(realPath, realRoot)) continue;
+      // Every other operation spells the root the way `safeResolve` does.
+      const relative = path.relative(realRoot, realPath);
+      return {
+        path: path.join(realpathOrSelf(root), relative),
+        external: false,
+      };
     }
     return { path: realPath, external: true, access: kind };
   }
@@ -1292,9 +1300,12 @@ export class HostedWorkspaceViewerService {
     let external = false;
     if (!resolved) {
       const view = this.resolveForViewing(request.path);
-      if (view.access === EXTERNAL_FILE_ACCESS_KINDS.TRUSTED_FOLDER) {
+      external = view.external;
+      if (
+        !external ||
+        view.access === EXTERNAL_FILE_ACCESS_KINDS.TRUSTED_FOLDER
+      ) {
         resolved = view.path;
-        external = true;
       }
     }
     if (!resolved) {
@@ -1607,7 +1618,7 @@ export class HostedWorkspaceViewerService {
       return this.rejectedFileResponse(
         requestedPath,
         WORKSPACE_VIEWER_PATH_NOT_ALLOWED,
-        stat.isFile() ? { external: true, approvalRequired: true } : {}
+        { external: true, ...(stat.isFile() ? { approvalRequired: true } : {}) }
       );
     }
 

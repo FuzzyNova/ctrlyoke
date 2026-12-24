@@ -47,11 +47,11 @@ export function createExternalFileAccessCheck({
 }: ExternalFileAccessOptions): (absolutePath: string) => ExternalFileAccess {
   let realRoots: string[] | undefined;
   return (absolutePath) => {
-    const realPath = resolveRealPath(path.resolve(absolutePath));
+    const realPath = resolveExternalRealPath(path.resolve(absolutePath));
     // A relative entry would depend on the process's working directory.
     realRoots ??= openableRoots
       .filter((root) => path.isAbsolute(root))
-      .map((root) => resolveRealPath(path.resolve(root)));
+      .map((root) => resolveExternalRealPath(path.resolve(root)));
 
     let kind: ExternalFileAccessKind = EXTERNAL_FILE_ACCESS_KINDS.UNTRUSTED;
     if (isPathWithinAnyDirectory(realPath, realRoots)) {
@@ -63,8 +63,14 @@ export function createExternalFileAccessCheck({
   };
 }
 
-/** `realpath` that also resolves the links above a path that does not exist. */
-function resolveRealPath(absolutePath: string): string {
+/** Where macOS mounts the volume whose folders `/Users`, `/private`, … are. */
+const MACOS_DATA_VOLUME = "/System/Volumes/Data";
+
+/**
+ * The one spelling of a path outside the workspace: links resolved, also those
+ * above a path that does not exist, and letter case as stored on disk.
+ */
+export function resolveExternalRealPath(absolutePath: string): string {
   const missing: string[] = [];
   let ancestor = absolutePath;
   while (!fs.existsSync(ancestor) && ancestor !== path.dirname(ancestor)) {
@@ -79,5 +85,24 @@ function resolveRealPath(absolutePath: string): string {
   } catch {
     resolvedAncestor = realpathOrSelf(ancestor);
   }
-  return path.join(resolvedAncestor, ...missing);
+  return path.join(withoutDataVolume(resolvedAncestor), ...missing);
+}
+
+/** macOS shows `/Users` as `/System/Volumes/Data/Users` too, not as a link. */
+function withoutDataVolume(realPath: string): string {
+  if (
+    process.platform !== "darwin" ||
+    !realPath.startsWith(`${MACOS_DATA_VOLUME}/`)
+  )
+    return realPath;
+  const shortPath = realPath.slice(MACOS_DATA_VOLUME.length);
+  try {
+    const long = fs.statSync(realPath);
+    const short = fs.statSync(shortPath);
+    return long.dev === short.dev && long.ino === short.ino
+      ? shortPath
+      : realPath;
+  } catch {
+    return realPath;
+  }
 }
