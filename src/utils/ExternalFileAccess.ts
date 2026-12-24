@@ -71,5 +71,13 @@ function resolveRealPath(absolutePath: string): string {
     missing.unshift(path.basename(ancestor));
     ancestor = path.dirname(ancestor);
   }
-  return path.join(realpathOrSelf(ancestor), ...missing);
+  let resolvedAncestor: string;
+  try {
+    // Unlike realpathSync(), native preserves the spelling stored on disk on
+    // filesystems that ignore case.
+    resolvedAncestor = fs.realpathSync.native(ancestor);
+  } catch {
+    resolvedAncestor = realpathOrSelf(ancestor);
+  }
+  return path.join(resolvedAncestor, ...missing);
 }

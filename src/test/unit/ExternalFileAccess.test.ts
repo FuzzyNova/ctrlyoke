@@ -64,4 +64,34 @@ suite("ExternalFileAccess", () => {
       realPath: path.join(base, "trusted", "new", "file.txt"),
     });
   });
+
+  test("uses on-disk casing for roots, files, and one-time grants", function () {
+    const trusted = path.join(base, "trusted");
+    const alternate = path.join(base, "TRUSTED");
+    if (!fs.existsSync(alternate)) this.skip();
+    assert.strictEqual(evaluate(path.join(alternate, "in.txt"), [alternate]).kind,
+      EXTERNAL_FILE_ACCESS_KINDS.TRUSTED_FOLDER);
+    assert.strictEqual(evaluate(path.join(alternate, "missing.txt"), [trusted]).kind,
+      EXTERNAL_FILE_ACCESS_KINDS.TRUSTED_FOLDER);
+    const actualFile = path.join(trusted, "in.txt");
+    grants.grant(actualFile);
+    const opened = evaluate(path.join(alternate, "IN.TXT"), []);
+    assert.strictEqual(opened.kind, EXTERNAL_FILE_ACCESS_KINDS.OPENED_ONCE);
+  });
+
+  test("keeps folders differing only by case separate when the filesystem does", function () {
+    const lower = path.join(base, "casefolder");
+    const upper = path.join(base, "CASEFOLDER");
+    fs.mkdirSync(lower);
+    try { fs.mkdirSync(upper); } catch { this.skip(); }
+    const file = path.join(upper, "file.txt");
+    fs.writeFileSync(file, "x");
+    assert.strictEqual(evaluate(file, [lower]).kind, EXTERNAL_FILE_ACCESS_KINDS.UNTRUSTED);
+  });
+
+  test("refuses a symlink out of a trusted folder", async function () {
+    const link = path.join(base, "trusted", "outside.txt");
+    await symlinkOrSkip(this, path.join(base, "out.txt"), link, "file");
+    assert.strictEqual(evaluate(link).kind, EXTERNAL_FILE_ACCESS_KINDS.UNTRUSTED);
+  });
 });

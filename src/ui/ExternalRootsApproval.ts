@@ -1,5 +1,6 @@
 import * as path from "path";
 import * as fs from "fs/promises";
+import * as fsSync from "fs";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import {
   ExternalRootsTrustStore,
@@ -222,10 +223,42 @@ function askWhichFolder(
 
 /** A filesystem root, the home folder, or a folder that contains it. */
 function isSensitiveFolder(folder: string): boolean {
-  return (
-    folder === path.parse(folder).root ||
-    isPathWithinDirectory(realpathOrSelf(os.homedir()), folder)
-  );
+  const home = realpathOrSelf(os.homedir());
+  const homeAncestors = new Set<string>();
+  for (let current = home; ; current = path.dirname(current)) {
+    homeAncestors.add(current);
+    if (current === path.dirname(current)) break;
+  }
+  const resolvedFolder = realpathOrSelf(folder);
+  if (homeAncestors.has(resolvedFolder)) return true;
+
+  // Device/inode identity handles alternate spellings, links, and macOS's
+  // /System/Volumes/Data aliases. Windows inode values are not dependable.
+  if (process.platform !== "win32") {
+    try {
+      const folderStat = fsSync.statSync(resolvedFolder);
+      const ancestors = new Set<string>();
+      for (let current = home; ; current = path.dirname(current)) {
+        ancestors.add(current);
+        if (current === path.dirname(current)) break;
+      }
+      if (ancestors.size > 0) {
+        for (const ancestor of ancestors) {
+          const stat = fsSync.statSync(ancestor);
+          if (folderStat.dev === stat.dev && folderStat.ino === stat.ino)
+            return true;
+        }
+      }
+      const parent = path.dirname(resolvedFolder);
+      if (parent === resolvedFolder) return true;
+    } catch {
+      // Fall through to the text comparison when a path cannot be read.
+    }
+  } else {
+    if (resolvedFolder === path.parse(resolvedFolder).root) return true;
+    if (isPathWithinDirectory(home, resolvedFolder)) return true;
+  }
+  return isPathWithinDirectory(home, folder);
 }
 
 async function confirmTrust(
