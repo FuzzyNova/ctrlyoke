@@ -7,8 +7,8 @@
  *
  * The extension and the npm CLI share one statusline integration: the harness
  * config entries and the `~/.ctrlyoke/bin` launcher they point at. Removing a
- * package therefore only takes the integration out when no other live
- * installation is recorded in `installations.json`; otherwise it is left for
+ * package therefore only takes the integration out when `installations.json`
+ * records no other copy still installed; otherwise it is left for
  * that installation, and whichever one is removed last cleans up.
  *
  * Node-only and `vscode`-free. The caller seeds `configService` with the user
@@ -27,7 +27,7 @@ import {
 
 export interface PackageUninstallResult extends StatuslineRemovalResult {
   /**
-   * Other live installations, newest first. When any exist, nothing was
+   * Other copies still installed, newest first. When any exist, nothing was
    * removed: they still use the integration.
    */
   readonly otherInstallations: readonly InstallationRecord[];

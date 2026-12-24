@@ -229,6 +229,10 @@ too, whichever order you do it in.
 
 ### The VS Code extension
 
+If several editors have ctrlyoke, each one counts as an installation, so the status line stays until you
+uninstall it from the last one. Uninstall ctrlyoke from an editor before you delete the editor itself.
+Otherwise its leftover extension folder still counts.
+
 Uninstall ctrlyoke from the Extensions view, then restart VS Code. VS Code finishes removing an
 extension the next time it starts, and that is when ctrlyoke's cleanup runs.
 

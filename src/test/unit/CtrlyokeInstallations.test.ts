@@ -257,6 +257,39 @@ suite("CtrlyokeInstallations", () => {
     assert.strictEqual(await countLiveInstallationRoots(now), 0);
   });
 
+  test("an editor's old copy still counts on uninstall, and only there", async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const kind = INSTALLATION_KINDS.VSCODE_EXTENSION;
+    const unused = await packageRoot(".vscode/extensions/ctrlyoke-0.2.0");
+    const checkout = await packageRoot("checkout");
+    const removed = await packageRoot(".kiro/extensions/ctrlyoke-0.2.0");
+    for (const root of [unused, checkout]) {
+      await recordInstallation(
+        { kind, version: "0.2.0", packageRoot: root },
+        now - 31 * day
+      );
+    }
+
+    // Recording another copy keeps the old record but does not report it.
+    const { others } = await recordInstallation(
+      { kind, version: "0.2.0", packageRoot: removed },
+      now
+    );
+    assert.deepStrictEqual(others, []);
+    assert.strictEqual(await countLiveInstallationRoots(now), 1);
+
+    const forgotten = await forgetInstallation(removed, now);
+    assert.deepStrictEqual(
+      forgotten.others.map((record) => record.packageRoot),
+      [unused]
+    );
+
+    // Once the editor deletes the folder, nothing is left.
+    await fs.rm(unused, { recursive: true });
+    assert.deepStrictEqual((await forgetInstallation(removed, now)).others, []);
+  });
+
   suite("CLI notice", () => {
     test("records the search index version this CLI uses", async () => {
       const npmCli = await packageRoot("npm-cli");

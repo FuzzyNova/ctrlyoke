@@ -41,7 +41,10 @@ const INSTALLATIONS_SCHEMA_VERSION =
   CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.INSTALLATIONS];
 const warnedNewerInstallationsFiles = new Set<string>();
 
-/** Entries not seen for this long are ignored and pruned. */
+/**
+ * Entries not seen for this long are ignored, and pruned unless an editor
+ * still has the extension installed (see {@link isInstalled}).
+ */
 const INSTALLATION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface InstallationRecord {
@@ -148,6 +151,24 @@ function isLive(record: InstallationRecord, now: number): boolean {
   );
 }
 
+/** The folder every VS Code-based editor installs its extensions into. */
+const EDITOR_EXTENSIONS_FOLDER_NAME = "extensions";
+
+/**
+ * Whether uninstalling another copy must leave shared files for this one. An
+ * extension still in an editor's extensions folder counts however long ago the
+ * editor last ran, because the user can open it again at any time. Anything
+ * else, such as a repo checkout, only counts while it is live.
+ */
+function isInstalled(record: InstallationRecord, now: number): boolean {
+  return (
+    isLive(record, now) ||
+    (path.basename(path.dirname(path.resolve(record.packageRoot))) ===
+      EDITOR_EXTENSIONS_FOLDER_NAME &&
+      fs.existsSync(record.packageRoot))
+  );
+}
+
 /** Every installation seen in the last 30 days whose folder still exists. */
 export async function readLiveInstallations(
   now: number = Date.now()
@@ -213,7 +234,7 @@ export async function recordInstallation(
       const selfKey = `${self.kind}:${foldPathForCompare(path.resolve(self.packageRoot))}`;
       const installations: Record<string, InstallationRecord> = {};
       for (const [key, record] of Object.entries(file.installations)) {
-        if (key !== selfKey && isLive(record, now)) {
+        if (key !== selfKey && isInstalled(record, now)) {
           installations[key] = record;
         }
       }
@@ -224,7 +245,7 @@ export async function recordInstallation(
       );
       return {
         others: Object.entries(installations)
-          .filter(([key]) => key !== selfKey)
+          .filter(([key, record]) => key !== selfKey && isLive(record, now))
           .map(([, record]) => record)
           .sort((a, b) => compareVersions(b.version, a.version)),
       };
@@ -237,7 +258,7 @@ export async function recordInstallation(
 /**
  * Remove every record for `packageRoot` (the extension and the CLI bundled in
  * it share one) because that package is being uninstalled, and return the
- * other live installations, newest first. Never throws; on a registry failure
+ * other copies still installed, newest first. Never throws; on a registry failure
  * the others are still read so the caller can decide what is safe to remove.
  */
 export async function forgetInstallation(
@@ -250,7 +271,7 @@ export async function forgetInstallation(
     foldPathForCompare(path.resolve(record.packageRoot)) !== selfRoot;
   const othersOf = (file: InstallationsFile) => ({
     others: Object.values(file.installations)
-      .filter((record) => isOther(record) && isLive(record, now))
+      .filter((record) => isOther(record) && isInstalled(record, now))
       .sort((a, b) => compareVersions(b.version, a.version)),
   });
   try {
