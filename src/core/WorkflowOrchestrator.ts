@@ -4105,6 +4105,19 @@ export class WorkflowOrchestrator
     return pendingRoots;
   }
 
+  /** Tell a client which listed folders still wait for approval, without asking. */
+  publishWorkflowExternalRootsApprovalState(clientId: string): void {
+    const instance =
+      clientId === this.PANEL_CLIENT_ID
+        ? this.getInstanceForClient(clientId)
+        : this.getBoundInstance(clientId);
+    this.emitWorkflowExternalRootsApprovalState(
+      clientId,
+      instance?.id ?? "",
+      this.getPendingWorkflowExternalRootsForClient(clientId)
+    );
+  }
+
   private emitWorkflowExternalRootsApprovalState(
     clientId: string,
     workflowId: string,

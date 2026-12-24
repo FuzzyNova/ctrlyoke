@@ -595,8 +595,8 @@ export class CliIntegration extends HarnessIntegration {
    *    conversation, which is semantically equivalent to resumeSession: true. A
    *    prompt with resumeSession: false requires a fresh process.
    * 4. The spawn-time configuration is compatible — model, tool permissions, hooks,
-   *    MCP servers, and additional args must all match the spawned process. Any
-   *    prompt-level override that changes these requires a fresh process instead.
+   *    MCP servers, additional args, and external folders must all match the
+   *    spawned process. Any change to these requires a fresh process instead.
    */
   private shouldReuseRunningTerminal(session: CliExecutionSession): boolean {
     if (!ConfigurationUtils.isReuseRunningTerminalEnabled()) {
@@ -607,25 +607,17 @@ export class CliIntegration extends HarnessIntegration {
       return false;
     }
     const promptIndex = session.workflowContext?.promptIndex ?? 0;
-    const reason = CliIntegration.getTerminalReuseIncompatibilityReason(
-      ctx,
-      session.resolvedProperties,
-      session.resolvedSessionId,
-      this.getParallelGroupId(session.workflowContext),
-      this.provider.getExternalPermissionIdentity?.()
-    );
-    if (
-      this.provider.config.harnessId !== HARNESS_IDS.QWEN_CLI &&
-      !CliIntegration.sameCanonicalRootSet(
-        ctx.launchedExternalRoots ?? [],
-        this.getApprovedExternalRoots(session.workflowContext)
-      )
-    ) {
-      Log.info(
-        `[CliIntegration] Terminal reuse skipped for prompt ${promptIndex + 1}: external folders changed — using restart`
-      );
-      return false;
-    }
+    const reason =
+      CliIntegration.getTerminalReuseIncompatibilityReason(
+        ctx,
+        session.resolvedProperties,
+        session.resolvedSessionId,
+        this.getParallelGroupId(session.workflowContext),
+        this.provider.getExternalPermissionIdentity?.()
+      ) ??
+      (this.haveExternalRootsChanged(ctx, session)
+        ? "external folders changed"
+        : null);
     if (reason) {
       Log.info(
         `[CliIntegration] Terminal reuse skipped for prompt ${promptIndex + 1}: ${reason} — using restart`
@@ -752,17 +744,29 @@ export class CliIntegration extends HarnessIntegration {
     return null;
   }
 
-  private static sameCanonicalRootSet(
-    left: readonly string[],
-    right: readonly string[]
+  /**
+   * Whether agents get other external folders now than when the process
+   * started. Qwen Code is never given any, so it has nothing to restart for.
+   */
+  private haveExternalRootsChanged(
+    ctx: import("./shared/CliExecutionRunner").RunningTerminalContext,
+    session: CliExecutionSession
   ): boolean {
+    if (this.provider.config.harnessId === HARNESS_IDS.QWEN_CLI) {
+      return false;
+    }
     const canonical = (roots: readonly string[]) =>
       new Set(
         roots.map((root) => ExternalRootsTrustStore.canonicalizeRoot(root))
       );
-    const a = canonical(left);
-    const b = canonical(right);
-    return a.size === b.size && [...a].every((root) => b.has(root));
+    const launched = canonical(ctx.launchedExternalRoots ?? []);
+    const current = canonical(
+      this.getApprovedExternalRoots(session.workflowContext)
+    );
+    return (
+      launched.size !== current.size ||
+      [...launched].some((root) => !current.has(root))
+    );
   }
 
   private getParallelGroupId(

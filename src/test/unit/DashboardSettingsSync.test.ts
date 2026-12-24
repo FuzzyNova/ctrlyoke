@@ -3482,6 +3482,7 @@ suite("DashboardSettingsSync external root decisions", () => {
     const inheritedRoot = externalRootTestPath("workflow-inherited");
     const newRoot = externalRootTestPath("workflow-new");
     const decisions: unknown[] = [];
+    const approvalsPublishedFor: string[] = [];
     let updatedRoots: string[] | undefined;
 
     try {
@@ -3504,6 +3505,9 @@ suite("DashboardSettingsSync external root decisions", () => {
             getActivePromptQueue: () => ({
               getWorkflowFile: () => ({ trustedExternalRoots: undefined }),
             }),
+            publishWorkflowExternalRootsApprovalState: (clientId: string) => {
+              approvalsPublishedFor.push(clientId);
+            },
             updateWorkflowTrustedExternalRootsForClient: async (
               _clientId: string,
               roots: readonly string[]
@@ -3529,6 +3533,7 @@ suite("DashboardSettingsSync external root decisions", () => {
       );
 
       assert.deepStrictEqual(updatedRoots, [inheritedRoot, newRoot]);
+      assert.deepStrictEqual(approvalsPublishedFor, ["panel"]);
       assert.deepStrictEqual(decisions, [
         [
           ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
@@ -3586,6 +3591,7 @@ suite("DashboardSettingsSync external root decisions", () => {
             getActivePromptQueue: () => ({
               getWorkflowFile: () => ({ trustedExternalRoots: undefined }),
             }),
+            publishWorkflowExternalRootsApprovalState: () => {},
             updateWorkflowTrustedExternalRootsForClient: async (
               _clientId: string,
               roots: readonly string[]
@@ -3883,6 +3889,7 @@ suite("DashboardSettingsSync default agent folders", () => {
           getActivePromptQueue: () => ({
             getWorkflowFile: () => ({ trustedExternalRoots: undefined }),
           }),
+          publishWorkflowExternalRootsApprovalState: () => {},
           updateWorkflowTrustedExternalRootsForClient: async (
             _clientId: string,
             roots: readonly string[]

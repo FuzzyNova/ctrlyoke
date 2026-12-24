@@ -235,6 +235,7 @@ function createExecutionPlan(mutations: PreparedMutation[]): ExecutionPlan {
     homeWorkspaceDiagnostics: [],
     tempFilePaths: [],
     deferredHookEnvironmentFilePaths: [],
+    approvedExternalRoots: [],
   };
 }
 

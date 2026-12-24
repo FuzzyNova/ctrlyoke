@@ -1085,7 +1085,7 @@ export const ConfigurationUtils = {
 
   /**
    * Add a directory to the user-scope `trustedExternalRoots` list (no
-   * workspace-approval gate — this is the "Trust Parent Folder" action).
+   * workspace-approval gate — this is the "Trust folder for me" choice).
    * No-op if the directory is already present.
    */
   async addUserAllowedExternalFileRoot(root: string): Promise<void> {
@@ -1116,8 +1116,9 @@ export const ConfigurationUtils = {
 
   /**
    * Check whether an AI-generated file link outside trusted roots may offer
-   * a "Trust Parent Folder" action. When false, untrusted links are still
-   * blocked outright — trusted roots always open regardless of this value.
+   * the "Open external file" choices, and whether "Add … to prompt" may offer
+   * to give agents a folder. When false, both are blocked outright; allowed
+   * folders work regardless of this value.
    */
   shouldOfferTrustForUntrustedFileLinks(): boolean {
     return configService.get(CONFIG_KEYS.UI).offerTrustForUntrustedFileLinks;

@@ -194,12 +194,14 @@ export class CliExecutionRunner {
   async executeInteractive(
     session: CliExecutionSession,
     baseArgs: string[],
-    resolvedCommand?: CliResolvedCommand
+    resolvedCommand?: CliResolvedCommand,
+    launchedExternalRoots?: readonly string[]
   ): Promise<boolean> {
     const result = await this.executeInTerminal(
       baseArgs,
       session,
-      resolvedCommand
+      resolvedCommand,
+      launchedExternalRoots
     );
     await this.persistResolvedSessionId(session, result.sessionId);
 
@@ -491,12 +493,18 @@ export class CliExecutionRunner {
     plan: Pick<
       ExecutionPlan,
       "cliArgs" | "resolvedCommand" | "reasoningEffort"
-    >,
+    > &
+      Partial<Pick<ExecutionPlan, "approvedExternalRoots">>,
     isInteractive: boolean
   ): Promise<boolean> {
     await this.persistSentReasoningEffort(session, plan.reasoningEffort?.level);
     return isInteractive
-      ? this.executeInteractive(session, plan.cliArgs, plan.resolvedCommand)
+      ? this.executeInteractive(
+          session,
+          plan.cliArgs,
+          plan.resolvedCommand,
+          plan.approvedExternalRoots
+        )
       : this.executeHeadless(
           session,
           plan.cliArgs,
@@ -967,7 +975,8 @@ export class CliExecutionRunner {
   private async executeInTerminal(
     args: string[],
     session: CliExecutionSession,
-    resolvedCommand?: CliResolvedCommand
+    resolvedCommand?: CliResolvedCommand,
+    launchedExternalRoots?: readonly string[]
   ): Promise<{ success: boolean; sessionId?: string }> {
     const usesInheritedStdio =
       this.deps.runtimeState.interactiveTerminal ===
@@ -1078,7 +1087,7 @@ export class CliExecutionRunner {
               spawnedWithSessionId: session.resolvedSessionId,
               externalPermissionIdentity:
                 this.deps.provider.getExternalPermissionIdentity?.(),
-              launchedExternalRoots: [...session.launchedExternalRoots],
+              launchedExternalRoots,
               hookContextFile,
             };
       this.lastInteractiveContext = runningTerminalContext;

@@ -1756,6 +1756,8 @@ export class DashboardSettingsSync {
             roots
           ),
       });
+      // The folder may have been listed already and waiting for approval.
+      orchestrator.publishWorkflowExternalRootsApprovalState(clientId);
       await this.sendWorkflowPropertiesToSettings(postMessage, clientId);
       return;
     }

@@ -120,6 +120,8 @@ export interface PanelWorkflowFolders {
    */
   getGrantSourcePath(): string | undefined;
   setDeclaredRoots(roots: string[]): Promise<void>;
+  /** Called after a folder is approved for this workflow. */
+  onFolderApproved(): void;
 }
 
 /** With no panel to ask, only the default folders apply. */
@@ -133,6 +135,7 @@ const NO_PANEL_WORKFLOW = (
   getDeclaredRoots: () => undefined,
   getGrantSourcePath: () => undefined,
   setDeclaredRoots: async () => {},
+  onFolderApproved: () => {},
 });
 
 type WorkspaceRelativeReferencePathResolver = (
@@ -342,14 +345,16 @@ export class ContextMenuReferenceCommands {
       port,
       byDefault: inherits ? this.defaultListGrant(workspaceRoot) : undefined,
       toWorkflow: sourcePath
-        ? (folder) =>
-            addWorkflowAgentRoot(folder, {
+        ? async (folder) => {
+            await addWorkflowAgentRoot(folder, {
               workspaceRoot,
               workflowSourcePath: sourcePath,
               // Read again: the list can change while the user answers.
               declaredRoots: this.panelWorkflow.getDeclaredRoots(),
               writeRoots: (roots) => this.panelWorkflow.setDeclaredRoots(roots),
-            })
+            });
+            this.panelWorkflow.onFolderApproved();
+          }
         : undefined,
     });
   }

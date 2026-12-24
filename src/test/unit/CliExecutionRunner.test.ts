@@ -153,6 +153,8 @@ function createRunner(options?: {
   interactiveTerminal?: InteractiveTerminalMode;
   /** How the standalone TUI ends on its own; unset, it runs until terminated. */
   standaloneExit?: InteractiveExitResult;
+  /** Keep the embedded TUI running; unset, it exits as soon as it starts. */
+  embeddedPtyStaysOpen?: boolean;
   collectedHeadlessResponse?: {
     success: boolean;
     error?: string;
@@ -235,7 +237,9 @@ function createRunner(options?: {
       },
       startInteractiveProcess: async () => {
         embeddedPtyStarts++;
-        failureTracker.capturePtyExit(0, []);
+        if (!options?.embeddedPtyStaysOpen) {
+          failureTracker.capturePtyExit(0, []);
+        }
       },
       executeHeadless: async (
         args,
@@ -1298,6 +1302,33 @@ suite("CliExecutionRunner", () => {
       getHeadlessEnv()?.[CTRLYOKE_ENV_VARS.WORKING_FILE],
       "C:/workspace/run/workflow.ctrlyoke.json"
     );
+  });
+
+  test("remembers the external folders an embedded terminal was started with", async () => {
+    const originalMonitor = CliLogMonitor.prototype.monitor;
+    CliLogMonitor.prototype.monitor = async () => ({ success: true });
+    try {
+      const { runner } = createRunner({
+        supportsSessionStart: false,
+        discoverSessionLog: async () => "session.jsonl",
+        embeddedPtyStaysOpen: true,
+      });
+      await runner.executePlan(
+        new CliExecutionSession({ prompt: { prompt: "just say hi" } }),
+        {
+          cliArgs: [],
+          resolvedCommand,
+          approvedExternalRoots: ["/shared/docs"],
+        },
+        true
+      );
+      assert.deepStrictEqual(
+        runner.getLastInteractiveContext()?.launchedExternalRoots,
+        ["/shared/docs"]
+      );
+    } finally {
+      CliLogMonitor.prototype.monitor = originalMonitor;
+    }
   });
 
   suite("standalone interactive", () => {

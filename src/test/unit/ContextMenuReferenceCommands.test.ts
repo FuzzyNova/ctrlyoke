@@ -20,10 +20,10 @@ import type { PromptEditorInsertRequest } from "../../types/WebviewMessageTypes"
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 import {
   EXTERNAL_FILE_TRUST_SCOPES,
+  PANEL_CLIENT_ID,
   VSCODE_COMMANDS,
   VSCODE_URI_SCHEMES,
 } from "../../types/DashboardConstants";
-import { PANEL_CLIENT_ID } from "../../types/DashboardConstants";
 import { configService } from "../../config/CtrlYokeConfigService";
 import { FileConfigBackend } from "../../config/FileConfigBackend";
 import {
@@ -935,6 +935,7 @@ suite("ContextMenuReferenceCommands agent folders", () => {
   let declared: string[] | null | undefined;
   let hasSource: boolean;
   let writes: string[][];
+  let approvals: number;
   let originalUserBackend: unknown;
   let originalWorkspaceBackend: unknown;
   let originalStorePath: unknown;
@@ -953,6 +954,9 @@ suite("ContextMenuReferenceCommands agent folders", () => {
     setDeclaredRoots: async (roots) => {
       writes.push(roots);
       declared = roots;
+    },
+    onFolderApproved: () => {
+      approvals++;
     },
   };
 
@@ -1001,6 +1005,7 @@ suite("ContextMenuReferenceCommands agent folders", () => {
     declared = undefined;
     hasSource = true;
     writes = [];
+    approvals = 0;
   });
 
   teardown(() => {
@@ -1184,6 +1189,7 @@ suite("ContextMenuReferenceCommands agent folders", () => {
     const [reference] = await add();
 
     assert.deepStrictEqual(writes, []);
+    assert.strictEqual(approvals, 1, "the panel must learn it is approved");
     await assertRunResolves(reference);
   });
 
@@ -1273,6 +1279,9 @@ suite("ContextMenuReferenceCommands agent folders", () => {
         calls.push(clientId, roots);
       },
       publishViewIdentityToViewers: async () => null,
+      publishWorkflowExternalRootsApprovalState: (clientId) => {
+        calls.push(clientId);
+      },
     };
     const folders = createPanelWorkflowFolders(orchestrator, {
       refreshAfterDefinitionWrite: async (identity) => {
@@ -1286,6 +1295,12 @@ suite("ContextMenuReferenceCommands agent folders", () => {
     assert.deepStrictEqual(folders.getAgentRoots(), [outside]);
     assert.strictEqual(folders.getDeclaredRoots(), null);
     await folders.setDeclaredRoots([outside]);
-    assert.deepStrictEqual(calls, [PANEL_CLIENT_ID, [outside], null]);
+    folders.onFolderApproved();
+    assert.deepStrictEqual(calls, [
+      PANEL_CLIENT_ID,
+      [outside],
+      null,
+      PANEL_CLIENT_ID,
+    ]);
   });
 });

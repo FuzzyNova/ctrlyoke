@@ -9,6 +9,7 @@ export type PanelWorkflowOrchestrator = Pick<
   | "viewsInlineProjection"
   | "updateWorkflowTrustedExternalRootsForClient"
   | "publishViewIdentityToViewers"
+  | "publishWorkflowExternalRootsApprovalState"
 >;
 
 /** The panel's workflow, for the "Add … to prompt" commands. */
@@ -38,5 +39,7 @@ export function createPanelWorkflowFolders(
         await orchestrator.publishViewIdentityToViewers(PANEL_CLIENT_ID)
       );
     },
+    onFolderApproved: () =>
+      orchestrator.publishWorkflowExternalRootsApprovalState(PANEL_CLIENT_ID),
   };
 }

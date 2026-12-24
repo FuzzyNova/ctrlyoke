@@ -117,6 +117,8 @@ export interface ExecutionPlan {
    * so a real run can report them in the output, not only in dry run.
    */
   readonly homeWorkspaceDiagnostics: HarnessAdapterPreparation["diagnostics"];
+  /** External folders in `args`, kept to compare when a terminal is reused. */
+  readonly approvedExternalRoots: readonly string[];
   readonly tempFilePaths: string[];
   /** Hook environment files stay available for the lifetime of their hook config. */
   readonly deferredHookEnvironmentFilePaths: string[];
@@ -166,9 +168,6 @@ export class ExecutionPlanBuilder {
     );
     const approvedExternalRoots =
       this.deps.getApprovedExternalRoots?.(workflowContext) ?? [];
-    // Capture the exact roots resolved for these launch arguments. The runner
-    // builds its terminal context only after the process has started.
-    session.launchedExternalRoots = [...approvedExternalRoots];
 
     const authoredWorkflow = session.workflowContext?.workflowFile;
     // Effort ctrlyoke can't honor fails the launch the same way (Antigravity and
@@ -619,6 +618,7 @@ export class ExecutionPlanBuilder {
       homeWorkspaceDiagnostics,
       tempFilePaths,
       deferredHookEnvironmentFilePaths,
+      approvedExternalRoots,
     };
   }
 

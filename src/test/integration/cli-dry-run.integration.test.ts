@@ -663,8 +663,7 @@ suite("CLI dry-run process", () => {
     assert.strictEqual(allowed.code, 0, allowed.stderr);
   });
 
-  test("stops for a folder the user trusts only for opening, unless the default gives agents that folder", async function () {
-    this.timeout(30000);
+  test("stops for a folder the user trusts only for opening, unless the default gives agents that folder", async () => {
     const root = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-open-only-")
     );
@@ -714,8 +713,7 @@ suite("CLI dry-run process", () => {
     assert.strictEqual(allowed.code, 0, allowed.stderr);
   });
 
-  test("waits for approval of a workspace default that widens the user's, and never for null", async function () {
-    this.timeout(30000);
+  test("waits for approval of a workspace default that widens the user's, and never for null", async () => {
     const root = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-workspace-default-")
     );

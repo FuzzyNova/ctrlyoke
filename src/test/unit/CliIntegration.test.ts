@@ -24,6 +24,7 @@ import {
 import { HEADLESS_EXECUTION_NOTE } from "../../core/harness/shared/CliPromptPreparer";
 import {
   HARNESS_IDS,
+  type HarnessId,
   HARNESS_VERSION_STATUSES,
   PERMISSION_MODES,
   PROMPT_DIAGNOSTIC_CODES,
@@ -42,10 +43,14 @@ import {
 } from "../../platform/PlatformAdapter";
 import type { McpServerConfig, PromptStep } from "../../types/CtrlYokeTypes";
 import { configService } from "../../config/CtrlYokeConfigService";
+import { CliExecutionSession } from "../../core/harness/shared/CliExecutionSession";
 import type { RunningTerminalContext } from "../../core/harness/shared/CliExecutionRunner";
 import type { ResolvedProperties } from "../../utils/SettingsPropertyResolver";
 import type { CompatibilityDiagnostic } from "../../types/CompatibilityTypes";
-import type { ExecutionWorkspace } from "../../types/WorkflowContextTypes";
+import type {
+  ExecutionWorkspace,
+  WorkflowContext,
+} from "../../types/WorkflowContextTypes";
 import type { ManagedMcpServer } from "../../types/WebviewMessageTypes";
 import { McpServerNormalizer } from "../../utils/McpServerNormalizer";
 import type { TerminatePtySessionOptions } from "../../core/harness/shared/CliTransportCoordinator";
@@ -327,6 +332,98 @@ suite("CliIntegration", () => {
         ),
         "secrets changed"
       );
+    });
+
+    suite("outside folders", () => {
+      // Lists only: "all" would read the real trust store.
+      const folder = (name: string) => path.join(os.tmpdir(), name);
+      const A = folder("ctrlyoke-reuse-a");
+      const B = folder("ctrlyoke-reuse-b");
+
+      function giveAgents(roots: string[]): void {
+        configService.setCliOverlay({
+          defaults: { trustedExternalRoots: roots },
+          execution: {
+            reuseRunningTerminal: true,
+            closeTerminalOnComplete: false,
+          },
+        });
+      }
+
+      function reuses(
+        launched: string[],
+        options: {
+          harnessId?: HarnessId;
+          trustedExternalRoots?: string[] | null;
+        } = {}
+      ): boolean {
+        const { harnessId = HARNESS_IDS.CLAUDE_CLI } = options;
+        const base = createProvider();
+        const integration = createTestIntegration({
+          config: { ...base.config, harnessId },
+        });
+        const properties = createResolvedProperties();
+        const internal = integration as any;
+        internal.executionRunner.getLastInteractiveContext = () => ({
+          ...createRunningTerminalContext(properties),
+          launchedExternalRoots: launched,
+        });
+        try {
+          return internal.shouldReuseRunningTerminal(
+            new CliExecutionSession({
+              prompt: { prompt: "next" },
+              resolvedProperties: properties,
+              resolvedSessionId: "session-existing",
+              workflowContext: {
+                filePath: path.join(process.cwd(), "reuse.ctrlyoke.json"),
+                promptIndex: 1,
+                workflowFile: {
+                  steps: [{ prompt: "first" }, { prompt: "next" }],
+                  ...("trustedExternalRoots" in options
+                    ? { trustedExternalRoots: options.trustedExternalRoots }
+                    : {}),
+                },
+              } as unknown as WorkflowContext,
+            })
+          );
+        } finally {
+          integration.dispose();
+        }
+      }
+
+      test("reuses the terminal for the same folders in any order", () => {
+        giveAgents([A, B]);
+        assert.strictEqual(reuses([A, B]), true);
+        assert.strictEqual(reuses([B, `${A}${path.sep}`]), true);
+      });
+
+      test("starts a new process when a folder is removed or added", () => {
+        giveAgents([A]);
+        assert.strictEqual(reuses([A, B]), false);
+        assert.strictEqual(reuses([]), false);
+        assert.strictEqual(reuses([B]), false);
+      });
+
+      test("starts a new process when the workflow's own list changes", () => {
+        giveAgents([A, B]);
+        assert.strictEqual(
+          reuses([A, B], { trustedExternalRoots: [A] }),
+          false
+        );
+        assert.strictEqual(
+          reuses([A, B], { trustedExternalRoots: null }),
+          false
+        );
+        assert.strictEqual(reuses([A], { trustedExternalRoots: [A] }), true);
+      });
+
+      test("keeps a harness that never receives folders running", () => {
+        giveAgents([A]);
+        assert.strictEqual(
+          reuses([A, B], { harnessId: HARNESS_IDS.QWEN_CLI }),
+          true
+        );
+      });
     });
 
     test("forces a restart when the sandbox or its mode changes", () => {

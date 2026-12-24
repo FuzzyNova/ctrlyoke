@@ -511,6 +511,7 @@ suite("ExecutionPlanBuilder", () => {
         }),
       });
       const plan = await builder.plan(createSession("headless"));
+      assert.deepStrictEqual(plan.approvedExternalRoots, [trustedRoot]);
       const permissionMutation = plan.mutations.find(
         (mutation) =>
           mutation.description ===
