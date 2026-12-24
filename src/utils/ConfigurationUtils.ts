@@ -1087,6 +1087,27 @@ export const ConfigurationUtils = {
   },
 
   /**
+   * {@link getPendingWorkflowExternalFileRoots} for the `trustedExternalRoots`
+   * a workflow states, keyed by its trust path
+   * (`resolveWorkflowTrustSourcePath`). No list means nothing is pending.
+   */
+  getPendingRootsForWorkflow(
+    workspaceRoot: string,
+    trustSourcePath: string,
+    declaredRoots: readonly string[] | null | undefined
+  ): string[] {
+    if (!Array.isArray(declaredRoots)) return [];
+    return ConfigurationUtils.getPendingWorkflowExternalFileRoots(
+      ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot),
+      ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
+        workspaceRoot,
+        trustSourcePath
+      ),
+      declaredRoots
+    );
+  },
+
+  /**
    * Add a directory to the user-scope `trustedExternalRoots` list (no
    * workspace-approval gate — this is the "Trust folder for me" choice).
    * No-op if the directory is already present.

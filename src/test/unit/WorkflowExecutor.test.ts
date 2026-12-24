@@ -7239,6 +7239,44 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     });
   });
 
+  test("in a worktree, warns about a child's undecided folders under the main checkout's file", async () => {
+    const { executor, context, integration, childPath } = await setupRun();
+    const mainRoot = path.join(tempRoot, "main");
+    const outside = path.join(tempRoot, "outside");
+    await fs.writeFile(
+      childPath,
+      `name: child\ntrustedExternalRoots:\n  - ${JSON.stringify(outside)}\nsteps:\n  - prompt: hi\n`
+    );
+    context.executionWorkspace = {
+      ...context.executionWorkspace,
+      stateRoot: mainRoot,
+      executionRoot: tempRoot,
+      executionCheckoutRoot: tempRoot,
+      sourceCheckoutRoot: mainRoot,
+    };
+    const messages: Array<[string, string]> = [];
+    context.onStatusMessage = (_index, message, severity) =>
+      messages.push([severity, message]);
+    let request: SubWorkflowLaunchRequest | undefined;
+    context.subWorkflowHost = fakeHost(
+      completedResult(),
+      (value) => (request = value)
+    );
+
+    await executor.execute(integration, context);
+
+    const mainChild = path.join(mainRoot, path.basename(childPath));
+    assert.strictEqual(
+      request?.source.referenceBase.sourceDefinitionPath,
+      childPath
+    );
+    assert.strictEqual(request?.launchContext?.trustIdentityPath, mainChild);
+    const warnings = messages.filter(([, text]) => text.includes(outside));
+    assert.strictEqual(warnings.length, 1, JSON.stringify(messages));
+    assert.strictEqual(warnings[0][0], "warning");
+    assert.ok(warnings[0][1].includes(mainChild));
+  });
+
   test("continues after a worktree child start failure when onFail is continue", async () => {
     const { queue, executor, context, integration } = await setupRun([
       {

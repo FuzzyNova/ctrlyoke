@@ -224,6 +224,10 @@ import {
 import { buildQueueSizeLimitStopReason } from "../utils/GuardrailStopMessages";
 import { resolveWorkflowTrustSourcePath } from "../utils/WorkflowTrustIdentity";
 import {
+  runDefinitionSourceOf,
+  type RunDefinitionSource,
+} from "./orchestration/RunTrustSource";
+import {
   SettingsPropertyResolver,
   type ResolvedExecutionTarget,
 } from "../utils/SettingsPropertyResolver";
@@ -8245,7 +8249,7 @@ export class WorkflowInstance
   private async readRunSourceDefinition(
     workingFilePath: string,
     workingFile?: Pick<WorkingFile, "_runtime">
-  ): Promise<{ sourceDefinitionPath?: string; trustIdentityPath?: string }> {
+  ): Promise<RunDefinitionSource> {
     this.restoredLaunchContext = undefined;
     const workspaceRoot = this.getStateRoot();
     const childAddress = workspaceRoot
@@ -8267,12 +8271,11 @@ export class WorkflowInstance
         workspaceRoot,
         childAddress.workflowKey
       );
-      return launch.launchContext
-        ? {
-            sourceDefinitionPath: launch.launchContext.sourceDefinitionPath,
-            trustIdentityPath: launch.launchContext.trustIdentityPath,
-          }
-        : {};
+      return runDefinitionSourceOf(
+        childAddress,
+        launch.launchContext,
+        undefined
+      );
     }
     const address =
       WorkflowPaths.parseWorkingFileAddressFromPath(workingFilePath);
@@ -8299,14 +8302,9 @@ export class WorkflowInstance
         workspaceRoot,
         address.workflowKey
       );
-      if (launchContext) {
-        return {
-          sourceDefinitionPath: launchContext.sourceDefinitionPath,
-          trustIdentityPath: launchContext.trustIdentityPath,
-        };
-      }
+      return runDefinitionSourceOf({}, launchContext, descriptor);
     }
-    return { sourceDefinitionPath: descriptor?.originalFile ?? undefined };
+    return runDefinitionSourceOf({}, undefined, descriptor);
   }
 
   private getAuthoritativeExecutionState(): QueueState["status"] {

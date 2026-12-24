@@ -157,6 +157,7 @@ import {
   PromptFileParser,
 } from "./core/PromptFileParser";
 import { resolveWorkflowTrustSourcePath } from "./utils/WorkflowTrustIdentity";
+import { readRunTrustSourcePath } from "./core/orchestration/RunTrustSource";
 import * as WorkflowPaths from "./utils/WorkflowPaths";
 import {
   resolveCliChildRun,
@@ -2091,25 +2092,25 @@ function workflowTrustPath(workflowFile: string): string {
   );
 }
 
-/** The workflow's undecided `trustedExternalRoots`. */
+/**
+ * The workflow's undecided `trustedExternalRoots`. `workflowFile` is the file
+ * the review command names; `trustPath` is what the approvals are keyed by.
+ */
 function workflowExternalRootsTrustRequest(
-  workflow: PromptFile,
+  workflow: Pick<PromptFile, "trustedExternalRoots">,
   workingDir: string,
-  workflowFile: string
+  workflowFile: string,
+  trustPath = workflowTrustPath(workflowFile)
 ): CliTrustRequest {
   const workflowIdentity = ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
     workingDir,
-    workflowTrustPath(workflowFile)
+    trustPath
   );
-  const pendingRoots =
-    workflow.trustedExternalRoots === undefined ||
-    workflow.trustedExternalRoots === null
-      ? []
-      : ConfigurationUtils.getPendingWorkflowExternalFileRoots(
-          ExternalRootsTrustStore.canonicalizeRoot(workingDir),
-          workflowIdentity,
-          workflow.trustedExternalRoots
-        );
+  const pendingRoots = ConfigurationUtils.getPendingRootsForWorkflow(
+    workingDir,
+    trustPath,
+    workflow.trustedExternalRoots
+  );
   return {
     heading:
       "This workflow requests external file roots that have not been approved yet:",
@@ -2117,6 +2118,44 @@ function workflowExternalRootsTrustRequest(
     reviewCommand: `ctrlyoke trust-workflow-external-roots ${reviewCommandFileArg(workflowFile)}`,
     ask: askAboutExternalRoots(workflowIdentity, pendingRoots),
   };
+}
+
+/**
+ * Ask about a recorded run's undecided `trustedExternalRoots`, as `run` does
+ * for a file. Called before the command changes any run state, so a refusal
+ * leaves nothing behind.
+ */
+async function exitUnlessRunRootsDecided(
+  definition: WorkingFile,
+  workspaceRoot: string,
+  address: RunAddress,
+  lineageRepository: WorkflowLineageRepository,
+  json: boolean
+): Promise<void> {
+  const trustPath = await readRunTrustSourcePath(
+    workspaceRoot,
+    address,
+    definition,
+    lineageRepository
+  );
+  if (!trustPath) return;
+  // A workflow never saved as a file is keyed by its lineage folder. The run's
+  // own copy resolves to that folder, so it is what the command can review.
+  const runFile = WorkflowPaths.runFilePath(
+    workspaceRoot,
+    address.workflowKey,
+    address.runRef
+  );
+  await exitUnlessTrustDecided(
+    workflowExternalRootsTrustRequest(
+      definition,
+      workspaceRoot,
+      trustPath === workflowTrustPath(runFile) ? runFile : trustPath,
+      trustPath
+    ),
+    json,
+    workspaceRoot
+  );
 }
 
 /**
@@ -2458,6 +2497,13 @@ async function executeAddressedCliOperation(
       ConfigurationUtils.getIntegrationMode()
     );
     applyCliPropertyOverrides(structuredClone(source), overrides);
+    await exitUnlessRunRootsDecided(
+      source,
+      workspaceRoot,
+      { workflowKey, runRef: sourceRunRef },
+      lineageRepository,
+      options.json === true
+    );
     const seeded = await WorkingFileManager.seedNewRun(
       workspaceRoot,
       workflowKey,
@@ -2520,6 +2566,17 @@ async function executeAddressedCliOperation(
     false,
     cliRunnerHostIdentity
   );
+  const persisted = isChildRunAddress(address)
+    ? (await ChildRunStore.readJoined(workspaceRoot, address)).workingFile
+    : await readRunDefinition(workspaceRoot, workflowKey, runRef);
+  const askAboutRoots = (): Promise<void> =>
+    exitUnlessRunRootsDecided(
+      persisted,
+      workspaceRoot,
+      address,
+      lineageRepository,
+      options.json === true
+    );
   const execute = async (revision: number): Promise<void> => {
     const prepared = async (): Promise<void> => {
       await applyAddressedCliPropertyOverrides(
@@ -2552,6 +2609,7 @@ async function executeAddressedCliOperation(
       address,
       lineageRepository
     );
+    await askAboutRoots();
     const appended = await RunContinuationService.appendStepsToRun(
       workspaceRoot,
       address,
@@ -2577,9 +2635,7 @@ async function executeAddressedCliOperation(
     return;
   }
 
-  const persisted = isChildRunAddress(address)
-    ? (await ChildRunStore.readJoined(workspaceRoot, address)).workingFile
-    : await readRunDefinition(workspaceRoot, workflowKey, runRef);
+  await askAboutRoots();
   recordContinueUsageGuardOverride(instance, persisted);
   await execute(target.definitionRevision);
 }

@@ -6,6 +6,7 @@ import * as path from "path";
 import { PlatformAdapter } from "../platform/PlatformAdapter";
 import {
   mapExecutionPathToSourceCheckout,
+  mapExecutionPathToStateCheckout,
   mapSourceDefinitionPathToExecution,
 } from "../platform/WorkspaceRootResolver";
 import type {
@@ -26,6 +27,8 @@ import {
   CONDITION_ACTIONS,
   FINAL_STEP_PHASES,
   PROMPT_TERMINAL_STATUS,
+  STATUS_MESSAGE_SEVERITY,
+  type StatusMessageSeverity,
   STEP_STATUS,
   SUB_WORKFLOW_CANCELLATION_SOURCES,
   type SubWorkflowCancellationSource,
@@ -95,6 +98,9 @@ import { type PromptFileResolutionOptions } from "./PromptFileResolutionOptions"
 import { PromptQueue } from "./PromptQueue";
 import { resolveWorktreeConfig } from "../types/WorktreePresetResolver";
 import { resolveSubWorkflowReference } from "./SubWorkflowReferenceStep";
+import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
+import { ConfigurationUtils } from "../utils/ConfigurationUtils";
+import { escapeUntrustedDisplayText } from "../utils/EscapeUntrustedDisplayText";
 
 import type { WorkflowExecutionContext } from "./WorkflowExecutor";
 type ExecutionTarget = WorkflowAttemptTarget;
@@ -149,6 +155,12 @@ interface SubWorkflowStepRunnerDependencies {
   getPromptFileResolutionOptions(
     context: WorkflowExecutionContext
   ): PromptFileResolutionOptions;
+  reportStatus(
+    context: WorkflowExecutionContext,
+    target: ExecutionTarget,
+    message: string,
+    severity: StatusMessageSeverity
+  ): void;
 }
 
 export class SubWorkflowStepRunner {
@@ -432,6 +444,12 @@ export class SubWorkflowStepRunner {
           return settleCancelled();
         } else {
           if (!resumeChildRun) childLaunchTargetOf(parent, queueState.steps);
+          await this.warnAboutUndecidedRoots(
+            context,
+            target,
+            prepared,
+            resumeChildRun
+          );
           handle = await host.launch({
             source,
             parent,
@@ -595,6 +613,46 @@ export class SubWorkflowStepRunner {
       }
       return settleFailure(message, handle !== undefined);
     }
+  }
+
+  /**
+   * Say on the step that a file child starts without folders it lists but
+   * nobody has decided on. A warning, not a failure: a run cannot stop to ask
+   * midway, and the folders are withheld either way. An inline child has its
+   * parent's list, which was checked when the parent started.
+   */
+  private async warnAboutUndecidedRoots(
+    context: WorkflowExecutionContext,
+    target: ExecutionTarget,
+    prepared: Extract<PreparedSubWorkflowLaunch, { ok: true }>,
+    resumeChildRun: RunAddress | undefined
+  ): Promise<void> {
+    const { source } = prepared;
+    if (source.kind !== SUB_WORKFLOW_SOURCE_KINDS.FILE) return;
+    const { stateRoot } = context.executionWorkspace;
+    // A continued child keeps the identity its first launch recorded.
+    const recorded = resumeChildRun
+      ? await readRunLaunchContext(stateRoot, resumeChildRun)
+      : undefined;
+    const trustPath =
+      recorded?.trustIdentityPath ?? source.referenceBase.trustIdentityPath;
+    if (!trustPath) return;
+    const undecided = ConfigurationUtils.getPendingRootsForWorkflow(
+      stateRoot,
+      trustPath,
+      source.definitionSeed.wrapper.resolvedWorkflow?.definition
+        .trustedExternalRoots
+    );
+    if (undecided.length === 0) return;
+    this.deps.reportStatus(
+      context,
+      target,
+      escapeUntrustedDisplayText(
+        `This sub-workflow runs without folders it lists, because they have not been approved yet: ${undecided.join(", ")}. ` +
+          `Run "ctrlyoke trust-workflow-external-roots ${trustPath}" to review them.`
+      ),
+      STATUS_MESSAGE_SEVERITY.WARNING
+    );
   }
 
   /**
@@ -1075,7 +1133,12 @@ export class SubWorkflowStepRunner {
         // execution checkout.
         referenceBase: {
           sourceDefinitionPath: snapshot.sourcePath,
-          trustIdentityPath: snapshot.sourcePath,
+          // Approvals are given for the file in the checkout the user opened,
+          // not for its copy in a worktree.
+          trustIdentityPath: mapExecutionPathToStateCheckout(
+            snapshot.sourcePath,
+            context.executionWorkspace
+          ),
           sourceCheckoutRoot: executionCheckoutRoot ?? executionRoot,
         },
       },

@@ -875,6 +875,8 @@ export class WorkflowExecutor {
         ),
       getPromptFileResolutionOptions: (context) =>
         this.getPromptFileResolutionOptions(context),
+      reportStatus: (context, target, message, severity) =>
+        void this.trackStatusMessage(context, target, message, severity),
       getParallelGroupStartBoundary: (stepIndex) =>
         this.getParallelGroupStartBoundary(stepIndex),
     });

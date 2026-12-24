@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-23 by the review of `TRUSTED_ROOTS_USER_AGENT_SPLIT_PLAN.md`
 - **Area:** `src/core/SubWorkflowStepRunner.ts`, `src/cli.ts`
-- **Severity:** low
+- **Resolution:** fixed in this commit. `rerun`, `continue`, and `append` ask like `run`; a sub-workflow warns on its step instead of failing, so released behavior keeps working.
 
 ## Symptom
 

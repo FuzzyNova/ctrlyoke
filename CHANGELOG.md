@@ -21,9 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Checkboxes in the dashboard now look like the ones in VS Code's Settings editor, in your theme's colors, instead of each platform's own style. They are all one size, and larger on touchscreens, so the small ones, such as those on the **MCP Servers** page of Workflow Properties, are easier to see and tap.
 
 - An image you paste into a prompt now shows as a **Pasting image…** chip with a progress bar while it is saved, instead of as plain text. `Backspace` removes the whole chip and drops the image from the prompt. Output snapshots show the same kind of chip. A prompt can't be run, appended, updated, or sent as a steer until its attachments are saved, so an agent never receives the placeholder. See [Pasting images](https://ctrlyoke.dev/docs/guide/prompt-editor#images).
+- `ctrlyoke rerun`, `continue`, and `append` now ask about a workflow's **Trusted External Roots** that you haven't approved, as `ctrlyoke run` does. Without a terminal, such as in CI, they exit with code `2` and name the command that approves the folders. Before, they ran without those folders and didn't say so.
 
 ### Fixed
 
+- A sub-workflow file that lists a trusted external folder you haven't approved now shows a warning on its step. It still runs without the folder, as before, but nothing said so.
+- Approving a sub-workflow file's trusted external folders now also works when the sub-workflow runs from a worktree. Before, the approval didn't match the worktree's copy of the file, so agents didn't get the folder.
 - A folder you add to **Trusted External Roots** in a workflow you haven't saved as a file is now approved, so **Run** works. Before, the run was refused and the dashboard had no way to approve the folder. Saving the workflow keeps the approval.
 - Editing a workflow's **Trusted External Roots**, or undoing or redoing an edit, no longer approves folders you never approved. Before, an unrelated change followed by **Undo**, or adding another folder, approved every folder the workflow listed, including ones you had denied. Now only the folders you add are approved. If you used a workflow from someone else, check which folders it lists.
 - On macOS, opening a named pipe in the workspace viewer no longer freezes `ctrlyoke server`.

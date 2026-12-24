@@ -293,6 +293,19 @@ suite("ResolvedWorkflowSourceCheck", () => {
     assert.strictEqual(base.trustIdentityPath, file);
   });
 
+  test("the shared reference base keys trust by the source checkout while the worktree exists", async () => {
+    const worktree = path.join(root, "worktree");
+    await fs.mkdir(worktree);
+    const copy = path.join(worktree, path.basename(file));
+    await fs.writeFile(copy, "copy");
+    const base = await snapshotReferenceBase(copy, {
+      executionCheckoutRoot: worktree,
+      sourceCheckoutRoot: root,
+    });
+    assert.strictEqual(base.sourceDefinitionPath, copy);
+    assert.strictEqual(base.trustIdentityPath, file);
+  });
+
   test("snapshotCheckoutsOf reads the run's worktree record", () => {
     assert.deepStrictEqual(snapshotCheckoutsOf(undefined), {});
     assert.deepStrictEqual(

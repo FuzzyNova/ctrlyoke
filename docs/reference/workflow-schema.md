@@ -221,7 +221,7 @@ Folders outside the workspace that this workflow's agents get. Omit it to use th
 
 Accepted forms:
 
-- `string[]` — Absolute paths of the folders outside the workspace that this workflow's agents get. The list is complete: it replaces the default (`defaults.trustedExternalRoots`) instead of adding to it. Listing a folder only requests it. A folder skips approval only when the default already gives it to agents. Every other folder needs a one-time approval for this workflow file, through the VS Code prompt or `ctrlyoke trust-workflow-external-roots <file>`, and starting the workflow from the dashboard or with `ctrlyoke run` waits until each one is decided. A sub-workflow, `ctrlyoke rerun`, `ctrlyoke continue`, and `ctrlyoke append` do not ask: they run without a folder that is not approved.
+- `string[]` — Absolute paths of the folders outside the workspace that this workflow's agents get. The list is complete: it replaces the default (`defaults.trustedExternalRoots`) instead of adding to it. Listing a folder only requests it. A folder skips approval only when the default already gives it to agents. Every other folder needs a one-time approval for this workflow file, through the VS Code prompt or `ctrlyoke trust-workflow-external-roots <file>`, and starting the workflow from the dashboard or with `ctrlyoke run`, `rerun`, `continue`, or `append` waits until each one is decided. A sub-workflow does not ask: it runs without a folder that is not approved, and its step shows a warning.
 - `null` — Agents get no folders outside the workspace, whatever the default is.
 
 ### `stepPresets` {#workflow-file-steppresets}

@@ -76,7 +76,12 @@ export async function snapshotReferenceBase(
   }
   return {
     sourceDefinitionPath: resolved,
-    trustIdentityPath: resolved,
+    // Approvals are keyed by the file in the source checkout, as at launch.
+    trustIdentityPath: mapExecutionPathToSourceCheckout(
+      resolved,
+      checkouts.sourceCheckoutRoot,
+      checkouts.executionCheckoutRoot
+    ),
     sourceCheckoutRoot:
       (resolved === sourcePath
         ? checkouts.executionCheckoutRoot

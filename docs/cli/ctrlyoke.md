@@ -430,6 +430,11 @@ setting stays blocked and the run goes on without it; a declined secret grant
 stops the run. With no terminal to ask in, such as in CI, `run` exits with code
 `2` and prints the command that records the decision.
 
+`rerun`, `continue`, and `append` ask about the same folders and workspace
+settings before they change anything. They use the folder list recorded in the
+run, not the current workflow file. If the file no longer lists a folder, run the
+command in a terminal to be asked about it.
+
 ## `ctrlyoke rerun`
 
 Seed a new run from an existing run's definition and execute it:
@@ -797,8 +802,9 @@ The command lists pending roots and asks for confirmation before recording an
 allow or deny decision for that workflow on the local machine. Use
 `--yes` to approve all pending roots in automation. Without a terminal, the
 command lists the roots on stderr and exits with code `2` unless `--yes` is
-passed. `ctrlyoke run` asks the same question itself in a terminal; without
-one it exits with code `2` and prints this command as the remediation.
+passed. `ctrlyoke run`, `rerun`, `continue`, and `append` ask the same question
+themselves in a terminal; without one they exit with code `2` and print this
+command as the remediation.
 
 ## `ctrlyoke trust-external-roots`
 

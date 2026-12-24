@@ -3893,11 +3893,11 @@ export class WorkflowOrchestrator
       // Below a file level, references and trust resolve from that file, not
       // from the top-level parent (design phase 5 §7.2).
       const fileReference =
-        await this.inlineProjectionService.fileReferencePathOf(clientId);
+        await this.inlineProjectionService.fileReferenceBaseOf(clientId);
       const sourceDefinitionPath =
-        fileReference ?? sources.sourceDefinitionPath;
+        fileReference?.sourceDefinitionPath ?? sources.sourceDefinitionPath;
       const trustIdentityPath =
-        fileReference ?? sources.workflowTrustSourcePath;
+        fileReference?.trustIdentityPath ?? sources.workflowTrustSourcePath;
       return {
         definition,
         address: inlineFrameAddress(frame),
@@ -4271,19 +4271,10 @@ export class WorkflowOrchestrator
     const requestedRoots =
       instance?.promptQueue?.getWorkflowFile().trustedExternalRoots;
     const workflowSourcePath = instance?.getWorkflowTrustSourcePath();
-    if (
-      !workspaceRoot ||
-      !workflowSourcePath ||
-      !Array.isArray(requestedRoots)
-    ) {
-      return [];
-    }
-    return ConfigurationUtils.getPendingWorkflowExternalFileRoots(
-      ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot),
-      ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
-        workspaceRoot,
-        workflowSourcePath
-      ),
+    if (!workspaceRoot || !workflowSourcePath) return [];
+    return ConfigurationUtils.getPendingRootsForWorkflow(
+      workspaceRoot,
+      workflowSourcePath,
       requestedRoots
     );
   }

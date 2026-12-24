@@ -114,7 +114,11 @@ import { settingsSourceForTree } from "./SettingsDefaultsSources";
 import { RevisionConflictError } from "./RevisionPrecondition";
 import { positionalStepIds } from "../StepIdentity";
 import { sanitizeClipboardWorkflowStep } from "../WorkflowStepSanitizer";
-import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunAddress,
+  InlineParentDefinition,
+  RunAddress,
+} from "../../types/SubWorkflowTypes";
 import type { ChildRunLevelSelection } from "../../utils/ChildRunSelector";
 import { childRunLevelsKey } from "../../utils/ChildRunSelector";
 import { isSameRunAddress, parentAddressOf } from "../../utils/WorkflowPaths";
@@ -917,13 +921,14 @@ export class InlineProjectionService {
    * trust from (design phase 5 §3.6, §7.2); undefined when no level is a file.
    * A path whose checkout is gone is mapped to the source checkout.
    */
-  async fileReferencePathOf(clientId: string): Promise<string | undefined> {
+  async fileReferenceBaseOf(
+    clientId: string
+  ): Promise<InlineParentDefinition | undefined> {
     const source = [...this.registry.frames(clientId)]
       .reverse()
       .find((frame) => frame.fileSource)?.fileSource;
     if (!source) return undefined;
-    return (await snapshotReferenceBase(source.sourcePath, source.checkouts))
-      .sourceDefinitionPath;
+    return snapshotReferenceBase(source.sourcePath, source.checkouts);
   }
 
   /** The client's whole stack, outermost first (empty: none). */

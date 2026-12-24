@@ -40,7 +40,9 @@ Top-level ctrlyoke core orchestration only: workflow registry, per-workflow runt
   (`utils/WorkflowTrustIdentity`), which every recorder and check must use. A
   workflow with no authored file is identified by its lineage folder; on the
   dashboard side ask `WorkflowOrchestrator.getViewTrustSourcePath`, never a
-  path the client sent.
+  path the client sent. A file sub-workflow is keyed by its file in the checkout
+  the user opened, not its worktree copy (`mapExecutionPathToStateCheckout`;
+  `sourceCheckoutRoot` is only one worktree up, so it is wrong for nested ones).
   The descriptor is also the sole owner of lineage-wide `workflowName`,
   `isFavorite`, and `lastModifiedAt`; run files hold per-run `startedAt` only.
   An authored file's root `name` is not a second copy: it only seeds a new

@@ -48,6 +48,7 @@ suite("joined inline child launch", () => {
       getPromptFileResolutionOptions: () => ({
         promptFileResolver: new PromptFileResolver(),
       }),
+      reportStatus: () => undefined,
     });
     const context: WorkflowExecutionContext = {
       executionWorkspace: {

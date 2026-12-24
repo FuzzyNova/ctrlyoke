@@ -281,6 +281,32 @@ export function mapExecutionPathToSourceCheckout(
 }
 
 /**
+ * {@link mapExecutionPathToSourceCheckout} back to the checkout the user
+ * opened, however many worktrees were nested to get here. `executionRoot` is
+ * always where the execution checkout keeps `stateRoot`, so the pair gives the
+ * whole mapping, while `sourceCheckoutRoot` is only one worktree up.
+ */
+export function mapExecutionPathToStateCheckout(
+  filePath: string,
+  workspace: {
+    readonly stateRoot: string;
+    readonly executionRoot: string;
+    readonly executionCheckoutRoot?: string;
+  }
+): string {
+  const checkoutRoot =
+    workspace.executionCheckoutRoot ?? workspace.executionRoot;
+  return mapExecutionPathToSourceCheckout(
+    filePath,
+    path.resolve(
+      workspace.stateRoot,
+      path.relative(workspace.executionRoot, checkoutRoot)
+    ),
+    checkoutRoot
+  );
+}
+
+/**
  * Resolve a reference path against exactly one lexical base. The only
  * filesystem probe is the single-root `<rootname>/…` disambiguation in
  * `resolveWorkspaceOrNamedPath`. A leading `./` or `../` requires a known workflow-file

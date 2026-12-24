@@ -12,6 +12,7 @@ import {
   resolveEffectiveAbsoluteReferences,
   mapSourceDefinitionPathToExecution,
   mapExecutionPathToSourceCheckout,
+  mapExecutionPathToStateCheckout,
   type ResolverWorkspaceFolder,
 } from "../../platform/WorkspaceRootResolver";
 
@@ -554,6 +555,40 @@ suite("WorkspaceRootResolver Tests", () => {
 
     test("single-root falls back to the user setting (on)", () => {
       assert.strictEqual(resolveEffectiveAbsoluteReferences(true, false), true);
+    });
+  });
+
+  suite("mapExecutionPathToStateCheckout", () => {
+    const checkout = path.resolve("/worktrees/nested");
+    const workspace = {
+      stateRoot: path.resolve("/repo/packages/app"),
+      executionRoot: path.join(checkout, "packages", "app"),
+      executionCheckoutRoot: checkout,
+    };
+
+    test("maps files in and beside the workspace folder to the opened checkout", () => {
+      for (const file of ["packages/app/child.yaml", "shared/child.yaml"]) {
+        assert.strictEqual(
+          mapExecutionPathToStateCheckout(path.join(checkout, file), workspace),
+          path.resolve("/repo", file)
+        );
+      }
+    });
+
+    test("leaves other paths, and runs without a worktree, unchanged", () => {
+      const outside = path.resolve("/elsewhere/child.yaml");
+      assert.strictEqual(
+        mapExecutionPathToStateCheckout(outside, workspace),
+        outside
+      );
+      const file = path.join(workspace.stateRoot, "child.yaml");
+      assert.strictEqual(
+        mapExecutionPathToStateCheckout(file, {
+          stateRoot: workspace.stateRoot,
+          executionRoot: workspace.stateRoot,
+        }),
+        file
+      );
     });
   });
 
