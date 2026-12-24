@@ -4854,6 +4854,9 @@ suite("HostedWorkspaceViewerService external files", () => {
 
       const below = await list(service, path.join(worktree, "src"));
       assert.strictEqual(below.parentPath, viewerPathOf(worktree));
+      // The breadcrumb links to the worktree and nothing above it.
+      assert.strictEqual(below.externalRootPath, viewerPathOf(worktree));
+      assert.strictEqual(below.external, undefined);
     });
 
     test("allows delete, move, and copy", async () => {

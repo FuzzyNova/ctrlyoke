@@ -1366,6 +1366,11 @@ export class HostedWorkspaceViewerService {
           ? viewerParent
           : null;
     }
+    const externalRoot = external
+      ? this.outermostListableFolder(resolved)
+      : runtimeTrustedRootRegistry
+          .getRoots()
+          .find((root) => isPathWithinDirectory(resolved, root));
     let dirents: fs.Dirent[];
     try {
       dirents = await fs.promises.readdir(resolved, { withFileTypes: true });
@@ -1442,14 +1447,8 @@ export class HostedWorkspaceViewerService {
         order: sort,
         pageSize,
         entries: orderedEntries,
-        ...(external
-          ? {
-              external,
-              externalRootPath: toGitPath(
-                this.outermostListableFolder(resolved)
-              ),
-            }
-          : {}),
+        ...(external ? { external } : {}),
+        ...(externalRoot ? { externalRootPath: toGitPath(externalRoot) } : {}),
       },
       initialMetadata
     );
@@ -1571,8 +1570,9 @@ export class HostedWorkspaceViewerService {
         ...entry,
         ...metadata[index],
       })),
-      ...(snapshot.external
-        ? { external: true, externalRootPath: snapshot.externalRootPath }
+      ...(snapshot.external ? { external: true } : {}),
+      ...(snapshot.externalRootPath
+        ? { externalRootPath: snapshot.externalRootPath }
         : {}),
     };
   }

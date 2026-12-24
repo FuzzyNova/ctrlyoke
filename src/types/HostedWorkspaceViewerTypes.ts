@@ -112,7 +112,10 @@ export interface WorkspaceTreePageResponse {
   entries: WorkspaceTreeEntry[];
   /** True for a folder outside the workspace; its paths are absolute. */
   external?: boolean;
-  /** Set with `external`: the highest ancestor that can also be listed. */
+  /**
+   * For a folder with an absolute path (external, or in a runtime worktree):
+   * the highest ancestor that can also be listed.
+   */
   externalRootPath?: string;
 }
 
