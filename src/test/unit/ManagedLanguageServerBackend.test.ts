@@ -317,6 +317,47 @@ suite("ManagedLanguageServerBackend", () => {
     await backend.dispose();
   });
 
+  test("gives each trusted root its own server, and stops them by root or id", async () => {
+    const id = "typescript-language-server";
+    const worktree = "/worktrees/lane";
+    const trusted = { ...roots, trustedRoots: [root, worktree] };
+    const children: EventEmitter[] = [];
+    const backend = createBackend({ children });
+    const start = async (viewerPath: string): Promise<string> => {
+      const result = await backend.resolveForPath(
+        viewerPath,
+        trusted,
+        LANGUAGE_SERVER_REQUEST_ORIGINS.EDITOR
+      );
+      assert.ok("descriptor" in result);
+      await backend.getConnection(
+        result.descriptor,
+        LANGUAGE_SERVER_REQUEST_ORIGINS.EDITOR
+      );
+      return result.descriptor.rootPath;
+    };
+    const inWorktree = (rootPath: string) =>
+      rootPath === path.resolve(worktree) ||
+      rootPath.startsWith(path.resolve(worktree) + path.sep);
+    try {
+      assert.ok(!inWorktree(await start("src/app.ts")));
+      assert.ok(inWorktree(await start(`${worktree}/src/app.ts`)));
+      assert.strictEqual(backend.runningServerCount, 2);
+
+      await backend.restartServer(id);
+      assert.strictEqual(children.length, 4, "restart covers both roots");
+
+      await backend.stopServersInRoots(inWorktree);
+      assert.strictEqual(backend.runningServerCount, 1);
+
+      await start(`${worktree}/src/app.ts`);
+      await backend.stopManagedServer(id);
+      assert.strictEqual(backend.runningServerCount, 0, "stop covers both");
+    } finally {
+      await backend.dispose();
+    }
+  });
+
   test("restart starts a detected server that has never run", async () => {
     let spawnCount = 0;
     const backend = createBackend({

@@ -6,7 +6,7 @@ import {
 } from "vscode-jsonrpc";
 import { secretRedactionService } from "../../utils/SecretRedactionService";
 import { LSP_SESSION_INVALIDATION_CLOSE } from "../../types/DashboardConstants";
-import { toViewerPath } from "../../platform/WorkspaceViewerPath";
+import { toServedViewerPath } from "../../platform/WorkspaceViewerPath";
 import type { LanguageServerDescriptor } from "./LanguageServerBackend";
 import {
   LSP_METHODS,
@@ -402,6 +402,13 @@ export class LspSessionProxy {
     shared.syncedVersion = shared.serverVersion;
   }
 
+  private toViewerPath(absolutePath: string): string {
+    return toServedViewerPath(absolutePath, {
+      primaryRoot: this.options.roots.workspaceRoot,
+      namedRoots: this.options.roots.namedRoots,
+    });
+  }
+
   private resolveClientUri(
     clientUri: string
   ): { viewerPath: string; serverUri: string } | undefined {
@@ -409,11 +416,7 @@ export class LspSessionProxy {
       const parsed = new URL(clientUri);
       if (parsed.protocol !== "file:") return undefined;
       const viewerPath =
-        fromLspViewerUri(clientUri) ??
-        toViewerPath(fileURLToPath(parsed), {
-          primaryRoot: this.options.roots.workspaceRoot,
-          namedRoots: this.options.roots.namedRoots,
-        });
+        fromLspViewerUri(clientUri) ?? this.toViewerPath(fileURLToPath(parsed));
       const absolutePath = safeResolveWorkspacePath(
         viewerPath,
         this.options.roots
@@ -462,10 +465,7 @@ export class LspSessionProxy {
       const parsed = new URL(uri);
       if (parsed.protocol !== "file:") return uri;
       const absolutePath = fileURLToPath(parsed);
-      const viewerPath = toViewerPath(absolutePath, {
-        primaryRoot: this.options.roots.workspaceRoot,
-        namedRoots: this.options.roots.namedRoots,
-      });
+      const viewerPath = this.toViewerPath(absolutePath);
       if (!safeResolveWorkspacePath(viewerPath, this.options.roots)) {
         return `${LSP_READ_ONLY_URI_SCHEME}${encodeURIComponent(path.basename(absolutePath))}`;
       }
@@ -596,10 +596,7 @@ export class LspSessionProxy {
     } catch {
       throw new Error(`Invalid workspace edit URI: ${uri}`);
     }
-    const viewerPath = toViewerPath(absolutePath, {
-      primaryRoot: this.options.roots.workspaceRoot,
-      namedRoots: this.options.roots.namedRoots,
-    });
+    const viewerPath = this.toViewerPath(absolutePath);
     if (!safeResolveWorkspacePath(viewerPath, this.options.roots)) {
       throw new Error(`Workspace edit URI is outside the workspace: ${uri}`);
     }

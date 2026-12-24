@@ -1285,7 +1285,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
                     content={fileContent}
                     media={fileMedia ?? undefined}
                     readOnly={fileReadOnly}
-                    external={selectedFileExternal}
+                    external={selectedFileExternal || fileAccessPending}
                     onChange={(newContent) => setFileContent(newContent)}
                     onSave={handleSave}
                     saving={fileSaving}

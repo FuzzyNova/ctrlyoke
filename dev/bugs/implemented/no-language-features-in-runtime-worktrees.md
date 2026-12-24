@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-23 by the review of `TRUSTED_ROOTS_USER_AGENT_SPLIT_PLAN.md`
 - **Area:** `src/server/lsp/`, `src/ui/webview-react/components/workspace-viewer/WorkspaceFileEditor.tsx`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

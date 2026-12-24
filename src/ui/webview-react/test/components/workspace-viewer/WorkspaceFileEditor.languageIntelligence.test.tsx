@@ -46,6 +46,25 @@ describe("WorkspaceFileEditor language intelligence compartment", () => {
     });
   });
 
+  it("asks for a session by the server's answer, not the path's shape", () => {
+    const props = {
+      filePath: "/worktrees/lane/src/app.ts",
+      content: "const value = 1",
+      onChange: vi.fn(),
+      onSave: vi.fn(),
+    };
+    const { rerender } = render(<WorkspaceFileEditor {...props} external />);
+    expect(useLanguageIntelligenceMock).toHaveBeenLastCalledWith(
+      props.filePath,
+      false
+    );
+    rerender(<WorkspaceFileEditor {...props} external={false} />);
+    expect(useLanguageIntelligenceMock).toHaveBeenLastCalledWith(
+      props.filePath,
+      true
+    );
+  });
+
   it("shows lookup reasons in a small editor status hint", () => {
     useLanguageIntelligenceMock.mockReturnValue({
       filePath: "src/app.ts",

@@ -142,6 +142,34 @@ suite("LanguageServerManagerService", () => {
     service.dispose();
   });
 
+  test("forgets the statuses of a released worktree", async () => {
+    const service = new LanguageServerManagerService(() => tempRoot);
+    let pushStatus!: (event: LanguageServerStatusChange) => void;
+    let retire!: (isRetired: (rootPath: string) => boolean) => void;
+    service.bindStatusSource({
+      onStatusChanged: (listener) => {
+        pushStatus = listener;
+        return { dispose: () => undefined };
+      },
+      onRootsRetired: (listener) => {
+        retire = listener;
+        return { dispose: () => undefined };
+      },
+    });
+    await service.handleRequestServers(context());
+    pushStatus({ id: "pyright", rootPath: "/workspace", status: "running" });
+    pushStatus({ id: "pyright", rootPath: "/lane", status: "crashed" });
+    retire((rootPath) => rootPath === "/lane");
+    const pushed = messages[messages.length - 1] as {
+      statuses: Array<{ rootPath: string }>;
+    };
+    assert.deepStrictEqual(
+      pushed.statuses.map(({ rootPath }) => rootPath),
+      ["/workspace"]
+    );
+    service.dispose();
+  });
+
   test("constructs the approved npm install command and streams progress", async () => {
     const npmPath = path.join(
       binDirectory,

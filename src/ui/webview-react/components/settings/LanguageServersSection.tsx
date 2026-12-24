@@ -284,13 +284,21 @@ export function LanguageServersSection({ activeScope }: Props) {
       ),
       ...definitions.map((entry) => entry.id),
     ]);
-    return [...ids].map((id) => ({
-      id,
-      catalogEntry: catalog.find((entry) => entry.id === id),
-      managed: definitionById.get(id),
-      probe: probeById.get(id),
-      status: [...statuses].reverse().find((status) => status.id === id),
-    }));
+    return [...ids].map((id) => {
+      // A server can run in the workspace and in a run's worktree at once. One
+      // that stopped says nothing about the other.
+      const newestFirst = statuses.filter((entry) => entry.id === id).reverse();
+      return {
+        id,
+        catalogEntry: catalog.find((entry) => entry.id === id),
+        managed: definitionById.get(id),
+        probe: probeById.get(id),
+        status:
+          newestFirst.find(
+            (entry) => entry.status !== LANGUAGE_SERVER_STATUSES.STOPPED
+          ) ?? newestFirst[0],
+      };
+    });
   }, [catalog, definitions, definitionById, probeById, selections, statuses]);
 
   return (

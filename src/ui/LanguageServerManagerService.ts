@@ -37,6 +37,10 @@ export interface LanguageServerStatusSource {
   onStatusChanged(listener: (event: LanguageServerStatusChange) => void): {
     dispose(): void;
   };
+  /** Roots that went away with a run's worktree; their statuses are history. */
+  onRootsRetired?(
+    listener: (isRetired: (rootPath: string) => boolean) => void
+  ): { dispose(): void };
 }
 
 function getHostPlatform(): "win32" | "darwin" | "linux" {
@@ -132,6 +136,7 @@ export class LanguageServerManagerService {
   private probes: LanguageServerProbeResult[] = [];
   private host?: LanguageIntelligenceHost;
   private statusSubscription?: { dispose(): void };
+  private retiredRootsSubscription?: { dispose(): void };
 
   constructor(
     private readonly getWorkspaceRoot: () => string,
@@ -145,13 +150,18 @@ export class LanguageServerManagerService {
 
   bindStatusSource(source: LanguageServerStatusSource | undefined): void {
     this.statusSubscription?.dispose();
+    this.retiredRootsSubscription?.dispose();
     this.statusSubscription = source?.onStatusChanged((event) =>
       this.pushStatus(event)
+    );
+    this.retiredRootsSubscription = source?.onRootsRetired?.((isRetired) =>
+      this.dropStatuses(isRetired)
     );
   }
 
   dispose(): void {
     this.statusSubscription?.dispose();
+    this.retiredRootsSubscription?.dispose();
     this.clients.clear();
   }
 
@@ -393,6 +403,19 @@ export class LanguageServerManagerService {
 
   private pushStatus(event: LanguageServerStatusChange): void {
     this.statuses.set(`${event.id}\n${path.resolve(event.rootPath)}`, event);
+    this.broadcastUpdate();
+  }
+
+  private dropStatuses(isRetired: (rootPath: string) => boolean): void {
+    const retired = [...this.statuses].filter(([, event]) =>
+      isRetired(event.rootPath)
+    );
+    if (!retired.length) return;
+    for (const [key] of retired) this.statuses.delete(key);
+    this.broadcastUpdate();
+  }
+
+  private broadcastUpdate(): void {
     const message = this.createUpdate(this.definitions, this.probes);
     for (const client of this.clients.values()) client.emit(message);
   }

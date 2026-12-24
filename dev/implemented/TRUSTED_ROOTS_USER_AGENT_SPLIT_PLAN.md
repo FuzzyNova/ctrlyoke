@@ -557,7 +557,7 @@ Nothing. The plan is complete. Rounds 2 to 5 must reach a release together.
 - ctrlyoke's runtime worktrees count as workspace files, so every file action works
   there. Their viewer paths are now absolute. Language features never worked there and
   are filed as
-  [`no-language-features-in-runtime-worktrees.md`](../bugs/backlog/no-language-features-in-runtime-worktrees.md).
+  [`no-language-features-in-runtime-worktrees.md`](../bugs/implemented/no-language-features-in-runtime-worktrees.md).
 - A missing external file says "File not found" even in an untrusted folder. A
   connected client can therefore tell whether a file exists, which adds nothing
   to the shell it can already start.

@@ -74,11 +74,16 @@ import { languageFromPath } from "../utils/WorkspaceFileLanguage";
 import type { ResolverWorkspaceFolder } from "../platform/WorkspaceRootResolver";
 import type { RunnerHostIdentity } from "../types/CtrlYokeTypes";
 import {
-  toViewerPath,
   fromViewerPath,
+  toLexicalRootPath,
+  toServedViewerPath,
+  viewerRootPaths,
   type ViewerRootContext,
 } from "../platform/WorkspaceViewerPath";
-import { safeResolveWorkspacePath } from "./lsp/WorkspacePathContainment";
+import {
+  safeResolveWorkspacePath,
+  workspaceTrustedRoots,
+} from "./lsp/WorkspacePathContainment";
 import {
   evaluateExternalFileAccess,
   resolveExternalRealPath,
@@ -699,12 +704,7 @@ export class HostedWorkspaceViewerService {
   }
 
   private get trustedRoots(): string[] {
-    return [
-      ...(this.isMultiRoot
-        ? this.namedRoots.map((root) => path.resolve(root.fsPath))
-        : [path.resolve(this.workspaceRoot)]),
-      ...runtimeTrustedRootRegistry.getRoots(),
-    ];
+    return workspaceTrustedRoots(this.viewerContext);
   }
 
   private get primaryRootName(): string {
@@ -954,9 +954,7 @@ export class HostedWorkspaceViewerService {
   }
 
   private get workspaceRootPaths(): string[] {
-    return this.isMultiRoot
-      ? this.namedRoots.map((root) => path.resolve(root.fsPath))
-      : [path.resolve(this.workspaceRoot)];
+    return viewerRootPaths(this.viewerContext);
   }
 
   /**
@@ -967,11 +965,7 @@ export class HostedWorkspaceViewerService {
    * its absolute real path with forward slashes.
    */
   private relativePath(absolutePath: string): string {
-    const lexicalPath = this.toLexicalViewerPath(absolutePath);
-    if (!isPathWithinAnyDirectory(lexicalPath, this.workspaceRootPaths)) {
-      return toGitPath(realpathOrSelf(lexicalPath));
-    }
-    return toViewerPath(lexicalPath, this.viewerContext);
+    return toServedViewerPath(absolutePath, this.viewerContext);
   }
 
   /**
@@ -980,20 +974,7 @@ export class HostedWorkspaceViewerService {
    * the viewer, whose paths must round-trip through resolveAgainstRoots().
    */
   private toLexicalViewerPath(absolutePath: string): string {
-    const viewerRoots = this.workspaceRootPaths;
-
-    // Prefer the narrowest matching root in case roots are nested.
-    const rootsBySpecificity = [...viewerRoots].sort(
-      (left, right) => right.length - left.length
-    );
-    for (const lexicalRoot of rootsBySpecificity) {
-      const realRoot = realpathOrSelf(lexicalRoot);
-      if (!isPathWithinDirectory(absolutePath, realRoot)) continue;
-
-      const relative = path.relative(realRoot, absolutePath);
-      return relative ? path.resolve(lexicalRoot, relative) : lexicalRoot;
-    }
-    return absolutePath;
+    return toLexicalRootPath(absolutePath, this.viewerContext);
   }
 
   // ── Workspace search ────────────────────────────────────────────────────

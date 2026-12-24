@@ -4,14 +4,42 @@ import {
   isPathWithinAnyDirectory,
   realpathOrSelf,
 } from "../../utils/PathSecurity";
-import { fromViewerPath } from "../../platform/WorkspaceViewerPath";
+import {
+  fromViewerPath,
+  viewerRootPaths,
+  type ViewerRootContext,
+} from "../../platform/WorkspaceViewerPath";
 import type { ResolverWorkspaceFolder } from "../../platform/WorkspaceRootResolver";
+import { runtimeTrustedRootRegistry } from "../../utils/RuntimeTrustedRootRegistry";
 
 export interface WorkspacePathContext {
   readonly workspaceRoot: string;
   readonly namedRoots: readonly ResolverWorkspaceFolder[];
-  /** Additional roots are used only by the viewer's existing trust registry. */
+  /** Replaces the workspace roots as the boundary; see `workspaceTrustedRoots`. */
   readonly trustedRoots?: readonly string[];
+}
+
+/**
+ * The workspace's own roots plus the worktrees ctrlyoke's runs hold right now.
+ * Read it per request: worktree roots come and go with their runs. Folders the
+ * user merely trusts are never in it.
+ */
+export function workspaceTrustedRoots(context: ViewerRootContext): string[] {
+  return [
+    ...viewerRootPaths(context),
+    ...runtimeTrustedRootRegistry.getRoots(),
+  ];
+}
+
+/** The directories a path must stay inside, as absolute paths. */
+export function containmentRoots(context: WorkspacePathContext): string[] {
+  return (
+    context.trustedRoots?.map((root) => path.resolve(root)) ??
+    viewerRootPaths({
+      primaryRoot: context.workspaceRoot,
+      namedRoots: context.namedRoots,
+    })
+  );
 }
 
 /** Resolve a viewer path only when both its lexical and real path stay in a workspace root. */
@@ -20,13 +48,7 @@ export function safeResolveWorkspacePath(
   context: WorkspacePathContext,
   options: { preserveLexicalPath?: boolean } = {}
 ): string | null {
-  const workspaceRoots =
-    context.namedRoots.length > 1
-      ? context.namedRoots.map((root) => path.resolve(root.fsPath))
-      : [path.resolve(context.workspaceRoot)];
-  const roots = (context.trustedRoots ?? workspaceRoots).map((root) =>
-    path.resolve(root)
-  );
+  const roots = containmentRoots(context);
   const resolved = fromViewerPath(viewerPath, {
     primaryRoot: context.workspaceRoot,
     namedRoots: context.namedRoots,

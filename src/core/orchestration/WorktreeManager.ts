@@ -3938,6 +3938,8 @@ export class WorktreeManager {
     worktreePath: string,
     force = false
   ): Promise<void> {
+    // Language servers for the worktree run inside it until its release settles.
+    await runtimeTrustedRootRegistry.whenReleaseWorkSettles();
     await removeWorktree(repositoryRoot, worktreePath, force);
     await sweepOrphanedScopeStorage(repositoryRoot);
   }

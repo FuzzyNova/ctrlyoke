@@ -2,6 +2,12 @@ import * as fs from "fs";
 import * as path from "path";
 import { GitLocationMemo, type GitLocationLookup } from "./GitUtils";
 import { foldPathForCompare } from "./PathCasing";
+import { getErrorMessage } from "./ErrorUtils";
+import { Log } from "./Log";
+
+export type RuntimeRootReleaseListener = (
+  rootPath: string
+) => void | Promise<void>;
 
 export interface RuntimeTrustedRootHandle {
   readonly ownerToken: string;
@@ -25,6 +31,23 @@ interface RuntimeTrustedRootGrant {
  */
 export class RuntimeTrustedRootRegistry {
   private readonly grants = new Map<string, RuntimeTrustedRootGrant>();
+  private readonly releaseListeners = new Set<RuntimeRootReleaseListener>();
+  private readonly releaseWork = new Set<Promise<void>>();
+
+  /** Called after a root loses its last owner, or is found missing or replaced. */
+  onRootReleased(listener: RuntimeRootReleaseListener): { dispose(): void } {
+    this.releaseListeners.add(listener);
+    return { dispose: () => this.releaseListeners.delete(listener) };
+  }
+
+  /**
+   * Resolves once listeners have let go of the roots released so far. Await it
+   * before deleting a worktree: Windows cannot remove a directory that is still
+   * some process's working directory.
+   */
+  async whenReleaseWorkSettles(): Promise<void> {
+    await Promise.all(this.releaseWork);
+  }
 
   async register(options: {
     rootPath: string;
@@ -103,7 +126,7 @@ export class RuntimeTrustedRootRegistry {
         !fs.existsSync(grant.rootPath) ||
         this.readRepositoryMarker(grant.rootPath) !== grant.repositoryMarker
       ) {
-        this.grants.delete(key);
+        this.removeGrant(key, grant);
       }
     }
     return [...this.grants.values()].map((grant) => grant.rootPath);
@@ -117,7 +140,22 @@ export class RuntimeTrustedRootRegistry {
     const count = grant.owners.get(ownerToken) ?? 0;
     if (count <= 1) grant.owners.delete(ownerToken);
     else grant.owners.set(ownerToken, count - 1);
-    if (grant.owners.size === 0) this.grants.delete(key);
+    if (grant.owners.size === 0) this.removeGrant(key, grant);
+  }
+
+  private removeGrant(key: string, grant: RuntimeTrustedRootGrant): void {
+    this.grants.delete(key);
+    for (const listener of this.releaseListeners) {
+      const work = Promise.resolve()
+        .then(() => listener(grant.rootPath))
+        .catch((error: unknown) =>
+          Log.warn(
+            `[RuntimeTrustedRootRegistry] Release listener failed for ${grant.rootPath}: ${getErrorMessage(error)}`
+          )
+        )
+        .finally(() => this.releaseWork.delete(work));
+      this.releaseWork.add(work);
+    }
   }
 
   private async requireDirectory(value: string): Promise<string> {
