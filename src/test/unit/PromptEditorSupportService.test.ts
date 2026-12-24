@@ -25,8 +25,11 @@ import {
   WORKFLOW_VIEW_ADDRESS_KIND,
   MAX_CONTENT_SIZE,
   DASHBOARD_ACTION_RESULT_STATUSES,
+  TRUST_DECISIONS,
 } from "../../types/DashboardConstants";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
+import { configService } from "../../config/CtrlYokeConfigService";
+import { ExternalRootsTrustStore } from "../../config/ExternalRootsTrustStore";
 import type { ChoiceRequest } from "../../ui/UserInteractionPort";
 import {
   makeLinkedTrustedFolder,
@@ -334,6 +337,141 @@ suite("PromptEditorSupportService", () => {
     } finally {
       await fs.rm(outside, { recursive: true, force: true });
     }
+  });
+
+  suite("attachment token counts follow the viewed workflow's folders", () => {
+    let outside: string;
+    let other: string;
+    let store: ExternalRootsTrustStore;
+    let storeDir: string;
+    let viewed: {
+      identity?: string;
+      declaredRoots: string[] | null | undefined;
+    };
+    let file: string;
+
+    setup(async () => {
+      outside = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-token-outside-")
+      );
+      file = path.join(outside, "scratch-notes.md");
+      await fs.writeFile(file, "alpha beta gamma delta epsilon", "utf8");
+      other = path.join(os.tmpdir(), "ctrlyoke-token-other-folder");
+      storeDir = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-token-store-")
+      );
+      // A store in a temp folder, so approvals never touch the real home.
+      store = new ExternalRootsTrustStore(
+        path.join(storeDir, "external-roots-trust.json")
+      );
+      viewed = { declaredRoots: undefined };
+    });
+
+    teardown(async () => {
+      configService.setUserBackend({
+        getAll: () => ({}),
+        set: async () => ({}),
+      });
+      await fs.rm(outside, { recursive: true, force: true });
+      await fs.rm(storeDir, { recursive: true, force: true });
+    });
+
+    /** Count the outside file's reference as the viewer would for `viewed`. */
+    async function countFor(sourceDefinitionPath?: string): Promise<number> {
+      const ref = `@${file}`;
+      // Only the viewed workflow's folders reach the counter here: the
+      // injected trusted-roots getter defaults to none.
+      const orchestrator = {
+        getAgentExternalRootsForClient: () =>
+          ConfigurationUtils.getAgentExternalRoots(
+            ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot),
+            viewed,
+            store
+          ),
+        getViewSourceDefinitionPath: async () => undefined,
+      };
+      const emitted: unknown[] = [];
+      const service = new PromptEditorSupportService(
+        () => workspaceRoot,
+        () => orchestrator as any,
+        () => undefined
+      );
+      await service.handleAttachmentTokenCountRequest(
+        createDashboardClientContext("test-client", (message) =>
+          emitted.push(message)
+        ),
+        [ref],
+        sourceDefinitionPath
+      );
+      return (emitted[0] as { counts: Record<string, number> }).counts[ref]!;
+    }
+
+    test("counts a file in a folder the inheriting workflow gets from the default", async () => {
+      configService.setUserBackend({
+        getAll: () => ({ permissions: { trustedExternalRoots: [outside] } }),
+        set: async () => ({}),
+      });
+      assert.ok((await countFor()) > 0);
+    });
+
+    test("counts a file in a folder a listed workflow has approved, and not before", async () => {
+      // No user folders: with the user trusting `outside`, the default "all"
+      // would give it to agents and the approval would prove nothing.
+      configService.setUserBackend({
+        getAll: () => ({}),
+        set: async () => ({}),
+      });
+      const identity = ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
+        workspaceRoot,
+        path.join(workspaceRoot, "review.ctrlyoke.yaml")
+      );
+      viewed = { identity, declaredRoots: [outside] };
+      assert.strictEqual(await countFor(), 0, "not approved yet");
+
+      await store.setDecisions(identity, [outside], TRUST_DECISIONS.ALLOW);
+      assert.ok((await countFor()) > 0);
+    });
+
+    test("does not count a file for a workflow that lists another folder", async () => {
+      // The user trusts `outside` for opening; that alone does not grant it.
+      configService.setUserBackend({
+        getAll: () => ({ permissions: { trustedExternalRoots: [outside] } }),
+        set: async () => ({}),
+      });
+      viewed = { declaredRoots: [other] };
+      assert.strictEqual(await countFor(), 0);
+    });
+
+    test("does not count a file for a workflow that says null", async () => {
+      configService.setUserBackend({
+        getAll: () => ({ permissions: { trustedExternalRoots: [outside] } }),
+        set: async () => ({}),
+      });
+      viewed = { declaredRoots: null };
+      assert.strictEqual(await countFor(), 0);
+    });
+
+    test("a request with its own source path uses the default even when the viewed workflow says null", async () => {
+      configService.setUserBackend({
+        getAll: () => ({
+          permissions: { trustedExternalRoots: [outside] },
+          defaults: { trustedExternalRoots: [outside] },
+        }),
+        set: async () => ({}),
+      });
+      viewed = { declaredRoots: null };
+      const requestedSource = path.join(
+        workspaceRoot,
+        "prompts",
+        "review.prompt.md"
+      );
+
+      assert.strictEqual(await countFor(), 0, "viewed workflow says null");
+      assert.ok(
+        (await countFor(requestedSource)) > 0,
+        "own source uses default"
+      );
+    });
   });
 
   test("returns a resolved prompt file's frontmatter-free text for token counting", async () => {

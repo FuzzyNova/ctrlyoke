@@ -663,6 +663,117 @@ suite("CLI dry-run process", () => {
     assert.strictEqual(allowed.code, 0, allowed.stderr);
   });
 
+  test("stops for a folder the user trusts only for opening, unless the default gives agents that folder", async function () {
+    this.timeout(30000);
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-open-only-")
+    );
+    const externalRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-open-only-outside-")
+    );
+    temporaryRoots.push(root, externalRoot);
+    const home = path.join(root, ".home");
+    const workflow = path.join(root, "workflow.ctrlyoke.json");
+    await fs.writeFile(
+      workflow,
+      JSON.stringify({
+        trustedExternalRoots: [externalRoot],
+        steps: [{ prompt: "This must not execute" }],
+      }),
+      "utf8"
+    );
+    const userSettingsDir = path.join(home, ".ctrlyoke");
+    await fs.mkdir(userSettingsDir, { recursive: true });
+    const writeUserSettings = (defaults: unknown | undefined) =>
+      fs.writeFile(
+        path.join(userSettingsDir, "settings.json"),
+        JSON.stringify({
+          permissions: { trustedExternalRoots: [externalRoot] },
+          ...(defaults === undefined
+            ? {}
+            : { defaults: { trustedExternalRoots: defaults } }),
+        }),
+        "utf8"
+      );
+    const runDryRun = () =>
+      runCli(
+        ["run", workflow, "--dry-run", "--json", "--cwd", root],
+        root,
+        fakeUserHomeEnv(home)
+      );
+
+    for (const defaults of [[], null]) {
+      await writeUserSettings(defaults);
+      const blocked = await runDryRun();
+      assert.strictEqual(blocked.code, 2, blocked.stderr);
+      assert.match(blocked.stderr, /trust-workflow-external-roots/u);
+    }
+
+    await writeUserSettings(undefined);
+    const allowed = await runDryRun();
+    assert.strictEqual(allowed.code, 0, allowed.stderr);
+  });
+
+  test("waits for approval of a workspace default that widens the user's, and never for null", async function () {
+    this.timeout(30000);
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-workspace-default-")
+    );
+    const externalRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-workspace-default-outside-")
+    );
+    temporaryRoots.push(root, externalRoot);
+    const home = path.join(root, ".home");
+    const workflow = path.join(root, "workflow.ctrlyoke.json");
+    await fs.writeFile(
+      workflow,
+      JSON.stringify({ steps: [{ prompt: "This must not execute" }] }),
+      "utf8"
+    );
+    // The user gives agents no folders at all: the default is a list with none.
+    await fs.mkdir(path.join(home, ".ctrlyoke"), { recursive: true });
+    await fs.writeFile(
+      path.join(home, ".ctrlyoke", "settings.json"),
+      JSON.stringify({ defaults: { trustedExternalRoots: [] } }),
+      "utf8"
+    );
+    await fs.mkdir(path.join(root, ".ctrlyoke"), { recursive: true });
+    const workspaceSettings = path.join(root, ".ctrlyoke", "settings.json");
+    await fs.writeFile(
+      workspaceSettings,
+      JSON.stringify({ defaults: { trustedExternalRoots: [externalRoot] } }),
+      "utf8"
+    );
+    const runDryRun = () =>
+      runCli(
+        ["run", workflow, "--dry-run", "--json", "--cwd", root],
+        root,
+        fakeUserHomeEnv(home)
+      );
+
+    const blocked = await runDryRun();
+    assert.strictEqual(blocked.code, 2, blocked.stderr);
+    assert.match(blocked.stderr, /trust-workspace-settings/u);
+
+    const approved = await runCli(
+      ["trust-workspace-settings", "--cwd", root, "--yes"],
+      root,
+      fakeUserHomeEnv(home)
+    );
+    assert.strictEqual(approved.code, 0, approved.stderr);
+    const allowed = await runDryRun();
+    assert.strictEqual(allowed.code, 0, allowed.stderr);
+
+    // A null never needs approval, so this run passes with no new decision.
+    await fs.writeFile(
+      workspaceSettings,
+      JSON.stringify({ defaults: { trustedExternalRoots: null } }),
+      "utf8"
+    );
+    const nullRun = await runDryRun();
+    assert.strictEqual(nullRun.code, 0, nullRun.stderr);
+  });
+
   test("reports pending workspace roots and settings in JSON run results", async function () {
     this.timeout(30000);
     const root = await fs.mkdtemp(

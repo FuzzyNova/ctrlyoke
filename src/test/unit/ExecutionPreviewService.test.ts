@@ -77,6 +77,10 @@ import { ExternalRootsTrustStore } from "../../config/ExternalRootsTrustStore";
 import type { WorkflowContext } from "../../types/WorkflowContextTypes";
 import { pathsEqual } from "../../utils/PathCasing";
 import type { ResolverWorkspaceFolder } from "../../platform/WorkspaceRootResolver";
+import { configService } from "../../config/CtrlYokeConfigService";
+import { ContextExpander } from "../../utils/ContextExpander";
+import { PromptEditorSupportService } from "../../ui/PromptEditorSupportService";
+import { createDashboardClientContext } from "../../ui/DashboardClientContext";
 
 const fsPromises = fs.promises;
 let temporaryRoots: string[] = [];
@@ -298,6 +302,174 @@ async function initGitRepo(repository: string): Promise<void> {
     stdio: "ignore",
   });
 }
+
+/**
+ * What each agent path says about one folder outside the workspace. The four
+ * paths are the harness `--add-dir` list, `@` expansion, the viewer's token
+ * count and the dry run. They must agree for every default.
+ */
+interface OutsideFolderAnswers {
+  addDir: boolean;
+  expanded: boolean;
+  tokenCounted: boolean;
+  dryRunAddDir: boolean;
+}
+
+suite("every agent path agrees about an outside folder", () => {
+  let workspace: string;
+  let outside: string;
+  let otherFolder: string;
+  let file: string;
+  let workflowPath: string;
+
+  setup(async () => {
+    configService.setCliOverlay({});
+    workspace = await fsPromises.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-agree-workspace-")
+    );
+    outside = await fsPromises.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-agree-outside-")
+    );
+    // Only ever named in a setting; it never has to exist.
+    otherFolder = path.join(os.tmpdir(), "ctrlyoke-agree-other-folder");
+    file = path.join(outside, "scratch-notes.md");
+    await fsPromises.writeFile(file, "alpha beta gamma delta epsilon", "utf8");
+    workflowPath = path.join(workspace, "agree.ctrlyoke.json");
+  });
+
+  teardown(async () => {
+    configService.setCliOverlay({});
+    configService.setUserBackend({
+      getAll: () => ({}),
+      set: async () => ({}),
+    });
+    await fsPromises.rm(workspace, { recursive: true, force: true });
+    await fsPromises.rm(outside, { recursive: true, force: true });
+  });
+
+  /**
+   * The user trusts `outside` for opening in every case. The default then
+   * decides whether agents get it. The workflow inherits the default.
+   */
+  async function answersFor(
+    defaults: "all" | string[] | null | undefined
+  ): Promise<OutsideFolderAnswers> {
+    configService.setUserBackend({
+      getAll: () => ({
+        permissions: { trustedExternalRoots: [outside] },
+        ...(defaults === undefined
+          ? {}
+          : { defaults: { trustedExternalRoots: defaults } }),
+      }),
+      set: async () => ({}),
+    });
+    // Inherits: the key is present but unset, as an omitted field reads.
+    const workflow = {
+      trustedExternalRoots: undefined,
+      steps: [{ prompt: `Read @${file}` }],
+    };
+    const context = {
+      filePath: workflowPath,
+      stateRoot: workspace,
+      workflowFile: workflow,
+    };
+
+    const dirs = HarnessAdapterUtils.getWorkspaceDirs(
+      workspace,
+      [],
+      undefined,
+      context
+    );
+
+    // Mirrors HarnessIntegration.getApprovedExternalRoots for this workflow.
+    const approved =
+      HarnessAdapterUtils.getDeclaredAgentExternalRoots(workspace, context) ??
+      [];
+    const expander = new ContextExpander({
+      workspaceRoot: workspace,
+      additionalTrustedRoots: [workspace, ...approved],
+    });
+    const split = await expander.expandContextSplit(`@${file}`);
+
+    // The viewed workflow inherits, so its folders are the default's.
+    const orchestrator = {
+      getAgentExternalRootsForClient: () =>
+        ConfigurationUtils.getAgentExternalRoots(
+          ExternalRootsTrustStore.canonicalizeRoot(workspace),
+          { declaredRoots: undefined }
+        ),
+      getViewSourceDefinitionPath: async () => undefined,
+    };
+    const emitted: unknown[] = [];
+    const viewer = new PromptEditorSupportService(
+      () => workspace,
+      () => orchestrator as any,
+      () => undefined
+    );
+    await viewer.handleAttachmentTokenCountRequest(
+      createDashboardClientContext("viewer", (message) =>
+        emitted.push(message)
+      ),
+      [`@${file}`]
+    );
+    const counts = (emitted[0] as { counts: Record<string, number> }).counts;
+
+    const preview = await createService(workspace).build({
+      workflow,
+      sourcePath: workflowPath,
+    });
+    const args = preview.steps[0]?.command?.args ?? [];
+
+    return {
+      addDir: dirs.some((dir) => pathsEqual(dir, outside)),
+      expanded: split.directFileRefs.length === 1,
+      tokenCounted: counts[`@${file}`]! > 0,
+      dryRunAddDir: args.some(
+        (arg, index) =>
+          arg === "--add-dir" && pathsEqual(args[index + 1] ?? "", outside)
+      ),
+    };
+  }
+
+  // Folders exist only after `setup`, so each case takes them as arguments.
+  interface Folders {
+    outside: string;
+    other: string;
+  }
+  const cases: {
+    name: string;
+    defaults: (folders: Folders) => "all" | string[] | null | undefined;
+    granted: boolean;
+  }[] = [
+    {
+      name: "an unset default (all)",
+      defaults: () => undefined,
+      granted: true,
+    },
+    {
+      name: "a list with the folder",
+      defaults: ({ outside }) => [outside],
+      granted: true,
+    },
+    {
+      name: "a list with another folder",
+      defaults: ({ other }) => [other],
+      granted: false,
+    },
+    { name: "null", defaults: () => null, granted: false },
+  ];
+  for (const { name, defaults, granted } of cases) {
+    test(`${name}: all four paths say ${granted}`, async () => {
+      const answers = await answersFor(
+        defaults({ outside, other: otherFolder })
+      );
+      assert.strictEqual(answers.addDir, granted, "--add-dir list");
+      assert.strictEqual(answers.expanded, granted, "@ reference expansion");
+      assert.strictEqual(answers.tokenCounted, granted, "token count");
+      assert.strictEqual(answers.dryRunAddDir, granted, "dry-run --add-dir");
+    });
+  }
+});
 
 suite("ExecutionPreviewService", () => {
   teardown(async () => {
