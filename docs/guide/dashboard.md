@@ -2,7 +2,8 @@
 
 The ctrlyoke dashboard is where you build, run and review workflows. In VS Code
 it opens in the secondary side bar; you can drag its tab to the bottom panel for
-a wider layout. The same dashboard also runs in a browser (see
+a wider layout. In [Grok Build](/guide/installation#other-editors) it opens in the
+left side bar. The same dashboard also runs in a browser (see
 [Browser dashboard](/guide/remote-dashboard)).
 
 ![The dashboard mid-run in a wide browser window, with numbered callouts on the header, the steps panel with step 4 of six running on Copilot CLI, the output, the prompt editor with a drafted prompt, and Workflow Properties](/screenshots/dashboard-tour-annotated-2560x1600.png)

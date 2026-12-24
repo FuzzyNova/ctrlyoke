@@ -3,17 +3,17 @@
 There are two ways to run ctrlyoke. Both give you the same dashboard, and you can use both on the
 same project.
 
-| Use it in                                  | How to start                                                                                    | Choose it when                                               |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| [VS Code](#install-the-extension)          | Install the [extension](https://marketplace.visualstudio.com/items?itemName=fuzzynova.ctrlyoke) | You work in VS Code and want the dashboard beside your code  |
-| [Your browser](#install-standalone-server) | Run `npx ctrlyoke server --open` in your project folder                                         | You use another editor, or work on a machine without VS Code |
+| Use it in                                  | How to start                                                                                    | Choose it when                                                                                           |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| [VS Code](#install-the-extension)          | Install the [extension](https://marketplace.visualstudio.com/items?itemName=fuzzynova.ctrlyoke) | You work in VS Code, or [an editor built on it](#other-editors), and want the dashboard beside your code |
+| [Your browser](#install-standalone-server) | Run `npx ctrlyoke server --open` in your project folder                                         | You use another editor, or work on a machine without VS Code                                             |
 
 ## Requirements
 
 - Node.js 22.12.0 or later on `PATH`, for both. The extension starts its MCP server with `node`,
   and the standalone server and CLI are Node.js programs
 - At least one [supported harness](#install-a-harness) installed and signed in
-- VS Code 1.106 or later, for the extension only
+- VS Code 1.106 or later, or [an editor built on it](#other-editors), for the extension only
 
 ## Install the VS Code extension {#install-the-extension}
 
@@ -27,6 +27,29 @@ Command Palette → ctrlyoke: Open ctrlyoke Panel
 ```
 
 The panel opens in the secondary side bar (far right) by default. If you prefer a wider, horizontal layout, drag the ctrlyoke tab down to the bottom panel.
+
+### Other editors built on VS Code {#other-editors}
+
+The same extension is on [Open VSX](https://open-vsx.org/extension/fuzzynova/ctrlyoke), the extension
+registry most other VS Code-based editors use. Search for `ctrlyoke` in the editor's Extensions view.
+It has been tested on macOS in:
+
+- **Grok Build** (formerly Cursor), in its editor. If the Agents Window is open, run **Open IDE** from the
+  command palette first.
+- **Devin** (formerly Windsurf)
+- **Google Antigravity IDE**
+- **Kiro**
+- **VSCodium**
+
+Other editors based on VS Code 1.106 or later may work too.
+
+In Grok Build, the panel opens in the left side bar, because the right one is reserved for its own chat.
+In the others, it opens on the right, as in VS Code.
+
+Some editors copy Open VSX into their own store, so a new version can take a few days to appear. To
+install it sooner, download the `.vsix` file from the
+[latest release](https://github.com/FuzzyNova/ctrlyoke/releases/latest) and run **Extensions: Install
+from VSIX...** from the command palette.
 
 ### Getting Started walkthrough {#walkthrough}
 
@@ -49,6 +72,10 @@ The **ctrlyoke: Show Getting Started** command reopens the walkthrough at any ti
 
 `ctrlyoke server` opens the dashboard in your browser. It also has a
 [workspace viewer](/guide/workspace-viewer) for editing files, reviewing diffs, and committing.
+
+Use this with Zed, Neovim, JetBrains IDEs, Visual Studio, or any other editor that can't run VS Code
+extensions. Keep the browser beside your editor. File links open in the dashboard's workspace viewer,
+not in your editor.
 
 To try it without installing anything, run this in your project folder:
 

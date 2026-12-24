@@ -14,24 +14,21 @@ harness checklist, corrected in [Appendix A](#appendix-a-corrections-to-the-clin
 Make `grok` a seventh harness with the same standing as the other six: headless and interactive
 steps, resume, permissions, MCP, steering, usage, and docs.
 
-**Editor support comes first.** Phase 1 of `EDITOR_SUPPORT_PLAN.md` ships on its own, and this harness
-follows if there is demand. See [When to build this](#when-to-build-this).
+**Editor support comes first.** It ships on its own in 0.15.0. This harness follows, and does not wait for
+user demand (Nathan, 2026-12-24). See [When to build this](#when-to-build-this).
 
 **Interactive support is required.** A headless-only release is not acceptable (Nathan, 2026-12-24).
 
 ## When to build this
 
-**Build it after editor support ships, when either is true:**
-
-- Several people ask for it, for example on the GitHub issue linked from that release.
-- Open VSX installs show that ctrlyoke has real use in these editors.
+Decided: it will be built after editor support ships. No date is set.
 
 **Why it is worth doing:** in the
 [2026 Stack Overflow survey](https://survey.stackoverflow.co/2026/ai/data) (n = 12,255, several answers
 allowed), 25.5% had used Cursor in the past year. That is the highest share of any agent ctrlyoke does
 not support, and more than Antigravity (16.0%) or OpenCode (13.6%), which it does.
 
-**Why it can wait:**
+**Why it is not urgent:**
 
 - The survey does not say how many Cursor users work in the terminal, which is what a harness serves.
 - Many of them probably also use Claude Code, Copilot, or Codex, and so can use ctrlyoke already.

@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-ctrlyoke ships as a single, continuously-updated VS Code Marketplace listing — clients auto-update to the latest release, so only the **most recently published version** is supported. There are no maintained long-term-support branches.
+ctrlyoke ships as a single, continuously updated extension on the VS Code Marketplace and Open VSX — clients auto-update to the latest release, so only the **most recently published version** is supported. There are no maintained long-term-support branches.
 
 ## Reporting a Vulnerability
 

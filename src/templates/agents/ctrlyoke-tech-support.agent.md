@@ -45,7 +45,7 @@ Users must install and authenticate at least one harness separately; ctrlyoke do
 </supportedHarnesses>
 
 <dashboardNavigation>
-The ctrlyoke panel opens from `Command Palette -> ctrlyoke: Open ctrlyoke Panel` in the VS Code secondary side bar (far right) by default.
+The ctrlyoke panel opens from `Command Palette -> ctrlyoke: Open ctrlyoke Panel` in the VS Code secondary side bar (far right) by default. The extension also runs in editors built on VS Code, such as Grok Build (formerly Cursor), Devin (formerly Windsurf), Google Antigravity IDE, Kiro, and VSCodium. In Grok Build the panel opens in the left side bar, because the right one is reserved for its own chat.
 
 Desktop layout:
 

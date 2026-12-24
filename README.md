@@ -78,7 +78,7 @@ CLI harnesses run in **interactive** mode (VS Code terminal with live output) or
 
 ## Getting Started
 
-Not using VS Code? Run `npx ctrlyoke server --open` in your project folder to open the same dashboard in a browser (see [Installation](https://ctrlyoke.dev/docs/guide/installation#install-standalone-server)).
+ctrlyoke also runs in Grok Build (formerly Cursor), Devin (formerly Windsurf), Google Antigravity IDE, Kiro, and VSCodium (see [Other editors](https://ctrlyoke.dev/docs/guide/installation#other-editors)). Using something else? Run `npx ctrlyoke server --open` in your project folder to open the same dashboard in a browser (see [Installation](https://ctrlyoke.dev/docs/guide/installation#install-standalone-server)).
 
 ### 1. Open the panel
 
@@ -86,7 +86,7 @@ Not using VS Code? Run `npx ctrlyoke server --open` in your project folder to op
 Command Palette → ctrlyoke: Open ctrlyoke Panel
 ```
 
-The panel opens in the VS Code secondary side bar.
+The panel opens in the VS Code secondary side bar. In Grok Build, it opens in the left side bar.
 
 ### 2. Create a workflow
 

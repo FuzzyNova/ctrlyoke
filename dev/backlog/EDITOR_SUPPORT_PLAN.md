@@ -1,8 +1,9 @@
 # Editor Support: Cursor, Zed, JetBrains and Others
 
 **Created:** 2026-12-22
-**Status:** Backlog (researched; nothing built)
-**Effort:** Phases 1–2 are Small. A JetBrains plugin is Large and gated on demand.
+**Status:** Phases 1 and 2 are built and ship in 0.15.0. What remains is the first Open VSX publish
+(Phase 1 step 4). Phase 3 (JetBrains) is gated on demand.
+**Effort:** Phases 1–2 were Small. A JetBrains plugin is Large.
 **Related:** [`BACKGROUND_WORKSPACE_HOST_PLAN.md`](BACKGROUND_WORKSPACE_HOST_PLAN.md) (the
 per-project host every editor should attach to),
 [`VISUAL_STUDIO_EXTENSION_PLAN.md`](VISUAL_STUDIO_EXTENSION_PLAN.md) (the native-shell design),
@@ -20,8 +21,7 @@ per-project host every editor should attach to),
 > but the 14.9% usage below overstates who Phase 1 reaches.
 >
 > **Phase 1 ships first and on its own.** It does not wait for the Grok harness, because users of these
-> editors can already run ctrlyoke with the six harnesses it supports. Phase 1 also measures demand for
-> that harness.
+> editors can already run ctrlyoke with the six harnesses it supports.
 
 ## Question
 
@@ -54,7 +54,7 @@ up.
 | Neovim        | 14.7%                                                            | No (terminal UI)           | Browser workflow               |
 | Zed           | 11.4%                                                            | No                         | Browser workflow               |
 | VSCodium      | 7.7%                                                             | Yes, runs our extension    | Phase 1, through Open VSX      |
-| Windsurf      | 3.2%                                                             | Probably (VS Code fork)    | Phase 1, if Open VSX covers it |
+| Windsurf      | 3.2%                                                             | Yes, runs our extension    | Phase 1, now called Devin      |
 
 JetBrains ranks above Visual Studio, despite similar usage, because one plugin could cover most
 of its IDEs on all three operating systems.
@@ -87,20 +87,30 @@ have not been tested.
 One Open VSX listing can reach every editor that installs from it. Being listed only makes ctrlyoke
 installable. It does not prove that it works there.
 
-| Editor              | Uses Open VSX?                                                                          |
-| ------------------- | --------------------------------------------------------------------------------------- |
-| Cursor (Grok Build) | Yes, through its own proxy, so a new release may appear later ([docs][grok-ext])        |
-| VSCodium            | Yes, by default ([docs][codium-ext])                                                    |
-| Windsurf            | Yes, per the [Eclipse Foundation][eclipse-ovsx]                                         |
-| Google Antigravity  | Yes, per the [Eclipse Foundation][eclipse-ovsx]. This is the IDE, not our CLI harness   |
-| Kiro (AWS)          | Yes, per the [Eclipse Foundation][eclipse-ovsx]                                         |
-| code-server         | Yes ([FAQ][code-server-ext]). It runs in a browser                                      |
-| Positron            | Yes, through a mirror by default ([docs][positron-ext])                                 |
-| Eclipse Theia       | Yes, per code-server's FAQ. It reimplements the VS Code API, so it is the least certain |
-| Trae                | Probably. Only indirect evidence was found                                              |
+| Editor               | Uses Open VSX?                                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Cursor (Grok Build)  | Yes, through its own proxy, so a new release may appear later ([docs][grok-ext])                            |
+| VSCodium             | Yes, by default ([docs][codium-ext])                                                                        |
+| Devin (was Windsurf) | Through its own store, which had every Open VSX extension checked on 2026-12-24, some a few versions behind |
+| Google Antigravity   | Yes, per the [Eclipse Foundation][eclipse-ovsx]. This is the IDE, not our CLI harness                       |
+| Kiro (AWS)           | Yes, per the [Eclipse Foundation][eclipse-ovsx]                                                             |
+| code-server          | Yes ([FAQ][code-server-ext]). It runs in a browser                                                          |
+| Positron             | Yes, through a mirror by default ([docs][positron-ext])                                                     |
+| Eclipse Theia        | Yes, per code-server's FAQ. It reimplements the VS Code API, so it is the least certain                     |
+| Trae                 | Probably. Only indirect evidence was found                                                                  |
 
-- **Engine version decides who can install it.** We need VS Code `^1.106.0`, and none of the pages read
-  give the version each editor is based on. Check each one before naming it in the docs.
+- **Tested by Nathan on macOS, 2026-12-24, with the 0.14.1 VSIX.** Commit-message generation, references,
+  and the **Add ... to ctrlyoke** context menus all work in each of these:
+
+  | Editor          | Editor version | VS Code version |
+  | --------------- | -------------- | --------------- |
+  | VSCodium        | 1.143.17232    | 1.143           |
+  | Devin           | 1.149.1        | 1.149           |
+  | Antigravity IDE | 1.107.0        | 1.107           |
+  | Kiro            | 1.7.76         | 1.145           |
+
+- **Engine version decides who can install it.** We need VS Code `^1.106.0`. Antigravity is only one
+  version above that, so raising our minimum could drop it. Check before each raise.
 - **VS Code features may differ.** The secondary sidebar and the built-in `vscode.git` extension are the
   likely trouble spots.
 
@@ -172,43 +182,23 @@ lifecycle, which would then be thrown away.
    container ID in `secondarySidebar` and then `activitybar`, and the first location the editor accepts
    wins. This needs no second view or host detection. Checked in VS Code 1.151, Grok Build 3.36.4, and
    the VS Code 1.106 source.
-3. **Set up Open VSX.** The account, Publisher Agreement, access token, and `fuzzynova` namespace are done.
-   Ownership is [claimed and waiting for approval](https://github.com/EclipseFdn/open-vsx.org/issues/17855).
-   Do not publish before it is granted:
-   [Open VSX requires ownership first](https://github.com/EclipseFdn/open-vsx.org/wiki/Managing-Namespaces)
-   for an extension that is already on the VS Code Marketplace.
-4. **Publish.** Publish the first version by hand with the access token, because
-   [trusted publishing](https://github.com/eclipse-openvsx/openvsx/wiki/Trusted-Publishing) only works for
-   an extension that is already listed. Then register `release.yml` as the trusted publisher, delete the
-   token, and add an `ovsx publish --trusted-publishing` step that uploads the same VSIX. The job already
-   has `id-token: write`. No Open VSX secret is stored in GitHub. A failure there must not block the npm
-   step. Pin the `ovsx` version, because the job holds publish secrets.
-5. **Try the other editors.** Install the VSIX in Windsurf, Antigravity, and Kiro, open the dashboard,
-   and run one step in each. Name an editor as supported only if this passes.
-6. **Update the docs and changelog.** Add Cursor, VSCodium, and any editor that passed to
-   `docs/guide/installation.md`, and an **Added** entry to `CHANGELOG.md`. Say that the panel opens on
-   the left in Cursor; `README.md`, `docs/guide/dashboard.md`, and the tech-support agent template
-   mention only the secondary side bar.
-7. **Ask about the Grok harness.** Say in the installation page and release notes that these editors work
-   with the harnesses ctrlyoke supports today, and link a GitHub issue where people can ask for Grok
-   Build.
+3. **Done: set up Open VSX.** The account, Publisher Agreement, access token, and `fuzzynova` namespace are done.
+   Ownership was [granted on 2026-12-24](https://github.com/EclipseFdn/open-vsx.org/issues/17855).
+4. **First publish, with 0.15.0.** `release.yml` has the Open VSX step, using
+   [trusted publishing](https://github.com/eclipse-openvsx/openvsx/wiki/Trusted-Publishing). That only
+   works once the extension is listed, so the first version is published by hand. The steps are in
+   "Cutting a release" in `CONTRIBUTING.md`, step 6.
+5. **Done: try the other editors.** VSCodium, Devin, Antigravity IDE, and Kiro all passed. See
+   [the results](#other-editors-that-use-open-vsx).
+6. **Done: update the docs and changelog.** They name Open VSX as available, so push them with the release,
+   not before.
 
-### Phase 2: Document the browser workflow (Small)
+### Phase 2: Document the browser workflow (done)
 
-Add a `docs/guide/` page, "Use ctrlyoke with other editors", covering Zed, Neovim, JetBrains and
-Visual Studio:
-
-- Run `npx ctrlyoke server --open` in the project and keep the browser beside the editor. Node
-  22.12 or later and a supported harness CLI are required.
-- For Zed, include a [task](https://zed.dev/docs/tasks) that can be bound to a key. Test it before
-  publishing:
-
-  ```json
-  [{ "label": "ctrlyoke", "command": "npx ctrlyoke server --open" }]
-  ```
-
-- State the limits: file links open in the dashboard's own editor, and the theme does not follow
-  the IDE.
+`docs/guide/installation.md` tells users of Zed, Neovim, JetBrains, and Visual Studio to run
+`ctrlyoke server` and keep the browser beside their editor. It did not need a page of its own. A Zed
+[task](https://zed.dev/docs/tasks) that runs `npx ctrlyoke server --open` could be added once someone has
+tested it.
 
 ### Phase 3: JetBrains plugin (Large, gated)
 
@@ -228,9 +218,8 @@ ctrlyoke.
 ## Revisit when
 
 - Zed ships custom panels or webviews for extensions (watch issue #21208).
-- Cursor opens its secondary sidebar to extensions, which would make the Phase 1 workaround
-  unnecessary.
+- Cursor opens its secondary sidebar to extensions. No change is needed: the panel moves there by itself.
 
 ## Open questions
 
-1. Is Cursor officially supported and tested every release, or best effort?
+1. Which of these editors get tested before every release, if any?

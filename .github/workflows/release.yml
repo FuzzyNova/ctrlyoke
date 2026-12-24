@@ -17,6 +17,10 @@ name: Release
 # `npm stage publish`: the version goes live after a maintainer approves it on
 # npmjs.com (Staged Packages tab) or with `npm stage approve <id>`, both of
 # which require 2FA.
+#
+# Finally publishes the same VSIX to Open VSX, for editors such as Grok Build
+# (Cursor), Devin (Windsurf), Antigravity IDE, Kiro, and VSCodium. Also trusted
+# publishing, so there is no OVSX_PAT.
 on:
   push:
     tags:
@@ -37,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write # npm trusted publishing
+      id-token: write # npm and Open VSX trusted publishing
     steps:
       - uses: actions/checkout@v7
 
@@ -97,3 +101,13 @@ jobs:
         run: |
           npm install -g npm@11.21.0
           npm stage publish
+
+      - name: Publish to Open VSX
+        # Last, and allowed to fail, so an Open VSX outage never blocks the
+        # Marketplace, the GitHub Release or npm. Uses trusted publishing
+        # (GitHub OIDC), so there is no token. The trusted publisher registered
+        # on open-vsx.org names this repo and this file: renaming release.yml
+        # means registering it again. Pinned to an exact version because it
+        # runs with the OIDC token.
+        continue-on-error: true
+        run: npx --yes ovsx@1.5.0 publish "${{ steps.vsix.outputs.path }}" --trusted-publishing --skip-duplicate
