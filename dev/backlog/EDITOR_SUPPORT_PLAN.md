@@ -5,7 +5,14 @@
 **Effort:** Phases 1–2 are Small. A JetBrains plugin is Large and gated on demand.
 **Related:** [`BACKGROUND_WORKSPACE_HOST_PLAN.md`](BACKGROUND_WORKSPACE_HOST_PLAN.md) (the
 per-project host every editor should attach to),
-[`VISUAL_STUDIO_EXTENSION_PLAN.md`](VISUAL_STUDIO_EXTENSION_PLAN.md) (the native-shell design).
+[`VISUAL_STUDIO_EXTENSION_PLAN.md`](VISUAL_STUDIO_EXTENSION_PLAN.md) (the native-shell design),
+[`GROK_BUILD_HARNESS_PLAN.md`](GROK_BUILD_HARNESS_PLAN.md) (the former Cursor CLI as a harness).
+
+> **2026-12-24:** Cursor is now Grok Build
+> ([announced 2026-11-30](https://grok.com/news/cursor-is-now-grok-build)). The Cursor findings below
+> have not been re-checked against the renamed app. Before starting Phase 1, confirm that it still
+> installs from Open VSX, still reserves the secondary sidebar, and what name it reports to
+> extensions. The public release of Phase 1 should ship with the Grok harness.
 
 ## Question
 
