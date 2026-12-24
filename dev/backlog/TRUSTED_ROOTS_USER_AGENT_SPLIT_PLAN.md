@@ -121,7 +121,9 @@ existing Inherit workflows; the setting's description must say this.
 A harness process keeps the folders it was started with. With
 `execution.reuseRunningTerminal` on, the next step can run in the same process,
 so a changed folder set must count as a reason to start a new one, the way a
-changed `sandbox` does (`CliIntegration.getTerminalReuseIncompatibilityReason`).
+changed `sandbox` does. `CliIntegration.haveExternalRootsChanged` compares the
+folders the process was launched with to the current ones, in any order. Qwen Code
+is exempt because it is never given the folders.
 
 ### Split the resolver
 
@@ -180,6 +182,16 @@ agents.**
 | A list  | Folders in that list                               |
 | `null`  | None                                               |
 
+**Editing the list approves only what the edit adds.** Adding a folder in Workflow
+Properties is the user's approval of that folder. Folders that were already listed
+keep their state, and undo or redo approves nothing. Otherwise a downloaded
+workflow's folder that the user left undecided or denied would be approved by any
+other edit to the list.
+
+The dashboard's **Run** button follows the pending folders, so every change that can
+alter them must refresh it: the workflow's list, the user's or workspace's default,
+and the trusted list.
+
 Recorded workflow decisions stay valid. Apply the rule in both
 `getPendingWorkflowExternalFileRoots` and the approved-set filter of the agent
 resolver, or one will prompt while the other grants.
@@ -188,7 +200,7 @@ resolver, or one will prompt while the other grants.
 what the user gives agents. Add the setting to `SENSITIVE_WORKSPACE_SETTINGS`
 as a `value` entry:
 
-- `null` never needs approval.
+- `null` and an empty list never need approval.
 - A list is covered when the user's own settings already give agents every folder
   in it: the user's default list, or the user-scope trusted folders when that
   default is `"all"`. Folders approved only for the workspace don't count, so the
@@ -217,7 +229,9 @@ that getter would also enable delete, move, search, and git.
 - Compare real paths, so a symlink cannot leave a trusted folder and `/tmp`
   matches `/private/tmp` on macOS. One helper does this for the server and the VS
   Code panel; `evaluateFileAccess` compares text only, so the panel would ask
-  again for `/tmp/x` after the user trusted `/private/tmp`.
+  again for `/tmp/x` after the user trusted `/private/tmp`. On a file system that
+  ignores case, `/Users/me/docs` and `/Users/me/Docs` are the same folder, both here
+  and in the check for a sensitive folder.
 - An external file's viewer path is its absolute real path with forward
   slashes. `toViewerPath` returns `../../` paths for these today. The user-scope
   `settings.json` follows the same rule.
@@ -299,7 +313,10 @@ missing, the offer depends on that workflow:
 - Show the absolute path, without the workspace name, for external files.
 - Back lists the parent folder if it is trusted, and otherwise returns to the
   last workspace folder.
-- Hide the actions the server refuses.
+- Hide the actions the server refuses. The server's `external` field decides what is
+  external, not the shape of the path: ctrlyoke's runtime worktrees have absolute
+  viewer paths and still offer every action.
+- The read-only notice must not cover the file's first line.
 - A file that changes on disk must reload with the same read-only state. The
   change handler in `WorkspaceExplorerPane` calls `setLoadedFileContent`, which
   makes any reloaded file editable.
@@ -437,20 +454,49 @@ that changes each behavior.
 - **Review fixes**: a link that leads back into the workspace opens without
   asking, and every combination of user and workspace default is tested.
 
+**Round 3** (reviewed 2026-12-23; the full `npm test` passes):
+
+- **The "Add … to prompt" offer**: 8f1ebbc2d. `AgentFolderGrants.ts` adds a folder
+  to the default or to one workflow.
+- **A new harness process when the folders change**: 91601def6. Its tests were
+  missing, so the review added them.
+- **The tests round 2 left out**: e613e86a6, merged by hand in 65b7a7780. The
+  harness arguments, `@` expansion, token counts, and dry run agree for `"all"`, a
+  list, and `null`, and the CLI stops for a folder trusted only for opening.
+- **Docs, changelog, schema descriptions, and instruction files**: 123f26564.
+- **Review fixes**: cbba9a3b0. The execution plan carries the launched folders, and
+  **Run** is enabled again after Browse or "Give this workflow the folder".
+- **Which starts ask about a workflow's folders**: 1a2434e5b corrects the schema and
+  docs text, and files the gap as a bug. See Decisions.
+
+The review also checked the whole plan against the code and used the real dashboard.
+No path gives agents a folder the default withholds, and no operation in the "No"
+cells of the table gets through. In the dashboard these worked: both Settings rows
+on the Workspace tab with a withheld workspace value, the offer dialog, Open once
+staying read-only after a change on disk, saving in a trusted folder, and Back out
+of a trusted folder. The gaps found are round 4.
+
 ### Next
 
-1. **Round 3: the rest of stage 3.**
-   - The "Add … to prompt" offer.
-   - A changed folder set starts a new harness process.
-   - The tests round 2 left out: the harness arguments, `@` expansion, token
-     counts, and dry run agree; token counts follow the viewed workflow; the CLI
-     stops for a folder that is trusted only for opening.
-   - Docs, changelog, workflow schema descriptions, and instruction files.
-2. **Final check** of the whole plan against the code, with a pass through the
-   real dashboard: opening files, both Settings rows in both scopes, a withheld
-   workspace value, Workflow Properties, and the sub-workflow read-only view.
+1. **Round 4: gaps from the check.**
+   - _Approval_: undo, redo, and unrelated edits approve a workflow's undecided
+     folders. "Give agents this folder by default" shares every trusted folder when
+     the current default is malformed. The report of **Extract to file…** names
+     folders that need no approval. **Run** does not follow a changed list or
+     default. There is no test that the dashboard holds back a workflow that lists a
+     folder trusted only for opening.
+   - _Comparing paths_: a different upper or lower case makes a trusted folder look
+     untrusted and skips the warning for the home folder (macOS and Windows).
+   - _Browser viewer_: runtime worktrees lost Cut, Copy, Paste, History, Delete, and
+     Sync. Back at the top of one goes to a refused folder. A missing or loading
+     external file shows actions the server refuses. The read-only notice covers the
+     file's first line.
+2. **Final check** of round 4, then the parts of the dashboard not tried yet: the
+   Settings rows on the User tab, approving a withheld workspace value, the trust
+   choices with the folder question and warning, Workflow Properties, a runtime
+   worktree, and the sub-workflow read-only view.
 
-Rounds 2 and 3 must reach a release together.
+Rounds 2 to 4 must reach a release together.
 
 ### Decisions
 
@@ -475,6 +521,18 @@ Rounds 2 and 3 must reach a release together.
 - When `.ctrlyoke` sits outside the workspace folders and that location is
   approved, agents also get it under `"all"`, but the dashboard's folder count
   leaves it out. Accepted as rare and harmless.
+- Sub-workflows and the CLI's `rerun`, `continue`, and `append` start without asking
+  about a workflow's undecided folders. They withhold the folder, so nothing leaks,
+  and they did so before this plan. Stopping them would change released behavior, so
+  it is filed as
+  [`pending-workflow-folders-not-asked-outside-run.md`](../bugs/backlog/pending-workflow-folders-not-asked-outside-run.md)
+  and is not part of this plan.
+- "Add … to prompt" uses the workflow loaded in the panel, also when an older run is on
+  screen, as Browse does. When a folder can be given neither by default nor to the
+  workflow, nothing is asked and the usual "outside the workspace" warning shows.
+- The browser's breadcrumb starts with the workspace name for external folders too.
+  It is the link back to the workspace, not part of the path. The header shows the
+  absolute path alone.
 
 Open questions for Nathan (nothing is blocked on them):
 
