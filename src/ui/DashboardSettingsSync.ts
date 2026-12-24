@@ -54,6 +54,7 @@ import {
 import {
   addWorkflowAgentRoot,
   defaultAgentRootsWith,
+  externalRootsAddedBy,
 } from "./AgentFolderGrants";
 import { Log } from "../utils/Log";
 import { buildHarnessModelOptions } from "../utils/HarnessModelOptions";
@@ -748,6 +749,14 @@ export class DashboardSettingsSync {
       }
     }
 
+    const writtenRoots = properties[PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS];
+    // Only the folders an edit adds are approved, and undo and redo approve
+    // nothing. Read the list before the write replaces it.
+    const listBeforeWrite =
+      Array.isArray(writtenRoots) && !restoreUndoSnapshot
+        ? await this.readDeclaredExternalRoots(clientId)
+        : undefined;
+
     const result = await orchestrator.updateWorkingFileProperties(
       mutation,
       properties,
@@ -761,13 +770,19 @@ export class DashboardSettingsSync {
       clientId
     );
 
-    const trustedExternalRoots =
-      properties[PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS];
-    if (Array.isArray(trustedExternalRoots) && !result?.previousProperties) {
+    if (
+      Array.isArray(writtenRoots) &&
+      listBeforeWrite &&
+      !result?.previousProperties
+    ) {
       await this.recordInteractiveWorkflowExternalRootDecision(
         clientId,
-        trustedExternalRoots
+        externalRootsAddedBy(listBeforeWrite.roots, writtenRoots)
       );
+    }
+    // `in`, not a value check: undo can take the list off the workflow.
+    if (PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS in properties) {
+      orchestrator.publishWorkflowExternalRootsApprovalStates();
     }
 
     await this.sendWorkflowPropertiesToSettings(
@@ -778,6 +793,40 @@ export class DashboardSettingsSync {
         : undefined
     );
     return createdWorkingFile;
+  }
+
+  /**
+   * The external roots list, as written, of the definition a client is editing.
+   * `undefined` when it cannot be read, so that nothing gets approved.
+   */
+  private async readDeclaredExternalRoots(
+    clientId: string
+  ): Promise<{ roots: unknown } | undefined> {
+    const orchestrator = this.getOrchestrator();
+    if (!orchestrator) return undefined;
+    // A projection is held in memory, not in a file of its own.
+    if (orchestrator.viewsInlineProjection(clientId)) {
+      const definition =
+        orchestrator.getJoinedChildAuthoredDefinition?.(clientId) ??
+        (await orchestrator.getViewDefinition(clientId))?.definition;
+      return definition
+        ? { roots: definition.trustedExternalRoots }
+        : undefined;
+    }
+    const filePath =
+      orchestrator.getViewFilePath(clientId) ??
+      orchestrator.getQueueState(clientId)?.workingFilePath;
+    // A new workflow has no file yet, so it lists nothing.
+    if (!filePath) return { roots: undefined };
+    try {
+      const definition = await readJsonFile(filePath);
+      return { roots: definition[PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS] };
+    } catch (error) {
+      Log.warn(
+        `[DashboardSettingsSync] Not approving external roots: could not read ${filePath}: ${getErrorMessage(error)}`
+      );
+      return undefined;
+    }
   }
 
   async handleSetAsDefault(
@@ -1593,22 +1642,9 @@ export class DashboardSettingsSync {
         scope === CONFIG_SCOPE.WORKSPACE &&
         Array.isArray(value)
       ) {
-        const currentCanonicalRoots = new Set(
-          currentWorkspaceRoots.map((root) =>
-            ExternalRootsTrustStore.canonicalizeRoot(root)
-          )
-        );
-        const addedRoots = value.filter(
-          (root): root is string =>
-            typeof root === "string" &&
-            root.trim().length > 0 &&
-            !currentCanonicalRoots.has(
-              ExternalRootsTrustStore.canonicalizeRoot(root)
-            )
-        );
         await this.recordInteractiveExternalRootDecision(
           scope,
-          addedRoots,
+          externalRootsAddedBy(currentWorkspaceRoots, value),
           TRUST_DECISIONS.ALLOW
         );
       }

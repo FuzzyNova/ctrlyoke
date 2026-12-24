@@ -3,6 +3,7 @@ import {
   TRUSTED_EXTERNAL_ROOTS_ALL,
   type DefaultTrustedExternalRoots,
 } from "@root/types/DashboardConstants";
+import { readDefaultTrustedExternalRoots } from "@root/utils/DefaultTrustedExternalRoots";
 import type { ExternalFileRootsByScope } from "@root/types/WebviewMessageTypes";
 
 function dedupeRoots(roots: readonly string[]): string[] {
@@ -25,7 +26,8 @@ export function defaultAgentExternalRoots(
   value: DefaultTrustedExternalRoots | undefined,
   trusted: ExternalFileRootsByScope | undefined
 ): string[] {
-  if (value === undefined || value === TRUSTED_EXTERNAL_ROOTS_ALL) {
+  const roots = readDefaultTrustedExternalRoots(value);
+  if (roots === TRUSTED_EXTERNAL_ROOTS_ALL) {
     if (!trusted) return [];
     return dedupeRoots([
       ...trusted.user,
@@ -34,5 +36,5 @@ export function defaultAgentExternalRoots(
         .map((entry) => entry.path),
     ]);
   }
-  return Array.isArray(value) ? dedupeRoots(value) : [];
+  return roots === null ? [] : dedupeRoots(roots);
 }

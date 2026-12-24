@@ -286,6 +286,33 @@ describe("Folders agents get by default", () => {
     }
   );
 
+  describe.each([SETTING_SCOPES.USER, SETTING_SCOPES.WORKSPACE])(
+    "with a malformed value at %s scope",
+    (scope) => {
+      const renderMalformed = () =>
+        renderRow("none" as unknown as "all", scope);
+
+      it("shows None, which is what agents get", () => {
+        renderMalformed();
+
+        expect(select()).toHaveTextContent("None");
+      });
+
+      it.each([
+        [/^All folders I trust/, "all"],
+        [/^None/, null],
+        [/^Custom/, []],
+      ])("writes the value of %s", async (choice, written) => {
+        const { onUpdate, user } = renderMalformed();
+
+        await user.click(select());
+        await user.click(option(choice));
+
+        expect(onUpdate).toHaveBeenCalledWith(PATH, written);
+      });
+    }
+  );
+
   it("resets a value the active scope sets", async () => {
     const { onReset, user } = renderRow(null);
 

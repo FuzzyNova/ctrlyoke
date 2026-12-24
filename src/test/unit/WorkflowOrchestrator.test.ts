@@ -1,4 +1,9 @@
 import { suite, test, setup, teardown } from "mocha";
+import { followExternalRootsApprovalInputs } from "../../ui/ExternalRootsApprovalStateSync";
+import {
+  isolateExternalRoots,
+  type IsolatedExternalRoots,
+} from "../helpers/isolatedExternalRoots";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as os from "os";
@@ -27,7 +32,10 @@ import type {
 import type { RunnerHostIdentity } from "../../types/CtrlYokeTypes";
 import { HARNESS_IDS, TRUST_DECISIONS } from "../../types/DashboardConstants";
 import { configService } from "../../config/CtrlYokeConfigService";
-import { ExternalRootsTrustStore } from "../../config/ExternalRootsTrustStore";
+import {
+  ExternalRootsTrustStore,
+  externalRootsTrustStore,
+} from "../../config/ExternalRootsTrustStore";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import type {
   MessageBatchMessage,
@@ -1550,6 +1558,154 @@ suite("WorkflowOrchestrator agent folders for a client", () => {
       ),
       [declared]
     );
+  });
+});
+
+suite("WorkflowOrchestrator external folder approval state", () => {
+  // Real settings, trust store, and pending-folder rules, all in temp files.
+  const BROWSER = "browser:approval-state";
+  let roots: IsolatedExternalRoots;
+  let openOnly: string;
+  let orchestrator: WorkflowOrchestrator;
+  let internal: any;
+  let panel: any[];
+  let browser: any[];
+  let prompts: number;
+  let executed: number;
+  let feedback: string[];
+  let unsubscribers: Array<() => void>;
+
+  setup(async () => {
+    roots = await isolateExternalRoots();
+    openOnly = path.join(roots.home, "open-only");
+    panel = [];
+    browser = [];
+    prompts = 0;
+    executed = 0;
+    feedback = [];
+    const ask = async () => {
+      prompts += 1;
+      return undefined;
+    };
+    orchestrator = createTestOrchestrator({
+      userInteractionPort: {
+        requestBatchApproval: ask,
+        requestChoice: ask,
+      } as any,
+    });
+    internal = orchestrator as any;
+    internal.currentWorkspaceFolderPath = roots.workspace;
+    internal.userFeedbackSink = {
+      notify: ({ message }: { message: string }) => feedback.push(message),
+    };
+    internal.storedPanelSend = (message: unknown) => panel.push(message);
+    view(PANEL_CLIENT_ID, "panel-instance");
+    orchestrator.registerClient(BROWSER, (message) => browser.push(message));
+    view(BROWSER, "browser-instance");
+    // A client with nothing loaded must not be given an instance.
+    orchestrator.registerClient("browser:empty", () => {
+      assert.fail("nothing to tell a client with no workflow");
+    });
+    unsubscribers = followExternalRootsApprovalInputs(() => orchestrator);
+  });
+
+  teardown(async () => {
+    for (const unsubscribe of unsubscribers) unsubscribe();
+    await roots.restore();
+  });
+
+  /** Bind a client to a workflow that lists the folder trusted for opening. */
+  function view(clientId: string, instanceId: string): void {
+    internal.workflowInstanceRegistry.promoteInstanceToLive({
+      id: instanceId,
+      promptQueue: {
+        getWorkflowFile: () => ({ trustedExternalRoots: [openOnly] }),
+      },
+      getWorkflowTrustSourcePath: () =>
+        path.join(roots.workspace, "flow.ctrlyoke.yaml"),
+      getQueueState: () => ({ steps: [], status: "idle" }),
+      executeLoadedPromptFile: async () => {
+        executed += 1;
+      },
+    });
+    internal.workflowInstanceRegistry.setViewedWorkflowId(clientId, instanceId);
+  }
+
+  const useDefault = (value: unknown) =>
+    roots.writeUserSettings({
+      permissions: { trustedExternalRoots: [openOnly] },
+      defaults: { trustedExternalRoots: value },
+    });
+
+  const lastPending = (messages: any[]) => messages.at(-1)?.pendingRoots;
+
+  for (const value of [[], null]) {
+    test(`a folder trusted only for opening is pending and refuses to run under ${JSON.stringify(value)}`, async () => {
+      await useDefault(value);
+
+      orchestrator.publishWorkflowExternalRootsApprovalStates();
+      await orchestrator.executeWorkflow();
+
+      assert.deepStrictEqual(lastPending(panel), [openOnly]);
+      assert.deepStrictEqual(lastPending(browser), [openOnly]);
+      assert.strictEqual(executed, 0);
+      assert.match(feedback[0], /require approval before running/);
+    });
+  }
+
+  test('the same folder is not pending under "all"', async () => {
+    await useDefault("all");
+
+    orchestrator.publishWorkflowExternalRootsApprovalStates();
+    await orchestrator.executeWorkflow();
+
+    assert.deepStrictEqual(lastPending(panel), []);
+    assert.deepStrictEqual(lastPending(browser), []);
+    assert.strictEqual(executed, 1);
+  });
+
+  test("is sent to every client after each kind of change, without a prompt", async () => {
+    await useDefault("all");
+    const expectAfter = async (
+      change: () => Promise<unknown> | void,
+      pending: string[]
+    ) => {
+      panel.length = 0;
+      browser.length = 0;
+      await change();
+      assert.deepStrictEqual(lastPending(panel), pending);
+      assert.deepStrictEqual(lastPending(browser), pending);
+    };
+    const set = (key: string, value: unknown, scope: "user" | "workspace") =>
+      configService.set(key, value, scope);
+    const DEFAULT = "defaults.trustedExternalRoots";
+    const TRUSTED = "permissions.trustedExternalRoots";
+
+    await expectAfter(() => set(DEFAULT, null, "user"), [openOnly]);
+    await expectAfter(() => set(DEFAULT, "all", "user"), []);
+    await expectAfter(() => set(DEFAULT, null, "workspace"), [openOnly]);
+    await expectAfter(() => set(DEFAULT, undefined, "workspace"), []);
+    await expectAfter(() => set(TRUSTED, [], "user"), [openOnly]);
+    await expectAfter(() => set(TRUSTED, [openOnly], "user"), []);
+    await set(TRUSTED, [], "user");
+    await expectAfter(() => set(TRUSTED, [openOnly], "workspace"), [openOnly]);
+    // The workspace approval is recorded after the setting is written.
+    await expectAfter(
+      () =>
+        externalRootsTrustStore.setDecisions(
+          ExternalRootsTrustStore.canonicalizeRoot(roots.workspace),
+          [openOnly],
+          TRUST_DECISIONS.ALLOW
+        ),
+      []
+    );
+    // Another window or a hand edit: the file watcher only notifies.
+    await expectAfter(async () => {
+      await useDefault(null);
+      configService.notify();
+    }, [openOnly]);
+
+    assert.strictEqual(prompts, 0);
   });
 });
 

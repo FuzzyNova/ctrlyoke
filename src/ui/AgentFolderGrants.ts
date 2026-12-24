@@ -8,6 +8,7 @@ import {
   TRUST_DECISIONS,
   type SettingWriteScope,
 } from "../types/DashboardConstants";
+import { readDefaultTrustedExternalRoots } from "../utils/DefaultTrustedExternalRoots";
 
 /**
  * Giving agents one more folder, by default or for one workflow. Shared by
@@ -22,9 +23,24 @@ function includesRoot(roots: readonly string[], folder: string): boolean {
 }
 
 /**
+ * The folders in `next` that `previous`, a list as it was written, does not
+ * have: what an edit of a list adds, and so all that the edit approves.
+ */
+export function externalRootsAddedBy(
+  previous: unknown,
+  next: readonly unknown[]
+): string[] {
+  const isRoot = (root: unknown): root is string =>
+    typeof root === "string" && root.trim().length > 0;
+  const before = Array.isArray(previous) ? previous.filter(isRoot) : [];
+  return next.filter(isRoot).filter((root) => !includesRoot(before, root));
+}
+
+/**
  * `scope`'s default agent list with `folder` added, or `undefined` when it
- * already has it. When the value that scope shows is not a list, the new list
- * starts from the folders agents get now. The caller writes the result.
+ * already has it. When the value that scope shows is unset or `"all"`, the new
+ * list starts from the folders agents get now; a `null` or malformed value
+ * gives none, so the list starts empty. The caller writes the result.
  */
 export function defaultAgentRootsWith(
   folder: string,
@@ -38,11 +54,12 @@ export function defaultAgentRootsWith(
     value = layerValue(CONFIG_SCOPE.USER);
   }
 
+  const roots = readDefaultTrustedExternalRoots(value);
   let current: string[];
-  if (Array.isArray(value)) {
-    current = value.filter((root): root is string => typeof root === "string");
+  if (Array.isArray(roots)) {
+    current = roots;
     if (includesRoot(current, folder)) return undefined;
-  } else if (value === null) {
+  } else if (roots === null) {
     current = [];
   } else if (scope === CONFIG_SCOPE.USER) {
     // A workspace's approved folders must not end up in the user's list.

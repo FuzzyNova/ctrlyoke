@@ -14,6 +14,10 @@ import {
   DEFAULT_TRUSTED_ROOTS_OPTIONS_META,
   toSelectOptions,
 } from "@root/types/SchemaUiMetadata";
+import {
+  isDefaultTrustedExternalRoots,
+  readDefaultTrustedExternalRoots,
+} from "@root/utils/DefaultTrustedExternalRoots";
 import { useVsCodeApi } from "@hooks/useVsCodeApi";
 import { defaultAgentExternalRoots } from "@utils/trustedExternalRoots";
 import { SETTINGS_CATALOG } from "../settingsCatalog";
@@ -41,7 +45,11 @@ export function DefaultTrustedRootsRow({
 }: Props) {
   const vscode = useVsCodeApi();
   const sources = settings.sources as Record<string, SettingSource>;
-  const value = settings.settings.defaults.trustedExternalRoots;
+  const configured: unknown = settings.settings.defaults.trustedExternalRoots;
+  // A malformed value gives agents no folders, so it shows as None.
+  const value = readDefaultTrustedExternalRoots(configured);
+  const malformed =
+    configured !== undefined && !isDefaultTrustedExternalRoots(configured);
   const mode: DefaultTrustedRootsMode = Array.isArray(value)
     ? DEFAULT_TRUSTED_ROOTS_MODES.CUSTOM
     : value === null
@@ -62,7 +70,8 @@ export function DefaultTrustedRootsRow({
   );
 
   const handleModeChange = (next: string) => {
-    if (next === mode) return;
+    // Choosing the option already shown repairs a malformed value.
+    if (next === mode && !malformed) return;
     if (next === DEFAULT_TRUSTED_ROOTS_MODES.ALL) {
       onUpdate(PATH, DEFAULT_TRUSTED_ROOTS_MODES.ALL);
     } else if (next === DEFAULT_TRUSTED_ROOTS_MODES.NONE) {

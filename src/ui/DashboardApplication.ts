@@ -32,6 +32,7 @@ import {
 import type { DashboardClientEndpoint } from "./DashboardClientEndpoint";
 import type { IDashboardRegistryEvents } from "../types/IDashboardRegistryEvents";
 import { PostMessageDashboardSink } from "./PostMessageDashboardSink";
+import { followExternalRootsApprovalInputs } from "./ExternalRootsApprovalStateSync";
 import { DashboardSettingsSync } from "./DashboardSettingsSync";
 import type { PostMessageFn } from "./DashboardClientEndpoint";
 import { WorkflowLibraryHandlers } from "./WorkflowLibraryHandlers";
@@ -238,6 +239,7 @@ export class DashboardApplication
     }
     this.unsubscribers.push(
       configService.subscribe(sendGlobalSettingsUpdate),
+      ...followExternalRootsApprovalInputs(() => this.workflowOrchestrator),
       harnessAvailability.onFirstAvailableChange(sendGlobalSettingsUpdate),
       commitMessageGenerationTracker.subscribe((record) => {
         this.postMessage({
