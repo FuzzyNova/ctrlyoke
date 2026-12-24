@@ -61,8 +61,9 @@ built-in defaults  →  user settings.json  →  workspace settings.json  →  C
   shows and saves only the selected scope's rates.
 - **Arrays replace.** A list set in the workspace file replaces the user file's list as a whole;
   the two are not combined. There are two exceptions. `spelling.words` combines the words from
-  both files. `permissions.trustedExternalRoots` combines the roots from both files, and the
-  workspace's roots still need your approval before ctrlyoke reads from them.
+  both files. `permissions.trustedExternalRoots` (the folders you can open) combines the
+  roots from both files, and the workspace's roots still need your approval before ctrlyoke
+  reads from them.
 - **CLI flags apply last.** Options such as `--timeout` and `--script-timeout` override both
   files for that one command and are never written back. See [CLI](/cli/ctrlyoke).
 
@@ -97,6 +98,8 @@ after you approve them:
 - `defaults.sandbox` and `defaults.sandboxMode`, when they're less contained than your user
   setting; a stricter value applies without asking
 - `defaults.worktree`, when it names a `setup` command different from your user setting's
+- `defaults.trustedExternalRoots`, when it gives agents more
+  [outside folders](/workflows/permissions#trusted-external-roots) than your user setting
 - `server.autoStart`, when enabled
 - `server.bindAddress`, when it is not a loopback address
 - `server.tls.certPath` and `server.tls.keyPath`, when non-empty
@@ -158,8 +161,8 @@ contains spaces in single or double quotes, for example:
 **Workflow Defaults** uses the same Harness, Definitions, Validation, MCP, Hooks and Permissions pages
 as the [workflow properties panel](/workflows/properties-panel). Values there are the `defaults.*`
 settings, which every workflow inherits unless the workflow or step sets its own. Its Permissions
-tab also holds the [trusted external roots](/workflows/permissions#trusted-external-roots) that a
-workflow's own roots are added to.
+tab also holds **Folders you can open** and **Folders agents get by default**. See
+[Trusted external folders](/workflows/permissions#trusted-external-roots).
 
 **Templates** lets you choose the default template for New Workflow and save variable values for
 each template. The drawer's User/Workspace scope switch applies here too. Saved values fill in

@@ -178,7 +178,7 @@ syntax and [the default lists](/workflows/permissions#the-default-lists).
 ## Notes
 
 - Session IDs are harness-specific. Reuse only Claude sessions with Claude steps.
-- Directories in `permissions.trustedExternalRoots` are passed to Claude as `--add-dir`.
+- The [outside folders agents get](/workflows/permissions#trusted-external-roots) are passed to Claude as `--add-dir`.
 - Hooks and MCP servers are passed per process with `--settings` and `--mcp-config`, so ctrlyoke writes nothing to your project's `.claude/` folder. See [Files ctrlyoke writes](/harnesses/files-ctrlyoke-writes#claude-code).
 
 ## Usage and rate limits

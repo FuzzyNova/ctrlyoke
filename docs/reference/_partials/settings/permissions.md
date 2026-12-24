@@ -1,7 +1,7 @@
 ### External file roots
 
-Workspace files are always trusted. To let ctrlyoke use a directory outside
-the workspace, add it to `permissions.trustedExternalRoots`:
+Workspace files are always trusted. To open a directory outside the
+workspace, add it to `permissions.trustedExternalRoots`:
 
 ```json
 {
@@ -22,7 +22,10 @@ the workspace, add it to `permissions.trustedExternalRoots`:
 Roots from the user and workspace files are combined. They don't replace each
 other.
 
-A single workflow can inherit, replace, or disable this set with its
+Agents get these folders only while
+[`defaults.trustedExternalRoots`](/workflows/permissions#trusted-external-roots)
+is `"all"`, the default. A single workflow can inherit, replace, or disable the
+default with its
 [`trustedExternalRoots`](/reference/workflow-schema#workflow-file-trustedexternalroots)
 field. To approve the new roots a workflow declares, use
 `ctrlyoke trust-workflow-external-roots <file>`.

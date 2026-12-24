@@ -34,6 +34,10 @@ Some settings choose a program for ctrlyoke to run:
   user value's. A value without `setup` applies without asking.
 - servers in the workspace MCP registry that launch a command
 
+The same approval covers `defaults.trustedExternalRoots`, when it gives agents
+more [outside folders](/workflows/permissions#trusted-external-roots) than your
+own settings do.
+
 A repository can commit any of these in its `.ctrlyoke/settings.json`. So a
 workspace value takes effect only after you approve that exact value on your
 machine. Until then, ctrlyoke uses your user value, or the default.

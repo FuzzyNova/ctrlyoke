@@ -202,6 +202,10 @@ folders above it. Pick the smallest one that has what you need. Trusting your
 home folder, a folder that contains it, or a whole drive asks you to confirm
 again. Closing either dialog opens nothing.
 
+Trusting a folder lets you open it. Agents get it only if
+[the default for agents](/workflows/permissions#trusted-external-roots) includes
+it.
+
 In a **trusted folder**, you can browse the folder, and open, edit, and save its
 files. Those files reload when they change on disk, like workspace files.
 **Add File to ctrlyoke** adds a reference with the full path.
@@ -267,8 +271,9 @@ link has the same access, and can answer the **Open external file** dialog to
 get more, so share the link only with people you trust with your computer's
 files.
 
-Trusted folders control what ctrlyoke opens and what it hands to the harness.
-They are not a sandbox: they don't stop a program or a terminal command from
+Trusted folders control what ctrlyoke opens. Which of them agents get is a
+[separate setting](/workflows/permissions#trusted-external-roots). Neither one is
+a sandbox: they don't stop a program or a terminal command from
 reaching other files. See [the access link](/guide/remote-dashboard#the-access-link).
 
 ## Related

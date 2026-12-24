@@ -140,7 +140,7 @@ See [Permissions](/workflows/permissions) for the modes, the pattern syntax and
 
 ## Notes
 
-- Directories outside the workspace are granted through `permissions.trustedExternalRoots`; ctrlyoke passes each approved root to Copilot as `--add-dir`. To pass `--allow-all-paths` instead, add it to `defaults.additionalArgs["copilot-cli"]`.
+- ctrlyoke passes each [outside folder agents get](/workflows/permissions#trusted-external-roots) to Copilot as `--add-dir`. To pass `--allow-all-paths` instead, add it to `defaults.additionalArgs["copilot-cli"]`.
 - If you need a workflow to continue a previous Copilot conversation, use `resumeSession` or `sessionId`.
 - Before resuming, ctrlyoke checks Copilot's local session store by ID. If the
   transcript is missing, it starts a new conversation and shows a warning in

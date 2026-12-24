@@ -49,9 +49,10 @@ finalStep:
 
 ## Workflow-scoped external roots {#workflow-scoped-external-roots}
 
-`trustedExternalRoots` lists the folders outside the workspace this workflow
-may use. Each new root needs a one-time approval on your machine before it
-takes effect.
+`trustedExternalRoots` lists the folders outside the workspace that this
+workflow's agents get. Omit it to use the default, or set `null` for none. A
+folder the default doesn't already give agents needs a one-time approval on
+your machine.
 
 ```yaml
 trustedExternalRoots:

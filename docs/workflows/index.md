@@ -117,7 +117,8 @@ own machine, and the answer is stored in their home folder, never in the
 workflow or the workspace:
 
 - **A workflow's `trustedExternalRoots`** are approved per folder, for that
-  workflow file in that workspace. Moving or renaming the file, or the
+  workflow file in that workspace, unless the default already gives the folder
+  to agents. Moving or renaming the file, or the
   workspace folder, asks again. See
   [Trusted external folders](/workflows/permissions#trusted-external-roots).
 - **Secret grants** are approved per name for the workspace, so another

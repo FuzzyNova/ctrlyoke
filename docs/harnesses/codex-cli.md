@@ -133,7 +133,7 @@ separate harness policy and does not reduce that declaration.
   - `dangerouslyAllowAll` with the sandbox Off (`-s danger-full-access -a never`) is the same policy as `--dangerously-bypass-approvals-and-sandbox`: Codex shows it as YOLO mode, and shell commands, network access and MCP tool calls run without asking. With the sandbox On, `-a never` instead returns a command the sandbox blocks to the model rather than asking you to run it outside.
   - In `auto`, the reviewer may approve sandbox escalations out of the sandbox. This makes Auto wider than headless `custom`, which has no escalation path.
   - A denied `write` or `shell` is reported as not enforced; it does not make the sandbox read-only. Use `sandboxMode: read-only`.
-- Under `sandbox: null`, ctrlyoke still passes approved external roots with `--add-dir`. If your `config.toml` sets `sandbox_mode = "read-only"`, interactive Codex exits at launch with "Error adding directories" (`codex exec` ignores the roots instead; checked with Codex 0.166.0), so use `sandbox: true` with `sandboxMode: read-only` instead. See [External roots and the sandbox](/workflows/permissions#external-roots-and-the-sandbox).
+- Under `sandbox: null`, ctrlyoke still passes the external folders agents get with `--add-dir`. If your `config.toml` sets `sandbox_mode = "read-only"`, interactive Codex exits at launch with "Error adding directories" (`codex exec` ignores the roots instead; checked with Codex 0.166.0), so use `sandbox: true` with `sandboxMode: read-only` instead. See [External roots and the sandbox](/workflows/permissions#external-roots-and-the-sandbox).
 - With containment on, network access is off unless `sandbox_workspace_write.network_access` in your Codex `config.toml` turns it on. **On Windows it stays on regardless**: Codex's Windows sandbox blocks writes outside the writable roots, but does not block network access, even with `network_access = false` (checked with Codex 0.167.0). The writable roots include the workspace and approved external roots, temp directories, harness caches, the Git common directory, and for linked worktrees their own Git directory. Granting both Git directories lets contained steps stage and commit changes.
 - Headless runs on Codex 0.146.0 and later use `codex app-server`; earlier versions keep using `codex exec`. Both receive ctrlyoke's model, sandbox, approval, MCP and hook configuration without editing Codex's config files.
 - In a headless run, ctrlyoke reads the step's output, including file diffs, from Codex's session log under `~/.codex/sessions` (or `$CODEX_HOME/sessions`). App-server stdout carries JSON-RPC control traffic, not the user-facing event stream; it supplies the session ID and request errors while `CodexLogParser` reads the rollout.
@@ -141,7 +141,7 @@ separate harness policy and does not reduce that declaration.
 - Before resuming, ctrlyoke checks the local rollout store by thread ID. If the
   rollout is missing, or Codex reports `thread <id> not found`, it starts a new
   session and shows a warning in the step output.
-- Directories in `permissions.trustedExternalRoots` are passed to Codex as `--add-dir`.
+- The [outside folders agents get](/workflows/permissions#trusted-external-roots) are passed to Codex as `--add-dir`.
 - Hooks, MCP servers and approvals are all passed as `-c` overrides, so ctrlyoke never edits your Codex configuration. See [Files ctrlyoke writes](/harnesses/files-ctrlyoke-writes#codex-cli).
 
 ## Usage and rate limits

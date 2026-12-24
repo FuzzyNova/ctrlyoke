@@ -43,6 +43,10 @@ Some settings choose a program for ctrlyoke to run:
   user value's. A value without `setup` applies without asking.
 - servers in the workspace MCP registry that launch a command
 
+The same approval covers `defaults.trustedExternalRoots`, when it gives agents
+more [outside folders](/workflows/permissions#trusted-external-roots) than your
+own settings do.
+
 A repository can commit any of these in its `.ctrlyoke/settings.json`. So a
 workspace value takes effect only after you approve that exact value on your
 machine. Until then, ctrlyoke uses your user value, or the default.
@@ -754,8 +758,8 @@ Path trust and secret redaction settings.
 
 ### External file roots
 
-Workspace files are always trusted. To let ctrlyoke use a directory outside
-the workspace, add it to `permissions.trustedExternalRoots`:
+Workspace files are always trusted. To open a directory outside the
+workspace, add it to `permissions.trustedExternalRoots`:
 
 ```json
 {
@@ -776,7 +780,10 @@ the workspace, add it to `permissions.trustedExternalRoots`:
 Roots from the user and workspace files are combined. They don't replace each
 other.
 
-A single workflow can inherit, replace, or disable this set with its
+Agents get these folders only while
+[`defaults.trustedExternalRoots`](/workflows/permissions#trusted-external-roots)
+is `"all"`, the default. A single workflow can inherit, replace, or disable the
+default with its
 [`trustedExternalRoots`](/reference/workflow-schema#workflow-file-trustedexternalroots)
 field. To approve the new roots a workflow declares, use
 `ctrlyoke trust-workflow-external-roots <file>`.

@@ -421,8 +421,9 @@ reviewed:
 - secret grants the workflow declares that are not approved
   (`ctrlyoke trust-secret-grants <file>`)
 - workspace settings that choose a program to run: a shell, hook, MCP server,
-  harness flag, default script, or tool permissions wider than yours
-  (`ctrlyoke trust-workspace-settings`)
+  harness flag, default script, tool permissions wider than yours, or
+  [default agent folders](/workflows/permissions#trusted-external-roots) beyond
+  yours (`ctrlyoke trust-workspace-settings`)
 
 In a terminal, `run` lists them, asks, and continues. A declined root or
 setting stays blocked and the run goes on without it; a declined secret grant
@@ -785,7 +786,8 @@ See [Uninstall](/guide/installation#uninstall).
 ## `ctrlyoke trust-workflow-external-roots`
 
 Review and approve the external directories requested by a workflow's
-`trustedExternalRoots` field:
+`trustedExternalRoots` field. Folders that agents already get by default are
+[not listed](/workflows/permissions#per-workflow-roots):
 
 ```bash
 ctrlyoke trust-workflow-external-roots my-workflow.ctrlyoke.yaml
@@ -810,6 +812,9 @@ ctrlyoke trust-external-roots --yes
 
 This is the workspace-scope counterpart of `trust-workflow-external-roots`.
 User-scope roots are trusted immediately when added to the user's settings.
+This setting lists the folders you can open. Agents get them only when
+[`defaults.trustedExternalRoots`](/workflows/permissions#trusted-external-roots)
+is `"all"`, the default.
 While a workspace root is pending, `ctrlyoke run` asks about it in a terminal
 and exits with code `2` without one. This review command also lists pending
 roots on stderr and exits with code `2` without a terminal unless `--yes` is
@@ -827,7 +832,8 @@ Declining records a deny decision; the grants stay blocked until approved.
 
 ## `ctrlyoke trust-workspace-settings`
 
-Review the workspace settings that choose a program for ctrlyoke to run. See
+Review the workspace settings that choose a program for ctrlyoke to run, or
+give agents more outside folders than yours do. See
 [Settings that run programs](/reference/settings#settings-that-run-programs)
 for the list:
 

@@ -265,9 +265,10 @@ Containment comes first, then approval:
   It appears when Sandbox resolves to On, a sandboxed step inherits its value,
   or the workflow has an authored mode.
   See [Sandboxing](/workflows/permissions#sandboxing).
-- **Trusted External Roots** — directories outside the workspace this workflow
-  may use. **Inherit** keeps the roots from your settings. See
-  [External file roots](/reference/settings#external-file-roots).
+- **Trusted External Roots** — directories outside the workspace this workflow's
+  agents get. **Inherit** uses the folders agents get by default and shows how
+  many there are. See
+  [Per-workflow roots](/workflows/permissions#per-workflow-roots).
 - **Secrets** — secret environment variables this workflow may use.
 - **Tool Permission Mode** — how much the harness may do without asking. In
   **Custom** mode the harness gets the **Allowed Tools** and **Denied Tools**

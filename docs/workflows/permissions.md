@@ -8,8 +8,8 @@ Two settings control this:
 
 - **Tool permissions** (`toolPermissions`): which tools the harness may use
   without asking.
-- **Trusted external folders** (`trustedExternalRoots`): which directories
-  outside the workspace ctrlyoke may read, and which it hands to the harness.
+- **Trusted external folders** (`trustedExternalRoots`): which folders outside
+  the workspace you can open, and which agents get.
 
 ```yaml
 toolPermissions:
@@ -259,7 +259,7 @@ steps:
 
 ### External roots and the sandbox {#external-roots-and-the-sandbox}
 
-Approved [external roots](/reference/settings#external-file-roots) are handed
+The [external folders agents get](#trusted-external-roots) are handed
 to the harness as extra directories, and to its sandbox as extra writable
 places. A root never overrides the sandbox, and the sandbox never blocks an
 approved root, except in read-only mode:
@@ -409,49 +409,99 @@ list the mode ignores never warns: `dangerouslyAllowAll` skips both lists, and
 
 ## Trusted external folders {#trusted-external-roots}
 
-ctrlyoke only reads files inside the workspace. A
-[context reference](/workflows/context-files) such as `@C:/shared/specs/api.md`,
-or a file link in the output, that points outside the workspace is blocked
-unless its folder is a **trusted external root**.
+Files in your workspace are always allowed. For folders outside it, ctrlyoke
+asks two separate questions:
 
-This check follows symbolic links and Windows junctions before deciding where a
-reference points. So `@link/file.md`, `@link/`, `#selection` and `#sym` are
-blocked when `link` resolves outside the workspace, unless the resolved target
-is under an approved trusted external root. Links that resolve back inside the
-workspace continue to work. To allow a deliberate link to another folder, add
-its target folder to `permissions.trustedExternalRoots`.
+| Question                                 | Setting                            |
+| ---------------------------------------- | ---------------------------------- |
+| Which outside folders can **you** open?  | `permissions.trustedExternalRoots` |
+| Which outside folders do **agents** get? | `defaults.trustedExternalRoots`    |
 
+The two answers often differ. You may want to read files in `~/.claude` or
+`~/.copilot`, but an agent that can edit them can change the hooks and settings
+of later sessions. So you can open many folders and give agents only one:
+
+```json
+{
+  "permissions": {
+    "trustedExternalRoots": ["/Users/me/.claude", "/Users/me/.copilot"]
+  },
+  "defaults": {
+    "trustedExternalRoots": ["/Users/me/Shared Documents"]
+  }
+}
+```
+
+`defaults.trustedExternalRoots` is what agents get when a workflow sets no list
+of its own:
+
+| Value                 | In Settings             | Agents get                            |
+| --------------------- | ----------------------- | ------------------------------------- |
+| `"all"` (the default) | **All folders I trust** | Every folder you trust                |
+| A list of folders     | **Custom**              | Exactly those folders, not the others |
+| `null`                | **None**                | No outside folders                    |
+
+You can also open every folder that agents get by default, so you never need to
+enter a folder twice. A change applies from the next step, also in existing
+workflows and runs that use the default.
+
+This is **not containment** while the sandbox is off, which is the default.
 These settings control what ctrlyoke opens and what it hands to the harness.
-They are not containment: they don't by themselves stop an agent's terminal
-commands from reaching other folders.
+They don't stop an agent's terminal commands from reaching other folders. See
+[External roots and the sandbox](#external-roots-and-the-sandbox).
 
-A folder in your user settings, or an approved folder in the workspace settings,
-also lets the [workspace viewer](/guide/workspace-viewer#files-outside-the-workspace)
-in the browser dashboard browse, edit, and save the files in it. A folder listed
-only in a workflow file doesn't.
+If you share settings across machines, note that an older ctrlyoke ignores
+`defaults.trustedExternalRoots` and gives agents every trusted folder.
 
-An approved root also reaches the harness, so the agent can read and edit
-files there. Copilot CLI, Claude Code, Codex and Antigravity each receive it as
-`--add-dir`, and OpenCode as an `external_directory` allow rule. Qwen Code has
-no such option and doesn't receive it.
+### What each list controls
 
-Roots come from three places:
+- **Folders you can open:** file links, and browsing, editing, and saving in the
+  [workspace viewer](/guide/workspace-viewer#files-outside-the-workspace) in the
+  browser dashboard.
+- **Folders agents get:** [context references](/workflows/context-files) such as
+  `@C:/shared/specs/api.md`, their token counts, and the harness itself. Copilot
+  CLI, Claude Code, Codex, and Antigravity receive each folder as `--add-dir`,
+  and OpenCode as an `external_directory` allow rule, so the agent can read and
+  edit files there. Qwen Code has no such option and doesn't receive them.
 
-| Where                                                            | Who approves it                                                     |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `permissions.trustedExternalRoots` in your **user** settings     | Nobody. You wrote it on your own machine, so it is trusted at once. |
-| `permissions.trustedExternalRoots` in the **workspace** settings | You, once per workspace on each machine.                            |
-| `trustedExternalRoots` in a **workflow** file                    | You, once per workflow file on each machine.                        |
+A prompt file that a step names, such as a `.prompt.md` file outside the
+workspace, must be in a folder agents get by default. A workflow's own list
+doesn't count for it.
 
-User and workspace roots are combined, unlike other list settings, which
-replace each other (see [Settings](/guide/settings)). Edit them in
-**Settings → Workflow Defaults → Permissions**, below the sandbox settings and
-next to **Offer trust for untrusted file links**, which controls whether a
-blocked file link offers to trust its parent folder.
+ctrlyoke follows symbolic links and Windows junctions before deciding where a
+path points. So `@link/file.md`, `#selection`, and `#sym` are blocked when
+`link` leads to a folder that isn't allowed. Links that lead back into the
+workspace keep working.
+
+In a terminal that stays open between steps, ctrlyoke starts a new harness
+process when the folders agents get have changed.
+
+### Who approves what
+
+| Where                                                            | Who approves it                                                   |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `permissions.trustedExternalRoots` in your **user** settings     | Nobody. You wrote it on your own machine.                         |
+| `permissions.trustedExternalRoots` in the **workspace** settings | You, once per workspace on each machine.                          |
+| `defaults.trustedExternalRoots` in your **user** settings        | Nobody.                                                           |
+| `defaults.trustedExternalRoots` in the **workspace** settings    | You, only when it gives agents more than your own settings do.    |
+| `trustedExternalRoots` in a **workflow** file                    | You, once per workflow file, unless the default already gives it. |
+
+User and workspace entries in `permissions.trustedExternalRoots` are combined,
+unlike other list settings, which replace each other (see
+[Settings](/guide/settings)). Edit both settings in **Settings → Workflow
+Defaults → Permissions**: **Folders you can open** and **Folders agents get by
+default**.
+
+A workspace value of `defaults.trustedExternalRoots` needs no approval when it
+is `null` or an empty list, or when your own settings already give agents every
+folder in it. `"all"` needs none only when your own value is `"all"`. Otherwise
+ctrlyoke uses your value until you approve the workspace's, in VS Code or with
+`ctrlyoke trust-workspace-settings`. See
+[Settings that run programs](/reference/settings#settings-that-run-programs).
 
 ### Approving a workspace's or workflow's roots
 
-A workspace or workflow file can be shared or committed, so a root it lists is
+A workspace or workflow file can be shared or committed, so a folder it lists is
 only a **request**. Before it takes effect, ctrlyoke shows a single list of
 every new folder: **This workspace requests N external file root(s)** or
 **This workflow requests N external file root(s)**. Each folder is ticked;
@@ -460,13 +510,13 @@ closing the prompt, records nothing and asks again next time.
 
 ![The approval prompt titled "This workflow requests 2 external file root(s)", listing C:/dev/shared-specs ticked and C:/dev/design-assets unticked, with Ask me later and Confirm buttons](/screenshots/external-roots-approval-896x592.png)
 
-VS Code asks about a workspace's roots only after you have trusted the
-workspace in VS Code itself. A workflow's roots are asked about when the
+VS Code asks about a workspace's folders only after you have trusted the
+workspace in VS Code itself. A workflow's folders are asked about when the
 workflow loads.
 
 Your decisions are stored on your machine only, in
 `~/.ctrlyoke/external-roots-trust.json`, and never in the workspace or workflow
-file. A run whose workflow or workspace still has an undecided root does not
+file. A run whose workflow or workspace still has an undecided folder does not
 start. From a terminal, review them with:
 
 ```bash
@@ -474,7 +524,7 @@ ctrlyoke trust-external-roots                                   # the workspace'
 ctrlyoke trust-workflow-external-roots my-workflow.ctrlyoke.yaml # one workflow's roots
 ```
 
-Add `--yes` to approve every pending root without prompting, for example on a
+Add `--yes` to approve every pending folder without prompting, for example on a
 CI runner. See [`ctrlyoke trust-external-roots`](/cli/ctrlyoke#ctrlyoke-trust-external-roots).
 
 ### Per-workflow roots
@@ -484,22 +534,34 @@ trustedExternalRoots:
   - C:/Users/me/.codex/sessions
 ```
 
-The workflow field has three states:
+The workflow field has three states. In Workflow Properties it is **Trusted
+External Roots**:
 
-- **Omit it** to use the approved user and workspace roots. In the dashboard
-  this is **Inherit**.
-- **Set a list** to use exactly those roots for this workflow. The list
-  **replaces** the user and workspace roots rather than adding to them. Use it
-  to give one workflow a folder no other workflow needs, or to narrow a risky
-  workflow to fewer folders than usual. A root already approved at user or
-  workspace scope needs no new approval.
-- **Set it to `null`** to block every external folder for this workflow, even
-  ones trusted in your settings.
+- **Omit it** to use the folders agents get by default. This is **Inherit**,
+  shown with the count, such as **Inherit (1 folder)** or **Inherit (None)**.
+- **Set a list** to use exactly those folders for this workflow. The list
+  **replaces** the default rather than adding to it. Use it to give one workflow
+  a folder no other workflow needs, or to narrow a risky workflow. In the
+  dashboard, a new list starts from the default folders.
+- **Set it to `null`** (**None**) to give this workflow no outside folders.
+
+A listed folder skips approval only when the default already gives it to agents:
+
+| Default                 | Listed folders that need no approval |
+| ----------------------- | ------------------------------------ |
+| **All folders I trust** | Any folder you trust                 |
+| **Custom**              | Folders in that list                 |
+| **None**                | None                                 |
+
+Every other folder needs a one-time approval, even one you can open.
+
+**Set as default** in Workflow Properties saves the workflow's choice as
+`defaults.trustedExternalRoots`.
 
 ### Opening an untrusted file {#trust-parent-folder}
 
-When a file link points outside every trusted folder, ctrlyoke doesn't open it
-right away. It shows **Open external file**:
+When a file link points outside every folder you can open, ctrlyoke doesn't
+open it right away. It shows **Open external file**:
 
 - **Open once** opens the file and trusts nothing. In the browser dashboard this
   is **Open once (read-only)**. A link to a folder doesn't have this choice.
@@ -508,12 +570,32 @@ right away. It shows **Open external file**:
   and approves it.
 
 If you choose to trust, you then pick which folder: the file's folder or one of
-the folders above it. To give only one workflow a folder, add it to that
-workflow's [`trustedExternalRoots`](#per-workflow-roots) instead.
+the folders above it. The dialog says whether agents get that folder too. They
+do only when the default is **All folders I trust**.
 
-Turn the offer off with
-[`ui.offerTrustForUntrustedFileLinks`](/reference/settings#ui-offertrustforuntrustedfilelinks);
-untrusted links are then simply blocked.
+### Adding an outside file to a prompt {#add-to-prompt}
+
+In VS Code, **Add File to ctrlyoke** (and the Directory, Selection, and Symbol
+versions) needs a folder that agents get, not just one you can open. For any
+other file, ctrlyoke offers to give agents the folder. The choices depend on the
+workflow open in the dashboard:
+
+| The open workflow        | Default folders         | Choices                                                                     |
+| ------------------------ | ----------------------- | --------------------------------------------------------------------------- |
+| None, or it inherits     | **All folders I trust** | **Trust folder for me** or **Trust folder for this workspace**              |
+| None, or it inherits     | **Custom** or **None**  | **Give agents this folder by default** or **Give this workflow the folder** |
+| Has its own list or None | Any                     | **Give this workflow the folder**                                           |
+
+- **Give agents this folder by default** adds it to your user list. If the
+  workspace sets its own value, it goes into the workspace's list, and the
+  choice says **(in this workspace)**.
+- **Give this workflow the folder** adds it to the workflow's list and approves
+  it. This choice is missing when no workflow is open, or when ctrlyoke can't
+  edit its list, such as in an inline sub-workflow.
+
+Turn off both this offer and the one for file links with
+[`ui.offerTrustForUntrustedFileLinks`](/reference/settings#ui-offertrustforuntrustedfilelinks).
+Those files are then simply blocked.
 
 ## Related
 

@@ -541,7 +541,8 @@ in its final step, or when `queue.maxParallelSteps` is 1.
 The step's `workflow` path is relative to the workspace when the file is
 inside it (in a multi-root workspace, prefixed with the folder name when the
 file is outside the first folder), and absolute otherwise. A file outside the
-workspace must be in a trusted external root (`permissions.trustedExternalRoots`),
+workspace must be in an
+[outside folder that agents get](/workflows/permissions#trusted-external-roots),
 as the step needs one to start. ctrlyoke reads the file when you queue it, so a
 file that does not parse, or that the step could not start from, is refused
 right away instead of failing when the step starts. Queued onto a run that
@@ -566,8 +567,8 @@ File form shows:
   the step starts.
   Either way a picked file is written the way **Append as Sub-workflow** writes
   it: relative to the workspace when it is inside it, else absolute. A file
-  the step could not start from, such as one outside the workspace and its
-  trusted external roots, is refused with the message the step would fail
+  the step could not start from, such as one outside the workspace and the
+  folders agents get, is refused with the message the step would fail
   with. A pick that finishes after you have moved to another step is
   ignored.
 - **On Fail**: **Stop Workflow** (the default) or **Continue**, as `onFail`

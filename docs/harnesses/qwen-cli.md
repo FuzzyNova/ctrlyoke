@@ -165,7 +165,7 @@ one denies every write. See [Permissions](/workflows/permissions) for the modes,
 - ctrlyoke registers its completion hooks in the workspace `.qwen/settings.json` for the duration of a run, then restores the file. MCP servers are passed per process with `--mcp-config`. See [Files ctrlyoke writes](/harnesses/files-ctrlyoke-writes#qwen-code).
 - `error` hooks do not fire. See the [compatibility matrix](/harnesses/compatibility).
 - Qwen fires no Stop hook when an interactive turn fails with an API error. ctrlyoke still fails the step, with Qwen's error text, when the error is an authentication or permission error (HTTP 401 or 403), because Qwen never retries those. Qwen may retry any other API error, such as a rate limit, a server error or a dropped connection, and its session log does not say whether that retry gave up. ctrlyoke can't tell such a turn from one still being retried, so the step waits until the Qwen process exits or [`maxPromptTimeoutSec`](/reference/settings#execution-maxprompttimeoutsec) runs out, and that setting is unlimited by default. Set it if you want a stuck turn to fail on its own.
-- `permissions.trustedExternalRoots` is not passed to Qwen; it has no `--add-dir` equivalent.
+- The [outside folders agents get](/workflows/permissions#trusted-external-roots) are not passed to Qwen; it has no `--add-dir` equivalent.
 - File references containing spaces are escaped on macOS and Linux. On Windows, ctrlyoke gives Qwen the quoted path and asks it to read generated prompt, agent, and skill files with its file tools.
 
 ## Usage and rate limits

@@ -103,7 +103,7 @@ model ID as `#<level>`, so `provider/model` at **High** runs as
 - Tool permissions (`mode`, `allowedTools`, `deniedTools`), MCP servers, and ctrlyoke's completion plugin are delivered per process through `OPENCODE_CONFIG_CONTENT`; ctrlyoke does not write a workspace `opencode.json`. OpenCode's own categories are coarser than tool patterns (for example, `write` and `edit` both map to OpenCode's `edit` permission). See [Files ctrlyoke writes](/harnesses/files-ctrlyoke-writes#opencode-cli).
 - OpenCode has no judged Auto permission mode. Selecting `auto` falls back to `custom` with a compatibility diagnostic.
 - On OpenCode 2.3.0 and later, headless `custom` steps can route tool approval requests to the dashboard with `toolPermissions.headlessApprovals: ask`, and **Send Steer Message** injects into the active turn. Each approval is one-shot (`once` or `reject`); OpenCode 1 and OpenCode 2 versions before 2.3.0 keep auto-rejecting headless requests. These controls require ctrlyoke's private `--standalone` server; passing `--server` uses that server without the per-process control bridge.
-- Approved trusted external roots and your other workspace folders are granted to OpenCode as `external_directory` allow rules, OpenCode's equivalent of `--add-dir`, in every permission mode. For other folders, see [Folders outside the workspace](#outside-the-workspace).
+- The [outside folders agents get](/workflows/permissions#trusted-external-roots) and your other workspace folders are granted to OpenCode as `external_directory` allow rules, OpenCode's equivalent of `--add-dir`, in every permission mode. For other folders, see [Folders outside the workspace](#outside-the-workspace).
 - ctrlyoke works with OpenCode 1 and OpenCode 2. OpenCode 2 normally connects every `opencode` command to one shared background service; ctrlyoke instead starts each run with its own private server (`--standalone`), so that run's permissions, MCP servers and completion plugin don't reach your other OpenCode sessions. Its sessions are still saved where OpenCode keeps all sessions, so they appear in your other OpenCode clients afterwards. If you pass `--server` in `additionalArgs`, ctrlyoke uses that server instead, and the run's per-process settings are not applied there.
 - To follow an interactive OpenCode 2 step, and to check a session before resuming it, ctrlyoke runs `opencode session export`. That command reads the session through OpenCode's shared background service, and starts the service if it isn't running. The service keeps running after the step ends. Check it with `opencode service status` and stop it with `opencode service stop`.
 - In an interactive step, OpenCode 2 can run shell commands and subagents in the background and end its turn while they run. ctrlyoke keeps the step running until each one has finished and OpenCode's turn about its result has ended (see [Background work](/guide/terminal#background-work)). That includes background work a subagent starts itself, which OpenCode doesn't report to the main session: the step waits until the subagent's follow-up turn has ended too, and that turn's output appears under the subagent in the step's output. In a headless step, OpenCode 2.2.5 exits when the turn ends and stops that work.
@@ -116,9 +116,9 @@ model ID as `#<level>`, so `provider/model` at **High** runs as
 ## Folders outside the workspace {#outside-the-workspace}
 
 OpenCode checks before it reads or edits a file outside the workspace.
-ctrlyoke always allows your approved
-[trusted external roots](/workflows/permissions#trusted-external-roots) and your
-other workspace folders. For any other folder, the
+ctrlyoke always allows the
+[outside folders agents get](/workflows/permissions#trusted-external-roots) and
+your other workspace folders. For any other folder, the
 [permission mode](/workflows/permissions#permission-modes) decides:
 
 | Mode                             | Other folders outside the workspace                    |
@@ -146,7 +146,7 @@ OpenCode session, not only ctrlyoke's:
 ```
 
 Use `"deny"` instead of `"ask"` to refuse those folders without asking.
-ctrlyoke's grants for trusted roots and workspace folders still apply.
+ctrlyoke's grants for agent folders and workspace folders still apply.
 
 ## Usage and rate limits
 
