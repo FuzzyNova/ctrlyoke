@@ -234,7 +234,10 @@ import {
 import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { harnessAvailability } from "../utils/HarnessAvailability";
-import { ExternalRootsTrustStore } from "../config/ExternalRootsTrustStore";
+import {
+  ExternalRootsTrustStore,
+  externalRootsTrustStore,
+} from "../config/ExternalRootsTrustStore";
 import {
   isUntrustedRunDefinition,
   verifyRunDefinitionFile,
@@ -4141,14 +4144,21 @@ export class WorkflowOrchestrator
     });
   }
 
-  getAgentExternalRootsForClient(clientId: string): string[] {
+  getAgentExternalRootsForClient(
+    clientId: string,
+    trustStore: ExternalRootsTrustStore = externalRootsTrustStore
+  ): string[] {
     const workspaceRoot = this.currentWorkspaceFolderPath;
     if (!workspaceRoot) return [];
     const workspaceIdentity =
       ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
     const workflow = this.getWorkflowExternalRootsForClient(clientId);
     if (!workflow) {
-      return ConfigurationUtils.getAgentExternalRoots(workspaceIdentity);
+      return ConfigurationUtils.getAgentExternalRoots(
+        workspaceIdentity,
+        undefined,
+        trustStore
+      );
     }
     const identity = workflow.sourcePath
       ? ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
@@ -4156,10 +4166,11 @@ export class WorkflowOrchestrator
           workflow.sourcePath
         )
       : undefined;
-    return ConfigurationUtils.getAgentExternalRoots(workspaceIdentity, {
-      identity,
-      declaredRoots: workflow.declaredRoots,
-    });
+    return ConfigurationUtils.getAgentExternalRoots(
+      workspaceIdentity,
+      { identity, declaredRoots: workflow.declaredRoots },
+      trustStore
+    );
   }
 
   /**

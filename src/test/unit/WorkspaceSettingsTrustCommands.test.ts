@@ -6,7 +6,10 @@ import {
   trustWorkspaceSettingsCommand,
 } from "../../cli/WorkspaceSettingsTrustCommands";
 import type { WorkspaceSensitiveSettingState } from "../../config/CtrlYokeConfigService";
-import type { WorkspaceSensitiveSettingRequest } from "../../config/WorkspaceSensitiveSettings";
+import {
+  collectWorkspaceSensitiveSettingRequests,
+  type WorkspaceSensitiveSettingRequest,
+} from "../../config/WorkspaceSensitiveSettings";
 import type { WorkspaceSettingsTrustAccess } from "../../config/WorkspaceSettingsTrust";
 import { SETTING_PATHS, TRUST_DECISIONS } from "../../types/DashboardConstants";
 import { RecordingCliTrustIo } from "../helpers/RecordingCliTrustIo";
@@ -49,6 +52,70 @@ class RecordingDependencies implements WorkspaceSettingsTrustAccess {
     this.denied.push(...denied.map((request) => request.summary));
   }
 }
+
+suite("WorkspaceSettingsTrustCommands review of default folders", () => {
+  // Longer than the one-line summary keeps, so a test that passes only shows
+  // the path in full.
+  const LONG_FOLDER = `/shared/${"folder-".repeat(30)}`;
+  const SHORT_FOLDER = "/shared/notes";
+
+  /** The request the workspace's default list really produces. */
+  function folderRequest(): WorkspaceSensitiveSettingRequest {
+    const requests = collectWorkspaceSensitiveSettingRequests(
+      { defaults: { trustedExternalRoots: [SHORT_FOLDER, LONG_FOLDER] } },
+      {}
+    );
+    assert.strictEqual(requests.length, 1);
+    return requests[0]!;
+  }
+
+  function folderStates() {
+    return [{ request: folderRequest(), decision: undefined }];
+  }
+
+  test("lists the setting with every folder in full", async () => {
+    const io = new RecordingCliTrustIo(false);
+    await trustWorkspaceSettingsCommand(
+      WORKSPACE,
+      {},
+      io,
+      new RecordingDependencies(folderStates())
+    );
+    const printed = io.err.join("\n");
+    assert.ok(printed.includes(SHORT_FOLDER), printed);
+    assert.ok(printed.includes(LONG_FOLDER), printed);
+  });
+
+  test("approves the setting when the user answers yes", async () => {
+    const io = new RecordingCliTrustIo(true, [true]);
+    const dependencies = new RecordingDependencies(folderStates());
+    await trustWorkspaceSettingsCommand(WORKSPACE, {}, io, dependencies);
+    assert.ok(io.questions[0]!.includes(LONG_FOLDER));
+    assert.deepStrictEqual(dependencies.approved, [folderRequest().summary]);
+    assert.deepStrictEqual(dependencies.denied, []);
+  });
+
+  test("denies the setting when the user answers no", async () => {
+    const io = new RecordingCliTrustIo(true, [false]);
+    const dependencies = new RecordingDependencies(folderStates());
+    await trustWorkspaceSettingsCommand(WORKSPACE, {}, io, dependencies);
+    assert.deepStrictEqual(dependencies.denied, [folderRequest().summary]);
+    assert.deepStrictEqual(dependencies.approved, []);
+  });
+
+  test("--yes approves the setting without asking", async () => {
+    const io = new RecordingCliTrustIo(false);
+    const dependencies = new RecordingDependencies(folderStates());
+    await trustWorkspaceSettingsCommand(
+      WORKSPACE,
+      { yes: true },
+      io,
+      dependencies
+    );
+    assert.deepStrictEqual(io.questions, []);
+    assert.deepStrictEqual(dependencies.approved, [folderRequest().summary]);
+  });
+});
 
 suite("WorkspaceSettingsTrustCommands", () => {
   suite("ensureWorkspaceSettingsDecided", () => {

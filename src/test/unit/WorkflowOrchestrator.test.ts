@@ -25,7 +25,9 @@ import type {
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import type { RunnerHostIdentity } from "../../types/CtrlYokeTypes";
-import { HARNESS_IDS } from "../../types/DashboardConstants";
+import { HARNESS_IDS, TRUST_DECISIONS } from "../../types/DashboardConstants";
+import { configService } from "../../config/CtrlYokeConfigService";
+import { ExternalRootsTrustStore } from "../../config/ExternalRootsTrustStore";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import type {
   MessageBatchMessage,
@@ -1356,6 +1358,198 @@ suite("WorkflowOrchestrator steer dispatch", () => {
     await orchestrator.interruptHeadlessTurn("workflow-1", "control-1");
 
     assert.deepStrictEqual(calls, [["control-1"]]);
+  });
+});
+
+suite("WorkflowOrchestrator agent folders for a client", () => {
+  // Each case builds a real orchestrator with one bound workflow, then asks
+  // which external folders that client's workflow gives agents.
+  const CLIENT_ID = "browser:agent-folders";
+  const INSTANCE_ID = "agent-folders-instance";
+  let workspace: string;
+  let storeDir: string;
+  let store: ExternalRootsTrustStore;
+  let trusted: string;
+  let shared: string;
+  let declared: string;
+  let sourcePath: string;
+
+  setup(async () => {
+    configService.setCliOverlay({});
+    workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-agent-folders-ws-")
+    );
+    storeDir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-agent-folders-store-")
+    );
+    // A store in a temp folder: approvals never reach the real home.
+    store = new ExternalRootsTrustStore(
+      path.join(storeDir, "external-roots-trust.json")
+    );
+    trusted = path.join(storeDir, "trusted");
+    shared = path.join(storeDir, "shared");
+    declared = path.join(storeDir, "declared");
+    sourcePath = path.join(workspace, "workflow.ctrlyoke.yaml");
+  });
+
+  teardown(async () => {
+    configService.setCliOverlay({});
+    configService.setUserBackend({ getAll: () => ({}), set: async () => ({}) });
+    await fs.rm(workspace, { recursive: true, force: true });
+    await fs.rm(storeDir, { recursive: true, force: true });
+  });
+
+  /** The user trusts `trusted`; the default is `value` (unset = "all"). */
+  function useDefault(value: "all" | string[] | null | undefined): void {
+    configService.setUserBackend({
+      getAll: () => ({
+        permissions: { trustedExternalRoots: [trusted] },
+        ...(value === undefined
+          ? {}
+          : { defaults: { trustedExternalRoots: value } }),
+      }),
+      set: async () => ({}),
+    });
+  }
+
+  /**
+   * An orchestrator whose client views one workflow. `declared` is the
+   * workflow's own list (`undefined` = inherits); `withSource` says whether
+   * the workflow has a source path, which approvals are keyed by.
+   */
+  function orchestratorViewing(
+    declaredRoots: string[] | null | undefined,
+    withSource = true
+  ): WorkflowOrchestrator {
+    const orchestrator = createTestOrchestrator();
+    const internal = orchestrator as any;
+    internal.currentWorkspaceFolderPath = workspace;
+    const instance = {
+      id: INSTANCE_ID,
+      promptQueue: {
+        getWorkflowFile: () => ({
+          steps: [{ prompt: "noop" }],
+          ...(declaredRoots === undefined
+            ? {}
+            : { trustedExternalRoots: declaredRoots }),
+        }),
+      },
+      getWorkflowTrustSourcePath: () => (withSource ? sourcePath : undefined),
+      // Read when a client starts viewing the instance.
+      getQueueState: () => ({ steps: [] }),
+    };
+    internal.workflowInstanceRegistry.promoteInstanceToLive(instance);
+    internal.workflowInstanceRegistry.setViewedWorkflowId(
+      CLIENT_ID,
+      INSTANCE_ID
+    );
+    return orchestrator;
+  }
+
+  function approve(roots: string[]): Promise<void> {
+    return store.setDecisions(
+      ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
+        workspace,
+        sourcePath
+      ),
+      roots,
+      TRUST_DECISIONS.ALLOW
+    );
+  }
+
+  test("a client with no bound workflow gets the default", () => {
+    useDefault([shared]);
+    const orchestrator = createTestOrchestrator();
+    (orchestrator as any).currentWorkspaceFolderPath = workspace;
+    assert.deepStrictEqual(
+      orchestrator.getAgentExternalRootsForClient("browser:unbound", store),
+      [shared]
+    );
+  });
+
+  test("an inheriting workflow gets the default, whatever the default is", () => {
+    useDefault("all");
+    assert.deepStrictEqual(
+      orchestratorViewing(undefined).getAgentExternalRootsForClient(
+        CLIENT_ID,
+        store
+      ),
+      [trusted]
+    );
+    useDefault([shared]);
+    assert.deepStrictEqual(
+      orchestratorViewing(undefined).getAgentExternalRootsForClient(
+        CLIENT_ID,
+        store
+      ),
+      [shared]
+    );
+    useDefault(null);
+    assert.deepStrictEqual(
+      orchestratorViewing(undefined).getAgentExternalRootsForClient(
+        CLIENT_ID,
+        store
+      ),
+      []
+    );
+  });
+
+  test("a listed folder reaches agents only once it is approved for the workflow", async () => {
+    useDefault(null);
+    const orchestrator = orchestratorViewing([declared]);
+    assert.deepStrictEqual(
+      orchestrator.getAgentExternalRootsForClient(CLIENT_ID, store),
+      []
+    );
+
+    await approve([declared]);
+    assert.deepStrictEqual(
+      orchestrator.getAgentExternalRootsForClient(CLIENT_ID, store),
+      [declared]
+    );
+  });
+
+  test("a listed folder the default already gives needs no approval", () => {
+    useDefault([shared]);
+    assert.deepStrictEqual(
+      orchestratorViewing([shared, declared]).getAgentExternalRootsForClient(
+        CLIENT_ID,
+        store
+      ),
+      [shared]
+    );
+  });
+
+  test("a null list gives no folders, even an approved one", async () => {
+    useDefault("all");
+    await approve([trusted]);
+    assert.deepStrictEqual(
+      orchestratorViewing(null).getAgentExternalRootsForClient(
+        CLIENT_ID,
+        store
+      ),
+      []
+    );
+  });
+
+  test("a workflow with no source path gets only the listed folders the default gives", () => {
+    useDefault(null);
+    assert.deepStrictEqual(
+      orchestratorViewing([declared], false).getAgentExternalRootsForClient(
+        CLIENT_ID,
+        store
+      ),
+      []
+    );
+
+    useDefault([declared]);
+    assert.deepStrictEqual(
+      orchestratorViewing([declared], false).getAgentExternalRootsForClient(
+        CLIENT_ID,
+        store
+      ),
+      [declared]
+    );
   });
 });
 
