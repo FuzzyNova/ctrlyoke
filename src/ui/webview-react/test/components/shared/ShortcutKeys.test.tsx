@@ -11,4 +11,9 @@ describe("ShortcutKeys", () => {
     const { container } = render(<ShortcutKeys shortcut={shortcut} />);
     expect(container.textContent).toBe(drawn);
   });
+
+  it("is hidden on touchscreens", () => {
+    const { container } = render(<ShortcutKeys shortcut="Alt+Enter" />);
+    expect(container.querySelector("kbd")).toHaveClass("pointer-coarse:hidden");
+  });
 });

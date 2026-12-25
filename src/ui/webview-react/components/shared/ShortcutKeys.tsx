@@ -21,12 +21,13 @@ export interface ShortcutKeysProps {
  * A compact shortcut for a narrow menu row: bold keys joined by lighter plus
  * signs. It uses the UI font because monospace fonts squeeze the symbols into
  * one narrow cell. Hidden from assistive technology: the control it belongs to
- * announces the shortcut through `aria-keyshortcuts`.
+ * announces the shortcut through `aria-keyshortcuts`. Hidden on touchscreens,
+ * which rarely have a keyboard to press it on.
  */
 export const ShortcutKeys: React.FC<ShortcutKeysProps> = ({ shortcut }) => (
   <kbd
     aria-hidden="true"
-    className="inline-flex items-center gap-0.5 font-[inherit] text-xs bg-keybinding-bg px-1.5 py-0.5 rounded-sm whitespace-nowrap"
+    className="inline-flex pointer-coarse:hidden items-center gap-0.5 font-[inherit] text-xs bg-keybinding-bg px-1.5 py-0.5 rounded-sm whitespace-nowrap"
   >
     {shortcut.split("+").map((key, index) => (
       <React.Fragment key={key}>
