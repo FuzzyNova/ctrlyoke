@@ -133,9 +133,9 @@ export const CLAUDE_CLI_MODELS = ["opus", "fable", "sonnet", "haiku"] as const;
  * Written by `--discover` alongside CLAUDE_CLI_MODELS.
  */
 export const CLAUDE_CLI_MODEL_LABELS: Record<string, string> = {
-  opus: "Opus 5.5",
+  opus: "Opus 5.6",
   fable: "Fable 5.2",
-  sonnet: "Sonnet 5.5",
+  sonnet: "Sonnet 5.6",
   haiku: "Haiku 5.5",
 };
 
