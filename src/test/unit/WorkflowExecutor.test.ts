@@ -11022,6 +11022,12 @@ suite("WorkflowExecutor usage guard", () => {
       const siblingReleased = new Promise<void>((resolve) => {
         releaseSibling = resolve;
       });
+      // The limited lane fails only once the sibling's send is under way, so the
+      // sibling is always cancelled mid-turn, however loaded the machine is.
+      let markSiblingStarted!: () => void;
+      const siblingStarted = new Promise<void>((resolve) => {
+        markSiblingStarted = resolve;
+      });
       let siblingSends = 0;
       const limited = new MockHarnessIntegration(undefined, false);
       let limitedSends = 0;
@@ -11032,7 +11038,7 @@ suite("WorkflowExecutor usage guard", () => {
           (limited as any).lastFailureReason = undefined;
           return { responseText: "ok" };
         }
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await siblingStarted;
         limited.harnessErrorFailure = true;
         (limited as any).lastFailureReason = LIMIT_TEXT;
         return { success: false };
@@ -11041,6 +11047,7 @@ suite("WorkflowExecutor usage guard", () => {
       sibling.onSend = async () => {
         siblingSends += 1;
         if (siblingSends > 1) return { responseText: "ok" };
+        markSiblingStarted();
         await siblingReleased;
         return { success: false };
       };
