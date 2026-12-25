@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-24
+
 ### Added
 
 - **Markdown shortcuts in the prompt editor.** `Ctrl+B` makes text bold, `Ctrl+I` italic, `Ctrl+K` inserts a link, `Ctrl+E` makes inline code (or a code block when several lines are selected), and `Ctrl+Shift+E` always makes a code block. Press a formatting key again to remove it. `Ctrl+L` selects the line, and `Alt+Click` adds a cursor. On macOS, use `Cmd` for `Ctrl` and `Option` for `Alt`. See [Formatting and editing](https://ctrlyoke.dev/docs/guide/prompt-editor#formatting-and-editing).
@@ -23,9 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When you use **Add File to ctrlyoke** (or the Directory, Selection, or Symbol version) on an outside file that agents can't read, the choices now depend on the open workflow. If it has its own folder list, or the default for agents is **None** or a list, you can choose **Give agents this folder by default** or **Give this workflow the folder** instead of trusting a folder. With the default settings and an inheriting workflow, you trust a folder as before.
 - Purchases now go through Stripe, with Link (a Stripe affiliate) as the merchant of record instead of Lemon Squeezy. Existing license keys keep working. ctrlyoke is now licensed under version 2.6 of the [ctrlyoke Commercial License](https://ctrlyoke.dev/terms), effective December 22, 2026. Version 2.6 puts the 30-day Pro refund in the license, promises free security updates for at least two years after a Pro purchase, and says that a full refund or a final chargeback ends only the license or term it paid for. The Enterprise Subscription Terms (1.2) add a full refund of any renewal if you ask within 30 days after the charge. The Privacy Policy (1.9), Data Processing Agreement (1.1), and Contributor License Agreement (1.1) were updated to match. Copies obtained earlier stay under the version they came with unless you adopt 2.6.
 - Checkboxes in the dashboard now look like the ones in VS Code's Settings editor, in your theme's colors, instead of each platform's own style. They are all one size, and larger on touchscreens, so the small ones, such as those on the **MCP Servers** page of Workflow Properties, are easier to see and tap.
-
 - An image you paste into a prompt now shows as a **Pasting image…** chip with a progress bar while it is saved, instead of as plain text. `Backspace` removes the whole chip and drops the image from the prompt. Output snapshots show the same kind of chip. A prompt can't be run, appended, updated, or sent as a steer until its attachments are saved, so an agent never receives the placeholder. See [Pasting images](https://ctrlyoke.dev/docs/guide/prompt-editor#images).
 - `ctrlyoke rerun`, `continue`, and `append` now ask about a workflow's **Trusted External Roots** that you haven't approved, as `ctrlyoke run` does. Without a terminal, such as in CI, they exit with code `2` and name the command that approves the folders. Before, they ran without those folders and didn't say so.
+- Tested with Copilot CLI 1.0.129, Claude Code 2.1.358, Codex CLI 0.180.0, OpenCode 2.6.7, Qwen Code 0.31.1 and Antigravity CLI 1.6.4.
 
 ### Fixed
 
