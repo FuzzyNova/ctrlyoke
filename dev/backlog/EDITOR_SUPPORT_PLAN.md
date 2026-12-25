@@ -1,8 +1,8 @@
 # Editor Support: Cursor, Zed, JetBrains and Others
 
 **Created:** 2026-12-22
-**Status:** Phases 1 and 2 are built and ship in 0.15.0. What remains is the first Open VSX publish
-(Phase 1 step 4). Phase 3 (JetBrains) is gated on demand.
+**Status:** Phases 1 and 2 are done and shipped in 0.15.0, which is on Open VSX. Phase 3 (JetBrains) is
+gated on demand.
 **Effort:** Phases 1–2 were Small. A JetBrains plugin is Large.
 **Related:** [`BACKGROUND_WORKSPACE_HOST_PLAN.md`](BACKGROUND_WORKSPACE_HOST_PLAN.md) (the
 per-project host every editor should attach to),
@@ -66,8 +66,8 @@ have not been tested.
 
 ### Cursor
 
-- **Not in its marketplace.** Cursor installs extensions from [Open VSX](https://open-vsx.org/),
-  and the Open VSX API returned 404 for `fuzzynova/ctrlyoke`. Users can install the VSIX by hand.
+- **Not in its marketplace until 0.15.0.** Cursor installs extensions from
+  [Open VSX](https://open-vsx.org/), where ctrlyoke was not listed before 0.15.0.
 - **The panel landed in the wrong place** until Phase 1 step 2 fixed it. `package.json` put the ctrlyoke view container in
   `viewsContainers.secondarySidebar`. Cursor staff say that sidebar is reserved for Cursor's agent
   UI and extensions
@@ -184,14 +184,14 @@ lifecycle, which would then be thrown away.
    the VS Code 1.106 source.
 3. **Done: set up Open VSX.** The account, Publisher Agreement, access token, and `fuzzynova` namespace are done.
    Ownership was [granted on 2026-12-24](https://github.com/EclipseFdn/open-vsx.org/issues/17855).
-4. **First publish, with 0.15.0.** `release.yml` has the Open VSX step, using
-   [trusted publishing](https://github.com/eclipse-openvsx/openvsx/wiki/Trusted-Publishing). That only
-   works once the extension is listed, so the first version is published by hand. The steps are in
-   "Cutting a release" in `CONTRIBUTING.md`, step 6.
+4. **Done: first publish, with 0.15.0.** Published by hand on 2026-12-24, because
+   [trusted publishing](https://github.com/eclipse-openvsx/openvsx/wiki/Trusted-Publishing) only works
+   once the extension is listed. The trusted publisher is now registered and the token is deleted, so
+   `release.yml` publishes later versions. The next release is the first to use it: check that its Open
+   VSX step passed, because a failure there does not fail the release.
 5. **Done: try the other editors.** VSCodium, Devin, Antigravity IDE, and Kiro all passed. See
    [the results](#other-editors-that-use-open-vsx).
-6. **Done: update the docs and changelog.** They name Open VSX as available, so push them with the release,
-   not before.
+6. **Done: update the docs and changelog.** They name Open VSX as available.
 
 ### Phase 2: Document the browser workflow (done)
 
