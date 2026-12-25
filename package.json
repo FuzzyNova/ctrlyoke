@@ -2,7 +2,7 @@
   "name": "ctrlyoke",
   "displayName": "ctrlyoke",
   "description": "One interface for every CLI coding agent. Have a conversation with Claude Code, Codex, Copilot CLI, OpenCode, Qwen Code, or Antigravity in a prompt editor that understands your project, or hand one a whole spec and let a workflow run it until it's done.",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "publisher": "fuzzynova",
   "license": "SEE LICENSE IN LICENSE.md",
   "icon": "images/icon.png",
