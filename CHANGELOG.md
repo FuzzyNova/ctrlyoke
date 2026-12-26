@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The first step of a new interactive Copilot CLI session no longer waits about 85 seconds before its output appears and the step can complete. ctrlyoke looked for the session log just before Copilot created it, then didn't look for it by session ID again until a slow fallback search gave up.
+- Messages you send to an interactive Codex session, including ones typed into its terminal while a step runs, now appear in the step's output and run history. Newer Codex CLI versions record them in a different format, which ctrlyoke didn't recognize.
 - All text in the Output panel now follows the output font size, including subagent labels and cards, parallel group headers, hidden-event lines, tool approval requests, Markdown tables, and the run banner. Before, these stayed one size.
 - The **Hide** and **Show** buttons on subagents in the output now look like the other **Hide** and **Show** buttons there, instead of like links.
 

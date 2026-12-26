@@ -59,6 +59,7 @@ import {
   CODEX_ROLLOUT_FILE_PREFIX,
   CODEX_ROLLOUT_FILE_SUFFIX,
 } from "./CodexProtocolConstants";
+import { readCodexUserMessage } from "./CodexUserMessage";
 import {
   SESSION_AVAILABILITY,
   type SessionProbeResult,
@@ -980,24 +981,16 @@ export class CodexLogParser extends BaseLogParser {
   /**
    * Classify a user-authored log event. Codex persists both harness-injected
    * context (for example AGENTS.md + environment_context) and genuine user text
-   * as `response_item:role=user`. Only genuine submitted text also receives an
-   * `event_msg:user_message` live echo, so that is the authoritative shape for
-   * steer classification and naturally avoids both injected context and the
-   * duplicate persisted response item.
+   * as `response_item:role=user`. Only genuine submitted text also receives a
+   * user-message event (see `readCodexUserMessage`), so that is the
+   * authoritative shape for steer classification and naturally avoids both
+   * injected context and the duplicate persisted response item.
    */
   override classifyUserEvent(
     event: BaseCliEvent,
     ctx: { dispatchedPromptText?: string }
   ): UserEventClassification {
-    const e = event as CodexProviderEvent;
-    if (
-      e.type !== CODEX_EVENT_TYPES.EVENT_MSG ||
-      e.payload?.type !== CODEX_PAYLOAD_TYPES.USER_MESSAGE
-    ) {
-      return "other";
-    }
-
-    const text = this.extractUserMessageText(e);
+    const text = readCodexUserMessage(event);
     if (!text) {
       return "other";
     }
@@ -1036,22 +1029,7 @@ export class CodexLogParser extends BaseLogParser {
   }
 
   override extractUserSteerText(event: BaseCliEvent): string | undefined {
-    const e = event as CodexProviderEvent;
-    if (
-      e.type !== CODEX_EVENT_TYPES.EVENT_MSG ||
-      e.payload?.type !== CODEX_PAYLOAD_TYPES.USER_MESSAGE
-    ) {
-      return undefined;
-    }
-    const text = this.extractUserMessageText(e);
-    return text || undefined;
-  }
-
-  /** Extracts submitted text from a Codex `event_msg:user_message` event. */
-  private extractUserMessageText(e: CodexProviderEvent): string {
-    return typeof e.payload?.message === "string"
-      ? e.payload.message.trim()
-      : "";
+    return readCodexUserMessage(event) || undefined;
   }
 
   /** User input text in any of the record shapes Codex logs it in. */
@@ -1076,10 +1054,10 @@ export class CodexLogParser extends BaseLogParser {
         return event.payload?.role === CODEX_MESSAGE_ROLES.USER
           ? [textOf(event.payload.content)]
           : [];
-      case CODEX_EVENT_TYPES.EVENT_MSG:
-        return event.payload?.type === CODEX_PAYLOAD_TYPES.USER_MESSAGE
-          ? [this.extractUserMessageText(event)]
-          : [];
+      case CODEX_EVENT_TYPES.EVENT_MSG: {
+        const text = readCodexUserMessage(event);
+        return text === undefined ? [] : [text];
+      }
       default:
         return [];
     }

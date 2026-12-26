@@ -12,6 +12,7 @@ import {
   CODEX_EVENT_TYPES,
   CODEX_PAYLOAD_TYPES,
 } from "./CodexProtocolConstants";
+import { readCodexUserMessage } from "./CodexUserMessage";
 
 interface CodexRawEvent extends BaseCliEvent {
   payload?: Record<string, any>;
@@ -30,7 +31,6 @@ const EVENT_MSG_BOUNDARIES: ReadonlySet<string> = new Set([
   CODEX_PAYLOAD_TYPES.TASK_STARTED,
   CODEX_PAYLOAD_TYPES.TASK_COMPLETE,
   CODEX_PAYLOAD_TYPES.TURN_COMPLETED,
-  CODEX_PAYLOAD_TYPES.USER_MESSAGE,
 ]);
 
 /**
@@ -83,7 +83,10 @@ function readResponseReasoningTokens(raw: CodexRawEvent): number | undefined {
 
 function isResponseBoundary(raw: CodexRawEvent): boolean {
   const payloadType = raw.payload?.type as string | undefined;
-  if (raw.type === CODEX_EVENT_TYPES.COMPACTED) {
+  if (
+    raw.type === CODEX_EVENT_TYPES.COMPACTED ||
+    readCodexUserMessage(raw) !== undefined
+  ) {
     return true;
   }
   if (payloadType === undefined) {

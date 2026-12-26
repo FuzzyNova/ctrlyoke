@@ -109,6 +109,27 @@ suite("CodexReasoningGrouper", () => {
     });
   });
 
+  test("a submitted user message releases held reasoning in either log shape", () => {
+    const payloads = [
+      { type: "user_message", message: "steer" },
+      {
+        type: "item_completed",
+        item: {
+          type: "UserMessage",
+          content: [{ type: "text", text: "steer" }],
+        },
+      },
+    ];
+    for (const payload of payloads) {
+      const [held, released] = feed(new CodexReasoningGrouper(), [
+        reasoning("thinking"),
+        [{ type: "event_msg", payload }, []],
+      ]);
+      assert.deepStrictEqual(held, []);
+      assert.strictEqual(thinkingData(released).length, 1);
+    }
+  });
+
   test("holds a response until its usage record, then releases it in order with the count", () => {
     const grouper = new CodexReasoningGrouper();
     const released = feed(grouper, [

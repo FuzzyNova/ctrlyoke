@@ -95,6 +95,7 @@ export const CODEX_PAYLOAD_TYPES = {
    * runs at, even when nothing asked for one (the model catalog's default).
    */
   CONFIGURATION_UPDATE: "configuration_update",
+  /** legacy: Codex rollouts that predate the `UserMessage` completed item. */
   USER_MESSAGE: "user_message",
   AGENT_MESSAGE: "agent_message",
   TODO_LIST: "todo_list",
@@ -123,6 +124,8 @@ export const CODEX_WEB_SEARCH_STATUSES = {
 export const CODEX_ITEM_TYPES = {
   MCP_TOOL_CALL: "McpToolCall",
   SUBAGENT_ACTIVITY: "SubAgentActivity",
+  /** Text a person or ctrlyoke submitted; never context Codex injected. */
+  USER_MESSAGE: "UserMessage",
 } as const;
 
 export const CODEX_SUBAGENT_ACTIVITY_KINDS = {

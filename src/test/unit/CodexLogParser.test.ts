@@ -129,6 +129,63 @@ suite("CodexLogParser", () => {
     );
   });
 
+  suite("completed UserMessage items", () => {
+    const steer = "Also update the tests";
+    const completedItem = (
+      content: object[],
+      itemType: string = CODEX_ITEM_TYPES.USER_MESSAGE
+    ) => ({
+      type: CODEX_EVENT_TYPES.EVENT_MSG,
+      line: CODEX_PAYLOAD_TYPES.ITEM_COMPLETED,
+      payload: {
+        type: CODEX_PAYLOAD_TYPES.ITEM_COMPLETED,
+        item: { type: itemType, id: "item-1", content },
+      },
+    });
+
+    test("a message typed into a running session is a human steer", () => {
+      const parser = new CodexLogParser();
+      const event = completedItem([
+        { type: "text", text: steer, text_elements: [] },
+        { type: "local_image", path: "/tmp/screenshot.png" },
+      ]);
+
+      assert.strictEqual(
+        parser.classifyUserEvent(event, {
+          dispatchedPromptText: "Please update src/app.ts",
+        }),
+        "human-steer"
+      );
+      assert.strictEqual(parser.extractUserSteerText(event), steer);
+    });
+
+    test("the dispatched prompt's echo is not a steer", () => {
+      assert.strictEqual(
+        new CodexLogParser().classifyUserEvent(
+          completedItem([{ type: "text", text: steer }]),
+          { dispatchedPromptText: steer }
+        ),
+        "injected-prompt"
+      );
+    });
+
+    test("an image-only message and other completed items are not steers", () => {
+      const parser = new CodexLogParser();
+      const imageOnly = completedItem([
+        { type: "local_image", path: "/tmp/screenshot.png" },
+      ]);
+      const mcpCall = completedItem(
+        [{ type: "text", text: steer }],
+        CODEX_ITEM_TYPES.MCP_TOOL_CALL
+      );
+
+      for (const event of [imageOnly, mcpCall]) {
+        assert.strictEqual(parser.classifyUserEvent(event, {}), "other");
+        assert.strictEqual(parser.extractUserSteerText(event), undefined);
+      }
+    });
+  });
+
   test("registers app-server subagents and follows their rollout logs", async () => {
     const home = makeTempDir("codex-app-server-subagent-");
     const previousCodexHome = process.env[HARNESS_HOME_ENV_VARS.CODEX_HOME];
