@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { SubagentStrip } from "@components/output/SubagentStrip";
-import { SUBAGENT_LABEL_HEIGHT } from "@utils/outputRows";
 
 describe("SubagentStrip", () => {
   it("shows the name and short handle, and is not hidden from assistive tech", () => {
@@ -40,14 +39,14 @@ describe("SubagentStrip", () => {
     expect(onHiddenChange).toHaveBeenCalledWith(false);
   });
 
-  it("keeps one fixed height in both states", () => {
+  it("keeps one height in both states, set by its font size", () => {
     const { container, rerender } = render(
       <SubagentStrip label="Alpha" onHiddenChange={vi.fn()} />
     );
-    const height = `${SUBAGENT_LABEL_HEIGHT}px`;
-    expect(container.firstElementChild).toHaveStyle({ height });
+    const height = "h-[calc(4em/3+2px)]";
+    expect(container.firstElementChild).toHaveClass(height, "text-xs");
     rerender(<SubagentStrip label="Alpha" hidden onHiddenChange={vi.fn()} />);
-    expect(container.firstElementChild).toHaveStyle({ height });
+    expect(container.firstElementChild).toHaveClass(height, "text-xs");
   });
 
   it("has no button in a sticky copy or without a handler", () => {

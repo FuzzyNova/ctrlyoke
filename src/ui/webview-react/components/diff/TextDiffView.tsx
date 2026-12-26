@@ -665,7 +665,7 @@ export const TextDiffView: React.FC<TextDiffViewProps> = ({
   return (
     <div
       ref={setWrapperRef}
-      className={`cy-output-icons ${outerMarginClassName} ${className}`.trim()}
+      className={`cy-output-scaled ${outerMarginClassName} ${className}`.trim()}
     >
       {/* Summary / toggle header */}
       <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">

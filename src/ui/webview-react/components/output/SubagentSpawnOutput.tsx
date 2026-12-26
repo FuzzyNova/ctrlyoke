@@ -10,6 +10,7 @@ import type {
   ToolCallExpansionSection,
   ToolCallExpansionState,
 } from "@utils/toolCallLayout";
+import { OutputVisibilityButton } from "./OutputVisibilityButton";
 import { useToolCallExpansion } from "./ToolCallOutput";
 
 interface SubagentSpawnOutputProps {
@@ -38,9 +39,6 @@ interface SubagentSpawnOutputProps {
   /** The pinned copy above the stream carries no buttons. */
   isStickyCopy?: boolean;
 }
-
-const SPAWN_TOGGLE_CLASS =
-  "shrink-0 rounded-sm px-1 text-xs leading-4 text-link-fg hover:bg-toolbar-hover-bg hover:text-link-active-fg";
 
 /** Marks a spawn card and every row of its child activity as a subagent's. */
 export const SUBAGENT_LABEL_PREFIX = "Subagent: ";
@@ -75,15 +73,13 @@ function SpawnDisclosure({
   const contentId = useId();
   return (
     <div className={className}>
-      <button
-        type="button"
-        className="cy-dropdown-row rounded-sm text-xs text-description-fg hover:text-foreground"
+      <OutputVisibilityButton
         aria-expanded={expanded}
         aria-controls={contentId}
         onClick={() => onToggle(!expanded)}
       >
         {expanded ? `Hide ${noun}` : `Show ${noun}`}
-      </button>
+      </OutputVisibilityButton>
       {expanded && (
         <pre id={contentId} className={contentClassName}>
           {children}
@@ -159,7 +155,7 @@ export const SubagentSpawnOutput = memo<SubagentSpawnOutputProps>(
             )}
           </span>
           {perChildToggles && groups ? (
-            <span className="flex flex-wrap items-baseline gap-x-2 text-xs text-description-fg">
+            <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-description-fg">
               {groups.map((group) => {
                 const hidden = isGroupHidden(group.groupKey);
                 return (
@@ -168,16 +164,14 @@ export const SubagentSpawnOutput = memo<SubagentSpawnOutputProps>(
                     className="flex items-baseline gap-1"
                   >
                     {group.label}
-                    <button
-                      type="button"
-                      className={SPAWN_TOGGLE_CLASS}
+                    <OutputVisibilityButton
                       aria-label={`${hidden ? "Show" : "Hide"} output of subagent ${group.label}`}
                       onClick={() =>
                         onSubagentHiddenChange?.([group.groupKey], !hidden)
                       }
                     >
                       {hidden ? "Show" : "Hide"}
-                    </button>
+                    </OutputVisibilityButton>
                   </span>
                 );
               })}
@@ -195,9 +189,7 @@ export const SubagentSpawnOutput = memo<SubagentSpawnOutputProps>(
             <span className="text-xs text-description-fg">hidden</span>
           )}
           {canToggle && groups && (
-            <button
-              type="button"
-              className={SPAWN_TOGGLE_CLASS}
+            <OutputVisibilityButton
               onClick={() =>
                 onSubagentHiddenChange?.(
                   groups.map((group) => group.groupKey),
@@ -206,7 +198,7 @@ export const SubagentSpawnOutput = memo<SubagentSpawnOutputProps>(
               }
             >
               {allHidden ? "Show output" : "Hide output"}
-            </button>
+            </OutputVisibilityButton>
           )}
         </header>
         {spawn.statusLine && (

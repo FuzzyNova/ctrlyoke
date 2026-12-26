@@ -396,7 +396,7 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
         aria-label="Workflow output"
         tabIndex={-1}
         {...{ [SELECT_ALL_SCOPE_ATTRIBUTE]: SELECT_ALL_SCOPES.CONTENTS }}
-        className="cy-output-icons font-mono text-(length:--cy-output-font-size-sm) min-h-0 p-0 flex-1 overflow-y-auto scrollbar-hide outline-none"
+        className="cy-output-scaled font-mono text-(length:--cy-output-font-size-sm) min-h-0 p-0 flex-1 overflow-y-auto scrollbar-hide outline-none"
         style={{ overflowAnchor: "none" }}
         onScroll={onScroll}
         onWheel={onWheel}
@@ -602,7 +602,7 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
       </div>
 
       {showVirtualizationOverlay && (
-        <div className="pointer-events-none absolute inset-y-0 left-0 right-(--cy-output-minimap-width) flex items-center justify-center">
+        <div className="cy-output-scaled pointer-events-none absolute inset-y-0 left-0 right-(--cy-output-minimap-width) flex items-center justify-center">
           <div className="flex items-center gap-2 rounded-sm border border-widget-border bg-editor-bg/90 px-3 py-1.5 text-xs text-description-fg shadow-xs backdrop-blur-[1px]">
             <Icon name="loading" className="codicon-modifier-spin" />
             <span>Rendering output…</span>

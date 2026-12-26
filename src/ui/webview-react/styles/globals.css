@@ -1369,10 +1369,18 @@ body.vscode-high-contrast-light {
   }
 }
 
-/* Icons beside output text grow and shrink with the output font size: 16px at
-   the default 13px. An icon with its own size class keeps that size. */
-.cy-output-icons {
+/* Everything in the output stream grows and shrinks with the output font size.
+   Icons are 16px at the default 13px; an icon with its own size class keeps
+   that size. Tailwind's text-xxs/xs/sm read --text-*, so they are redefined
+   here to their usual 10/12/14px at the default size: shared components and
+   Streamdown's tables scale too. Line heights must be ratios, so don't pair
+   them with a fixed `leading-4` or `h-7`. */
+.cy-output-scaled {
   --cy-icon-size: calc(var(--cy-output-font-size-sm) * 4 / 3);
+  --text-xxs: calc(var(--cy-output-font-size) - 3px);
+  --text-xxs--line-height: 1.6;
+  --text-xs: var(--cy-output-font-size-sm);
+  --text-sm: calc(var(--cy-output-font-size) + 1px);
 }
 
 .codicon {

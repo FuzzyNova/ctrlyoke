@@ -52,6 +52,7 @@ import {
   WebSearchOutput,
 } from ".";
 import { StepHeaderLayout } from "./StepHeaderLayout";
+import { OutputVisibilityButton } from "./OutputVisibilityButton";
 import { SubagentStrip } from "./SubagentStrip";
 import {
   DEFAULT_BASH_OUTPUT_EXPANSION_STATE,
@@ -367,14 +368,9 @@ const StepHiddenRowView: React.FC<{
           ·
         </span>
       </button>
-      <button
-        type="button"
-        className="shrink-0 rounded-sm border border-btn-border px-2 py-0.5 text-xs text-link-fg hover:bg-toolbar-hover-bg hover:text-link-active-fg"
-        aria-label={showLabel}
-        onClick={handleShow}
-      >
+      <OutputVisibilityButton aria-label={showLabel} onClick={handleShow}>
         Show
-      </button>
+      </OutputVisibilityButton>
     </div>
   );
 };
@@ -1920,11 +1916,11 @@ const ChildLiveWindow: React.FC<{
 
 /**
  * A small uppercase caption between rows ("Final step", "Latest event"). Its
- * height is `SECTION_LABEL_ROW_HEIGHT` in the row estimator.
+ * height is `sectionLabelRowHeight` in the row estimator.
  */
 function OutputSectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="px-3 pt-2 text-(length:--cy-output-font-size-xs) uppercase tracking-wide text-description-fg">
+    <div className="flex items-center px-3 pt-2 text-(length:--cy-output-font-size-xs) uppercase tracking-wide text-description-fg">
       {children}
     </div>
   );
@@ -2020,15 +2016,14 @@ function OutputRowComponent({
           {row.label}
           {row.hidden && " · hidden"}
           {onToggleChildOutput && !isStickyCopy && (
-            <button
-              type="button"
-              className="ml-2 rounded-sm border border-btn-border px-2 text-xs leading-4 text-link-fg hover:bg-toolbar-hover-bg"
+            <OutputVisibilityButton
+              className="ml-2"
               aria-label={`${row.hidden ? "Show" : "Hide"} ${row.label.toLowerCase()} of ${row.childName}`}
               aria-expanded={!row.hidden}
               onClick={() => onToggleChildOutput(row.childKey)}
             >
               {row.hidden ? "Show" : "Hide"}
-            </button>
+            </OutputVisibilityButton>
           )}
         </OutputSectionLabel>
       );

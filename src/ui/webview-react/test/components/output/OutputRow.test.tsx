@@ -9,7 +9,6 @@ import {
 import { OutputRow } from "@components/output/OutputRow";
 import { getStepIdentityBarStyle } from "@components/output/outputStyles";
 import {
-  SUBAGENT_LABEL_HEIGHT,
   estimateOutputRowHeight,
   type OutputRenderRow,
   type StructuredEventRow,
@@ -2662,17 +2661,18 @@ describe("OutputRow subagent strip", () => {
   });
 
   it("estimates the strip's height in step with the rendered strip", () => {
-    const withLabel = estimateOutputRowHeight(subagentRow());
-    const withoutLabel = estimateOutputRowHeight(
-      subagentRow({ showLabel: false })
-    );
-    expect(withLabel - withoutLabel).toBe(SUBAGENT_LABEL_HEIGHT);
+    const stripHeight = (fontSize: number) =>
+      estimateOutputRowHeight(subagentRow(), fontSize) -
+      estimateOutputRowHeight(subagentRow({ showLabel: false }), fontSize);
+    // One text-xs line (4/3 of base - 1) plus the button's 2px of borders.
+    expect(stripHeight(13)).toBeCloseTo(18);
+    expect(stripHeight(22)).toBeCloseTo(30);
     const { container } = render(
       <OutputRow row={subagentRow()} isExecutionActive={false} />
     );
-    expect(container.querySelector("[data-subagent-strip]")).toHaveStyle({
-      height: `${SUBAGENT_LABEL_HEIGHT}px`,
-    });
+    expect(container.querySelector("[data-subagent-strip]")).toHaveClass(
+      "h-[calc(4em/3+2px)]"
+    );
   });
 
   it("threads the spawn card's toggles with the row key", () => {

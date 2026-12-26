@@ -6,6 +6,7 @@ import {
   EVENT_KIND_LABELS,
 } from "@utils/historyEventKindOptions";
 import { SUBAGENT_ROW_INDENT_PX, type FilteredRunRow } from "@utils/outputRows";
+import { OutputVisibilityButton } from "./OutputVisibilityButton";
 import { SubagentStrip } from "./SubagentStrip";
 
 interface FilteredRunRowViewProps {
@@ -38,8 +39,8 @@ function sortedKindCounts(
 }
 
 /**
- * One fixed-height line standing in for a run of rows the output filters hide
- * (`FILTERED_RUN_ROW_HEIGHT`). It never wraps: a narrow pane clips the
+ * One line standing in for a run of rows the output filters hide, its height
+ * set by the font size alone (`filteredRunRowHeight`). It never wraps: a narrow pane clips the
  * trailing kinds of the breakdown instead.
  */
 export const FilteredRunRowView: React.FC<FilteredRunRowViewProps> = ({
@@ -95,7 +96,7 @@ export const FilteredRunRowView: React.FC<FilteredRunRowViewProps> = ({
 
   return (
     <div
-      className="flex h-7 items-center gap-2 overflow-hidden whitespace-nowrap text-xs text-description-fg"
+      className="flex h-[calc(4em/3+12px)] items-center gap-2 overflow-hidden whitespace-nowrap text-xs text-description-fg"
       style={
         row.depth > 0
           ? { marginLeft: `${row.depth * SUBAGENT_ROW_INDENT_PX}px` }
@@ -117,19 +118,17 @@ export const FilteredRunRowView: React.FC<FilteredRunRowViewProps> = ({
       )}
       {/* Wraps into a clipped second line, so a narrow pane drops whole
           trailing kinds instead of cutting a badge mid-word. */}
-      <span className="flex h-4 min-w-0 flex-1 flex-wrap items-center gap-x-1 overflow-hidden leading-4">
+      <span className="flex h-[calc(4em/3)] min-w-0 flex-1 flex-wrap items-center gap-x-1 overflow-hidden">
         {summary}
       </span>
       {onToggleExpanded && !isStickyCopy && (
-        <button
-          type="button"
-          className="shrink-0 rounded-sm border border-btn-border px-2 py-px text-xs leading-4 text-link-fg hover:bg-toolbar-hover-bg hover:text-link-active-fg"
+        <OutputVisibilityButton
           aria-label={toggleLabel}
           aria-expanded={row.expanded}
           onClick={handleToggle}
         >
           {row.expanded ? "Hide" : "Show"}
-        </button>
+        </OutputVisibilityButton>
       )}
     </div>
   );

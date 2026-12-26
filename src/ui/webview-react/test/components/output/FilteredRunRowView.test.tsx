@@ -43,7 +43,10 @@ describe("FilteredRunRowView", () => {
       HISTORY_EVENT_KINDS.TOOL,
     ]);
     // One line, never wrapped.
-    expect(container.firstElementChild).toHaveClass("h-7", "whitespace-nowrap");
+    expect(container.firstElementChild).toHaveClass(
+      "h-[calc(4em/3+12px)]",
+      "whitespace-nowrap"
+    );
   });
 
   it("shows the strip in the hidden state on a subagent stub, with Show subagent", () => {
@@ -65,7 +68,10 @@ describe("FilteredRunRowView", () => {
     expect(container.textContent).toContain("· hidden");
     expect(screen.getByText("12 events")).toBeInTheDocument();
     // One fixed-height line.
-    expect(container.firstElementChild).toHaveClass("h-7", "whitespace-nowrap");
+    expect(container.firstElementChild).toHaveClass(
+      "h-[calc(4em/3+12px)]",
+      "whitespace-nowrap"
+    );
 
     fireEvent.click(
       screen.getByRole("button", { name: "Show subagent Alpha" })

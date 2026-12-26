@@ -1,6 +1,6 @@
 import React, { useCallback } from "react";
 import { formatSubagentShortHandle } from "@root/utils/SubagentAttribution";
-import { SUBAGENT_LABEL_HEIGHT } from "@utils/outputRows";
+import { OutputVisibilityButton } from "./OutputVisibilityButton";
 import { SUBAGENT_LABEL_PREFIX } from "./SubagentSpawnOutput";
 
 interface SubagentStripProps {
@@ -18,8 +18,9 @@ interface SubagentStripProps {
 
 /**
  * The header line of a subagent's run of rows: name, handle and a Hide/Show
- * toggle. One fixed height (`SUBAGENT_LABEL_HEIGHT`, what the row estimate
- * adds for `showLabel`), so toggling never changes the line's own height.
+ * toggle. One height per font size (`outputVisibilityButtonHeight`, what the
+ * row estimate adds for `showLabel`), so toggling never changes the line's own
+ * height.
  */
 export const SubagentStrip: React.FC<SubagentStripProps> = ({
   label,
@@ -35,8 +36,7 @@ export const SubagentStrip: React.FC<SubagentStripProps> = ({
   );
   return (
     <div
-      className={`flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-description-fg ${className}`}
-      style={{ height: `${SUBAGENT_LABEL_HEIGHT}px` }}
+      className={`flex items-center gap-1.5 overflow-hidden whitespace-nowrap h-[calc(4em/3+2px)] text-xs text-description-fg ${className}`}
       data-subagent-strip="true"
     >
       <span className="min-w-0 truncate">
@@ -48,9 +48,7 @@ export const SubagentStrip: React.FC<SubagentStripProps> = ({
       )}
       {hidden && <span className="shrink-0">· hidden</span>}
       {onHiddenChange && !isStickyCopy && (
-        <button
-          type="button"
-          className="shrink-0 rounded-sm px-1 text-xs leading-4 text-link-fg hover:bg-toolbar-hover-bg hover:text-link-active-fg"
+        <OutputVisibilityButton
           aria-label={
             hidden
               ? `Show subagent ${label}`
@@ -59,7 +57,7 @@ export const SubagentStrip: React.FC<SubagentStripProps> = ({
           onClick={handleClick}
         >
           {hidden ? "Show subagent" : "Hide"}
-        </button>
+        </OutputVisibilityButton>
       )}
     </div>
   );

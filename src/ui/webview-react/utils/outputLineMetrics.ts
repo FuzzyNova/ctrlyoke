@@ -48,15 +48,8 @@ export const OUTPUT_ROW_GROUP_START_PADDING = 6;
 /** `pb-(--spacing-sm)` plus the 1px `border-b` on the last row of a CLI output group. */
 export const OUTPUT_ROW_GROUP_END_PADDING = 7;
 
-/**
- * `ActivityAttribution`'s "⚡ Step N · name" label above the first row of an
- * activity slice: a `text-xs` line (16px, measured) plus `mb-1`. It is a fixed
- * cost the row's own content estimate cannot see, so it is charged here.
- *
- * The identity bar is an inset box shadow, so it adds no measured geometry and
- * does not need an estimator allowance.
- */
-const OUTPUT_ROW_ACTIVITY_LABEL_HEIGHT = 20;
+/** `mb-1` under `ActivityAttribution`'s label. */
+const OUTPUT_ROW_ACTIVITY_LABEL_GAP = 4;
 
 /** Fallback output font size when a caller has no `ui.outputFontSize` to hand. */
 export const DEFAULT_OUTPUT_FONT_SIZE =
@@ -115,6 +108,19 @@ export function resolveOutputContentWidth(
  */
 export function toolCallGutterWidth(outputFontSize: number): number {
   return Math.max(5.5, outputFontSize * 0.6) + 8;
+}
+
+/**
+ * Height of one `text-xs` line in the pane, where `.cy-output-scaled` makes it
+ * base − 1px at Tailwind's 4/3 line height: 16px at the default font size.
+ */
+export function outputChromeLineHeight(outputFontSize: number): number {
+  return ((outputFontSize - 1) * 4) / 3;
+}
+
+/** `OutputVisibilityButton`: one chrome line plus its 1px borders. */
+export function outputVisibilityButtonHeight(outputFontSize: number): number {
+  return outputChromeLineHeight(outputFontSize) + 2;
 }
 
 /** Height of one ● header line (`TOOL_CALL_LINE`, base output font). */
@@ -365,9 +371,19 @@ export function outputRowGroupPadding(row: {
   );
 }
 
-/** Height `ActivityAttribution` adds above a row that opens an activity slice. */
-export function outputRowActivityChrome(row: {
-  activityFirst?: boolean;
-}): number {
-  return row.activityFirst ? OUTPUT_ROW_ACTIVITY_LABEL_HEIGHT : 0;
+/**
+ * Height `ActivityAttribution` adds above a row that opens an activity slice:
+ * its "Step N · name" line plus the gap under it. The row's own content
+ * estimate cannot see it, so it is charged here.
+ *
+ * The identity bar is a background, so it adds no measured geometry and does
+ * not need an estimator allowance.
+ */
+export function outputRowActivityChrome(
+  row: { activityFirst?: boolean },
+  outputFontSize: number
+): number {
+  return row.activityFirst
+    ? outputChromeLineHeight(outputFontSize) + OUTPUT_ROW_ACTIVITY_LABEL_GAP
+    : 0;
 }

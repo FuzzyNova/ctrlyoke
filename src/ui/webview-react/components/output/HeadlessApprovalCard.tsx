@@ -104,7 +104,7 @@ export const HeadlessApprovalCard: React.FC<HeadlessApprovalCardProps> = ({
         </div>
       </div>
 
-      <div className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-sm border border-panel-border bg-editor-bg px-2 py-1 text-xs text-foreground">
+      <div className="mt-2 max-h-[8em] overflow-auto whitespace-pre-wrap wrap-anywhere rounded-sm border border-panel-border bg-editor-bg px-2 py-1 text-xs text-foreground">
         {approval.inputSummary || "No input details available."}
       </div>
 

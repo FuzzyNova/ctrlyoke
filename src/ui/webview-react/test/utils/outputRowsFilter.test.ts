@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkflowStep } from "@store/workflowStore";
 import {
-  FILTERED_RUN_ROW_HEIGHT,
+  filteredRunRowHeight,
   buildOutputRows,
   decideOutputFilter,
   estimateOutputRowHeight,
@@ -559,7 +559,7 @@ describe("buildOutputRows output filters", () => {
     expect(stubs[1].kindCounts).toEqual({ [HISTORY_EVENT_KINDS.BASH]: 1 });
   });
 
-  it("puts the subagent ordinal on event rows and estimates stubs at their fixed height", () => {
+  it("puts the subagent ordinal on event rows and estimates stubs at their one-line height", () => {
     const { rows } = build(mixedRun().slice(0, 1), {
       hiddenEventKinds: new Set([HISTORY_EVENT_KINDS.BASH]),
     });
@@ -570,8 +570,9 @@ describe("buildOutputRows output filters", () => {
     );
     expect(grandchild?.subagent).toMatchObject({ ordinal: "1.1", depth: 2 });
     const stub = rows.find(isStub)!;
-    expect(stub.estimateSize).toBe(FILTERED_RUN_ROW_HEIGHT);
-    expect(estimateOutputRowHeight(stub)).toBe(FILTERED_RUN_ROW_HEIGHT);
+    expect(stub.estimateSize).toBe(28);
+    expect(estimateOutputRowHeight(stub, 13)).toBe(filteredRunRowHeight(13));
+    expect(estimateOutputRowHeight(stub, 22)).toBe(40);
   });
 
   it("names the groups a spawn card launched, matching the keys its rows carry", () => {

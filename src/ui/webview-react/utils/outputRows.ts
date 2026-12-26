@@ -133,8 +133,10 @@ import {
   DEFAULT_OUTPUT_FONT_SIZE,
   estimateFileOperationHeaderLines,
   fileWriteActionLabelForBytes,
+  outputChromeLineHeight,
   outputRowActivityChrome,
   outputRowGroupPadding,
+  outputVisibilityButtonHeight,
   resolveOutputContentWidth,
   toolCallGutterWidth,
   toolCallLineHeight,
@@ -205,7 +207,11 @@ export interface OutputRowBashExpansionState {
   errorExpanded: boolean;
 }
 
-const STEP_HIDDEN_ROW_HEIGHT = 40;
+/** `StepHiddenRowView`: `min-h-10`, or its button plus `py-2` and borders. */
+function stepHiddenRowHeight(outputFontSize: number): number {
+  return Math.max(40, outputVisibilityButtonHeight(outputFontSize) + 18);
+}
+
 /** The stub's key: its first hidden row's key, so it holds as the run grows. */
 export function filteredRunRowKey(firstHiddenRowKey: string): string {
   return `${firstHiddenRowKey}${FILTERED_RUN_KEY_SUFFIX}`;
@@ -220,9 +226,22 @@ export function firstHiddenRowKeyOf(stubKey: string): string | undefined {
     : undefined;
 }
 
-/** `FilteredRunRowView`'s fixed `h-7` line. */
-export const FILTERED_RUN_ROW_HEIGHT = 28;
-const HEADLESS_APPROVAL_ROW_HEIGHT = 280;
+/** `FilteredRunRowView`'s one line: its text plus 12px. */
+export function filteredRunRowHeight(outputFontSize: number): number {
+  return outputChromeLineHeight(outputFontSize) + 12;
+}
+
+/** Lines of text in a typical `HeadlessApprovalCard`. */
+const HEADLESS_APPROVAL_TEXT_LINES = 12;
+/** The rest of that card: padding, borders and gaps. */
+const HEADLESS_APPROVAL_VERTICAL_CHROME = 88;
+
+function headlessApprovalRowHeight(outputFontSize: number): number {
+  return (
+    HEADLESS_APPROVAL_VERTICAL_CHROME +
+    HEADLESS_APPROVAL_TEXT_LINES * outputChromeLineHeight(outputFontSize)
+  );
+}
 
 export interface OutputRowBase<TRowKind extends OutputRowKind = OutputRowKind> {
   key: string;
@@ -989,8 +1008,6 @@ const THINKING_LABEL_HEIGHT = 18;
 export const SUBAGENT_ROW_INDENT_PX = 12;
 /** `pl-3` padding plus the 1px left border of a subagent row. */
 const SUBAGENT_ROW_HORIZONTAL_CHROME = 12;
-/** The child label shown on a subagent group's first row. */
-export const SUBAGENT_LABEL_HEIGHT = 18;
 const THINKING_CONTENT_VERTICAL_CHROME = 14;
 const THINKING_OUTER_VERTICAL_CHROME = 6;
 const STATUS_ROW_VERTICAL_CHROME = 20;
@@ -1437,7 +1454,7 @@ function estimateMarkdownBlockHeight(
 function estimateCliHeaderHeight(outputFontSize: number): number {
   // sm font size (FS-1) with the inherited body line-height (1.4), matching the
   // header's text-[cy-output-font-size-sm] class.
-  // The header's icons scale with it (`.cy-output-icons`) and stay shorter
+  // The header's icons scale with it (`.cy-output-scaled`) and stay shorter
   // than that line.
   return (outputFontSize - 1) * 1.4 + HEADER_VERTICAL_CHROME;
 }
@@ -2067,30 +2084,34 @@ function estimateToolCallStructuredEventHeight(
 }
 
 // ── Parallel group header layout ───────────────────────────────────────────
-// `ParallelOutputGroupHeader` is styled in fixed Tailwind units (`text-xs`,
-// not the output font-size var), so its estimate is independent of
-// `outputFontSize` — only the pane width can change it, by wrapping the
-// summary line or the chip row.
-//   <div class="mx-2 mb-1 rounded-sm border px-2 py-1.5 text-xs">
+// `ParallelGroupHeaderRowView` sets its text in `text-xs`, so its
+// line height and text widths follow the output font size; the pane width
+// matters too, by wrapping the summary line or the chip row.
+//   <div class="mx-2 mb-1 rounded-sm px-2 py-1.5 text-xs">
 //     <div class="flex flex-wrap gap-x-2 gap-y-1">  ← title / counts / undo
 //     <div class="mt-1 flex flex-wrap gap-1">       ← All + member chips
 const PARALLEL_GROUP_HEADER_VERTICAL_CHROME = 16; // py-1.5 (12) + mb-1 (4)
 const PARALLEL_GROUP_HEADER_HORIZONTAL_CHROME = 32; // mx-2 (16) + px-2 (16)
-const PARALLEL_GROUP_HEADER_LINE_HEIGHT = 16; // text-xs line-height
-const PARALLEL_GROUP_HEADER_CHIP_HEIGHT = 22; // line (16) + py-0.5 (4) + border (2)
+const PARALLEL_GROUP_HEADER_CHIP_VERTICAL_CHROME = 6; // py-0.5 (4) + border (2)
 const PARALLEL_GROUP_HEADER_CHIP_ROW_GAP = 4; // mt-1, and gap-y-1 between wrapped rows
 const PARALLEL_GROUP_HEADER_CHIP_HORIZONTAL_CHROME = 14; // px-1.5 (12) + border (2)
 const PARALLEL_GROUP_HEADER_SUMMARY_GAP = 8; // gap-x-2
-const PARALLEL_GROUP_HEADER_ACTION_ICON_WIDTH = 20; // codicon (16) + gap-1 (4)
-const PARALLEL_GROUP_HEADER_PIN_WIDTH = 24; // StepHeaderPinButton: codicon (16) + px-1 (8)
+// Beside a codicon, which is as wide as a chrome line is tall (.cy-output-scaled).
+const PARALLEL_GROUP_HEADER_ACTION_ICON_GAP = 4; // gap-1
+const PARALLEL_GROUP_HEADER_PIN_PADDING = 8; // StepHeaderPinButton: px-1
 const PARALLEL_GROUP_HEADER_CHIP_GAP = 4; // gap-1
-// Proportional 12px UI text, measured against the same VS Code font stack the
-// rest of the chrome uses. Deliberately a touch wide: under-counting a wrap
+// Per px of font size, measured on 12px proportional UI text (6.4px a character)
+// in the same VS Code font stack the rest of the chrome uses. Deliberately a touch wide: under-counting a wrap
 // makes the pane jump, over-counting only leaves a gap the measurement closes.
-const PARALLEL_GROUP_HEADER_CHAR_WIDTH = 6.4;
+const PARALLEL_GROUP_HEADER_CHAR_WIDTH_RATIO = 6.4 / 12;
 
-function parallelGroupHeaderTextWidth(text: string): number {
-  return text.length * PARALLEL_GROUP_HEADER_CHAR_WIDTH;
+function parallelGroupHeaderTextWidth(
+  text: string,
+  outputFontSize: number
+): number {
+  return (
+    text.length * (outputFontSize - 1) * PARALLEL_GROUP_HEADER_CHAR_WIDTH_RATIO
+  );
 }
 
 /** Greedy `flex-wrap` line count for a row of unbreakable items. */
@@ -2158,8 +2179,22 @@ function childLiveWindowHeight(outputFontSize: number): number {
   );
 }
 
-/** `OutputSectionLabel`: one xs line plus its top padding (`pt-2`). */
-const SECTION_LABEL_ROW_HEIGHT = 24;
+/**
+ * `OutputSectionLabel`: one xs line at the body line height (1.4) plus its top
+ * padding (`pt-2`). A Hide/Show button on it is taller than the text.
+ */
+function sectionLabelRowHeight(
+  outputFontSize: number,
+  hasButton = false
+): number {
+  const lineHeight = (outputFontSize - 2) * 1.4;
+  return (
+    8 +
+    (hasButton
+      ? Math.max(lineHeight, outputVisibilityButtonHeight(outputFontSize))
+      : lineHeight)
+  );
+}
 
 /**
  * The status line, plus one line for the worktree summary when the row has
@@ -2325,8 +2360,12 @@ function withChildRunPlaceholders(
 
 function estimateParallelGroupHeaderHeight(
   row: ParallelGroupHeaderRow,
-  outputContentWidth: number | undefined
+  outputContentWidth: number | undefined,
+  outputFontSize: number
 ): number {
+  const lineHeight = outputChromeLineHeight(outputFontSize);
+  const textWidth = (text: string) =>
+    parallelGroupHeaderTextWidth(text, outputFontSize);
   const availableWidth = resolveContentWidth(
     outputContentWidth,
     PARALLEL_GROUP_HEADER_HORIZONTAL_CHROME
@@ -2334,15 +2373,17 @@ function estimateParallelGroupHeaderHeight(
   // The trailing actions are one flex item: the sticky-header pin, then the
   // change viewer when the group has changes.
   const actionsWidth =
-    PARALLEL_GROUP_HEADER_PIN_WIDTH +
+    lineHeight +
+    PARALLEL_GROUP_HEADER_PIN_PADDING +
     (row.promptUndo && row.promptUndo.summary.total > 0
       ? PARALLEL_GROUP_HEADER_SUMMARY_GAP +
-        parallelGroupHeaderTextWidth(row.promptUndo.summary.label) +
-        PARALLEL_GROUP_HEADER_ACTION_ICON_WIDTH
+        textWidth(row.promptUndo.summary.label) +
+        lineHeight +
+        PARALLEL_GROUP_HEADER_ACTION_ICON_GAP
       : 0);
   const summaryItems = [
     ...[formatParallelStepsLabel(row), parallelGroupHeaderSummaryText(row)].map(
-      parallelGroupHeaderTextWidth
+      textWidth
     ),
     actionsWidth,
   ];
@@ -2350,9 +2391,7 @@ function estimateParallelGroupHeaderHeight(
     PARALLEL_GROUP_HEADER_LABELS.ALL_CHIP,
     ...row.members.map((member) => `${member.stepIndex + 1} ${member.label}`),
   ].map(
-    (label) =>
-      parallelGroupHeaderTextWidth(label) +
-      PARALLEL_GROUP_HEADER_CHIP_HORIZONTAL_CHROME
+    (label) => textWidth(label) + PARALLEL_GROUP_HEADER_CHIP_HORIZONTAL_CHROME
   );
 
   const summaryLines = countWrappedFlexLines(
@@ -2368,10 +2407,10 @@ function estimateParallelGroupHeaderHeight(
 
   return (
     PARALLEL_GROUP_HEADER_VERTICAL_CHROME +
-    summaryLines * PARALLEL_GROUP_HEADER_LINE_HEIGHT +
+    summaryLines * lineHeight +
     (summaryLines - 1) * PARALLEL_GROUP_HEADER_CHIP_ROW_GAP +
     PARALLEL_GROUP_HEADER_CHIP_ROW_GAP +
-    chipLines * PARALLEL_GROUP_HEADER_CHIP_HEIGHT +
+    chipLines * (lineHeight + PARALLEL_GROUP_HEADER_CHIP_VERTICAL_CHROME) +
     (chipLines - 1) * PARALLEL_GROUP_HEADER_CHIP_ROW_GAP
   );
 }
@@ -2442,10 +2481,10 @@ export function estimateOutputRowHeight(
         ? { ...row, groupEnd: true }
         : row
     ) +
-    outputRowActivityChrome(row) +
+    outputRowActivityChrome(row, outputFontSize) +
     (row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
     row.subagent?.showLabel
-      ? SUBAGENT_LABEL_HEIGHT
+      ? outputVisibilityButtonHeight(outputFontSize)
       : 0);
   rowHeightEstimateCache.set(row, {
     contentWidth: outputContentWidth,
@@ -2464,23 +2503,27 @@ function estimateOutputRowContentHeight(
     case OUTPUT_ROW_KINDS.STEP_ANCHOR:
       return 1;
     case OUTPUT_ROW_KINDS.HEADLESS_APPROVAL:
-      return HEADLESS_APPROVAL_ROW_HEIGHT;
+      return headlessApprovalRowHeight(outputFontSize);
     case OUTPUT_ROW_KINDS.PARALLEL_GROUP_HEADER:
-      return estimateParallelGroupHeaderHeight(row, outputContentWidth);
+      return estimateParallelGroupHeaderHeight(
+        row,
+        outputContentWidth,
+        outputFontSize
+      );
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER:
       return estimateCliHeaderHeight(outputFontSize);
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD:
       return estimateChildRunRowHeight(row, outputFontSize);
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL:
-      return SECTION_LABEL_ROW_HEIGHT;
+      return sectionLabelRowHeight(outputFontSize, true);
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW:
       return row.heightPx;
     case OUTPUT_ROW_KINDS.STEP_HIDDEN:
-      return STEP_HIDDEN_ROW_HEIGHT;
+      return stepHiddenRowHeight(outputFontSize);
     case OUTPUT_ROW_KINDS.FILTERED_RUN:
-      return FILTERED_RUN_ROW_HEIGHT;
+      return filteredRunRowHeight(outputFontSize);
     case OUTPUT_ROW_KINDS.FINAL_STEP_LABEL:
-      return SECTION_LABEL_ROW_HEIGHT;
+      return sectionLabelRowHeight(outputFontSize);
     case OUTPUT_ROW_KINDS.STATUS:
       return estimateTextBlockHeight(
         row.status.message,
@@ -2552,7 +2595,7 @@ function estimateOutputRowContentHeight(
             outputFontSize
           );
     case OUTPUT_ROW_KINDS.ATTEMPT_GROUP_SUMMARY:
-      return 36;
+      return outputChromeLineHeight(outputFontSize) + 7; // py-0.5 and the inline strut
     case OUTPUT_ROW_KINDS.STATS:
       return estimateStatsRowHeight(row, outputContentWidth, outputFontSize);
     case OUTPUT_ROW_KINDS.STRUCTURED_EVENT:
@@ -3431,7 +3474,7 @@ function applyOutputRowFilters(
             }
           : {}),
         groupStart: !expanded && row.groupStart ? true : undefined,
-        estimateSize: FILTERED_RUN_ROW_HEIGHT,
+        estimateSize: 0,
       };
       out.push(stub);
       // An expanded subagent stub's strip already names the hidden root, so
@@ -3709,7 +3752,7 @@ export function buildOutputRows(
         approval,
         stepLabel,
         stepName,
-        estimateSize: HEADLESS_APPROVAL_ROW_HEIGHT,
+        estimateSize: 0,
       });
     }
   };
@@ -3838,7 +3881,7 @@ export function buildOutputRows(
           target,
           stepLabel,
           stepName,
-          estimateSize: STEP_HIDDEN_ROW_HEIGHT,
+          estimateSize: 0,
         });
         continue;
       }
@@ -4353,7 +4396,7 @@ export function buildOutputRows(
 
     // The label lands on the slice's first content row and nowhere else, so it
     // appears once per contiguous run of a step's rows rather than once per
-    // event. `outputRowActivityChrome` charges 20px per flagged row, so this is
+    // event. `outputRowActivityChrome` charges a line per flagged row, so this is
     // also what keeps the estimate matched to what actually renders.
     const sliceOpener =
       message.isActivity && stampActivityFirst && rows.length > contentRowStart
