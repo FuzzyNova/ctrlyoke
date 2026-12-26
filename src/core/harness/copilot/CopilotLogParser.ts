@@ -281,6 +281,16 @@ function extractCopilotCacheUsage(
   };
 }
 
+/** Prefix of every event type that records the model's turn. */
+const COPILOT_ASSISTANT_EVENT_PREFIX = "assistant.";
+/**
+ * Discovery attempts (about 9 s) that wait only for a known session ID's log
+ * before prompt text is matched too. Copilot runs the SessionStart hook just
+ * before it creates events.jsonl, so the log is normally only moments away, and
+ * matching text at once could pick another session given the same prompt.
+ */
+const COPILOT_SESSION_ID_ONLY_ATTEMPTS = 10;
+
 /** Copilot records injected system reminders as user.message events too. */
 const COPILOT_SYSTEM_USER_MESSAGE_SOURCE = "system";
 const COPILOT_SESSION_USAGE_INFO_EVENT_TYPE = "session.usage_info";
@@ -1487,18 +1497,18 @@ export class CopilotLogParser extends BaseLogParser {
    * Searches `~/.copilot/session-state/` for the log file corresponding to
    * a specific prompt execution. Uses session ID (if provided) or prompt text matching.
    *
-   * @param promptText - The prompt text sent to Copilot CLI (not used when sessionId provided)
+   * @param promptText - The prompt text sent to Copilot CLI (only a fallback when sessionId provided)
    * @param startTime - Execution start timestamp
-   * @param sessionId - Optional session ID for direct path construction (bypasses prompt matching)
+   * @param sessionId - Optional session ID whose log path is known directly
    * @returns Absolute path to session log file, or null if not found
    *
    * @remarks
    * **Discovery Algorithm:**
-   * 1. If sessionId provided: Construct path directly (`~/.copilot/session-state/{sessionId}/events.jsonl`)
+   * 1. If sessionId provided: Poll for its log via `getLogPath()`, adding prompt matching only if it stays missing
    * 2. Otherwise: Find `~/.copilot/session-state/` directory
    * 3. Use inherited `findModifiedSessionLogs()` to get recently modified files/dirs
    * 4. For each candidate, resolve to actual log path using `getLogPath()`
-   * 5. Read first 10 events from each log
+   * 5. Read each log up to the model's first output
    * 6. Look for user.message event containing prompt text (first 100 chars)
    * 7. Return first matching log file path
    *
@@ -1528,92 +1538,64 @@ export class CopilotLogParser extends BaseLogParser {
         return null;
       }
 
-      // If session ID provided, construct path directly (resumed sessions)
       if (sessionId) {
         Log.debug(
           `[CopilotLogParser] Using session ID ${sessionId} for direct path construction`
         );
-
-        // Try directory format first: ~/.copilot/session-state/{sessionId}/events.jsonl
-        const sessionDir = path.join(logDir, sessionId);
-        const eventsPath = path.join(sessionDir, "events.jsonl");
-
-        if (fs.existsSync(eventsPath)) {
-          Log.debug(
-            `[CopilotLogParser] Found session log at ${eventsPath} (directory format)`
-          );
-          return eventsPath;
-        }
-
-        // Try flat file format: ~/.copilot/session-state/{sessionId}.jsonl
-        const flatPath = path.join(logDir, `${sessionId}.jsonl`);
-        if (fs.existsSync(flatPath)) {
-          Log.debug(
-            `[CopilotLogParser] Found session log at ${flatPath} (flat file format)`
-          );
-          return flatPath;
-        }
-
-        // Session ID provided but file not found - fall back to prompt-text matching
-        // This handles: bad session ID from user, logs cleaned up, or format change
-        Log.warn(
-          `[CopilotLogParser] Session ${sessionId} not found in either format. Tried:\n` +
-            `  - ${eventsPath}\n` +
-            `  - ${flatPath}\n` +
-            `  Falling back to prompt-text matching.`
-        );
-        // Fall through to prompt-text matching below
       }
 
-      // Prepare prompt matcher (first 100 chars, normalized)
-      // Normalize for path escaping: Copilot may double backslashes in file paths
-      const promptPrefix = this.normalizePromptForMatching(
-        promptText.slice(0, 100)
-      );
-
       // Retry with backoff: Copilot may take a moment to create the log file after SessionStart hook
+      let attempts = 0;
       const result = await retryWithBackoff(
         async () => {
-          // Get recently modified files/directories
-          const candidates = this.findModifiedSessionLogs(logDir, startTime);
-          if (candidates.length === 0) {
-            return null; // Will retry
-          }
-
-          // Check each candidate
-          for (const candidate of candidates) {
-            try {
-              // Resolve to actual log file path
-              const logPath = await this.resolveLogPath(candidate);
-              if (!logPath) {
-                continue;
-              }
-
-              // Read first 10 events
-              const events = await this.readFirstNJsonlEvents(logPath, 10);
-
-              // Look for user.message event containing prompt text
-              for (const event of events as CopilotProviderEvent[]) {
-                if (event.type === "user.message" && event.data?.content) {
-                  const content = this.normalizePromptForMatching(
-                    event.data.content
-                  );
-                  if (content.includes(promptPrefix)) {
-                    return logPath; // Success - found matching log
-                  }
-                }
-              }
-            } catch (error) {
-              // Skip candidates that can't be read
-              Log.trace(
-                `[CopilotLogParser] Error reading candidate ${candidate}:`,
-                error
+          attempts++;
+          if (sessionId) {
+            // Checked on every attempt: the log can appear at any point.
+            const logPath = await this.getLogPath(sessionId);
+            if (logPath) {
+              return logPath;
+            }
+            if (attempts < COPILOT_SESSION_ID_ONLY_ATTEMPTS) {
+              return null; // Will retry
+            }
+            if (attempts === COPILOT_SESSION_ID_ONLY_ATTEMPTS) {
+              // Bad session ID from user, logs cleaned up, or format change
+              Log.warn(
+                `[CopilotLogParser] No log found for session ${sessionId} in ${logDir}. ` +
+                  `Also matching by prompt text.`
               );
-              continue;
             }
           }
 
-          return null; // No match found, will retry
+          // Candidates are flat log files or directories holding events.jsonl
+          const logPaths: string[] = [];
+          for (const candidate of this.findModifiedSessionLogs(
+            logDir,
+            startTime
+          )) {
+            const logPath = await this.resolveLogPath(candidate);
+            if (logPath) {
+              logPaths.push(logPath);
+            }
+          }
+
+          // null (no match yet) will retry
+          return this.findLogByPrompt(
+            logPaths,
+            promptText,
+            {
+              getUserTexts: (event) => {
+                const text = this.extractHumanUserMessageText(
+                  event as CopilotProviderEvent
+                );
+                return text ? [text] : [];
+              },
+              isModelOutput: (event) =>
+                event.type?.startsWith(COPILOT_ASSISTANT_EVENT_PREFIX) ?? false,
+              match: PROMPT_ECHO_MATCH.CONTAINS_PREFIX,
+            },
+            signal
+          );
         },
         {
           signal,
@@ -1632,7 +1614,7 @@ export class CopilotLogParser extends BaseLogParser {
       }
 
       if (result) {
-        Log.debug(`[CopilotLogParser] Found matching session log: ${result}`);
+        Log.debug(`[CopilotLogParser] Found session log: ${result}`);
         return result;
       }
 
@@ -2172,21 +2154,19 @@ export class CopilotLogParser extends BaseLogParser {
    */
   async extractSessionIdFromLogPath(logPath: string): Promise<string | null> {
     try {
-      const events = await this.readFirstNJsonlEvents(logPath, 1);
-      if (events.length === 0) {
-        Log.debug(
-          `[CopilotLogParser] No events found in ${path.basename(logPath)}`
-        );
-        return null;
+      for await (const event of this.streamJsonlEvents(logPath)) {
+        const sessionId = this.extractSessionId([event]);
+        if (sessionId) {
+          Log.debug(
+            `[CopilotLogParser] Extracted session ID from ${path.basename(logPath)}: ${sessionId}`
+          );
+          return sessionId;
+        }
       }
-
-      const sessionId = this.extractSessionId(events);
-      if (sessionId) {
-        Log.debug(
-          `[CopilotLogParser] Extracted session ID from ${path.basename(logPath)}: ${sessionId}`
-        );
-      }
-      return sessionId;
+      Log.debug(
+        `[CopilotLogParser] No session ID found in ${path.basename(logPath)}`
+      );
+      return null;
     } catch (error) {
       Log.trace(
         `[CopilotLogParser] Error reading session ID from ${logPath}:`,

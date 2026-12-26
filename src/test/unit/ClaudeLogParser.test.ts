@@ -319,6 +319,39 @@ suite("ClaudeLogParser", () => {
     );
   });
 
+  test("prompt-text discovery finds a prompt after any number of startup events", async () => {
+    testHome = makeTempDir("ctrlyoke-claude-home-");
+    process.env.HOME = testHome;
+    process.env.USERPROFILE = testHome;
+
+    const projectDirectory = path.join(
+      testHome,
+      ".claude",
+      "projects",
+      "C--dev-ctrlyoke"
+    );
+    fs.mkdirSync(projectDirectory, { recursive: true });
+    const sessionPath = path.join(projectDirectory, "session.jsonl");
+    const events = [
+      ...Array.from({ length: 200 }, () => ({ type: "attachment" })),
+      { type: "user", message: { content: "just say hi" } },
+    ];
+    fs.writeFileSync(
+      sessionPath,
+      `${events.map((event) => JSON.stringify(event)).join("\n")}\n`
+    );
+
+    const parser = new ClaudeLogParser();
+    parser.setWorkspaceRoot(path.win32.join("C:\\", "dev", "ctrlyoke"));
+    assert.strictEqual(
+      await parser.discoverSessionLog(
+        "just say hi",
+        new Date(Date.now() - 1_000)
+      ),
+      sessionPath
+    );
+  });
+
   test("discovers a resumed session in its original worktree project", async () => {
     testHome = makeTempDir("ctrlyoke-claude-home-");
     process.env.HOME = testHome;

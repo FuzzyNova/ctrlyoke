@@ -94,7 +94,7 @@ import {
  *
  * **Session Discovery:**
  * - Uses `findModifiedSessionLogs()` to get recently modified files
- * - Reads first 10 events from each candidate
+ * - Reads each candidate up to the model's first output
  * - Matches prompt text against user event content (first 100 chars)
  * - Returns first matching log file path
  *
@@ -1344,7 +1344,7 @@ export class ClaudeLogParser extends BaseLogParser implements ILogParser {
    * **Fallback (No Session ID):**
    * 1. Find Claude project directory for current workspace
    * 2. Get candidate log files modified after startTime (via findModifiedSessionLogs)
-   * 3. Read first 10 events from each candidate
+   * 3. Read each candidate up to the model's first output
    * 4. Look for user event containing prompt text (first 100 chars)
    * 5. Return first matching file path
    *
@@ -1476,43 +1476,22 @@ export class ClaudeLogParser extends BaseLogParser implements ILogParser {
         `[ClaudeLogParser] Found ${candidates.length} candidate log files`
       );
 
-      // Prepare prompt text for matching (first 100 chars)
-      // Normalize for path escaping: Claude may escape backslashes in file paths
-      const promptPrefix = this.normalizePromptForMatching(
-        promptText.substring(0, 100)
+      const match = await this.findLogByPrompt(
+        candidates,
+        promptText,
+        {
+          getUserTexts: (event) =>
+            event.type === CLAUDE_EVENT_TYPES.USER
+              ? [this.extractUserMessageText(event as ClaudeProviderEvent)]
+              : [],
+          isModelOutput: (event) => event.type === CLAUDE_EVENT_TYPES.ASSISTANT,
+          match: PROMPT_ECHO_MATCH.PREFIX_EQUALS,
+        },
+        signal
       );
-
-      // Check each candidate for matching prompt text
-      for (const candidatePath of candidates) {
-        try {
-          // Read first 10 events from log file
-          const events = await this.readFirstNJsonlEvents(candidatePath, 10);
-
-          // Look for user event with matching prompt text
-          for (const event of events as ClaudeProviderEvent[]) {
-            if (event.type === CLAUDE_EVENT_TYPES.USER) {
-              const text = this.extractUserMessageText(event);
-              if (text) {
-                const logPromptPrefix = this.normalizePromptForMatching(
-                  text.substring(0, 100)
-                );
-                if (logPromptPrefix === promptPrefix) {
-                  Log.debug(
-                    `[ClaudeLogParser] Found matching session log: ${candidatePath}`
-                  );
-                  return candidatePath;
-                }
-              }
-            }
-          }
-        } catch (error) {
-          // Skip files that can't be read or parsed
-          Log.trace(
-            `[ClaudeLogParser] Error reading candidate ${candidatePath}:`,
-            error
-          );
-          continue;
-        }
+      if (match) {
+        Log.debug(`[ClaudeLogParser] Found matching session log: ${match}`);
+        return match;
       }
 
       Log.debug("[ClaudeLogParser] No matching session log found");

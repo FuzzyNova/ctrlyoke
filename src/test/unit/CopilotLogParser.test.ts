@@ -2,14 +2,110 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { suite, test } from "mocha";
+import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { CopilotLogParser } from "../../core/harness/copilot/CopilotLogParser";
 import {
   CLI_EVENT_TYPES,
   INLINE_GENERATED_PROMPT_ROOT_TAG,
   INLINE_GENERATED_PROMPT_USER_SECTION_TAG,
 } from "../../types/DashboardConstants";
+import { HARNESS_HOME_ENV_VARS } from "../../utils/HarnessHome";
+
+/** Run `body` against an empty Copilot home, aborting discovery after 5 s. */
+async function withCopilotSessions(
+  body: (sessionStateDir: string, signal: AbortSignal) => Promise<void>
+): Promise<void> {
+  const home = makeTempDir("copilot-discovery-");
+  const previousHome = process.env[HARNESS_HOME_ENV_VARS.COPILOT_HOME];
+  process.env[HARNESS_HOME_ENV_VARS.COPILOT_HOME] = home;
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), 5_000);
+  try {
+    const sessionStateDir = path.join(home, "session-state");
+    fs.mkdirSync(sessionStateDir);
+    await body(sessionStateDir, timeout.signal);
+  } finally {
+    clearTimeout(timer);
+    if (previousHome === undefined) {
+      delete process.env[HARNESS_HOME_ENV_VARS.COPILOT_HOME];
+    } else {
+      process.env[HARNESS_HOME_ENV_VARS.COPILOT_HOME] = previousHome;
+    }
+    removeTempDir(home);
+  }
+}
+
+function writeCopilotSession(
+  sessionStateDir: string,
+  sessionId: string,
+  prompt: string
+): string {
+  // Copilot writes an open-ended number of startup events before the prompt.
+  const events = [
+    { type: "session.start", data: { sessionId } },
+    ...Array.from({ length: 200 }, () => ({
+      type: "instruction.update",
+      data: {},
+    })),
+    { type: "user.message", data: { content: "", source: "system" } },
+    { type: "user.message", data: { content: prompt } },
+  ];
+  const directory = path.join(sessionStateDir, sessionId);
+  fs.mkdirSync(directory, { recursive: true });
+  const logPath = path.join(directory, "events.jsonl");
+  fs.writeFileSync(
+    logPath,
+    `${events.map((event) => JSON.stringify(event)).join("\n")}\n`
+  );
+  return logPath;
+}
 
 suite("CopilotLogParser", () => {
+  test("discovery finds a known session's log created after the first check", async () => {
+    await withCopilotSessions(async (sessionStateDir, signal) => {
+      const prompt = "just say hi";
+      // Another session given the same prompt must not be picked instead.
+      writeCopilotSession(sessionStateDir, "other", prompt);
+      const discovery = new CopilotLogParser().discoverSessionLog(
+        prompt,
+        new Date(),
+        "mine",
+        signal
+      );
+      const writeTimer = setTimeout(
+        () => writeCopilotSession(sessionStateDir, "mine", prompt),
+        50
+      );
+      try {
+        assert.strictEqual(
+          await discovery,
+          path.join(sessionStateDir, "mine", "events.jsonl")
+        );
+      } finally {
+        clearTimeout(writeTimer);
+      }
+    });
+  });
+
+  test("prompt-text discovery finds a prompt written after Copilot's startup events", async () => {
+    await withCopilotSessions(async (sessionStateDir, signal) => {
+      const logPath = writeCopilotSession(
+        sessionStateDir,
+        "session",
+        "just say hi"
+      );
+      assert.strictEqual(
+        await new CopilotLogParser().discoverSessionLog(
+          "just say hi",
+          new Date(),
+          undefined,
+          signal
+        ),
+        logPath
+      );
+    });
+  });
+
   test("reports reasoning effort from session.start", () => {
     const parser = new CopilotLogParser();
     const levels: string[] = [];

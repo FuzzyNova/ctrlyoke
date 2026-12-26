@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The first step of a new interactive Copilot CLI session no longer waits about 85 seconds before its output appears and the step can complete. ctrlyoke looked for the session log just before Copilot created it, then didn't look for it by session ID again until a slow fallback search gave up.
+
 ## [0.15.0] - 2026-12-24
 
 ### Added

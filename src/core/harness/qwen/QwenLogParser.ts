@@ -116,7 +116,7 @@ export function sanitizeQwenProjectPath(projectPath: string): string {
  * - Uses an exact cross-project filename lookup when a session ID is known,
  *   so resumes survive execution-worktree changes
  * - Otherwise uses `findModifiedSessionLogs()` for the current project
- * - Reads first 10 events from each candidate
+ * - Reads each candidate up to the model's first output
  * - Matches prompt text against user event content (first 100 chars)
  * - Returns first matching log file path
  *
@@ -981,39 +981,25 @@ export class QwenLogParser extends BaseLogParser {
         `[QwenLogParser] Found ${candidates.length} candidate log files`
       );
 
-      const promptPrefix = this.normalizePromptForMatching(
-        promptText.substring(0, 100)
+      const match = await this.findLogByPrompt(
+        candidates,
+        promptText,
+        {
+          // Matched part by part: expanded @file content follows as more parts.
+          getUserTexts: (event) => {
+            const parts = (event as QwenProviderEvent).message?.parts;
+            return event.type === QWEN_EVENT_TYPES.USER && Array.isArray(parts)
+              ? parts.flatMap((part) => part.text || [])
+              : [];
+          },
+          isModelOutput: (event) => event.type === QWEN_EVENT_TYPES.ASSISTANT,
+          match: PROMPT_ECHO_MATCH.PREFIX_EQUALS,
+        },
+        signal
       );
-
-      for (const candidatePath of candidates) {
-        try {
-          const events = await this.readFirstNJsonlEvents(candidatePath, 10);
-
-          // Qwen user events have message.parts[].text (Gemini-style)
-          for (const event of events as QwenProviderEvent[]) {
-            if (event.type === QWEN_EVENT_TYPES.USER && event.message?.parts) {
-              for (const part of event.message.parts) {
-                if (part.text) {
-                  const logPromptPrefix = this.normalizePromptForMatching(
-                    part.text.substring(0, 100)
-                  );
-                  if (logPromptPrefix === promptPrefix) {
-                    Log.debug(
-                      `[QwenLogParser] Found matching session log: ${candidatePath}`
-                    );
-                    return candidatePath;
-                  }
-                }
-              }
-            }
-          }
-        } catch (error) {
-          Log.trace(
-            `[QwenLogParser] Error reading candidate ${candidatePath}:`,
-            error
-          );
-          continue;
-        }
+      if (match) {
+        Log.debug(`[QwenLogParser] Found matching session log: ${match}`);
+        return match;
       }
 
       Log.debug("[QwenLogParser] No matching session log found");

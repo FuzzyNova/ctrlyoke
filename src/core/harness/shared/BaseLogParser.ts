@@ -20,9 +20,12 @@ import {
 } from "../../../types/DashboardConstants";
 import { Log } from "../../../utils/Log";
 import { getErrorMessage } from "../../../utils/ErrorUtils";
-import { splitCompleteLines, splitLines } from "../../../utils/TextLines";
+import { splitCompleteLines, streamFileLines } from "../../../utils/TextLines";
 
 export const PROMPT_ECHO_MATCH = {
+  /** The dispatched prefix appears anywhere in the logged text. */
+  CONTAINS_PREFIX: "contains-prefix",
+  /** The dispatched prefix appears within the logged text's own prefix. */
   PREFIX_CONTAINS: "prefix-contains",
   PREFIX_EQUALS: "prefix-equals",
   FULL_CONTAINS: "full-contains",
@@ -32,6 +35,15 @@ export type PromptEchoMatch =
   (typeof PROMPT_ECHO_MATCH)[keyof typeof PROMPT_ECHO_MATCH];
 
 const PROMPT_ECHO_PREFIX_LENGTH = 100;
+
+/** How one harness's log records are read when matching a session by prompt. */
+export interface PromptLogMatcher {
+  /** Texts the record logs as user input; empty for any other record. */
+  getUserTexts: (event: BaseCliEvent) => string[];
+  /** Whether the record is model output, which always follows the prompt. */
+  isModelOutput: (event: BaseCliEvent) => boolean;
+  match: PromptEchoMatch;
+}
 
 /**
  * Abstract base class for CLI harness log parsers
@@ -843,11 +855,13 @@ export abstract class BaseLogParser implements ILogParser {
     const dispatchedToMatch = shouldUsePrefix
       ? normalizedDispatched.substring(0, PROMPT_ECHO_PREFIX_LENGTH)
       : normalizedDispatched;
-    const loggedToMatch = shouldUsePrefix
-      ? normalizedLogged.substring(0, PROMPT_ECHO_PREFIX_LENGTH)
-      : normalizedLogged;
+    const loggedToMatch =
+      shouldUsePrefix && match !== PROMPT_ECHO_MATCH.CONTAINS_PREFIX
+        ? normalizedLogged.substring(0, PROMPT_ECHO_PREFIX_LENGTH)
+        : normalizedLogged;
 
     switch (match) {
+      case PROMPT_ECHO_MATCH.CONTAINS_PREFIX:
       case PROMPT_ECHO_MATCH.PREFIX_CONTAINS:
       case PROMPT_ECHO_MATCH.FULL_CONTAINS:
         return loggedToMatch.includes(dispatchedToMatch);
@@ -859,55 +873,61 @@ export abstract class BaseLogParser implements ILogParser {
   }
 
   /**
-   * Read the first N events from a JSONL log file
+   * Find the first log whose opening prompt is `promptText`.
    *
-   * Parses lines sequentially until reaching the requested count.
-   * Skips empty lines and invalid JSON lines.
-   *
-   * @param filePath - Absolute path to log file
-   * @param count - Maximum number of events to read
-   * @returns Array of parsed events (up to count)
-   *
-   * @remarks
-   * Previously duplicated across CopilotLogParser.readFirstEvents(),
-   * ClaudeLogParser.readFirstNEvents(), and CodexLogParser.readFirstEvents().
-   * All three implementations were functionally identical.
+   * Each log is searched up to the model's first output, not for a fixed number
+   * of events: CLIs keep adding startup records (hooks, instructions, settings)
+   * ahead of the prompt, and a count that was enough for one release silently
+   * stops matching in the next.
    */
-  protected async readFirstNJsonlEvents(
-    filePath: string,
-    count: number
-  ): Promise<BaseCliEvent[]> {
-    try {
-      if (!fs.existsSync(filePath)) {
-        return [];
+  protected async findLogByPrompt(
+    logPaths: readonly string[],
+    promptText: string,
+    matcher: PromptLogMatcher,
+    signal?: AbortSignal
+  ): Promise<string | null> {
+    for (const logPath of logPaths) {
+      if (signal?.aborted) {
+        return null;
       }
-
-      const content = fs.readFileSync(filePath, "utf-8");
-      const lines = splitLines(content);
-      const events: BaseCliEvent[] = [];
-
-      for (const line of lines) {
-        if (events.length >= count) {
-          break;
+      try {
+        for await (const event of this.streamJsonlEvents(logPath)) {
+          if (
+            matcher
+              .getUserTexts(event)
+              .some((text) =>
+                this.isDispatchedPromptEcho(text, promptText, matcher.match)
+              )
+          ) {
+            return logPath;
+          }
+          if (matcher.isModelOutput(event)) {
+            break;
+          }
         }
-
-        const trimmed = line.trim();
-        if (!trimmed) {
-          continue;
-        }
-
-        try {
-          const event = JSON.parse(trimmed) as BaseCliEvent;
-          events.push(event);
-        } catch {
-          // Skip invalid JSON lines
-          continue;
-        }
+      } catch (error) {
+        Log.trace(
+          `[BaseLogParser] Skipping unreadable candidate ${logPath}: ${getErrorMessage(error)}`
+        );
       }
+    }
+    return null;
+  }
 
-      return events;
-    } catch {
-      return [];
+  /** Stream a JSONL log's records, skipping blank, partial and invalid lines. */
+  protected async *streamJsonlEvents(
+    filePath: string
+  ): AsyncGenerator<BaseCliEvent, void, undefined> {
+    for await (const line of streamFileLines(filePath)) {
+      let event: unknown;
+      try {
+        event = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (event && typeof event === "object") {
+        yield event as BaseCliEvent;
+      }
     }
   }
 }

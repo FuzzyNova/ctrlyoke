@@ -3,6 +3,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { QwenLogParser } from "../../core/harness/qwen/QwenLogParser";
+import { sanitizeQwenProjectPath } from "../../core/harness/qwen/QwenLogParser";
 import type { BaseCliEvent } from "../../core/harness/shared/interfaces/ILogParser";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { normalizeCliEvents } from "../../utils/CliEventNormalizer";
@@ -582,6 +583,53 @@ suite("QwenLogParser session discovery", () => {
       removeTempDir(testHome);
       testHome = undefined;
     }
+  });
+
+  test("prompt-text discovery has no event limit but stops at the model's reply", async () => {
+    testHome = makeTempDir("ctrlyoke-qwen-home-");
+    process.env.HOME = testHome;
+    process.env.USERPROFILE = testHome;
+
+    const parser = new QwenLogParser();
+    parser.setWorkspaceRoot(path.join(testHome, "workspace"));
+    const chats = path.join(
+      testHome,
+      ".qwen",
+      "projects",
+      sanitizeQwenProjectPath(path.join(testHome, "workspace")),
+      "chats"
+    );
+    fs.mkdirSync(chats, { recursive: true });
+    const user = (text: string) => ({
+      type: "user",
+      message: { parts: [{ text }, { text: "expanded file content" }] },
+    });
+    const startup = Array.from({ length: 200 }, () => ({ type: "system" }));
+    const write = (name: string, events: unknown[]) => {
+      const logPath = path.join(chats, `${name}.jsonl`);
+      fs.writeFileSync(
+        logPath,
+        `${events.map((event) => JSON.stringify(event)).join("\n")}\n`
+      );
+      return logPath;
+    };
+    const startTime = new Date(Date.now() - 1_000);
+
+    write("later-turn", [
+      user("something else"),
+      { type: "assistant" },
+      user("just say hi"),
+    ]);
+    assert.strictEqual(
+      await parser.discoverSessionLog("just say hi", startTime),
+      null
+    );
+
+    const expected = write("match", [...startup, user("just say hi")]);
+    assert.strictEqual(
+      await parser.discoverSessionLog("just say hi", startTime),
+      expected
+    );
   });
 
   test("discovers a resumed session in its original worktree project", async () => {

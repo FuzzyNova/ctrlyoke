@@ -64,13 +64,13 @@ import {
   type SessionProbeResult,
 } from "../../../types/DashboardConstants";
 
-/**
- * How many leading rollout events prompt-text discovery searches for the
- * dispatched prompt. Codex writes its session metadata, developer
- * instructions, skills, multi-agent role and AGENTS.md before the prompt
- * (event 11 as of Codex 0.172), so a small window never reaches it.
- */
-const CODEX_PROMPT_MATCH_EVENT_WINDOW = 60;
+/** Response items that only the model produces. */
+const CODEX_MODEL_OUTPUT_ITEM_TYPES: ReadonlySet<string> = new Set([
+  CODEX_PAYLOAD_TYPES.REASONING,
+  CODEX_PAYLOAD_TYPES.FUNCTION_CALL,
+  CODEX_PAYLOAD_TYPES.CUSTOM_TOOL_CALL,
+  CODEX_PAYLOAD_TYPES.WEB_SEARCH_CALL,
+]);
 
 // ============================================================================
 // Codex Log Event Payload Types
@@ -1054,6 +1054,45 @@ export class CodexLogParser extends BaseLogParser {
       : "";
   }
 
+  /** User input text in any of the record shapes Codex logs it in. */
+  private extractLoggedUserTexts(event: CodexProviderEvent): string[] {
+    const textOf = (content: unknown): string =>
+      Array.isArray(content)
+        ? content.map((block: any) => block?.text ?? "").join("")
+        : typeof content === "string"
+          ? content
+          : "";
+
+    switch (event.type) {
+      case CODEX_EVENT_TYPES.TURN_CONTEXT: {
+        const messages = event.payload?.messages;
+        return Array.isArray(messages)
+          ? messages
+              .filter((m: any) => m.role === CODEX_MESSAGE_ROLES.USER)
+              .map((m: any) => textOf(m.content))
+          : [];
+      }
+      case CODEX_EVENT_TYPES.RESPONSE_ITEM:
+        return event.payload?.role === CODEX_MESSAGE_ROLES.USER
+          ? [textOf(event.payload.content)]
+          : [];
+      case CODEX_EVENT_TYPES.EVENT_MSG:
+        return event.payload?.type === CODEX_PAYLOAD_TYPES.USER_MESSAGE
+          ? [this.extractUserMessageText(event)]
+          : [];
+      default:
+        return [];
+    }
+  }
+
+  private isModelOutputItem(event: CodexProviderEvent): boolean {
+    return (
+      event.type === CODEX_EVENT_TYPES.RESPONSE_ITEM &&
+      (event.payload?.role === CODEX_MESSAGE_ROLES.ASSISTANT ||
+        CODEX_MODEL_OUTPUT_ITEM_TYPES.has(event.payload?.type ?? ""))
+    );
+  }
+
   /**
    * Discover session log file for a prompt
    *
@@ -1070,7 +1109,7 @@ export class CodexLogParser extends BaseLogParser {
    * 1. If sessionId provided: Search recursively for file matching `rollout-*-{sessionId}.jsonl`
    * 2. Otherwise: Find all `rollout-*.jsonl` files recursively, modified after startTime
    * 3. Sort by modification time (newest first)
-   * 4. Read first 10 events from each candidate
+   * 4. Read each candidate up to the model's first output
    * 5. Look for user message in response_items or event_msg
    * 6. Return first matching log file path
    *
@@ -1171,11 +1210,6 @@ export class CodexLogParser extends BaseLogParser {
 
       // FALLBACK: Find all .jsonl files modified after startTime (search recursively)
       // Retry with backoff: Codex may take a moment to create the log file
-      // Normalize for path escaping: Codex may double backslashes in file paths
-      const promptPrefix = this.normalizePromptForMatching(
-        promptText.slice(0, 100)
-      );
-
       const result = await retryWithBackoff(
         async () => {
           // Get all rollout-*.jsonl files recursively, newest first
@@ -1185,84 +1219,19 @@ export class CodexLogParser extends BaseLogParser {
               name.startsWith("rollout-") && name.endsWith(".jsonl"),
           });
 
-          if (candidates.length === 0) {
-            return null; // No candidates yet, will retry
-          }
-
-          // Check each candidate
-          for (const candidatePath of candidates) {
-            try {
-              const events = await this.readFirstNJsonlEvents(
-                candidatePath,
-                CODEX_PROMPT_MATCH_EVENT_WINDOW
-              );
-
-              // Look for user message in turn_context or response_item events
-              for (const event of events as CodexProviderEvent[]) {
-                let userMessage: string | null = null;
-
-                // Check turn_context for user message (if present)
-                if (
-                  event.type === CODEX_EVENT_TYPES.TURN_CONTEXT &&
-                  event.payload?.messages
-                ) {
-                  const userMsg = event.payload.messages.find(
-                    (m: any) => m.role === CODEX_MESSAGE_ROLES.USER
-                  );
-                  if (userMsg?.content) {
-                    userMessage = Array.isArray(userMsg.content)
-                      ? userMsg.content.map((c: any) => c.text).join("")
-                      : userMsg.content;
-                  }
-                }
-
-                // Check response_item for user echo
-                if (
-                  event.type === CODEX_EVENT_TYPES.RESPONSE_ITEM &&
-                  event.payload?.role === CODEX_MESSAGE_ROLES.USER
-                ) {
-                  const content = event.payload.content;
-                  if (Array.isArray(content)) {
-                    userMessage = content
-                      .filter(
-                        (c: any) =>
-                          (c.type === CODEX_CONTENT_BLOCK_TYPES.INPUT_TEXT ||
-                            c.type === CODEX_CONTENT_BLOCK_TYPES.OUTPUT_TEXT) &&
-                          c.text
-                      )
-                      .map((c: any) => c.text)
-                      .join("");
-                  }
-                }
-
-                // Check event_msg for user_message (prompt echo)
-                if (
-                  event.type === CODEX_EVENT_TYPES.EVENT_MSG &&
-                  event.payload?.type === CODEX_PAYLOAD_TYPES.USER_MESSAGE &&
-                  event.payload?.message
-                ) {
-                  userMessage = event.payload.message;
-                }
-
-                // Match prompt text
-                if (
-                  userMessage &&
-                  this.normalizePromptForMatching(userMessage).includes(
-                    promptPrefix
-                  )
-                ) {
-                  return candidatePath; // Success - found matching log
-                }
-              }
-            } catch (error) {
-              Log.trace(
-                `[CodexLogParser] Failed to read candidate log: ${error}`
-              );
-              continue;
-            }
-          }
-
-          return null; // No match found, will retry
+          // null (no match yet) will retry
+          return this.findLogByPrompt(
+            candidates,
+            promptText,
+            {
+              getUserTexts: (event) =>
+                this.extractLoggedUserTexts(event as CodexProviderEvent),
+              isModelOutput: (event) =>
+                this.isModelOutputItem(event as CodexProviderEvent),
+              match: PROMPT_ECHO_MATCH.CONTAINS_PREFIX,
+            },
+            signal
+          );
         },
         {
           signal,

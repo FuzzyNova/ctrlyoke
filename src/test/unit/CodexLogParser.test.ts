@@ -37,8 +37,8 @@ function writeRollout(
 suite("CodexLogParser", () => {
   test("prompt-text discovery finds a prompt written after Codex's startup messages", async () => {
     // Codex 0.172 writes session metadata, developer instructions, skills,
-    // multi-agent role and AGENTS.md before the prompt (event 11). A 10-event
-    // window never reached it, so discovery always retried out its budget.
+    // multi-agent role and AGENTS.md before the prompt, and later releases may
+    // add more, so discovery must not depend on how many there are.
     const home = makeTempDir("codex-prompt-discovery-");
     const previousCodexHome = process.env[HARNESS_HOME_ENV_VARS.CODEX_HOME];
     process.env[HARNESS_HOME_ENV_VARS.CODEX_HOME] = home;
@@ -57,7 +57,7 @@ suite("CodexLogParser", () => {
           content: [{ type: CODEX_CONTENT_BLOCK_TYPES.INPUT_TEXT, text }],
         },
       });
-      const preamble = Array.from({ length: 10 }, (_, index) =>
+      const preamble = Array.from({ length: 200 }, (_, index) =>
         index === 0
           ? { type: CODEX_EVENT_TYPES.SESSION_META, payload: { id: "late" } }
           : index === 7

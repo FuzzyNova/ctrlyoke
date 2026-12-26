@@ -1316,7 +1316,7 @@ export class CopilotHarnessAdapter implements IHarnessAdapter {
    *
    * **Discovery algorithm (delegated to CopilotLogParser.discoverSessionLog):**
    * 1. Find recently modified entries in `~/.copilot/session-state/`
-   * 2. Read first 10 events from each candidate
+   * 2. Read each candidate up to the model's first output
    * 3. Match user.message content against first 100 chars of promptText
    * 4. Return the matching session's log path
    * 5. Extract session ID from session.start event
