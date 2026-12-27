@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-27
+
+### Changed
+
+- Tested with Copilot CLI 1.0.129, Claude Code 2.1.358, Codex CLI 0.180.0, OpenCode 2.6.7, Qwen Code 0.32.0 and Antigravity CLI 1.6.4.
+
 ### Fixed
 
 - Cost estimates for Claude Sonnet 5.5, in Claude Code and Copilot CLI, no longer count cached input at twice its list price ($0.20 per million tokens instead of $0.10).
