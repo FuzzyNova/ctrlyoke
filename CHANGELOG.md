@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An Antigravity step no longer picks up another Antigravity session's log, which could show that session's output, end the step early, or resume the wrong conversation. This could happen when two sessions overlapped, most often when they started in the same second. Each launch now writes its own log file.
 - All text in the Output panel now follows the output font size, including subagent labels and cards, parallel group headers, hidden-event lines, tool approval requests, Markdown tables, and the run banner. Before, these stayed one size.
 - The **Hide** and **Show** buttons on subagents in the output now look like the other **Hide** and **Show** buttons there, instead of like links.
+- On a phone, a long context menu, such as a step's, no longer runs off the bottom of the screen. It now stays within the visible area, above the home indicator and the on-screen keyboard, so you can scroll to its last items, such as **Delete**.
+- On a phone, the menu that opens when you press and hold in an editor now closes when you start typing. Before, it stayed open over the text.
 
 ## [0.15.0] - 2026-12-24
 

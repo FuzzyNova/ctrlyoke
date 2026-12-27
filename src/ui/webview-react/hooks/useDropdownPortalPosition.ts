@@ -1,21 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { RefObject } from "react";
 import { parsePropMaxHeight, type PopupPosition } from "@utils/dropdownUtils";
-
-/**
- * Vertical bounds of the area the user can actually see, in layout-viewport
- * coordinates: the visual viewport when available (it excludes the iOS
- * on-screen keyboard), else the whole window.
- */
-function visibleViewportBounds(): { top: number; bottom: number } {
-  const vv = window.visualViewport;
-  if (!vv) return { top: 0, bottom: window.innerHeight };
-  const top = Math.max(0, vv.offsetTop);
-  return {
-    top,
-    bottom: Math.min(window.innerHeight, top + vv.height),
-  };
-}
+import { visibleViewportBounds } from "@utils/visibleViewport";
 
 /**
  * Computes and tracks the fixed-position coordinates for a dropdown portal.

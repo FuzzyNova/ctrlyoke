@@ -10,6 +10,7 @@ import {
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { enabledMenuItems, moveMenuFocus } from "@utils/menuKeyboardNavigation";
+import { visibleViewportBounds } from "@utils/visibleViewport";
 
 export type ContextMenuItem = {
   label: string;
@@ -148,19 +149,22 @@ const MENU_ITEM_DISABLED_CLASS =
  * listener doesn't fire and menu-item `click` events still reach their handler.
  *
  * Positioning: the menu is rendered hidden on the first paint so its actual
- * dimensions can be measured, then clamped within the viewport before becoming
- * visible — preventing overflow at the bottom or right edges.
+ * dimensions can be measured, then capped to and clamped within the visible
+ * viewport (clear of the on-screen keyboard and the home indicator) before
+ * becoming visible. A menu taller than that scrolls.
  *
  * Keyboard: follows the WAI-ARIA menu pattern. The first enabled item takes
  * focus once the menu is visible; ArrowUp/ArrowDown wrap through the enabled
  * items and Home/End jump to the ends. Escape, Tab and choosing an item return
  * focus to whatever held it when the menu opened, before the item's action
  * runs — editor actions such as Cut depend on the editor having focus again.
- * With `keepInvokerFocus` the menu takes no focus at all (see that prop), and
+ * With `keepInvokerFocus` the menu takes no focus at all (see that prop), so
+ * typing goes to the editor behind it and closes the menu like a click outside;
  * a resize of the window or visual viewport closes it: if the on-screen
  * keyboard closes anyway, the menu's fixed position no longer points at the
  * editor it was opened on. Menus that take focus can't close on resize, since
- * taking focus is itself what dismisses the keyboard.
+ * taking focus is itself what dismisses the keyboard; they are placed again in
+ * the new space instead.
  */
 export function ContextMenu({
   x,
@@ -185,26 +189,30 @@ export function ContextMenu({
     ContextMenuSubmenu | undefined;
   const visibleItems = openSubmenu?.submenu ?? items;
 
+  const updatePosition = useCallback(() => {
+    const menu = menuRef.current;
+    if (!menu) return;
+    const visible = visibleViewportBounds();
+    const minX = visible.left + VIEWPORT_MARGIN;
+    const maxX = visible.right - VIEWPORT_MARGIN;
+    const minY = visible.top + VIEWPORT_MARGIN;
+    const maxY = visible.bottom - VIEWPORT_MARGIN;
+    // Set before measuring, so the height is the one the menu will have.
+    menu.style.maxHeight = `${Math.max(0, maxY - minY)}px`;
+    const { width, height } = menu.getBoundingClientRect();
+    const left = alignEnd ? x - width : x;
+    const fitsBelow = y + height <= maxY;
+    const fitsAbove = flipAboveY !== undefined && flipAboveY - height >= minY;
+    const top = !fitsBelow && fitsAbove ? flipAboveY - height : y;
+    setPos({
+      x: Math.max(minX, Math.min(left, maxX - width)),
+      y: Math.max(minY, Math.min(top, maxY - height)),
+    });
+  }, [x, y, alignEnd, flipAboveY]);
+
   // Re-measured on every drill in or out: a submenu is usually a different
   // size, and the menu must stay inside the viewport either way.
-  useLayoutEffect(() => {
-    if (!menuRef.current) return;
-    const { width, height } = menuRef.current.getBoundingClientRect();
-    const left = alignEnd ? x - width : x;
-    const fitsBelow = y + height <= window.innerHeight - VIEWPORT_MARGIN;
-    const fitsAbove =
-      flipAboveY !== undefined && flipAboveY - height >= VIEWPORT_MARGIN;
-    const top = !fitsBelow && fitsAbove ? flipAboveY - height : y;
-    const clampedX = Math.max(
-      VIEWPORT_MARGIN,
-      Math.min(left, window.innerWidth - width - VIEWPORT_MARGIN)
-    );
-    const clampedY = Math.max(
-      VIEWPORT_MARGIN,
-      Math.min(top, window.innerHeight - height - VIEWPORT_MARGIN)
-    );
-    setPos({ x: clampedX, y: clampedY });
-  }, [x, y, alignEnd, flipAboveY, openSubmenus]);
+  useLayoutEffect(updatePosition, [updatePosition, openSubmenus]);
 
   // A `visibility: hidden` element cannot take focus, so wait for the
   // measured position before focusing the first item.
@@ -232,18 +240,33 @@ export function ContextMenu({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === KEYBOARD_KEYS.ESCAPE) onClose();
     };
-    const resizeTargets: EventTarget[] = keepInvokerFocus
-      ? [window, ...(window.visualViewport ? [window.visualViewport] : [])]
-      : [];
+    // Typing in the editor that kept focus. Both events are needed: an editor can
+    // handle a key itself, which cancels its `beforeinput`, and dictation and
+    // keyboard suggestions send no key. Capture, so the editor can't stop them.
+    const onTyping = (e: Event) => {
+      if (!menuRef.current?.contains(e.target as Node)) onClose();
+    };
+    const typingEvents = keepInvokerFocus ? ["keydown", "beforeinput"] : [];
+    const onResize = keepInvokerFocus ? close : updatePosition;
+    const resizeTargets: EventTarget[] = [
+      window,
+      ...(window.visualViewport ? [window.visualViewport] : []),
+    ];
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", onKey);
-    resizeTargets.forEach((t) => t.addEventListener("resize", close));
+    typingEvents.forEach((type) =>
+      document.addEventListener(type, onTyping, true)
+    );
+    resizeTargets.forEach((t) => t.addEventListener("resize", onResize));
     return () => {
       document.removeEventListener("pointerdown", close);
       document.removeEventListener("keydown", onKey);
-      resizeTargets.forEach((t) => t.removeEventListener("resize", close));
+      typingEvents.forEach((type) =>
+        document.removeEventListener(type, onTyping, true)
+      );
+      resizeTargets.forEach((t) => t.removeEventListener("resize", onResize));
     };
-  }, [onClose, keepInvokerFocus]);
+  }, [onClose, keepInvokerFocus, updatePosition]);
 
   const handleMenuKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key === KEYBOARD_KEYS.ESCAPE || e.key === KEYBOARD_KEYS.TAB) {
@@ -276,7 +299,7 @@ export function ContextMenu({
       // cy-no-select: the menu is portaled to body, outside any chrome that
       // carries the class, and the long press that opened it otherwise lands
       // in an iOS text selection of the item labels.
-      className="context-menu cy-no-select bg-editor-bg border border-panel-border rounded-sm shadow-lg py-0.5 min-w-[160px] max-w-[min(24rem,calc(100vw-8px))] max-h-[calc(100vh-8px)] overflow-y-auto outline-none"
+      className="context-menu cy-no-select bg-editor-bg border border-panel-border rounded-sm shadow-lg py-0.5 min-w-[160px] max-w-[min(24rem,calc(100vw-8px))] overflow-y-auto outline-none"
       onKeyDown={handleMenuKeyDown}
       onPointerDown={(e) => e.stopPropagation()}
       // Focus moves on mousedown (a tap's emulated one, too); cancelling it

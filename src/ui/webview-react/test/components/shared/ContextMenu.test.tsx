@@ -2,8 +2,8 @@
  * Tests for ContextMenu's WAI-ARIA menu semantics: roles, initial focus,
  * arrow-key navigation over enabled items, and focus returning to the invoker.
  */
-import { describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import {
   ContextMenu,
   contextMenuAnchorFor,
@@ -223,6 +223,26 @@ describe("ContextMenu", () => {
       editor.remove();
     });
 
+    it.each(["keydown", "beforeinput"])(
+      "closes on %s in the editor, even if the editor stops the event",
+      (type) => {
+        const { editor, onClose } = renderKeepingFocus([item("Copy")]);
+        editor.addEventListener(type, (e) => e.stopPropagation());
+        fireEvent(editor, new Event(type, { bubbles: true }));
+        expect(onClose).toHaveBeenCalled();
+        editor.remove();
+      }
+    );
+
+    it("stays open for keys pressed inside the menu", () => {
+      const { editor, onClose } = renderKeepingFocus([item("Copy")]);
+      fireEvent.keyDown(screen.getByRole("menuitem", { name: "Copy" }), {
+        key: "Enter",
+      });
+      expect(onClose).not.toHaveBeenCalled();
+      editor.remove();
+    });
+
     it("closes when the viewport resizes", () => {
       const { editor, onClose } = renderKeepingFocus([item("Copy")]);
       fireEvent(window, new Event("resize"));
@@ -392,5 +412,80 @@ describe("ContextMenu anchored to a trigger", () => {
       true
     );
     expect(menu).toHaveStyle({ left: `${240 - MENU.width}px` });
+  });
+});
+
+describe("ContextMenu taller than the visible area", () => {
+  const CONTENT_HEIGHT = 1000;
+  let restoreRect: (() => void) | undefined;
+
+  function stubPhone(visibleHeight: number) {
+    vi.stubGlobal("innerWidth", 375);
+    vi.stubGlobal("innerHeight", 762);
+    const visualViewport = Object.assign(new EventTarget(), {
+      width: 375,
+      height: visibleHeight,
+      offsetTop: 0,
+      offsetLeft: 0,
+    });
+    vi.stubGlobal("visualViewport", visualViewport);
+    document.documentElement.style.setProperty("--safe-area-bottom", "34px");
+    // Lays the menu out as a browser would: its content, capped by max-height.
+    restoreRect = stubBoundingClientRect((element) =>
+      DOMRect.fromRect({
+        width: 200,
+        height: Math.min(
+          CONTENT_HEIGHT,
+          parseFloat((element as HTMLElement).style.maxHeight) || Infinity
+        ),
+      })
+    );
+    return visualViewport;
+  }
+
+  afterEach(() => {
+    restoreRect?.();
+    document.documentElement.style.removeProperty("--safe-area-bottom");
+    vi.unstubAllGlobals();
+  });
+
+  it("ends above the home indicator", () => {
+    stubPhone(762);
+    renderMenu([item("Copy")]);
+    expect(screen.getByRole("menu")).toHaveStyle({
+      top: "4px",
+      maxHeight: `${762 - 34 - 8}px`,
+    });
+  });
+
+  it("opens fully above the keyboard from a press near its edge", () => {
+    stubPhone(357);
+    restoreRect?.();
+    restoreRect = stubBoundingClientRect(() =>
+      DOMRect.fromRect({ width: 170, height: 200 })
+    );
+    render(
+      <ContextMenu
+        x={163}
+        y={338}
+        items={[item("Cut")]}
+        keepInvokerFocus
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.getByRole("menu")).toHaveStyle({ top: "153px" });
+  });
+
+  it("stays above the keyboard, then grows when the keyboard closes", () => {
+    const visualViewport = stubPhone(450);
+    renderMenu([item("Copy")]);
+    const menu = screen.getByRole("menu");
+    expect(menu).toHaveStyle({ top: "4px", maxHeight: "442px" });
+
+    visualViewport.height = 762;
+    act(() => {
+      visualViewport.dispatchEvent(new Event("resize"));
+    });
+    expect(menu).toHaveStyle({ top: "4px", maxHeight: "720px" });
   });
 });
