@@ -15,6 +15,27 @@ const { noDecisionExitCode } = require("./ctrlyoke-hook-decision-format");
 const DECISION_HOOK_TIMEOUT_MS = 8000;
 const DECISION_HOOK_MAX_BUFFER = 1024 * 1024;
 let lastDecisionFailureTimestamp = 0;
+// Hook debug logs are skipped by Log.cleanupOldLogs, so they are capped here.
+// ctrlyoke-opencode-plugin.ts keeps its own copy of this limit.
+const DEBUG_LOG_MAX_BYTES = 20 * 1024 * 1024;
+
+/**
+ * Append to a debug log, first moving a full one to `<name>.old.log` (replacing
+ * the previous backup). Rotation is best-effort; append errors propagate.
+ *
+ * @param {string} logPath - Path to a `.log` file
+ * @param {string} text - Text to append
+ */
+function appendDebugLog(logPath, text) {
+  try {
+    if (fs.statSync(logPath).size >= DEBUG_LOG_MAX_BYTES) {
+      fs.renameSync(logPath, logPath.replace(/\.log$/, ".old.log"));
+    }
+  } catch {
+    // No log yet, or another process holds it: append anyway.
+  }
+  fs.appendFileSync(logPath, text);
+}
 
 /**
  * Get debug log file path in a specified logs directory.
@@ -66,7 +87,7 @@ function createLogger(logPath) {
         logEntry += "\n" + JSON.stringify(data, null, 2);
       }
       logEntry += "\n---\n";
-      fs.appendFileSync(logPath, logEntry);
+      appendDebugLog(logPath, logEntry);
     } catch (err) {
       // Silently ignore debug logging errors
     }
@@ -500,7 +521,7 @@ function logInvocation(scriptName, notifyDir) {
     if (logsDir) {
       fs.mkdirSync(logsDir, { recursive: true });
     }
-    fs.appendFileSync(
+    appendDebugLog(
       logFile,
       `[${new Date().toISOString()}] invoked argv=${JSON.stringify(process.argv)}\n`
     );
@@ -641,6 +662,7 @@ module.exports = {
   getDebugLogPath,
   getTempLogPath,
   createLogger,
+  appendDebugLog,
   getLogsDirFromNotifyDir,
   getWorkspaceRootFromNotifyDir,
   initializeLogger,

@@ -33,6 +33,7 @@ Runtime hook scripts used by CLI harnesses for session start/stop detection, too
 - Normal debug logging is opt-in via `CTRLYOKE_DIAGNOSTIC_LOGS=true`; `initializeLogger()` must stay best-effort and never break hook execution.
 - Codex and Qwen also write a minimal unconditional invocation entry before diagnostics are checked.
 - OpenCode keeps its own logger because it runs as a plugin, not a spawned stdin script.
+- `Log.cleanupOldLogs` skips `*-debug.log`, so append to them only through `appendDebugLog` (size cap). The OpenCode plugin repeats the cap because its fallback install copies that one file.
 </debugLogging>
 
 <guidelines>

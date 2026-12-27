@@ -27,6 +27,7 @@ const scriptPath = (name: string): string =>
 type HookScriptHarness = NotificationCase["harness"] | "antigravity" | "codex";
 
 const hookUtils = require("../../scripts/ctrlyoke-hook-utils.js") as {
+  appendDebugLog(logPath: string, text: string): void;
   runDecisionHook(
     command: string,
     payload: string,
@@ -137,6 +138,26 @@ function hookEnvironment(
 function shellQuote(value: string): string {
   return `"${value.replaceAll('"', '\\"')}"`;
 }
+
+suite("hook debug log cap", () => {
+  test("moves a full log to a single backup", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-cap-"));
+    const logPath = path.join(directory, "hook-debug.log");
+    const backupPath = path.join(directory, "hook-debug.old.log");
+    try {
+      await fs.writeFile(backupPath, "previous");
+      hookUtils.appendDebugLog(logPath, "first");
+      assert.strictEqual(await fs.readFile(backupPath, "utf8"), "previous");
+
+      await fs.truncate(logPath, 20 * 1024 * 1024);
+      hookUtils.appendDebugLog(logPath, "second");
+      assert.strictEqual(await fs.readFile(logPath, "utf8"), "second");
+      assert.strictEqual((await fs.stat(backupPath)).size, 20 * 1024 * 1024);
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true });
+    }
+  });
+});
 
 suite("notification hook scripts", () => {
   let tempDirectory: string;

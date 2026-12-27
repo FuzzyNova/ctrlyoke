@@ -54,7 +54,14 @@
 //  - Enabled when CTRLYOKE_DIAGNOSTIC_LOGS=true
 //  - Logs written to .ctrlyoke/logs/ctrlyoke-opencode-plugin-debug.log
 
-import { writeFileSync, mkdirSync, appendFileSync, readFileSync } from "fs";
+import {
+  writeFileSync,
+  mkdirSync,
+  appendFileSync,
+  readFileSync,
+  renameSync,
+  statSync,
+} from "fs";
 import { spawn, spawnSync } from "child_process";
 import path from "path";
 
@@ -411,6 +418,18 @@ try {
   }
 } catch (_e) {}
 
+// Same cap as appendDebugLog in ctrlyoke-hook-utils.js. It is repeated here because
+// the .opencode/plugin/ fallback copies this file alone.
+const DEBUG_LOG_MAX_BYTES = 20 * 1024 * 1024;
+
+function _rotateDebugLog(logPath: string): void {
+  try {
+    if (statSync(logPath).size >= DEBUG_LOG_MAX_BYTES) {
+      renameSync(logPath, logPath.replace(/\.log$/, ".old.log"));
+    }
+  } catch (_e) {}
+}
+
 function _debugLog(message: string, data?: unknown): void {
   if (!_logPath) return;
   try {
@@ -418,6 +437,7 @@ function _debugLog(message: string, data?: unknown): void {
     let entry = `[${ts}] ${message}`;
     if (data !== undefined && data !== null)
       entry += "\n" + JSON.stringify(data, null, 2);
+    _rotateDebugLog(_logPath);
     appendFileSync(_logPath, entry + "\n---\n");
   } catch (_e) {}
 }
