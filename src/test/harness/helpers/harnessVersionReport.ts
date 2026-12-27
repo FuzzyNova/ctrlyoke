@@ -17,6 +17,10 @@ import * as path from "path";
 import { spawnSync } from "child_process";
 import type { Context } from "mocha";
 import type { CliValidationJsonResult } from "../../../cli/CliJsonResultBuilder";
+import {
+  buildQwenSystemSettings,
+  QWEN_SYSTEM_SETTINGS_PATH_ENV,
+} from "../../../core/harness/qwen/QwenSystemSettings";
 import { HarnessCapabilityRegistry } from "../../../core/HarnessCapabilityRegistry";
 import { HARNESS_IDS, type HarnessId } from "../../../types/DashboardConstants";
 import {
@@ -39,6 +43,24 @@ if (isolatedStateHome) {
   process.once("exit", () => {
     fs.rmSync(isolatedStateHome, { recursive: true, force: true });
   });
+}
+
+/**
+ * Turn off Qwen's auto-memory for the run. Qwen otherwise saves the cases' own
+ * prompts to the developer's `~/.qwen/memories` and shows them to later cases,
+ * where the model follows a remembered prompt or none at all. System settings
+ * outrank the user's, and `QwenHarnessAdapter` copies them into each launch.
+ */
+async function disableQwenAutoMemory(): Promise<void> {
+  if (!isolatedStateHome || process.env[QWEN_SYSTEM_SETTINGS_PATH_ENV]) return;
+  const file = path.join(isolatedStateHome, "qwen-system-settings.json");
+  fs.writeFileSync(
+    file,
+    await buildQwenSystemSettings({}, undefined, {
+      memory: { enableManagedAutoMemory: false },
+    })
+  );
+  process.env[QWEN_SYSTEM_SETTINGS_PATH_ENV] = file;
 }
 
 function cleanupIsolatedStateHome(): void {
@@ -155,8 +177,9 @@ function writeReport(finished: HarnessVersionReport): string {
 }
 
 export const mochaHooks = {
-  beforeAll(this: Context): void {
+  async beforeAll(this: Context): Promise<void> {
     this.timeout(180_000);
+    await disableQwenAutoMemory();
     const harnesses = detectHarnesses();
     report = {
       schemaVersion: 1,

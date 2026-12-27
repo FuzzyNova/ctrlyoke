@@ -1497,10 +1497,8 @@ suite("Inline harness configuration regression tests", function () {
           CODEX,
           "codex-auto-workspace",
           { mode: "auto", allowedTools: [], deniedTools: [] },
-          plainCommand(
-            normalizedPath(path.join(tmpDir, MARKER_SCRIPT_NAME)),
-            normalizedPath(markerPath)
-          ),
+          // Relative names: the small test model miscopies long temp paths.
+          plainCommand(MARKER_SCRIPT_NAME, markerName),
           { sandbox: true }
         ),
         tmpDir,
