@@ -24,6 +24,7 @@ import {
   BackgroundWorkHoldSnapshot,
   UnifiedDiffHunk,
 } from "../../../types/CliOutputTypes";
+import { retryWithBackoff } from "../../../utils/RetryUtils";
 import { sameCliFilePath } from "../../../utils/CliEventVisibility";
 import { AntigravityStepDatabase } from "./AntigravityStepDatabase";
 import {
@@ -133,6 +134,9 @@ const MAIN_SESSION_MARKERS = [
  */
 const UPDATE_STREAM_MARKER = "Starting conversation update stream for";
 
+/** agy creates its log within ~100 ms of starting; about 10 s covers a slow cold start. */
+const RUN_LOG_WAIT = { maxAttempts: 23, delays: [50, 100, 250, 500] };
+
 /**
  * `{{ CHECKPOINT 0 }}` is agy's baseline context scaffold, not a compaction.
  * It is written a few entries into *every* conversation — confirmed in a
@@ -164,7 +168,7 @@ export class AntigravityLogParser extends BaseLogParser implements ILogParser {
   }
 
   private cachedSessionId?: string;
-  private cachedLastConversationsSessionId?: string;
+  private runLogPath?: string;
   private readonly transcriptReader = new AntigravityTranscriptReader();
   private readonly stepDatabase = new AntigravityStepDatabase();
   private readonly subagentFollower = new SubagentSourceFollower();
@@ -383,45 +387,50 @@ export class AntigravityLogParser extends BaseLogParser implements ILogParser {
     return event.type === ANTIGRAVITY_LOG_EVENT_TYPES.RESPONSE_COMPLETED;
   }
 
+  /**
+   * Wait for the log ctrlyoke told this agy process to write.
+   *
+   * Never search agy's shared log folder instead: its file names have
+   * one-second resolution, so two processes started in the same second write
+   * over each other in one file, and most files there are quota checks.
+   */
   async discoverSessionLog(
     _promptText: string,
-    startTime: Date,
+    _startTime: Date,
     sessionId?: string,
     signal?: AbortSignal
   ): Promise<string | null> {
-    if (signal?.aborted) {
-      return null;
-    }
-
-    const candidates = this.findModifiedSessionLogs(
-      this.getLogDirectory(),
-      startTime,
-      {
-        filter: (fileName) => /^cli-\d{8}_\d{6}\.log$/.test(fileName),
-      }
-    );
-
     if (sessionId) {
       this.cachedSessionId = sessionId;
-      for (const candidate of candidates) {
-        try {
-          const content = fs.readFileSync(candidate, "utf8");
-          if (content.includes(sessionId)) {
-            return candidate;
-          }
-        } catch {
-          // Ignore unreadable candidates
-        }
-      }
     }
-
-    return candidates[0] ?? null;
+    const logPath = this.runLogPath;
+    if (!logPath) {
+      return null;
+    }
+    const found = await retryWithBackoff(
+      async () => (fs.existsSync(logPath) ? logPath : undefined),
+      { ...RUN_LOG_WAIT, signal }
+    );
+    return found ?? null;
   }
 
   /**
-   * Stateless read of a discovered log file to recover the conversation UUID after the
-   * process has already exited (headless fallback when `last_conversations.json` misses).
+   * Set the `--log-file` of the agy process about to start. The new process has
+   * its own conversation, so the previous one's ID is dropped.
    */
+  setRunLogPath(logPath: string): void {
+    this.runLogPath = logPath;
+    this.cachedSessionId = undefined;
+  }
+
+  /** The conversation the current agy process has named in its log so far. */
+  async readRunSessionId(): Promise<string | undefined> {
+    return this.runLogPath
+      ? await this.extractSessionIdFromLogPath(this.runLogPath)
+      : undefined;
+  }
+
+  /** Stateless read of the conversation ID an agy log names, if any yet. */
   async extractSessionIdFromLogPath(
     logPath: string
   ): Promise<string | undefined> {
@@ -431,7 +440,7 @@ export class AntigravityLogParser extends BaseLogParser implements ILogParser {
         const line = rawLine.trim();
         if (
           !line.includes(UPDATE_STREAM_MARKER) &&
-          !line.includes("Print mode: conversation=")
+          !MAIN_SESSION_MARKERS.some((marker) => line.includes(marker))
         ) {
           continue;
         }
@@ -452,9 +461,7 @@ export class AntigravityLogParser extends BaseLogParser implements ILogParser {
         return event.sessionId;
       }
     }
-    return (
-      this.cachedSessionId ?? this.cachedLastConversationsSessionId ?? null
-    );
+    return this.cachedSessionId ?? null;
   }
 
   extractContentFromEvent(event: BaseCliEvent): string | undefined {
@@ -590,8 +597,7 @@ export class AntigravityLogParser extends BaseLogParser implements ILogParser {
    * Go-log change racing a transcript poll still emits each record only once.
    */
   private async readNewTranscriptEvents(): Promise<AntigravityLogEvent[]> {
-    const sessionId =
-      this.cachedSessionId ?? this.cachedLastConversationsSessionId;
+    const sessionId = this.cachedSessionId;
     if (!sessionId) {
       return [];
     }
@@ -616,8 +622,7 @@ export class AntigravityLogParser extends BaseLogParser implements ILogParser {
   }
 
   private resolveAuthoritativeTranscriptPath(): string | undefined {
-    const sessionId =
-      this.cachedSessionId ?? this.cachedLastConversationsSessionId;
+    const sessionId = this.cachedSessionId;
     return sessionId
       ? this.getAuthoritativeTranscriptPath(sessionId)
       : undefined;
@@ -1212,39 +1217,6 @@ export class AntigravityLogParser extends BaseLogParser implements ILogParser {
     return this.backgroundFollowUpState.snapshot();
   }
 
-  async readSessionIdFromLastConversations(
-    workspaceRoot: string
-  ): Promise<string | undefined> {
-    const cachePath = path.join(
-      os.homedir(),
-      ".gemini",
-      "antigravity-cli",
-      "cache",
-      "last_conversations.json"
-    );
-
-    try {
-      const content = await fs.promises.readFile(cachePath, "utf8");
-      const parsed = JSON.parse(content) as Record<string, string>;
-      const normalizedRoot = path.resolve(workspaceRoot);
-      const sessionId = parsed[normalizedRoot];
-      if (sessionId) {
-        this.cachedLastConversationsSessionId = sessionId;
-        if (this.cachedSessionId && this.cachedSessionId !== sessionId) {
-          this.cachedSessionId = undefined;
-        }
-        this.resetProviderStateForSession(sessionId);
-      }
-      return sessionId;
-    } catch {
-      return undefined;
-    }
-  }
-
-  private getLogDirectory(): string {
-    return path.join(os.homedir(), ".gemini", "antigravity-cli", "log");
-  }
-
   private getBrainDirectory(sessionId: string): string {
     return path.join(
       os.homedir(),
@@ -1298,8 +1270,7 @@ export class AntigravityLogParser extends BaseLogParser implements ILogParser {
       return this.extractSessionIdFromLine(line);
     }
     if (line.includes(UPDATE_STREAM_MARKER)) {
-      const current =
-        this.cachedSessionId ?? this.cachedLastConversationsSessionId;
+      const current = this.cachedSessionId;
       const id = this.extractSessionIdFromLine(line);
       return current === undefined || current === id ? id : undefined;
     }

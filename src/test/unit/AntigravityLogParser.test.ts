@@ -2368,61 +2368,70 @@ suite("AntigravityLogParser", () => {
     });
   });
 
-  suite("readSessionIdFromLastConversations", () => {
-    test("returns the workspace-scoped session ID from the Antigravity cache", async () => {
+  suite("discoverSessionLog", () => {
+    const own = "11111111-1111-4111-8111-111111111111";
+    const other = "22222222-2222-4222-8222-222222222222";
+    const createdLine = (id: string) =>
+      `I1226 15:08:54.720487       1 server.go:1563] Created conversation ${id} (backend=BACKEND_TYPE_UNSPECIFIED)\n`;
+
+    test("waits for this launch's log and ignores another session's newer log", async () => {
       await withTemporaryHome(async (homeDir) => {
-        const parser = new AntigravityLogParser();
-        const workspaceRoot = path.join(homeDir, "workspace");
-        const cacheDir = path.join(
+        const sharedDir = path.join(
           homeDir,
           ".gemini",
           "antigravity-cli",
-          "cache"
+          "log"
         );
-        const cachePath = path.join(cacheDir, "last_conversations.json");
-        const sessionId = "33333333-3333-3333-3333-333333333333";
-
-        fs.mkdirSync(workspaceRoot, { recursive: true });
-        fs.mkdirSync(cacheDir, { recursive: true });
+        fs.mkdirSync(sharedDir, { recursive: true });
         fs.writeFileSync(
-          cachePath,
-          JSON.stringify({
-            [path.resolve(workspaceRoot)]: sessionId,
-          }),
-          "utf8"
+          path.join(sharedDir, "cli-20261226_150853.log"),
+          createdLine(other)
         );
+        const parser = new AntigravityLogParser();
+        const runLog = path.join(homeDir, "run.log");
+        parser.setRunLogPath(runLog);
 
-        const result =
-          await parser.readSessionIdFromLastConversations(workspaceRoot);
+        const discovery = parser.discoverSessionLog("prompt", new Date(), own);
+        setTimeout(() => fs.writeFileSync(runLog, createdLine(own)), 100);
 
-        assert.strictEqual(result, sessionId);
+        assert.strictEqual(await discovery, runLog);
+        assert.strictEqual(await parser.readRunSessionId(), own);
       });
     });
-  });
 
-  suite("discoverSessionLog", () => {
-    test("finds the newest matching CLI log in the Antigravity log directory", async () => {
+    test("returns null when aborted or when no launch was prepared", async () => {
       await withTemporaryHome(async (homeDir) => {
         const parser = new AntigravityLogParser();
-        const logDir = path.join(homeDir, ".gemini", "antigravity-cli", "log");
-        const olderLog = path.join(logDir, "cli-20260705_110000.log");
-        const newerLog = path.join(logDir, "cli-20260705_120000.log");
-        const startTime = new Date("2026-07-05T11:30:00.000Z");
-
-        fs.mkdirSync(logDir, { recursive: true });
-        fs.writeFileSync(olderLog, "older", "utf8");
-        fs.writeFileSync(newerLog, "newer", "utf8");
-        fs.utimesSync(olderLog, startTime, startTime);
-        fs.utimesSync(
-          newerLog,
-          new Date(startTime.getTime() + 60_000),
-          new Date(startTime.getTime() + 60_000)
+        assert.strictEqual(
+          await parser.discoverSessionLog("prompt", new Date()),
+          null
         );
-
-        const result = await parser.discoverSessionLog("prompt", startTime);
-
-        assert.strictEqual(result, newerLog);
+        parser.setRunLogPath(path.join(homeDir, "missing.log"));
+        assert.strictEqual(
+          await parser.discoverSessionLog(
+            "prompt",
+            new Date(),
+            own,
+            AbortSignal.timeout(20)
+          ),
+          null
+        );
+        assert.strictEqual(await parser.readRunSessionId(), undefined);
       });
+    });
+
+    test("a new launch drops the previous conversation's ID", () => {
+      const parser = new AntigravityLogParser();
+      parser.setRunLogPath("first.log");
+      void parser.discoverSessionLog(
+        "prompt",
+        new Date(),
+        own,
+        AbortSignal.abort()
+      );
+      assert.strictEqual(parser.extractSessionId([]), own);
+      parser.setRunLogPath("second.log");
+      assert.strictEqual(parser.extractSessionId([]), null);
     });
   });
 });

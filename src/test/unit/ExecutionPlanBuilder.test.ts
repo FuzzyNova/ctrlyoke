@@ -1,6 +1,7 @@
 import * as assert from "assert";
 import * as os from "os";
 import * as path from "path";
+import { PATH_CONSTANTS } from "../../utils/ConfigurationUtils";
 import { setup, suite, teardown, test } from "mocha";
 import { AntigravityHarnessAdapter } from "../../core/harness/antigravity/AntigravityHarnessAdapter";
 import { ClaudeHarnessAdapter } from "../../core/harness/claude/ClaudeHarnessAdapter";
@@ -637,8 +638,19 @@ suite("ExecutionPlanBuilder", () => {
             ? provider.buildInteractiveArgs(baseArgs, session.promptArgument)
             : provider.buildHeadlessArgs(baseArgs, session.promptArgument);
 
-        assert.deepStrictEqual(plan.cliArgs, realArgs);
-        assert.deepStrictEqual(plan.args, realArgs);
+        // Each agy launch, including this preview, gets its own log file name.
+        const withoutLaunchId = (args: readonly string[]) =>
+          args.map((arg) =>
+            path.basename(arg).startsWith(PATH_CONSTANTS.ANTIGRAVITY_LOG_PREFIX)
+              ? path.join(
+                  path.dirname(arg),
+                  PATH_CONSTANTS.ANTIGRAVITY_LOG_PREFIX
+                )
+              : arg
+          );
+        const expected = withoutLaunchId(realArgs);
+        assert.deepStrictEqual(withoutLaunchId(plan.cliArgs), expected);
+        assert.deepStrictEqual(withoutLaunchId(plan.args), expected);
         assert.strictEqual(plan.resolvedCommand.command, provider.config.name);
       });
     }

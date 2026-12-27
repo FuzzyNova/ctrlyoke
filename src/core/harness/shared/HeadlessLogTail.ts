@@ -201,9 +201,7 @@ export class HeadlessLogTail {
     // failure modes make pre-spawn resolution wrong, so the rule is uniform:
     // Codex's stdout ID does not exist yet and its discovery helper retries for
     // several seconds, delaying the launch of the very stream this tails; and a
-    // provider log lookup can only see the *previous* run in this workspace
-    // (Antigravity's `last_conversations.json` cache is keyed by workspace root
-    // with no timestamp), which would latch a stale session for the whole run.
+    // provider log lookup can only see the *previous* run in this workspace, which would latch a stale session for the whole run.
     // Ticks are driven post-spawn by stdout and the idle poll, so the only
     // initial read worth attempting is one where the caller already supplied
     // the session ID.

@@ -63,7 +63,10 @@ import {
 } from "../../../types/CompatibilityTypes";
 import { normalizeAntigravityMcpServerId } from "../../../utils/ToolPermissionUtils";
 import type { ResolvedProperties } from "../../../utils/SettingsPropertyResolver";
-import { ConfigurationUtils } from "../../../utils/ConfigurationUtils";
+import {
+  ConfigurationUtils,
+  PATH_CONSTANTS,
+} from "../../../utils/ConfigurationUtils";
 import { HarnessAdapterUtils } from "../shared/HarnessAdapterUtils";
 import { CliNotificationMonitor } from "../shared/CliNotificationMonitor";
 import { HarnessSettingsJsonStore } from "../shared/HarnessSettingsJsonStore";
@@ -73,7 +76,7 @@ import {
 } from "../shared/StatuslineManager";
 import { ProviderStatuslineRegistration } from "../shared/ProviderStatuslineRegistration";
 import { Log } from "../../../utils/Log";
-import { parseArgString } from "../../../utils/CliArgParser";
+import { getCliFlagValues, parseArgString } from "../../../utils/CliArgParser";
 import { withFileLock } from "../../../utils/FileLockUtils";
 import { MODEL_NONE } from "../../../utils/ModelConstants";
 import { writeFileAtomic } from "../../../utils/AtomicFileUtils";
@@ -99,6 +102,8 @@ import {
 } from "../shared/interfaces/PreparedMutation";
 import { type SessionProbeResult } from "../../../types/DashboardConstants";
 import { getErrorMessage, hasErrnoCode } from "../../../utils/ErrorUtils";
+
+const ANTIGRAVITY_LOG_FILE_FLAG = "--log-file";
 
 const ANTIGRAVITY_MCP_FILTERING_CAPABILITY = {
   fidelity: "exact",
@@ -269,6 +274,8 @@ export class AntigravityHarnessAdapter implements IHarnessAdapter {
   });
   /** Permission settings stay alive until their agy process or PTY exits. */
   private readonly permissionSettingsPaths = new Set<string>();
+  /** Go logs ctrlyoke assigned, each written until its agy process or PTY exits. */
+  private readonly runLogPaths = new Set<string>();
   /** Sidecar for the current prompt, retained for final snapshot consumers. */
   private statusLineSidecar: AntigravityStatuslineSidecar | undefined;
 
@@ -399,6 +406,15 @@ export class AntigravityHarnessAdapter implements IHarnessAdapter {
     }
 
     const additionalArgs = workflowContext?.resolvedProperties?.additionalArgs;
+    const userLogPath = getCliFlagValues(additionalArgs ?? "", [
+      ANTIGRAVITY_LOG_FILE_FLAG,
+    ]).at(-1);
+    const runLogPath = userLogPath
+      ? path.resolve(workspaceRoot ?? "", userLogPath)
+      : this.createRunLogPath(workspaceRoot);
+    if (!userLogPath) {
+      args.push(ANTIGRAVITY_LOG_FILE_FLAG, runLogPath);
+    }
     if (additionalArgs) {
       args.push(...parseArgString(additionalArgs));
     }
@@ -409,6 +425,10 @@ export class AntigravityHarnessAdapter implements IHarnessAdapter {
         {
           description: "Prepare Antigravity prompt runtime state",
           apply: async () => {
+            if (!userLogPath) {
+              this.runLogPaths.add(runLogPath);
+            }
+            this.logParser.setRunLogPath(runLogPath);
             this.statuslineRegistration.reset(statusLineToken);
             this.statusLineSidecar = undefined;
             this.streamJsonUsage.reset();
@@ -431,6 +451,20 @@ export class AntigravityHarnessAdapter implements IHarnessAdapter {
       ],
       diagnostics: mcpPreparation.diagnostics,
     };
+  }
+
+  private createRunLogPath(workspaceRoot: string | undefined): string {
+    const directory = workspaceRoot
+      ? path.join(
+          workspaceRoot,
+          PATH_CONSTANTS.CTRLYOKE_DIR,
+          PATH_CONSTANTS.TEMP_DIR
+        )
+      : os.tmpdir();
+    return path.join(
+      directory,
+      `${PATH_CONSTANTS.ANTIGRAVITY_LOG_PREFIX}${randomUUID()}.log`
+    );
   }
 
   buildHeadlessArgs(baseArgs: string[], _prompt: string): string[] {
@@ -817,11 +851,12 @@ export class AntigravityHarnessAdapter implements IHarnessAdapter {
     return [
       ...this.statuslineRegistration.snapshotPaths,
       ...this.permissionSettingsPaths,
+      ...this.runLogPaths,
     ];
   }
 
   getLiveProcessFilePaths(): string[] {
-    return [...this.permissionSettingsPaths];
+    return [...this.permissionSettingsPaths, ...this.runLogPaths];
   }
 
   getExternalPermissionIdentity(): string {
@@ -857,9 +892,8 @@ export class AntigravityHarnessAdapter implements IHarnessAdapter {
   }
 
   async extractSessionIdFromLogs(
-    promptText: string,
-    startTime: Date,
-    workspaceRoot?: string
+    _promptText: string,
+    startTime: Date
   ): Promise<string | undefined> {
     if (this.statuslineRegistration.enabled) {
       const snapshot = this.getLatestStatuslineSnapshot();
@@ -880,24 +914,9 @@ export class AntigravityHarnessAdapter implements IHarnessAdapter {
       }
     }
 
-    if (workspaceRoot) {
-      const cachedSessionId =
-        await this.logParser.readSessionIdFromLastConversations(workspaceRoot);
-      if (cachedSessionId) {
-        return cachedSessionId;
-      }
-    }
-
-    // Fallback: the cache can miss under parallel workflows or if it hasn't
-    // flushed yet, so scrape the CLI log agy just wrote for this run.
-    const logPath = await this.logParser.discoverSessionLog(
-      promptText,
-      startTime
-    );
-    if (!logPath) {
-      return undefined;
-    }
-    return await this.logParser.extractSessionIdFromLogPath(logPath);
+    // Not agy's `last_conversations.json`: it is keyed by workspace, so it can
+    // name an earlier run's conversation or a parallel one's.
+    return await this.logParser.readRunSessionId();
   }
 
   /**

@@ -36,6 +36,8 @@ export class TempFileManager {
   // without allow-listing arbitrary binary files a user may have dropped in temp.
   private readonly PASTED_IMAGE_PREFIX = "pasted-image-";
   private readonly MAX_FILE_AGE_MS = 24 * 60 * 60 * 1000; // 24 hours
+  /** Longer, because a terminal left open keeps writing its log and may be reused. */
+  private readonly MAX_AGY_LOG_AGE_MS = 7 * this.MAX_FILE_AGE_MS;
 
   private workspaceRoot: string;
   private tempDir: string;
@@ -347,6 +349,7 @@ export class TempFileManager {
             file.startsWith(this.PASTED_IMAGE_PREFIX) ||
             file.startsWith(this.AGY_STATUSLINE_PREFIX) ||
             file.startsWith(this.AGY_PERMISSION_PREFIX) ||
+            file.startsWith(PATH_CONSTANTS.ANTIGRAVITY_LOG_PREFIX) ||
             file.startsWith(this.CLAUDE_STATUSLINE_PREFIX) ||
             // Per-prompt `--settings` files are deleted in-session only via
             // the adapter's in-memory list, so a run whose terminal outlived
@@ -361,7 +364,12 @@ export class TempFileManager {
           const filePath = path.join(this.tempDir, file);
           try {
             const stats = await fs.promises.stat(filePath);
-            if (now - stats.mtimeMs > this.MAX_FILE_AGE_MS) {
+            const maxAgeMs = file.startsWith(
+              PATH_CONSTANTS.ANTIGRAVITY_LOG_PREFIX
+            )
+              ? this.MAX_AGY_LOG_AGE_MS
+              : this.MAX_FILE_AGE_MS;
+            if (now - stats.mtimeMs > maxAgeMs) {
               await fs.promises.unlink(filePath);
               cleanedCount++;
               Log.trace(

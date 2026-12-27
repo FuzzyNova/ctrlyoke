@@ -353,6 +353,8 @@ export const PATH_CONSTANTS = {
    * sweep (TempFileManager), which reaps files a dead extension host left.
    */
   CLAUDE_HOOK_SETTINGS_PREFIX: "claude-hook-settings-",
+  /** Go log of one agy launch, passed as `--log-file`. */
+  ANTIGRAVITY_LOG_PREFIX: "antigravity-log-",
 
   /** Workspace-local observed/provider usage directory name (subdirectory of CTRLYOKE_DIR) */
   USAGE_DIR: ".usage",

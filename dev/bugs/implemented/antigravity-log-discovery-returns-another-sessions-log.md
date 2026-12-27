@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-26 by Claude Code, while checking every harness for the Copilot log-discovery stall. Found by reading the code; not reproduced with two live sessions.
 - **Area:** `src/core/harness/antigravity/AntigravityLogParser.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
@@ -30,8 +30,8 @@ Calling it with no session ID also returns the newest log, whichever session wro
 
 A wrong log can also replace a correct ID. `readNewLines()` passes the result of `mainSessionIdFromGoLogLine()` to `setCachedSessionId()`. That method ignores a different ID on an update-stream line once the session is known, but accepts any ID on a `MAIN_SESSION_MARKERS` line. The other session's log has such lines too.
 
-## Suggested Fix
+## Fix
 
-- With a session ID, retry with `retryWithBackoff` until a candidate contains it, honoring `signal`. Never return a log that lacks the ID. First check what callers do with `null`, because the transcript can be read by session ID without the Go log.
-- Without a session ID, return a log only when it is the sole candidate, or when something in it identifies this run. Check whether the Go log records the workspace path, the process ID, or the prompt. `BaseLogParser.findLogByPrompt()` reads JSONL, so it does not apply to this plain-text log.
-- Add tests for both cases. The existing test, "finds the newest matching CLI log in the Antigravity log directory", has only one candidate after `startTime`, so it should still pass.
+Probing agy 1.6.4 ruled out the first idea, retrying until a log contains the session ID. agy names its logs by the second, so two processes started in the same second share one file and overwrite each other. In the probe, one of the two conversation IDs was in no log at all.
+
+ctrlyoke now passes `--log-file` with a unique path on every launch (agy 1.4.10, the oldest supported version, has the flag) and reads only that file. The `last_conversations.json` lookup is gone too: it is keyed by workspace, so it could also return another run's conversation.

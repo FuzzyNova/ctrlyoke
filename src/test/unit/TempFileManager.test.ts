@@ -285,6 +285,30 @@ suite("TempFileManager", () => {
     });
   });
 
+  test("cleanupOrphanedFiles keeps agy logs for a week", async () => {
+    manager = freshManager();
+    const tempDir = path.join(workspaceRoot, ".ctrlyoke", "temp");
+    fs.mkdirSync(tempDir, { recursive: true });
+    const logAgedDays = (days: number) => {
+      const file = path.join(
+        tempDir,
+        `${PATH_CONSTANTS.ANTIGRAVITY_LOG_PREFIX}${days}.log`
+      );
+      fs.writeFileSync(file, "");
+      const time = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      fs.utimesSync(file, time, time);
+      createdFiles.push(file);
+      return file;
+    };
+    const idle = logAgedDays(2);
+    const orphaned = logAgedDays(8);
+
+    await manager.cleanupOrphanedFiles();
+
+    assert.ok(fs.existsSync(idle));
+    assert.ok(!fs.existsSync(orphaned));
+  });
+
   // ──────────────────────────────────────────────────────────────────────────
   suite("getRelativePath", () => {
     test("returns workspace-relative path for a file inside workspaceRoot", () => {

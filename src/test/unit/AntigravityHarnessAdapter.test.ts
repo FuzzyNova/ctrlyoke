@@ -234,30 +234,67 @@ suite("AntigravityHarnessAdapter", () => {
     );
   }
 
-  function stubSessionRecovery(
+  function stubRunSessionId(
     provider: AntigravityHarnessAdapter,
-    cachedSessionId: string | null,
-    logSessionId: string | null
+    sessionId: string
   ) {
-    const calls = {
-      cache: 0,
-      discover: 0,
-      extract: 0,
-    };
-    provider.logParser.readSessionIdFromLastConversations = async () => {
-      calls.cache += 1;
-      return cachedSessionId ?? undefined;
-    };
-    provider.logParser.discoverSessionLog = async () => {
-      calls.discover += 1;
-      return logSessionId ? "session.log" : null;
-    };
-    provider.logParser.extractSessionIdFromLogPath = async () => {
-      calls.extract += 1;
-      return logSessionId ?? undefined;
+    const calls = { log: 0 };
+    provider.logParser.readRunSessionId = async () => {
+      calls.log += 1;
+      return sessionId;
     };
     return calls;
   }
+
+  test("gives every launch its own log file, unless additionalArgs names one", async () => {
+    const provider = new AntigravityHarnessAdapter();
+    const logFileOf = (args: string[]) => args[args.indexOf("--log-file") + 1];
+
+    const first = logFileOf(await buildArgs(provider));
+    const second = logFileOf(await buildArgs(provider));
+
+    assert.notStrictEqual(first, second);
+    for (const logPath of [first, second]) {
+      assert.strictEqual(
+        path.dirname(logPath),
+        path.join(workspaceRoot, ".ctrlyoke", "temp")
+      );
+      assert.ok(provider.getLiveProcessFilePaths().includes(logPath));
+      assert.ok(
+        provider.getAdditionalCleanupFilePaths(workspaceRoot).includes(logPath)
+      );
+    }
+
+    const custom = await provider.planCliArgs(
+      {} as never,
+      false,
+      extensionPath,
+      workspaceRoot,
+      undefined,
+      {
+        promptIndex: 0,
+        allPrompts: [],
+        resolvedProperties: {
+          additionalArgs: "--log-file=logs/mine.log",
+        } as never,
+      }
+    );
+    assert.deepStrictEqual(
+      custom.cliArgs.filter((arg) => arg.startsWith("--log-file")),
+      ["--log-file=logs/mine.log"]
+    );
+    for (const mutation of custom.mutations) await mutation.apply();
+    const userLog = path.join(workspaceRoot, "logs", "mine.log");
+    await fs.mkdir(path.dirname(userLog), { recursive: true });
+    await fs.writeFile(userLog, "");
+    assert.strictEqual(
+      await provider.logParser.discoverSessionLog("prompt", new Date()),
+      userLog
+    );
+    assert.ok(
+      !provider.getAdditionalCleanupFilePaths(workspaceRoot).includes(userLog)
+    );
+  });
 
   async function publishSnapshot(
     provider: AntigravityHarnessAdapter,
@@ -921,7 +958,7 @@ suite("AntigravityHarnessAdapter", () => {
   suite("extractSessionIdFromLogs", () => {
     test("returns a fresh snapshot conversation ID before recovery", async () => {
       const provider = new AntigravityHarnessAdapter();
-      const calls = stubSessionRecovery(provider, "cached-id", "log-id");
+      const calls = stubRunSessionId(provider, "log-id");
 
       try {
         await buildArgs(provider);
@@ -938,12 +975,11 @@ suite("AntigravityHarnessAdapter", () => {
 
         const result = await provider.extractSessionIdFromLogs(
           "prompt",
-          startTime,
-          workspaceRoot
+          startTime
         );
 
         assert.strictEqual(result, "snapshot-session-id");
-        assert.deepStrictEqual(calls, { cache: 0, discover: 0, extract: 0 });
+        assert.deepStrictEqual(calls, { log: 0 });
         currentSidecar.stop();
       } finally {
         await provider.cleanupWorkspaceArtifacts(
@@ -953,9 +989,9 @@ suite("AntigravityHarnessAdapter", () => {
       }
     });
 
-    test("falls back to cache then log scraping when no snapshot is available", async () => {
+    test("falls back to the launch's own log when no snapshot is available", async () => {
       const provider = new AntigravityHarnessAdapter();
-      const calls = stubSessionRecovery(provider, null, "log-session-id");
+      const calls = stubRunSessionId(provider, "log-session-id");
 
       try {
         await buildArgs(provider);
@@ -969,12 +1005,11 @@ suite("AntigravityHarnessAdapter", () => {
 
         const result = await provider.extractSessionIdFromLogs(
           "prompt",
-          new Date(1_000),
-          workspaceRoot
+          new Date(1_000)
         );
 
         assert.strictEqual(result, "log-session-id");
-        assert.deepStrictEqual(calls, { cache: 1, discover: 1, extract: 1 });
+        assert.deepStrictEqual(calls, { log: 1 });
         sidecar.stop();
       } finally {
         await provider.cleanupWorkspaceArtifacts(
@@ -986,11 +1021,7 @@ suite("AntigravityHarnessAdapter", () => {
 
     test("rejects a snapshot written before execution and uses recovery", async () => {
       const provider = new AntigravityHarnessAdapter();
-      const calls = stubSessionRecovery(
-        provider,
-        "cached-session-id",
-        "log-id"
-      );
+      const calls = stubRunSessionId(provider, "log-session-id");
 
       try {
         await buildArgs(provider);
@@ -1006,12 +1037,11 @@ suite("AntigravityHarnessAdapter", () => {
 
         const result = await provider.extractSessionIdFromLogs(
           "prompt",
-          new Date(3_000),
-          workspaceRoot
+          new Date(3_000)
         );
 
-        assert.strictEqual(result, "cached-session-id");
-        assert.deepStrictEqual(calls, { cache: 1, discover: 0, extract: 0 });
+        assert.strictEqual(result, "log-session-id");
+        assert.deepStrictEqual(calls, { log: 1 });
         sidecar.stop();
       } finally {
         await provider.cleanupWorkspaceArtifacts(
@@ -1037,11 +1067,7 @@ suite("AntigravityHarnessAdapter", () => {
         })
       );
       const provider = new AntigravityHarnessAdapter();
-      const calls = stubSessionRecovery(
-        provider,
-        "cached-session-id",
-        "log-id"
-      );
+      const calls = stubRunSessionId(provider, "log-session-id");
       let snapshotConsulted = false;
       provider.getLatestStatuslineSnapshot = () => {
         snapshotConsulted = true;
@@ -1052,13 +1078,12 @@ suite("AntigravityHarnessAdapter", () => {
         await buildArgs(provider);
         const result = await provider.extractSessionIdFromLogs(
           "prompt",
-          new Date(1_000),
-          workspaceRoot
+          new Date(1_000)
         );
 
-        assert.strictEqual(result, "cached-session-id");
+        assert.strictEqual(result, "log-session-id");
         assert.strictEqual(snapshotConsulted, false);
-        assert.deepStrictEqual(calls, { cache: 1, discover: 0, extract: 0 });
+        assert.deepStrictEqual(calls, { log: 1 });
       } finally {
         await provider.cleanupWorkspaceArtifacts(
           workspaceRoot,
@@ -1084,7 +1109,10 @@ suite("AntigravityHarnessAdapter", () => {
       (await fs.readFile(settingsPath(), "utf8")).includes("statusLine")
     );
     assert.strictEqual(
-      provider.getAdditionalCleanupFilePaths(workspaceRoot).length,
+      provider
+        .getAdditionalCleanupFilePaths(workspaceRoot)
+        .filter((file) => path.basename(file).startsWith("agy-statusline-"))
+        .length,
       1
     );
   });
