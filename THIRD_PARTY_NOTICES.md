@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-This product includes third-party software and assets. This inventory was audited on **2026-12-25** from the production dependency tree and the extension and webview bundles shipped in the VSIX.
+This product includes third-party software and assets. This inventory was audited on **2026-12-27** from the production dependency tree and the extension and webview bundles shipped in the VSIX.
 
 ## Commercial Distribution
 
@@ -187,7 +187,7 @@ The production dependency tree contains **412 packages**. Each package is listed
 | `@xterm/addon-fit`                          | `0.11.0`        | `MIT`                         | Copyright (c) 2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)                                                                                              |
 | `@xterm/addon-webgl`                        | `0.19.0`        | `MIT`                         | Copyright (c) 2018, The xterm.js authors (https://github.com/xtermjs/xterm.js)                                                                                              |
 | `@xterm/xterm`                              | `6.0.0`         | `MIT`                         | Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)                                                                                         |
-| `ajv`                                       | `8.20.0`        | `MIT`                         | Copyright (c) 2015-2021 Evgeny Poberezkin                                                                                                                                   |
+| `ajv`                                       | `8.21.0`        | `MIT`                         | Copyright (c) 2015-2021 Evgeny Poberezkin                                                                                                                                   |
 | `ajv-formats`                               | `3.0.1`         | `MIT`                         | Copyright (c) 2020 Evgeny Poberezkin                                                                                                                                        |
 | `ansi-regex`                                | `5.0.1`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
 | `ansi-styles`                               | `4.3.0`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
@@ -275,14 +275,14 @@ The production dependency tree contains **412 packages**. Each package is listed
 | `escape-string-regexp`                      | `5.0.0`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)                                                                                             |
 | `estree-util-is-identifier-name`            | `3.0.0`         | `MIT`                         | Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `eventsource`                               | `3.0.7`         | `MIT`                         | Copyright (c) EventSource GitHub organisation                                                                                                                               |
-| `eventsource-parser`                        | `3.1.1`         | `MIT`                         | Copyright (c) 2026 Espen Hovlandsdal <espen@hovlandsdal.com>                                                                                                                |
+| `eventsource-parser`                        | `3.1.2`         | `MIT`                         | Copyright (c) 2026 Espen Hovlandsdal <espen@hovlandsdal.com>                                                                                                                |
 | `express`                                   | `5.3.0`         | `MIT`                         | Copyright (c) 2009-2014 TJ Holowaychuk <tj@vision-media.ca>                                                                                                                 |
 | `express-rate-limit`                        | `8.7.6`         | `MIT`                         | Copyright 2023 Nathan Friedly, Vedant K                                                                                                                                     |
 | `find-up`                                   | `4.1.0`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
 | `fuzzysort`                                 | `4.1.0`         | `MIT`                         | Copyright (c) 2018 Stephen Kamenar                                                                                                                                          |
 | `get-caller-file`                           | `2.0.5`         | `ISC`                         | Copyright 2018 Stefan Penner                                                                                                                                                |
 | `gitdiff-parser`                            | `0.3.1`         | `MIT`                         | Copyright (c) 2020 Baidu EFE                                                                                                                                                |
-| `glob`                                      | `15.0.11`       | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me> (https://blog.izs.me/)                                                                                                                        |
+| `glob`                                      | `15.0.16`       | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me> (https://blog.izs.me/)                                                                                                                        |
 | `gpt-tokenizer`                             | `4.1.2`         | `MIT`                         | Copyright (c) 2023-2024 Bazyli Brzoska                                                                                                                                      |
 | `hachure-fill`                              | `0.5.2`         | `MIT`                         | Copyright (c) 2023 Preet Shihn                                                                                                                                              |
 | `hast-util-from-parse5`                     | `8.0.4`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
@@ -300,7 +300,7 @@ The production dependency tree contains **412 packages**. Each package is listed
 | `iconv-lite`                                | `0.6.3`         | `MIT`                         | Copyright (c) 2011 Alexander Shtuchkin                                                                                                                                      |
 | `iconv-lite`                                | `0.7.3`         | `MIT`                         | Copyright (c) 2011 Alexander Shtuchkin                                                                                                                                      |
 | `import-meta-resolve`                       | `4.2.0`         | `MIT`                         | Copyright (c) Titus Wormer <mailto:tituswormer@gmail.com>                                                                                                                   |
-| `inline-style-parser`                       | `0.2.10`        | `MIT`                         | Copyright (c) 2012 TJ Holowaychuk <tj@vision-media.ca>                                                                                                                      |
+| `inline-style-parser`                       | `0.2.11`        | `MIT`                         | Copyright (c) 2012 TJ Holowaychuk <tj@vision-media.ca>                                                                                                                      |
 | `internmap`                                 | `1.0.1`         | `ISC`                         | Copyright 2021 Mike Bostock                                                                                                                                                 |
 | `internmap`                                 | `2.0.3`         | `ISC`                         | Copyright 2021 Mike Bostock                                                                                                                                                 |
 | `ip-address`                                | `10.7.8`        | `MIT`                         | Copyright (C) 2011 by Beau Gunderson                                                                                                                                        |
@@ -370,7 +370,7 @@ The production dependency tree contains **412 packages**. Each package is listed
 | `micromark-util-subtokenize`                | `2.1.0`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `micromark-util-symbol`                     | `2.0.1`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `micromark-util-types`                      | `2.0.3`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
-| `minimatch`                                 | `11.0.22`       | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me)                                                                                                                          |
+| `minimatch`                                 | `11.0.28`       | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me)                                                                                                                          |
 | `node-addon-api`                            | `7.1.1`         | `MIT`                         | Copyright (c) 2017 [Node.js API collaborators](https://github.com/nodejs/node-addon-api#collaborators)                                                                      |
 | `node-pty`                                  | `1.2.0-beta.19` | `MIT`                         | Copyright (c) 2012-2015, Christopher Jeffrey (https://github.com/chjj/)                                                                                                     |
 | `object-assign`                             | `4.1.1`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
@@ -383,7 +383,7 @@ The production dependency tree contains **412 packages**. Each package is listed
 | `path-data-parser`                          | `0.1.0`         | `MIT`                         | Copyright (c) 2020 Preet Shihn                                                                                                                                              |
 | `path-exists`                               | `4.0.0`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
 | `path-key`                                  | `3.1.1`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
-| `path-scurry`                               | `4.1.5`         | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me> (https://blog.izs.me)                                                                                                                         |
+| `path-scurry`                               | `4.1.6`         | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me> (https://blog.izs.me)                                                                                                                         |
 | `pdfjs-dist`                                | `6.5.438`       | `Apache-2.0`                  | Not stated in package metadata or license file                                                                                                                              |
 | `pkce-challenge`                            | `5.0.2`         | `MIT`                         | Copyright (c) 2019                                                                                                                                                          |
 | `pkijs`                                     | `3.4.3`         | `BSD-3-Clause`                | Copyright (c) 2014, GlobalSign                                                                                                                                              |
@@ -426,7 +426,7 @@ The production dependency tree contains **412 packages**. Each package is listed
 | `string-width`                              | `4.2.3`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
 | `stringify-entities`                        | `4.0.5`         | `MIT`                         | Copyright (c) Titus Wormer <mailto:tituswormer@gmail.com>                                                                                                                   |
 | `strip-ansi`                                | `6.0.1`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
-| `style-to-object`                           | `2.0.3`         | `MIT`                         | Copyright (c) 2017 Menglin "Mark" Xu <mark@remarkablemark.org>                                                                                                              |
+| `style-to-object`                           | `2.0.4`         | `MIT`                         | Copyright (c) 2017 Menglin "Mark" Xu <mark@remarkablemark.org>                                                                                                              |
 | `stylis`                                    | `4.4.0`         | `MIT`                         | Copyright (c) 2016-present Sultan Tarimo                                                                                                                                    |
 | `tailwind-merge`                            | `3.7.3`         | `MIT`                         | Copyright (c) 2021 Dany Castillo                                                                                                                                            |
 | `tinyexec`                                  | `1.6.0`         | `MIT`                         | Copyright (c) 2024 Tinylibs                                                                                                                                                 |
@@ -2022,7 +2022,7 @@ THE SOFTWARE.
 
 ### License text 35: MIT
 
-Packages: ajv@8.20.0
+Packages: ajv@8.21.0
 
 ```text
 The MIT License (MIT)
@@ -3757,7 +3757,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### License text 89: MIT
 
-Packages: eventsource-parser@3.1.1
+Packages: eventsource-parser@3.1.2
 
 ```text
 MIT License
@@ -3913,7 +3913,7 @@ SOFTWARE.
 
 ### License text 95: BlueOak-1.0.0
 
-Packages: glob@15.0.11
+Packages: glob@15.0.16
 
 ```text
 All packages under `src/` are licensed according to the terms in
@@ -4232,7 +4232,7 @@ IN THE SOFTWARE.
 
 ### License text 103: MIT
 
-Packages: inline-style-parser@0.2.10
+Packages: inline-style-parser@0.2.11
 
 ```text
 (The MIT License)
@@ -4875,7 +4875,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### License text 123: BlueOak-1.0.0
 
-Packages: minimatch@11.0.22
+Packages: minimatch@11.0.28
 
 ```text
 # Blue Oak Model License
@@ -5140,7 +5140,7 @@ SOFTWARE.
 
 ### License text 130: BlueOak-1.0.0
 
-Packages: path-scurry@4.1.5
+Packages: path-scurry@4.1.6
 
 ```text
 # Blue Oak Model License
@@ -6131,7 +6131,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### License text 158: MIT
 
-Packages: style-to-object@2.0.3
+Packages: style-to-object@2.0.4
 
 ```text
 The MIT License (MIT)
