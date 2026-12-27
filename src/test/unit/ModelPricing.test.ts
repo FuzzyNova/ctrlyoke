@@ -462,7 +462,7 @@ suite("ModelPricing", () => {
     assert.strictEqual(result?.usd, 35);
   });
 
-  test("applies the Sonnet 5.5 bundled cache-read correction", () => {
+  test("prices Sonnet 5.5 cache reads at 5% of the input rate", () => {
     const anthropic = getModelPricingFromRegistry(
       HARNESS_IDS.CLAUDE_CLI,
       "claude-sonnet-5-5"
@@ -472,11 +472,11 @@ suite("ModelPricing", () => {
       "claude-sonnet-5.5"
     );
 
-    assert.strictEqual(anthropic?.cachedInputPerMTok, 0.2);
-    assert.strictEqual(copilot?.cachedInputPerMTok, 0.2);
+    assert.strictEqual(anthropic?.cachedInputPerMTok, 0.1);
+    assert.strictEqual(copilot?.cachedInputPerMTok, 0.1);
   });
 
-  test("user pricing overrides take precedence over bundled corrections", () => {
+  test("user pricing overrides take precedence over bundled prices", () => {
     const result = calculateAttemptCost({
       harnessId: HARNESS_IDS.CLAUDE_CLI,
       modelId: "claude-sonnet-5-5",

@@ -35,6 +35,8 @@ interface ModelPricingCorrection {
  * Temporary, documented corrections for known models.dev pricing errors.
  * `scripts/sync-model-pricing.mjs` checks every correction against fresh
  * upstream data and fails once a correction is stale or no longer needed.
+ * Check the vendor's own pricing page before adding one: cache-read discounts
+ * differ by model, so a rule such as "10% of input" does not prove an error.
  */
 const MODEL_PRICING_CORRECTIONS =
   modelPricingCorrectionData as readonly ModelPricingCorrection[];

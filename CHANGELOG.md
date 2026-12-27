@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cost estimates for Claude Sonnet 5.5, in Claude Code and Copilot CLI, no longer count cached input at twice its list price ($0.20 per million tokens instead of $0.10).
 - Hook debug logs in `.ctrlyoke/logs/` no longer grow without limit while diagnostic logging is on. When one reaches 20 MB, it's renamed to end in `.old.log`, replacing the previous one, and a new log starts.
 - The first step of a new interactive Copilot CLI session no longer waits about 85 seconds before its output appears and the step can complete. ctrlyoke looked for the session log just before Copilot created it, then didn't look for it by session ID again until a slow fallback search gave up.
 - Messages you send to an interactive Codex session, including ones typed into its terminal while a step runs, now appear in the step's output and run history. Newer Codex CLI versions record them in a different format, which ctrlyoke didn't recognize.

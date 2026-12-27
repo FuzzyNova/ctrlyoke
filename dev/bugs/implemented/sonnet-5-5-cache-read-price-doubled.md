@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-24 by an agent, while refreshing model pricing for 0.15.0
 - **Area:** `src/utils/modelPricingCorrections.json`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
