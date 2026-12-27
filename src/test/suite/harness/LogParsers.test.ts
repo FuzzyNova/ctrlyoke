@@ -8011,6 +8011,32 @@ suite("CodexLogParser", () => {
       );
     });
 
+    test("should show the command when one exec script runs it and polls it", () => {
+      const events = [
+        {
+          type: "response_item",
+          payload: {
+            type: "custom_tool_call",
+            name: "exec",
+            call_id: "call_run_and_poll",
+            input:
+              'let r = await tools.exec_command({cmd:"node write-outside.js", workdir:"/repo", yield_time_ms:1000});\n' +
+              'while (r.session_id) r = await tools.write_stdin({session_id: r.session_id, chars: ""});\n' +
+              "text(r.output);",
+          },
+        },
+      ];
+
+      const response = parser.extractResponse(
+        events as unknown as BaseCliEvent[]
+      );
+
+      const commands = response.events
+        .filter((e) => e.type === CLI_EVENT_TYPES.BASH_COMMAND)
+        .map((e) => (e.data as { command?: string }).command);
+      assert.deepStrictEqual(commands, ["node write-outside.js"]);
+    });
+
     test("should render exec write_stdin polls as a labeled BASH_COMMAND, not opaque exec(...)", () => {
       // Long-running commands time out at yield_time_ms and hand back a
       // session_id; Codex then polls via tools.write_stdin({session_id, chars})

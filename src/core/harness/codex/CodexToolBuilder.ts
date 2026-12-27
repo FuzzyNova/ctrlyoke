@@ -364,6 +364,11 @@ export class CodexToolBuilder {
   private static readonly MCP_TOOL_CALL_PATTERN =
     /\btools\.(mcp__[A-Za-z0-9_-]+)\s*\(/;
 
+  /** A call that starts a shell command inside a Codex `exec` snippet. */
+  private static readonly SHELL_CALL_PATTERN = new RegExp(
+    `\\btools\\.(?:${CODEX_TOOL_NAMES.EXEC_COMMAND}|${CODEX_TOOL_NAMES.SHELL_COMMAND})\\s*\\(`
+  );
+
   /**
    * Unwrap a Codex `exec` JavaScript snippet into its underlying operation.
    *
@@ -403,6 +408,13 @@ export class CodexToolBuilder {
       }
     }
 
+    // A snippet can start a command and then poll it with `write_stdin` in the
+    // same script. The command is what the user needs to see, so it wins.
+    if (this.SHELL_CALL_PATTERN.test(input)) {
+      const shell = this.parseShellOperation(input);
+      if (shell) return shell;
+    }
+
     if (input.includes(CODEX_TOOL_NAMES.WRITE_STDIN)) {
       const sessionIdMatch = /\bsession_id\s*:\s*(\d+)/.exec(input);
       const chars = this.readJsObjectStringValue(input, "chars") ?? "";
@@ -419,16 +431,20 @@ export class CodexToolBuilder {
       /\bcommand\s*:/.test(input) ||
       /\bcmd\s*:/.test(input)
     ) {
-      const command =
-        this.readJsObjectStringValue(input, "command") ??
-        this.readJsObjectStringValue(input, "cmd");
-      if (command !== undefined) {
-        const workdir = this.readJsObjectStringValue(input, "workdir");
-        return { kind: CODEX_EXEC_OPERATION_KINDS.SHELL, command, workdir };
-      }
+      return this.parseShellOperation(input);
     }
 
     return null;
+  }
+
+  /** The shell command an `exec` snippet runs, or null when it isn't literal. */
+  private static parseShellOperation(input: string): CodexExecOperation | null {
+    const command =
+      this.readJsObjectStringValue(input, "command") ??
+      this.readJsObjectStringValue(input, "cmd");
+    if (command === undefined) return null;
+    const workdir = this.readJsObjectStringValue(input, "workdir");
+    return { kind: CODEX_EXEC_OPERATION_KINDS.SHELL, command, workdir };
   }
 
   private static parseExecMcpCalls(
