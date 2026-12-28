@@ -12,7 +12,10 @@ import {
   formatRecentPromptLabel,
   isTouchOnSelectionHandle,
 } from "@utils/editorEditMenuItems";
-import { PROMPT_HISTORY_KINDS } from "@root/types/DashboardConstants";
+import {
+  MESSAGE_TYPES,
+  PROMPT_HISTORY_KINDS,
+} from "@root/types/DashboardConstants";
 import type { PromptHistoryEntry } from "@store/promptHistoryStore";
 
 const views: EditorView[] = [];
@@ -74,9 +77,9 @@ describe("findWordRangeAt", () => {
 describe("buildEditorEditMenuItems", () => {
   it("starts with Open Link only when opened on a web link", () => {
     const view = createView("www.example.com", 0);
-    const click = vi
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(() => {});
+    const post = vi
+      .spyOn(window.vscodeApi!, "postMessage")
+      .mockImplementation(() => undefined);
     try {
       const items = buildEditorEditMenuItems(view, true, {
         webLinkHref: "https://www.example.com",
@@ -87,15 +90,15 @@ describe("buildEditorEditMenuItems", () => {
         disabled: false,
       });
       item(items, "Open Link").onClick();
-      expect(click.mock.contexts[0]).toHaveAttribute(
-        "href",
-        "https://www.example.com"
-      );
+      expect(post).toHaveBeenCalledWith({
+        type: MESSAGE_TYPES.OPEN_WEB_LINK,
+        href: "https://www.example.com",
+      });
       expect(
         buildEditorEditMenuItems(view, true, { webLinkHref: null })[0]
       ).toMatchObject({ label: "Cut" });
     } finally {
-      click.mockRestore();
+      post.mockRestore();
     }
   });
 

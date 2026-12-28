@@ -80,6 +80,8 @@ export interface DashboardHostActions {
   revealInOs?(absolutePath: string): Promise<ActionResult>;
   browseMcpGallery?(): Promise<void>;
   reloadHost?(): Promise<void>;
+  /** Open a web or email address; callers check it with `isWebLinkHref`. */
+  openWebLink?(href: string): Promise<ActionResult>;
 }
 
 /**

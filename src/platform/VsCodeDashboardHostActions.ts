@@ -235,6 +235,28 @@ export class VsCodeDashboardHostActions implements DashboardHostActions {
     await vscode.commands.executeCommand(VSCODE_COMMANDS.RELOAD_WINDOW);
   }
 
+  async openWebLink(href: string): Promise<ActionResult> {
+    try {
+      // `vscode.open` takes a web address as a string, which keeps its
+      // encoding; a round trip through `Uri` can change the query. Other
+      // schemes have to be a `Uri`.
+      await vscode.commands.executeCommand(
+        "vscode.open",
+        /^https?:/i.test(href) ? href : vscode.Uri.parse(href)
+      );
+      return { status: DASHBOARD_ACTION_RESULT_STATUSES.OPENED };
+    } catch (error) {
+      notifyUserFeedback(
+        this.feedbackSink,
+        USER_FEEDBACK_SEVERITY.ERROR,
+        `Failed to open link: ${getErrorMessage(error)}`,
+        undefined,
+        error
+      );
+      return this.failed(error);
+    }
+  }
+
   private failed(error: unknown): ActionResult {
     return {
       status: DASHBOARD_ACTION_RESULT_STATUSES.FAILED,

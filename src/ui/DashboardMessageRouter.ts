@@ -1,6 +1,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { getErrorMessage } from "../utils/ErrorUtils";
+import { isWebLinkHref } from "../utils/WebLink";
 import type {
   ActionResult,
   DashboardHostActions,
@@ -2087,6 +2088,28 @@ export class DashboardMessageRouter {
 
     table.set(MESSAGE_TYPES.OPEN_SKILL, (message, ctx) => {
       this.promptEditorSupport.handleOpenSkill(ctx, message.skillName);
+    });
+
+    table.set(MESSAGE_TYPES.OPEN_WEB_LINK, (message, ctx) => {
+      // A browser client opens links itself. Its request must not open pages
+      // on the host machine.
+      if (ctx.clientId !== PANEL_CLIENT_ID) return;
+      if (!isWebLinkHref(message.href)) {
+        Log.warn("[DashboardMessageRouter] Refused to open a non-web link");
+        return;
+      }
+      const openWebLink = this.hostDependencies.actions.openWebLink;
+      if (!openWebLink) {
+        this.replyHostAction(ctx, DASHBOARD_HOST_ACTIONS.OPEN_WEB_LINK);
+        return;
+      }
+      // Not awaited: VS Code may ask whether to trust the domain, and the
+      // route queue must not wait for that answer.
+      void this.runHostAction(
+        ctx,
+        DASHBOARD_HOST_ACTIONS.OPEN_WEB_LINK,
+        openWebLink.call(this.hostDependencies.actions, message.href)
+      );
     });
 
     table.set(MESSAGE_TYPES.OPEN_GIT_CHANGE, async (message, ctx) => {

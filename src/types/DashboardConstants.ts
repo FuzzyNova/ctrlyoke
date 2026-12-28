@@ -128,6 +128,7 @@ export const DASHBOARD_HOST_ACTIONS = {
   RELOAD_WINDOW: "reloadWindow",
   OPEN_WORKTREE_OWNER: "openWorktreeOwner",
   OPEN_WORKSPACE_FOLDER: "openWorkspaceFolder",
+  OPEN_WEB_LINK: "openWebLink",
 } as const;
 export type DashboardHostAction =
   (typeof DASHBOARD_HOST_ACTIONS)[keyof typeof DASHBOARD_HOST_ACTIONS];
@@ -154,6 +155,7 @@ export const DASHBOARD_HOST_CAPABILITIES = {
   revealInOs: "revealInOs",
   browseMcpGallery: "browseMcpGallery",
   reloadHost: "reloadHost",
+  openWebLink: "openWebLink",
 } as const satisfies Record<
   OptionalDashboardHostAction,
   OptionalDashboardHostAction
@@ -179,6 +181,7 @@ const HOST_SCREEN_CAPABILITIES: ReadonlySet<DashboardHostCapability> = new Set([
   DASHBOARD_HOST_CAPABILITIES.revealInOs,
   DASHBOARD_HOST_CAPABILITIES.browseMcpGallery,
   DASHBOARD_HOST_CAPABILITIES.reloadHost,
+  DASHBOARD_HOST_CAPABILITIES.openWebLink,
 ]);
 
 /**
@@ -956,6 +959,7 @@ export const MESSAGE_TYPES = {
   WORKTREE_DIRECTORY_LIST_RESPONSE: "worktreeDirectoryListResponse",
   OPEN_FILE: "openFile", // Open file from an @file / #selection: / #sym: link
   OPEN_SETTINGS_FILE: "openSettingsFile", // Webview -> Extension: open the user/workspace settings.json for a given scope
+  OPEN_WEB_LINK: "openWebLink", // Webview -> Extension: open a web or email address outside the panel
   OPEN_SKILL: "openSkill", // Open a resolved ctrlyoke SKILL.md link
   OPEN_PROMPT_FILE: "openPromptFile", // Open a lone prompt-file reference
   OPEN_GIT_CHANGE: "openGitChange", // Webview -> Extension: open a git diff in a new editor (legacy)
@@ -4153,6 +4157,7 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.CREATE_END_CONDITION_SCRIPT]: IP.WORKSPACE_GLOBAL, // writes a sample script file only
   [MESSAGE_TYPES.OPEN_SETTINGS_FILE]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.OPEN_SKILL]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.OPEN_WEB_LINK]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.OPEN_GIT_CHANGE]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.SPELLING_ADD_WORD]: IP.WORKSPACE_GLOBAL,
 

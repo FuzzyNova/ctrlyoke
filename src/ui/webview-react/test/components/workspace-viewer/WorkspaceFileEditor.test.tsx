@@ -12,6 +12,7 @@ import { useUiStore } from "@store/uiStore";
 import { useSettingsStore } from "@store/settingsStore";
 import {
   ATOMIC_REFERENCE_KINDS,
+  MESSAGE_TYPES,
   WORKSPACE_ENTRY_KINDS,
 } from "@root/types/DashboardConstants";
 import { EditorView } from "codemirror";
@@ -243,9 +244,9 @@ describe("WorkspaceFileEditor link navigation", () => {
   });
 
   it("opens a web address in a markdown file on Ctrl-click", async () => {
-    const click = vi
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(() => {});
+    const post = vi
+      .spyOn(window.vscodeApi!, "postMessage")
+      .mockImplementation(() => undefined);
     try {
       const { container } = render(
         <WorkspaceFileEditor
@@ -261,13 +262,12 @@ describe("WorkspaceFileEditor link navigation", () => {
         return element as HTMLElement;
       });
       fireEvent.click(link, { ctrlKey: true, clientX: 1, clientY: 1 });
-      expect(click.mock.contexts).toHaveLength(1);
-      expect(click.mock.contexts[0]).toHaveAttribute(
-        "href",
-        "https://www.google.com"
-      );
+      expect(post).toHaveBeenCalledWith({
+        type: MESSAGE_TYPES.OPEN_WEB_LINK,
+        href: "https://www.google.com",
+      });
     } finally {
-      click.mockRestore();
+      post.mockRestore();
     }
   });
 

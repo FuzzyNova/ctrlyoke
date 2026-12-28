@@ -1681,6 +1681,35 @@ suite("DashboardMessageRouter — client workflow file paths", () => {
     );
   });
 
+  test("OPEN_WEB_LINK opens web addresses for the panel only", async () => {
+    const opened: string[] = [];
+    const router = buildRouter(undefined, undefined, undefined, {
+      openWorkspaceTarget: async () => ({ status: "unsupported" }),
+      openWebLink: (href) => {
+        opened.push(href);
+        // An unanswered trust prompt must not hold up the route queue.
+        return new Promise(() => {});
+      },
+    });
+    const open = (href: unknown, clientTag?: string) =>
+      router.route(
+        { type: MESSAGE_TYPES.OPEN_WEB_LINK, href },
+        clientTag ? { clientTag, postMessage: () => {} } : undefined
+      );
+
+    await open("https://example.com/a?b=c%20d");
+    await open("mailto:me@example.com");
+    await open("command:workbench.action.quit");
+    await open("file:///etc/passwd");
+    await open(undefined);
+    await open("https://browser.example", "browser:1");
+
+    assert.deepStrictEqual(opened, [
+      "https://example.com/a?b=c%20d",
+      "mailto:me@example.com",
+    ]);
+  });
+
   test("RELOAD_WINDOW delegates to the injected host action", async () => {
     let reloaded = false;
     await buildRouter(undefined, undefined, undefined, {

@@ -8,6 +8,9 @@ import {
   type PluginValue,
   type ViewUpdate,
 } from "@codemirror/view";
+import { MESSAGE_TYPES } from "@/types/messages";
+import { getVsCodeApi, isStandalone } from "@hooks/useVsCodeApi";
+import { isWebLinkHref } from "@root/utils/WebLink";
 import { PROMPT_MARKDOWN_NODE_NAMES } from "@utils/codemirrorLanguage";
 
 /** Marks a web address the editors' shared link handler can open. */
@@ -20,18 +23,22 @@ export const WEB_LINK_HREF_ATTRIBUTE = "data-href";
  */
 export function toWebLinkHref(text: string): string | null {
   const url = text.replace(/^<|>$/g, "");
-  if (/^(?:https?:\/\/|mailto:)[^\s]+$/i.test(url)) return url;
+  if (isWebLinkHref(url)) return url;
   if (/^www\.[^\s]+$/i.test(url)) return `https://${url}`;
   if (/^[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+$/.test(url)) return `mailto:${url}`;
   return null;
 }
 
 /**
- * Open a web address outside the dashboard. It clicks a real anchor because a
- * VS Code webview ignores `window.open` but forwards anchor clicks to the
- * system browser.
+ * Open a web address outside the dashboard. The VS Code panel has to ask the
+ * extension: a webview ignores `window.open`, and forwards an anchor click only
+ * when it is a real user click (`event.isTrusted`), never `anchor.click()`.
  */
 export function openWebLink(href: string): void {
+  if (!isStandalone) {
+    getVsCodeApi().postMessage({ type: MESSAGE_TYPES.OPEN_WEB_LINK, href });
+    return;
+  }
   const anchor = document.createElement("a");
   anchor.href = href;
   anchor.target = "_blank";

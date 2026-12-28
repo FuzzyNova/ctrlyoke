@@ -3,10 +3,13 @@ import { fireEvent } from "@testing-library/react";
 import { forceParsing } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import { createClickHandlerExtension } from "@components/editor/CodeMirrorEditor";
+import { MESSAGE_TYPES } from "@/types/messages";
+import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { createPromptMarkdownExtension } from "@utils/codemirrorLanguage";
 import {
   createWebLinkExtension,
   findWebLinkHrefAtCoords,
+  openWebLink,
   toWebLinkHref,
   WEB_LINK_CLASS,
 } from "@utils/codemirrorWebLinks";
@@ -52,17 +55,11 @@ describe("web links in a markdown editor", () => {
     );
   }
 
-  /** Records the address of each anchor click instead of navigating. */
-  function recordOpened() {
-    const opened: string[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
-      this: HTMLAnchorElement
-    ) {
-      // VS Code only sees clicks on anchors in the document.
-      expect(this.isConnected).toBe(true);
-      opened.push(this.getAttribute("href") ?? "");
-    });
-    return opened;
+  /** Records what the panel asks the extension to do. */
+  function recordPosted() {
+    return vi
+      .spyOn(getVsCodeApi(), "postMessage")
+      .mockImplementation(() => undefined);
   }
 
   it("marks web addresses, but not file links or code", () => {
@@ -78,10 +75,12 @@ describe("web links in a markdown editor", () => {
   it.each([{ ctrlKey: true }, { metaKey: true }])(
     "opens on a click with %o",
     (modifier) => {
-      const opened = recordOpened();
+      const posted = recordPosted();
       const [link] = mount("see www.google.com");
       fireEvent.click(link, modifier);
-      expect(opened).toEqual(["https://www.google.com"]);
+      expect(posted.mock.calls).toEqual([
+        [{ type: MESSAGE_TYPES.OPEN_WEB_LINK, href: "https://www.google.com" }],
+      ]);
     }
   );
 
@@ -104,9 +103,51 @@ describe("web links in a markdown editor", () => {
   });
 
   it("leaves a plain click to the caret", () => {
-    const opened = recordOpened();
+    const posted = recordPosted();
     const [link] = mount("see www.google.com");
     fireEvent.click(link);
-    expect(opened).toEqual([]);
+    expect(posted).not.toHaveBeenCalled();
+  });
+});
+
+describe("openWebLink", () => {
+  function spies() {
+    return {
+      click: vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => {}),
+      post: vi
+        .spyOn(window.vscodeApi!, "postMessage")
+        .mockImplementation(() => undefined),
+    };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.resetModules();
+  });
+
+  it("asks the extension in the VS Code panel, which drops scripted clicks", () => {
+    const { click, post } = spies();
+    openWebLink("https://example.com");
+    expect(post).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.OPEN_WEB_LINK,
+      href: "https://example.com",
+    });
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("opens a new tab itself in a browser", async () => {
+    vi.stubGlobal("__ctrlyokeStandalone", true);
+    vi.resetModules();
+    const hosted = await import("@utils/codemirrorWebLinks");
+    const { click, post } = spies();
+    hosted.openWebLink("https://example.com");
+    expect(click.mock.contexts[0]).toHaveAttribute(
+      "href",
+      "https://example.com"
+    );
+    expect(post).not.toHaveBeenCalled();
   });
 });
