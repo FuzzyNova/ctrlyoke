@@ -15,7 +15,7 @@
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.5",
     "@vscode/codicons": "^0.0.46-24",
-    "astro": "^7.5.2",
+    "astro": "^7.5.3",
     "tailwindcss": "^4.3.3"
   },
   "devDependencies": {
