@@ -1299,7 +1299,10 @@ export const WorkspaceExplorerPane: React.FC = () => {
                     {/* tableFullscreen=false: streamdown's table fullscreen
                       overlay portals to document.body and doesn't surface from
                       this preview pane — hide the button (copy/download stay). */}
-                    <MarkdownText tableFullscreen={false}>
+                    <MarkdownText
+                      tableFullscreen={false}
+                      documentPath={selectedFilePath}
+                    >
                       {fileContent}
                     </MarkdownText>
                   </div>

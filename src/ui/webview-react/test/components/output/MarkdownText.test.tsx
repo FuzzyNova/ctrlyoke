@@ -605,6 +605,51 @@ describe("MarkdownText", () => {
   });
 });
 
+describe("MarkdownText for a file", () => {
+  async function openedBy(markdown: string, documentPath?: string) {
+    const { openFile } = await import("@messaging/sendMessage");
+    vi.mocked(openFile).mockClear();
+    const { unmount } = render(
+      <MarkdownText documentPath={documentPath}>{markdown}</MarkdownText>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open file" }));
+    unmount();
+    return vi.mocked(openFile).mock.calls[0];
+  }
+
+  it.each([
+    ["[plan](../backlog/PLAN.md)", ["dev/backlog/PLAN.md"]],
+    ["[plan](PLAN.md)", ["dev/reference/PLAN.md"]],
+    ["[plan](../backlog/PLAN.md#steps)", ["dev/backlog/PLAN.md"]],
+    ["[plan](../my%20plans/PLAN.md)", ["dev/my plans/PLAN.md"]],
+    ["[code](../../src/a.ts#L12)", ["src/a.ts", 12]],
+    ["See ../backlog/PLAN.md", ["dev/backlog/PLAN.md"]],
+    // A bare path in prose names a workspace path, not a link target.
+    ["See src/a.ts", ["src/a.ts"]],
+  ])("opens %s from the file's folder", async (markdown, expected) => {
+    expect(await openedBy(markdown, "dev/reference/NOTES.md")).toEqual(
+      expected
+    );
+  });
+
+  it("follows a change of file", async () => {
+    const { openFile } = await import("@messaging/sendMessage");
+    vi.mocked(openFile).mockClear();
+    const { rerender } = render(
+      <MarkdownText documentPath="a/x.md">[p](./p.md)</MarkdownText>
+    );
+    rerender(<MarkdownText documentPath="b/x.md">[p](./p.md)</MarkdownText>);
+    fireEvent.click(screen.getByRole("button", { name: "Open file" }));
+    expect(openFile).toHaveBeenCalledWith("b/p.md");
+  });
+
+  it("leaves a relative path as written without a file", async () => {
+    expect(await openedBy("[plan](../backlog/PLAN.md)")).toEqual([
+      "../backlog/PLAN.md",
+    ]);
+  });
+});
+
 describe("MarkdownText context references in replies", () => {
   const postMessage = () => vi.mocked(window.vscodeApi!.postMessage);
   const links = (container: HTMLElement) =>

@@ -101,7 +101,8 @@ buttons above it. On the left are the buttons for your edits:
 On the right are the buttons for the file itself:
 
 - **Preview**, for markdown files, which switches between the rendered page and
-  its source. It stays highlighted while the preview is showing.
+  its source. It stays highlighted while the preview is showing. Relative links
+  in the page open from the file's own folder.
 - **Add File to ctrlyoke**, **View File History** and **Delete**, the same as in
   the Explorer's right-click menu
 
@@ -115,7 +116,8 @@ viewer and reloading the page.
 
 Workflow files (`.ctrlyoke.yaml`, `.ctrlyoke.json`) and prompt files get the same
 completions, checks and hovers as the dashboard's prompt editor, and file,
-symbol and secret references in any file are links you can select.
+symbol and secret references in any file are links you can select. In markdown
+files, `Ctrl+Click` (`Cmd+Click` on macOS) opens a web address.
 
 ### When a file changes on disk
 

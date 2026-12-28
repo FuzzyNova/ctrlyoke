@@ -51,6 +51,7 @@ import {
   SEP,
   normalizeCodexAbsPath,
 } from "@utils/filePathPatterns";
+import { resolveDocumentRelativePath } from "@utils/documentRelativePath";
 import { Icon } from "../shared/Icon";
 import { getErrorMessage } from "@root/utils/ErrorUtils";
 import { escapeRegExp } from "@root/utils/TextUtils";
@@ -138,6 +139,22 @@ const FILE_PATH_SOURCE =
   FILE_EXTENSIONS +
   ")\\b"; // Extension (required)
 
+/** Options for the plugins that turn local paths into openable elements. */
+interface LocalPathOptions {
+  /** See {@link MarkdownTextProps.documentPath}. */
+  documentPath?: string;
+}
+
+/**
+ * Open target of a path found in prose. Only an explicit `./` or `../` is
+ * relative to the document; a bare `src/foo.ts` names a workspace path.
+ */
+function resolveProsePath(path: string, documentPath?: string): string {
+  return documentPath && /^\.\.?[/\\]/.test(path)
+    ? resolveDocumentRelativePath(path, documentPath)
+    : path;
+}
+
 /** Escapes HTML special characters for use in raw HTML node text content. */
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -168,7 +185,7 @@ function getNodeText(node: React.ReactNode): string {
  * (which only processes `<a>` and `<img>` tags). The `allowedTags` prop on
  * `<Streamdown>` tells rehype-sanitize to keep `<file-ref path="…">`.
  */
-function remarkFileLinks() {
+function remarkFileLinks({ documentPath }: LocalPathOptions = {}) {
   return (tree: Root): undefined => {
     // Do this per text node rather than through findAndReplace so the original
     // source range survives the MDAST -> HAST transition. The range is later
@@ -190,7 +207,9 @@ function remarkFileLinks() {
       while ((match = regex.exec(value))) {
         const raw = match[0];
         const normalized = normalizeCodexAbsPath(raw.replace(/\\{2,}/g, "\\"));
-        const encoded = encodeURIComponent(normalized);
+        const encoded = encodeURIComponent(
+          resolveProsePath(normalized, documentPath)
+        );
         const display = escapeHtml(normalized);
         const start = node.position.start.offset! + match.index;
         const end = start + raw.length;
@@ -433,7 +452,7 @@ const IMAGE_PATH_SOURCE =
  * vector those passes strip. The actual pixels load only after the extension
  * host resolves the path to a scoped webview URI (see {@link ImageRefThumbnail}).
  */
-function remarkImageRefs() {
+function remarkImageRefs({ documentPath }: LocalPathOptions = {}) {
   return (tree: Root): undefined => {
     visitParents(tree, "text", (node, ancestors) => {
       const parent = ancestors[ancestors.length - 1];
@@ -454,7 +473,9 @@ function remarkImageRefs() {
         const normalized = normalizeCodexAbsPath(
           raw.replace(/^@/, "").replace(/\\{2,}/g, "\\")
         );
-        const encoded = encodeURIComponent(normalized);
+        const encoded = encodeURIComponent(
+          resolveProsePath(normalized, documentPath)
+        );
         const display = escapeHtml(normalized);
         const start = node.position.start.offset! + match.index;
         const end = start + raw.length;
@@ -818,6 +839,36 @@ function ImageRefThumbnail({
 }
 
 /**
+ * Open target of a link written in the document at `documentPath`, or null
+ * when it isn't a local file. Unlike a path an agent cites, it is a URL
+ * reference: percent-encoded, relative to the document's folder, and possibly
+ * with a `#fragment`, of which only a `#L12` line anchor can be opened.
+ */
+function resolveDocumentLink(
+  href: string,
+  documentPath: string
+): string | null {
+  const [, target, fragment] =
+    /^([^?#]*)(?:\?[^#]*)?(?:#(.*))?$/.exec(href) ?? [];
+  if (!target || !isLocalFileHref(target)) return null;
+  let path = target;
+  // extractFilePath already decodes a file:// URL.
+  if (!target.startsWith("file://")) {
+    try {
+      path = decodeURIComponent(target);
+    } catch {
+      // A literal `%` in the file name.
+    }
+  }
+  const resolved = resolveDocumentRelativePath(
+    extractFilePath(path),
+    documentPath
+  );
+  const line = /^L(\d+)/.exec(fragment ?? "")?.[1];
+  return line ? `${resolved}:${line}` : resolved;
+}
+
+/**
  * Remark plugin that converts explicit markdown links whose href is a local
  * file path (Windows absolute, file://, or relative ./) into <file-ref> nodes.
  *
@@ -827,14 +878,17 @@ function ImageRefThumbnail({
  * C:\... fail URL validation. Converting to <file-ref> here bypasses both
  * rehype-sanitize and rehype-harden entirely.
  */
-function remarkLocalLinks() {
+function remarkLocalLinks({ documentPath }: LocalPathOptions = {}) {
   return (tree: Root, file?: { value?: unknown }): undefined => {
     const source = typeof file?.value === "string" ? file.value : "";
     visit(tree, MARKDOWN_NODE_TYPES.LINK, (node, index, parent) => {
       if (!parent || typeof index !== "number") return;
-      if (!isLocalFileHref(node.url)) return;
-
-      const filePath = extractFilePath(node.url);
+      const filePath = documentPath
+        ? resolveDocumentLink(node.url, documentPath)
+        : isLocalFileHref(node.url)
+          ? extractFilePath(node.url)
+          : null;
+      if (!filePath) return;
       const encoded = encodeURIComponent(filePath);
       const displayText = escapeHtml(mdastToString(node) || filePath);
       const linkStart = node.position?.start.offset ?? 0;
@@ -995,6 +1049,18 @@ const REMARK_PLUGINS = [
   remarkFileLinks,
   remarkBlockquoteCopySource,
 ];
+
+/** {@link REMARK_PLUGINS} for a file: its relative links start at its folder. */
+function createDocumentRemarkPlugins(documentPath: string): Pluggable[] {
+  const options: LocalPathOptions = { documentPath };
+  return [
+    ...Object.values(defaultRemarkPlugins),
+    [remarkLocalLinks, options],
+    [remarkImageRefs, options],
+    [remarkFileLinks, options],
+    remarkBlockquoteCopySource,
+  ];
+}
 
 // Output replies additionally link ctrlyoke context references, ahead of the
 // image/file plugins so `@`-prefixed tokens are claimed whole.
@@ -1311,6 +1377,12 @@ interface MarkdownTextProps {
    * for this: its image rules changed between 1.1.9 and 1.1.12.
    */
   blockImages?: boolean;
+  /**
+   * Viewer path of the file this text was read from. Its links then resolve
+   * against that file's folder instead of the workspace root. Not combined
+   * with `contextReferences`: a reply has no file of its own.
+   */
+  documentPath?: string;
 }
 
 /** Stands in for an `<img>` when {@link MarkdownTextProps.blockImages} is on. */
@@ -1351,6 +1423,7 @@ const MarkdownTextComponent: React.FC<MarkdownTextProps> = ({
   contextReferences = false,
   tableFullscreen = true,
   blockImages = false,
+  documentPath,
 }) => {
   // Find-highlight options for code blocks/inline code. These are skipped by
   // remarkHighlightMatches (which only visits markdown text nodes), so they're
@@ -1664,7 +1737,9 @@ const MarkdownTextComponent: React.FC<MarkdownTextProps> = ({
   const remarkPlugins = useMemo(() => {
     const basePlugins = contextReferences
       ? REPLY_REMARK_PLUGINS
-      : REMARK_PLUGINS;
+      : documentPath
+        ? createDocumentRemarkPlugins(documentPath)
+        : REMARK_PLUGINS;
     if (!highlightQuery?.trim()) return basePlugins;
 
     const highlightPlugin: PluginTuple<[HighlightMatchesOptions], Root, Root> =
@@ -1680,6 +1755,7 @@ const MarkdownTextComponent: React.FC<MarkdownTextProps> = ({
     return [...basePlugins, highlightPlugin];
   }, [
     contextReferences,
+    documentPath,
     highlightQuery,
     highlightCaseSensitive,
     highlightActiveIndex,
@@ -1692,8 +1768,9 @@ const MarkdownTextComponent: React.FC<MarkdownTextProps> = ({
   // next occurrence) is silently dropped: Streamdown keeps rendering the
   // previously-cached <mark> output even though our plugin's options changed.
   // Keying on the highlight state forces React to remount Streamdown whenever
-  // it changes, guaranteeing the new highlight options take effect. The key is
-  // a constant when there's no active query, so the common case never remounts.
+  // it changes, guaranteeing the new highlight options take effect. Without a
+  // query the key changes only with `documentPath`, which is a plugin option
+  // too, so output rows never remount.
   // Disable only the table fullscreen control when requested; leave copy /
   // download (and all other defaults) on. `true` keeps streamdown's default
   // (all controls), so the common case passes no override.
@@ -1708,8 +1785,8 @@ const MarkdownTextComponent: React.FC<MarkdownTextProps> = ({
       ? shieldReferenceEmphasis(children)
       : children;
   const streamdownKey = isHighlighting
-    ? `find:${JSON.stringify([highlightQuery, highlightCaseSensitive, highlightActiveIndex])}`
-    : "no-find";
+    ? `find:${JSON.stringify([documentPath, highlightQuery, highlightCaseSensitive, highlightActiveIndex])}`
+    : `no-find:${documentPath ?? ""}`;
 
   // Streamdown's default "streaming" mode splits markdown into independently
   // transformed top-level blocks (paragraphs, headings, etc.), each running

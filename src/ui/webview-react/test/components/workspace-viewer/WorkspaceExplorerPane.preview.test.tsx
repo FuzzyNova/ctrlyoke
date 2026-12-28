@@ -37,13 +37,16 @@ vi.mock("@components/output/MarkdownText", () => ({
   MarkdownText: ({
     children,
     tableFullscreen,
+    documentPath,
   }: {
     children: string;
     tableFullscreen?: boolean;
+    documentPath?: string;
   }) => (
     <div
       data-testid="markdown-preview"
       data-table-fullscreen={String(tableFullscreen)}
+      data-document-path={documentPath}
     >
       {children}
     </div>
@@ -167,6 +170,8 @@ describe("WorkspaceExplorerPane — markdown preview toggle", () => {
     // The preview disables streamdown's table fullscreen control, whose overlay
     // portals to document.body and doesn't surface from this pane.
     expect(preview).toHaveAttribute("data-table-fullscreen", "false");
+    // Relative links resolve against the previewed file's folder.
+    expect(preview).toHaveAttribute("data-document-path", "docs/readme.md");
   });
 
   it("returns to the editor when toggled back off", async () => {

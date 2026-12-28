@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Web addresses in the prompt editor and in Markdown files in the workspace viewer, such as `www.example.com`, now open with `Ctrl+Click` (`Cmd+Click` on macOS), or a tap on a touchscreen. Before, they were colored like links but couldn't be opened.
+- In the workspace viewer's Markdown preview, a relative link such as `../plans/PLAN.md` now opens the file relative to the previewed file's folder. Before, it was looked up from the workspace root and usually showed "File not found".
+
 ## [0.15.1] - 2026-12-27
 
 ### Changed

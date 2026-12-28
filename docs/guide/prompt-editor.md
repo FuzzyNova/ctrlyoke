@@ -99,7 +99,8 @@ To take back a step that is still waiting in the queue, use **Move to Editor**
 or **Send as Steer** in its [step menu](/guide/dashboard#step-menu).
 
 Turn the setting off to edit references character by character. They then
-show as underlined links; `Ctrl+Click` (`Cmd+Click` on macOS) opens one.
+show as underlined links; `Ctrl+Click` (`Cmd+Click` on macOS) opens one. Web
+addresses, such as `www.example.com`, open the same way whatever the setting.
 
 ## Problems the editor flags
 

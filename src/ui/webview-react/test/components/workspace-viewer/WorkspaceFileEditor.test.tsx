@@ -242,6 +242,35 @@ describe("WorkspaceFileEditor link navigation", () => {
     });
   });
 
+  it("opens a web address in a markdown file on Ctrl-click", async () => {
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    try {
+      const { container } = render(
+        <WorkspaceFileEditor
+          filePath="notes.md"
+          content="See www.google.com"
+          onChange={vi.fn()}
+          onSave={vi.fn()}
+        />
+      );
+      const link = await waitFor(() => {
+        const element = container.querySelector(".cm-web-link");
+        expect(element).not.toBeNull();
+        return element as HTMLElement;
+      });
+      fireEvent.click(link, { ctrlKey: true, clientX: 1, clientY: 1 });
+      expect(click.mock.contexts).toHaveLength(1);
+      expect(click.mock.contexts[0]).toHaveAttribute(
+        "href",
+        "https://www.google.com"
+      );
+    } finally {
+      click.mockRestore();
+    }
+  });
+
   it("opens #sym links at the symbol range on touch tap", async () => {
     const onChange = vi.fn();
     const onSave = vi.fn();

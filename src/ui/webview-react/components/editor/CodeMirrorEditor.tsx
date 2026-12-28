@@ -26,6 +26,12 @@ import {
 } from "@utils/codemirrorMarkdownEditing";
 import { createSearchPanelExtension } from "@utils/codemirrorSearchPanel";
 import {
+  createWebLinkExtension,
+  openWebLink,
+  WEB_LINK_CLASS,
+  WEB_LINK_HREF_ATTRIBUTE,
+} from "@utils/codemirrorWebLinks";
+import {
   DEFAULT_COMPLETION_ICON,
   findAtomicReferences,
   findConditionOutputRefs,
@@ -737,7 +743,11 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
         // precedence its span nests inside ours, where the markdown colour
         // would override `.cm-link`'s.
         ...(mode === CODE_MIRROR_EDITOR_MODES.PROMPT
-          ? [createPromptMarkdownExtension(), createMarkdownEditingExtension()]
+          ? [
+              createPromptMarkdownExtension(),
+              createMarkdownEditingExtension(),
+              createWebLinkExtension(),
+            ]
           : []),
         createFindKeyHandlerExtension(),
         ...(atomicContextReferences
@@ -2132,12 +2142,14 @@ function getLinkElement(target: EventTarget | null): HTMLElement | null {
   // Atomic chips are link targets without being `.cm-link` — see
   // AtomicReferenceWidget.toDOM for why they don't carry that class.
   return target instanceof HTMLElement
-    ? target.closest(`.cm-link, .${ATOMIC_REFERENCE_CHIP_CLASS}`)
+    ? target.closest(
+        `.cm-link, .${WEB_LINK_CLASS}, .${ATOMIC_REFERENCE_CHIP_CLASS}`
+      )
     : null;
 }
 
 /**
- * Open the reference a link mark or atomic chip stands for, reading its
+ * Open the reference or web address a link mark or atomic chip stands for, reading its
  * `data-*` attributes. Shared by the prompt editor and the workspace file
  * editor; `options` lets the latter keep navigation in the workspace viewer.
  */
@@ -2147,6 +2159,12 @@ export function openContextReferenceLink(
   stepCount: number,
   options?: OpenContextReferenceOptions
 ): boolean {
+  const webHref = target.getAttribute(WEB_LINK_HREF_ATTRIBUTE);
+  if (webHref) {
+    openWebLink(webHref);
+    return true;
+  }
+
   if (target.getAttribute("data-type") === CTRLYOKE_SLASH_TOKEN_KINDS.SKILL) {
     const skillName = target.getAttribute("data-skill-name");
     if (!skillName) return false;

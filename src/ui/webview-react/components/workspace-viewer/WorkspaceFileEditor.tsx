@@ -30,6 +30,7 @@ import {
   createThemeExtension,
 } from "@utils/codemirrorTheme";
 import { createSearchPanelExtension } from "@utils/codemirrorSearchPanel";
+import { createWebLinkExtension } from "@utils/codemirrorWebLinks";
 import {
   getLanguageExtension,
   createWorkspaceEditorHighlightExtension,
@@ -560,6 +561,7 @@ export const WorkspaceFileEditor = forwardRef<
         createWorkspaceEditorHighlightExtension(),
         createWorkspaceEditorLinkThemeExtension(),
         createWorkspaceReferenceDecorationExtension(),
+        createWebLinkExtension(),
         // Outside the file-support compartment, so reconfiguring it never
         // drops a pasted image that is still saving.
         createPendingAttachmentExtension(),
