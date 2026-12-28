@@ -47,6 +47,15 @@ Object.defineProperty(window, "matchMedia", {
 });
 
 // ---------------------------------------------------------------------------
+// elementFromPoint mock — jsdom has no layout, so nothing is ever hit
+// ---------------------------------------------------------------------------
+Object.defineProperty(document, "elementFromPoint", {
+  writable: true,
+  configurable: true,
+  value: () => null,
+});
+
+// ---------------------------------------------------------------------------
 // VS Code API mock
 //
 // uiStore uses `persist` middleware backed by vscode.getState/setState, and

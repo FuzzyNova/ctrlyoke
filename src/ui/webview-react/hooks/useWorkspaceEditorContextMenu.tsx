@@ -126,7 +126,7 @@ export function useWorkspaceEditorContextMenu({
       );
 
       const items: ContextMenuEntry[] = [
-        ...(editorRef.current?.getEditMenuItems() ?? []),
+        ...(editorRef.current?.getEditMenuItems(x, y) ?? []),
         ...(languageItems.length
           ? [{ type: "divider" as const }, ...languageItems]
           : []),

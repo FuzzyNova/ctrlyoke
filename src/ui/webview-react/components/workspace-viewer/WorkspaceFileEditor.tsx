@@ -30,7 +30,10 @@ import {
   createThemeExtension,
 } from "@utils/codemirrorTheme";
 import { createSearchPanelExtension } from "@utils/codemirrorSearchPanel";
-import { createWebLinkExtension } from "@utils/codemirrorWebLinks";
+import {
+  createWebLinkExtension,
+  findWebLinkHrefAtCoords,
+} from "@utils/codemirrorWebLinks";
 import {
   getLanguageExtension,
   createWorkspaceEditorHighlightExtension,
@@ -118,8 +121,11 @@ export interface WorkspaceFileEditorHandle {
   placeCaretAtCoords: (x: number, y: number) => void;
   /** See {@link isTouchOnSelectionHandle}. */
   isTouchOnSelectionHandle: (x: number, y: number) => boolean;
-  /** Cut/Copy/Paste and Select Word/Line/All, shared with the prompt editor. */
-  getEditMenuItems: () => ContextMenuEntry[];
+  /**
+   * Cut/Copy/Paste and Select Word/Line/All, shared with the prompt editor,
+   * for a menu opened at these client coordinates.
+   */
+  getEditMenuItems: (x: number, y: number) => ContextMenuEntry[];
   /** True when the caret touches a word the symbol actions can act on. */
   hasSymbolAtCaret: () => boolean;
   goToDefinition: () => Promise<void>;
@@ -404,10 +410,11 @@ export const WorkspaceFileEditor = forwardRef<
         },
         isTouchOnSelectionHandle: (x: number, y: number) =>
           !!viewRef.current && isTouchOnSelectionHandle(viewRef.current, x, y),
-        getEditMenuItems: () => {
+        getEditMenuItems: (x: number, y: number) => {
           const view = viewRef.current;
           if (!view) return [];
           return buildEditorEditMenuItems(view, view.state.readOnly, {
+            webLinkHref: findWebLinkHrefAtCoords(view, x, y),
             pasteImages: canPasteImagesAtSelection(
               view,
               workflowPromptRangesFieldRef.current

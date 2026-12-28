@@ -117,7 +117,8 @@ viewer and reloading the page.
 Workflow files (`.ctrlyoke.yaml`, `.ctrlyoke.json`) and prompt files get the same
 completions, checks and hovers as the dashboard's prompt editor, and file,
 symbol and secret references in any file are links you can select. In markdown
-files, `Ctrl+Click` (`Cmd+Click` on macOS) opens a web address.
+files, `Ctrl+Click` (`Cmd+Click` on macOS) opens a web address, and so does
+**Open Link** in the right-click menu.
 
 ### When a file changes on disk
 

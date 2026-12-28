@@ -72,6 +72,33 @@ describe("findWordRangeAt", () => {
 });
 
 describe("buildEditorEditMenuItems", () => {
+  it("starts with Open Link only when opened on a web link", () => {
+    const view = createView("www.example.com", 0);
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    try {
+      const items = buildEditorEditMenuItems(view, true, {
+        webLinkHref: "https://www.example.com",
+      });
+      expect(items[0]).toMatchObject({
+        label: "Open Link",
+        title: "https://www.example.com",
+        disabled: false,
+      });
+      item(items, "Open Link").onClick();
+      expect(click.mock.contexts[0]).toHaveAttribute(
+        "href",
+        "https://www.example.com"
+      );
+      expect(
+        buildEditorEditMenuItems(view, true, { webLinkHref: null })[0]
+      ).toMatchObject({ label: "Cut" });
+    } finally {
+      click.mockRestore();
+    }
+  });
+
   it("orders the clipboard group before the selection group", () => {
     const items = buildEditorEditMenuItems(createView("text", 0), false);
     expect(

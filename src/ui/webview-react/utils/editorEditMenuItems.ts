@@ -13,6 +13,7 @@ import type { PromptHistoryEntry } from "@store/promptHistoryStore";
 import { readClipboardText, writeClipboardText } from "@utils/clipboard";
 import { readClipboardImages, type ClipboardImage } from "@utils/pastedImages";
 import { formatRelativeTime } from "@utils/time";
+import { openWebLink } from "@utils/codemirrorWebLinks";
 
 const NO_SELECTION_TITLE = "No text selected";
 const READ_ONLY_TITLE = "Editor is read-only";
@@ -169,6 +170,8 @@ export interface RecentPromptsMenuOptions {
 }
 
 export interface EditorEditMenuOptions {
+  /** Address of the web link the menu was opened on; adds Open Link. */
+  webLinkHref?: string | null;
   /**
    * Set where the caret accepts pasted images (a prompt): Paste then hands
    * the clipboard's images here instead of pasting its text.
@@ -200,15 +203,15 @@ function buildRecentPromptsMenuEntry(
 }
 
 /**
- * Cut/Copy/Paste and Select Word/Line/All for a CodeMirror context menu,
- * shared by the prompt editor and the workspace file editor. Each selection
+ * Cut/Copy/Paste and Select Word/Line/All for a CodeMirror context menu, with
+ * Open Link first when it was opened on a web link. Shared by the prompt editor and the workspace file editor. Each selection
  * item focuses the editor afterwards, so a following Backspace deletes what
  * it selected (the quick way to clear a long reference on a phone).
  */
 export function buildEditorEditMenuItems(
   view: EditorView,
   readOnly: boolean,
-  { pasteImages, recentPrompts }: EditorEditMenuOptions = {}
+  { webLinkHref, pasteImages, recentPrompts }: EditorEditMenuOptions = {}
 ): ContextMenuEntry[] {
   const { state } = view;
   const selection = state.selection.main;
@@ -223,6 +226,18 @@ export function buildEditorEditMenuItems(
   };
 
   return [
+    ...(webLinkHref
+      ? [
+          {
+            label: "Open Link",
+            icon: "codicon-link-external",
+            disabled: false,
+            title: webLinkHref,
+            onClick: () => openWebLink(webLinkHref),
+          },
+          { type: "divider" as const },
+        ]
+      : []),
     {
       label: "Cut",
       icon: "codicon-screen-cut",

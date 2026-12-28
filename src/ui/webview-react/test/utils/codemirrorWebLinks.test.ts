@@ -6,6 +6,7 @@ import { createClickHandlerExtension } from "@components/editor/CodeMirrorEditor
 import { createPromptMarkdownExtension } from "@utils/codemirrorLanguage";
 import {
   createWebLinkExtension,
+  findWebLinkHrefAtCoords,
   toWebLinkHref,
   WEB_LINK_CLASS,
 } from "@utils/codemirrorWebLinks";
@@ -83,6 +84,24 @@ describe("web links in a markdown editor", () => {
       expect(opened).toEqual(["https://www.google.com"]);
     }
   );
+
+  it("finds the link under a right-click, and nothing beside it", () => {
+    const [link] = mount("see www.google.com");
+    // jsdom has no layout, so stand in for the hit test.
+    const original = document.elementFromPoint;
+    const hit = vi.fn<typeof document.elementFromPoint>();
+    document.elementFromPoint = hit;
+    try {
+      hit.mockReturnValue(link.firstElementChild ?? link);
+      expect(findWebLinkHrefAtCoords(view!, 1, 1)).toBe(
+        "https://www.google.com"
+      );
+      hit.mockReturnValue(view!.contentDOM);
+      expect(findWebLinkHrefAtCoords(view!, 1, 1)).toBeNull();
+    } finally {
+      document.elementFromPoint = original;
+    }
+  });
 
   it("leaves a plain click to the caret", () => {
     const opened = recordOpened();

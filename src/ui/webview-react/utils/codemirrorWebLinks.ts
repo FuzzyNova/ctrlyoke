@@ -41,6 +41,24 @@ export function openWebLink(href: string): void {
   anchor.remove();
 }
 
+/**
+ * The address of the web link drawn at the given client coordinates. It asks
+ * the DOM rather than the document position, which also matches a click in the
+ * empty space after a link that ends its line.
+ */
+export function findWebLinkHrefAtCoords(
+  view: EditorView,
+  x: number,
+  y: number
+): string | null {
+  const link = view.dom.ownerDocument
+    .elementFromPoint(x, y)
+    ?.closest(`.${WEB_LINK_CLASS}`);
+  return link && view.dom.contains(link)
+    ? link.getAttribute(WEB_LINK_HREF_ATTRIBUTE)
+    : null;
+}
+
 function buildWebLinkDecorations(view: EditorView): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const tree = syntaxTree(view.state);

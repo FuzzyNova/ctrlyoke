@@ -27,6 +27,7 @@ import {
 import { createSearchPanelExtension } from "@utils/codemirrorSearchPanel";
 import {
   createWebLinkExtension,
+  findWebLinkHrefAtCoords,
   openWebLink,
   WEB_LINK_CLASS,
   WEB_LINK_HREF_ATTRIBUTE,
@@ -1105,12 +1106,14 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
     (x: number, y: number, fromTouch: boolean) => {
       const view = viewRef.current;
       if (!view) return;
+      const webLinkHref = findWebLinkHrefAtCoords(view, x, y);
       placeCaretForContextMenu(view, x, y);
       const readOnly = readOnlyRef.current || view.state.readOnly;
       openReferenceChipMenu(
         x,
         y,
         buildEditorEditMenuItems(view, readOnly, {
+          webLinkHref,
           pasteImages:
             mode === CODE_MIRROR_EDITOR_MODES.PROMPT && !readOnly
               ? (images) => pasteImagesAsReferences(view, images)

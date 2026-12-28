@@ -100,7 +100,8 @@ or **Send as Steer** in its [step menu](/guide/dashboard#step-menu).
 
 Turn the setting off to edit references character by character. They then
 show as underlined links; `Ctrl+Click` (`Cmd+Click` on macOS) opens one. Web
-addresses, such as `www.example.com`, open the same way whatever the setting.
+addresses, such as `www.example.com`, open the same way whatever the setting, or with **Open Link** in the right-click
+menu.
 
 ## Problems the editor flags
 
