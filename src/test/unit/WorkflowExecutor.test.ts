@@ -10741,6 +10741,47 @@ suite("WorkflowExecutor usage guard", () => {
       assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
     });
 
+    test("held failures name their attempt and the pause message names no attempt", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const integration = limitedIntegration(1);
+      const context = waitContext(integration);
+      context.targetRunIndices = new Map([["queue:0", 2]]);
+      const reports: Array<{ message: string; attempt?: string }> = [];
+      const originalReport = context.statusReporter.report.bind(
+        context.statusReporter
+      );
+      context.statusReporter.report = (target, message, severity, options) => {
+        reports.push({
+          message,
+          attempt: options?.attempt
+            ? `${options.attempt.runIndex}:${options.attempt.attemptIndex}`
+            : undefined,
+        });
+        originalReport(target, message, severity, options);
+      };
+
+      await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+      assert.ok(
+        reports.some(
+          ({ message, attempt }) =>
+            message.includes("usage limit") && attempt === "2:0"
+        )
+      );
+      const pauseMessage = pauseReason(queue)?.message;
+      assert.ok(
+        reports.some(
+          ({ message, attempt }) =>
+            message === pauseMessage && attempt === undefined
+        ),
+        "expected the usage-limit pause announcement to describe the run"
+      );
+    });
+
     test("without the option the same failure ends the run in error", async () => {
       const queue = new PromptQueue();
       queue.loadPrompts({
@@ -11980,6 +12021,81 @@ suite("WorkflowExecutor status message attempts", () => {
     assert.deepStrictEqual(
       reports.map(({ attempt }) => attempt),
       ["run"]
+    );
+  });
+
+  test("a pre-condition skip names the attempt that evaluated it", async () => {
+    const queue = new PromptQueue();
+    const integration = new MockHarnessIntegration(undefined, false);
+    queue.loadPrompts({
+      steps: [{ prompt: "skipped", preCondition: { script: "check-gate" } }],
+    });
+    const context = makeContext(integration);
+    context.targetRunIndices = new Map([["queue:0", 2]]);
+    const reports = recordStatusAttempts(context);
+
+    await makeExecutor(
+      queue,
+      new FixedEvaluationEvaluator(new MockPlatform(), {
+        passed: false,
+        actual: "",
+        errored: false,
+        stdout: "",
+        stderr: "",
+        result: "",
+        duration: 1,
+      })
+    ).execute(integration, context);
+
+    assert.deepStrictEqual(
+      reports.map(({ attempt }) => attempt),
+      ["2:0"]
+    );
+  });
+
+  test("a condition evaluation error names the attempt evaluating it", async () => {
+    const queue = new PromptQueue();
+    const integration = new MockHarnessIntegration(undefined, false);
+    queue.loadPrompts({
+      steps: [{ prompt: "checks result", endCondition: { script: "" } }],
+    });
+    const context = makeContext(integration);
+    context.targetRunIndices = new Map([["queue:0", 2]]);
+    const reports = recordStatusAttempts(context);
+
+    await makeExecutor(queue).execute(integration, context);
+
+    assert.ok(reports.some(({ message }) => message.includes("could not run")));
+    assert.ok(
+      reports
+        .filter(({ message }) => message.includes("could not run"))
+        .every(({ attempt }) => attempt === "2:0")
+    );
+  });
+
+  test("a missing declared secret names the dispatched attempt", async () => {
+    const queue = new PromptQueue();
+    const integration = new MockHarnessIntegration(undefined, false);
+    queue.loadPrompts({ steps: [{ prompt: "Use !MISSING_TEST_SECRET_XYZ" }] });
+    const context = makeContext(integration);
+    context.targetRunIndices = new Map([["queue:0", 2]]);
+    const reports = recordStatusAttempts(context);
+    configService.setCliOverlay({
+      execution: {
+        contextResolutionFailure: CONTEXT_RESOLUTION_FAILURE_MODES.WARN,
+      },
+    });
+    try {
+      await makeExecutor(queue).execute(integration, context);
+    } finally {
+      configService.setCliOverlay({});
+    }
+
+    assert.ok(
+      reports.some(
+        ({ message, attempt }) =>
+          message.includes("declared secret") && attempt === "2:0"
+      )
     );
   });
 });

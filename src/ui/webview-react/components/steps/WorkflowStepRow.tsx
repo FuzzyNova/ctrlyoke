@@ -89,6 +89,7 @@ export type WorkflowStepRowProps = {
   liveContextWindow?: WorkflowStepComponentProps["liveContextWindow"];
   isCurrent: boolean;
   isSelected: boolean;
+  allowSelection?: boolean;
   canSetStartPosition: boolean;
   startPositionDirection: "rewind" | "forward";
   setPositionTarget: number;
@@ -147,6 +148,7 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
     liveContextWindow,
     isCurrent,
     isSelected,
+    allowSelection = true,
     canSetStartPosition,
     startPositionDirection,
     setPositionTarget,
@@ -247,6 +249,7 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
         isDisabled={step.enabled === false}
         isCurrent={isCurrent}
         isSelected={isSelected}
+        allowSelection={allowSelection}
         onClick={(modifiers) => onStepClick(index, modifiers)}
         harnessId={harnessModel.harnessId}
         harnessLabel={harnessModel.harnessLabel}

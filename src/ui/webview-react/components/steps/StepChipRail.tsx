@@ -64,6 +64,7 @@ import {
   deriveParallelGroupStatus,
   PARALLEL_GROUP_RUNNING_STATUS,
 } from "./ParallelGroupPanel";
+import { getChipPrimaryAction } from "./stepTooltips";
 import { isStepExecutionLocked } from "@utils/stepCapabilities";
 import { Icon } from "../shared/Icon";
 import { ParallelStepsIcon } from "../shared/ParallelStepsIcon";
@@ -526,7 +527,10 @@ export const StepChipRail: React.FC<StepChipRailProps> = ({
       runtimeContextWindow: runtimeMeta,
     });
     return buildStepHoverTooltip({
-      primaryAction: `${getEmptyStepLabel(step) ?? getStepKindLabel(step.type)} ${index + 1} — click to edit, right-click for options`,
+      primaryAction: getChipPrimaryAction(
+        `${getEmptyStepLabel(step) ?? getStepKindLabel(step.type)} ${index + 1}`,
+        allowSelection
+      ),
       contextWindow: ctx,
       harness: getChipHarnessId(step, status),
       attemptTokens: resolveDisplayedAttemptTokens(latestOutput),

@@ -112,6 +112,7 @@ type ParallelGroupPanelProps = {
     WorkflowStepComponentProps["liveContextWindow"]
   >;
   selectedIndices?: ReadonlySet<number>;
+  allowSelection?: boolean;
   canSetStartPosition: boolean;
   getLatestOutput: (
     index: number
@@ -156,6 +157,7 @@ export const ParallelGroupPanel: React.FC<ParallelGroupPanelProps> = ({
   retryStates,
   liveContextWindow,
   selectedIndices,
+  allowSelection = true,
   canSetStartPosition,
   getLatestOutput,
   getStepHarnessModel,
@@ -364,6 +366,7 @@ export const ParallelGroupPanel: React.FC<ParallelGroupPanelProps> = ({
                   getStepHarnessModel={getStepHarnessModel}
                   getStepOverrides={getStepOverrides}
                   onStepClick={onStepClick}
+                  allowSelection={allowSelection}
                   onSetStartPosition={onSetStartPosition}
                   onOpenContextMenu={onOpenContextMenu}
                 />
@@ -431,6 +434,7 @@ export const ParallelGroupPanel: React.FC<ParallelGroupPanelProps> = ({
                     getStepHarnessModel={getStepHarnessModel}
                     getStepOverrides={getStepOverrides}
                     onStepClick={onStepClick}
+                    allowSelection={allowSelection}
                     onSetStartPosition={onSetStartPosition}
                     onOpenContextMenu={onOpenContextMenu}
                   />

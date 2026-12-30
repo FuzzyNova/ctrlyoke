@@ -46,6 +46,7 @@ import { Icon } from "../shared/Icon";
 import { detectPlatform } from "@utils/platform";
 import { UI_PLATFORMS } from "@root/types/DashboardConstants";
 import { truncateNormalized } from "@utils/string";
+import { getStepPrimaryAction } from "./stepTooltips";
 import type {
   ChildRunStats,
   SubWorkflowMergeWarning,
@@ -105,6 +106,8 @@ interface WorkflowStepProps {
   isCurrent?: boolean;
   /** Whether this prompt is selected for editing */
   isSelected?: boolean;
+  /** Whether clicking selects the step for editing. */
+  allowSelection?: boolean;
   /** Click handler for selection */
   onClick?: (modifiers: StepClickModifiers) => void;
   /** Harness ID for the icon shown before the harness label */
@@ -209,6 +212,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
   latestOutput,
   isCurrent = false,
   isSelected = false,
+  allowSelection = true,
   onClick,
   harnessId,
   harnessLabel,
@@ -266,9 +270,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
     )
   );
   const hoverTooltip = buildStepHoverTooltip({
-    primaryAction: onContextMenu
-      ? "Click to edit — right-click for options"
-      : "Click to edit",
+    primaryAction: getStepPrimaryAction(allowSelection, !!onContextMenu),
     contextWindow: ctx,
     harness: harnessId,
     attemptTokens,

@@ -457,6 +457,16 @@ describe("StepChipRail navigation in read-only workflows", () => {
         document.querySelector('[data-workflow-chip-index="1"]')!
       );
 
+      const chip = document.querySelector('[data-workflow-chip-index="1"]')!;
+      expect(chip).toHaveAttribute(
+        "title",
+        expect.stringContaining(
+          selectable
+            ? "click to edit, right-click for options"
+            : "Click to show its output"
+        )
+      );
+
       expect(navigation.scrollToTarget).toHaveBeenCalledWith(
         { kind: FINAL_STEP_PHASES.QUEUE, index: 1 },
         expect.anything()

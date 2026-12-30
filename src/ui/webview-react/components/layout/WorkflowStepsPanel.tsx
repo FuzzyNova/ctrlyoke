@@ -1306,6 +1306,7 @@ const WorkflowStepsPanelInner: React.FC<{
         retryStates={retryStates}
         liveContextWindow={liveContextWindow ?? {}}
         selectedIndices={selectedStepIndices}
+        allowSelection={allowSelection}
         canSetStartPosition={canChangeStartPosition}
         getLatestOutput={getLatestOutput}
         getStepHarnessModel={getStepHarnessModel}
@@ -1357,6 +1358,7 @@ const WorkflowStepsPanelInner: React.FC<{
       openContextMenu,
       retryStates,
       selectedStepIndices,
+      allowSelection,
       steps,
     ]
   );
@@ -2075,6 +2077,7 @@ const WorkflowStepsPanelInner: React.FC<{
                         finalStepPhase
                       )}
                       isSelected={isSelected}
+                      allowSelection={allowSelection}
                       canSetStartPosition={canChangeStartPosition}
                       startPositionDirection="rewind"
                       setPositionTarget={index}

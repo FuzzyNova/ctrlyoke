@@ -100,6 +100,27 @@ describe("WorkflowStep token usage", () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
+  it("describes output navigation when selection is unavailable", () => {
+    const { container } = render(
+      <WorkflowStepItem
+        text="Review the changes"
+        index={0}
+        status={STEP_STATUS.COMPLETED}
+        allowSelection={false}
+        onContextMenu={() => {}}
+      />
+    );
+
+    expect(container.firstElementChild).toHaveAttribute(
+      "title",
+      expect.stringContaining("Click to show its output")
+    );
+    expect(container.firstElementChild).not.toHaveAttribute(
+      "title",
+      expect.stringContaining("Click to edit")
+    );
+  });
+
   it("always shows the attempt total in compact stats, uncompacted", () => {
     const { container } = renderStep(0);
 
