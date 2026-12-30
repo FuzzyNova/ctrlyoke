@@ -14,6 +14,12 @@ import {
   type RowFindDecoration,
 } from "@utils/outputFind";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
+import { useSettingsStore } from "@store/settingsStore";
+import {
+  fileReferenceForDrag,
+  useFileReferenceDrag,
+} from "@utils/fileReferenceDrag";
+import { ATOMIC_REFERENCE_KINDS } from "@root/types/DashboardConstants";
 import {
   AtomicReferenceChip,
   atomicReferenceAriaLabel,
@@ -44,6 +50,18 @@ export const ContextReference: React.FC<ContextReferenceProps> = ({
   atomicContextReferences,
   stepCount,
 }) => {
+  const workspaceRoot = useSettingsStore(
+    (state) => state.globalSettings.workspaceRoot
+  );
+  const kind = descriptor.attrs["data-type"];
+  const dragReference =
+    kind === ATOMIC_REFERENCE_KINDS.FILE ||
+    kind === ATOMIC_REFERENCE_KINDS.DIRECTORY ||
+    kind === ATOMIC_REFERENCE_KINDS.LINE_RANGE ||
+    kind === ATOMIC_REFERENCE_KINDS.SYMBOL
+      ? fileReferenceForDrag(text, workspaceRoot)
+      : null;
+  const dragProps = useFileReferenceDrag(dragReference ? [dragReference] : []);
   const open = () =>
     openContextReference(
       contextReferenceTargetFromDescriptor(descriptor),
@@ -68,6 +86,7 @@ export const ContextReference: React.FC<ContextReferenceProps> = ({
       tabIndex={0}
       className="cursor-pointer text-link-fg hover:text-link-active-fg hover:underline"
       title={atomicReferenceAriaLabel(descriptor)}
+      {...dragProps}
       onClick={open}
       onKeyDown={(event) => {
         if (event.key === KEYBOARD_KEYS.ENTER || event.key === " ") {

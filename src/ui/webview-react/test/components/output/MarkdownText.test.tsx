@@ -18,6 +18,7 @@ vi.mock("@messaging/sendMessage", async (importOriginal) => {
 });
 
 import { MarkdownText } from "@components/output/MarkdownText";
+import { FakeDataTransfer } from "../../fixtures/fileDrag";
 import { MESSAGE_TYPES } from "@/types/messages";
 
 describe("MarkdownText", () => {
@@ -228,6 +229,33 @@ describe("MarkdownText", () => {
     expect(openFile).toHaveBeenCalledWith("src/utils/foo.ts");
   });
 
+  it.each([false, true])(
+    "drags a local file link in presentation %s",
+    async (atomic) => {
+      render(
+        <MarkdownText atomicContextReferences={atomic}>
+          [source](src/utils/foo.ts)
+        </MarkdownText>
+      );
+      const source = await screen.findByRole("button", {
+        name: atomic ? /open src\/utils\/foo\.ts/i : "Open file",
+      });
+      const transfer = new FakeDataTransfer({});
+      fireEvent.dragStart(source, { dataTransfer: transfer });
+      expect(transfer.getData("application/vnd.ctrlyoke.file-ref")).toBe(
+        '["@src/utils/foo.ts"]'
+      );
+    }
+  );
+
+  it("drags a line-suffixed file-ref as a file reference", async () => {
+    render(<MarkdownText>src/utils/foo.ts:17</MarkdownText>);
+    const source = await screen.findByRole("button", { name: "Open file" });
+    const transfer = new FakeDataTransfer({});
+    fireEvent.dragStart(source, { dataTransfer: transfer });
+    expect(transfer.getData("text/plain")).toBe("@src/utils/foo.ts");
+  });
+
   it("renders auto-linked local paths as atomic chips when opted in", async () => {
     render(
       <MarkdownText atomicContextReferences>
@@ -238,6 +266,25 @@ describe("MarkdownText", () => {
       await screen.findByRole("button", { name: /open src/i })
     ).toHaveClass("atomic-reference-chip");
   });
+
+  it.each([false, true])(
+    "drags auto-linked file-ref nodes in mode %s",
+    async (atomic) => {
+      render(
+        <MarkdownText atomicContextReferences={atomic}>
+          See src/ui/webview-react/utils/fileDrag.ts for details
+        </MarkdownText>
+      );
+      const source = await screen.findByRole("button", {
+        name: atomic ? /open src/i : "Open file",
+      });
+      const transfer = new FakeDataTransfer({});
+      fireEvent.dragStart(source, { dataTransfer: transfer });
+      expect(transfer.getData("text/plain")).toBe(
+        "@src/ui/webview-react/utils/fileDrag.ts"
+      );
+    }
+  );
 
   it("preserves authored labels for opted-in local Markdown links", async () => {
     render(

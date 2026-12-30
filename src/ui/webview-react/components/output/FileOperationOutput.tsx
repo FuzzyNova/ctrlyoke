@@ -36,6 +36,11 @@ import {
   type UndoRedoDirection,
 } from "@root/types/DashboardConstants";
 import { Icon } from "../shared/Icon";
+import { useSettingsStore } from "@store/settingsStore";
+import {
+  fileReferenceForDrag,
+  useFileReferenceDrag,
+} from "@utils/fileReferenceDrag";
 
 // ============================================================================
 // Shared primitives
@@ -49,17 +54,29 @@ const FilePath: React.FC<{
   /** Overrides the default "open whole file" click/title — used for a line-range read. */
   onClick?: () => void;
   title?: string;
-}> = ({ path, className = "", children, onClick, title }) => (
-  <button
-    type="button"
-    className={`text-link-fg hover:underline cursor-pointer bg-transparent border-none p-0 font-[inherit] whitespace-normal wrap-anywhere max-w-full ${className}`}
-    onClick={onClick ?? (() => openFile(path))}
-    title={title ?? `Open ${path}`}
-    aria-label={title ?? `Open ${path}`}
-  >
-    {children ?? path}
-  </button>
-);
+  dragReference?: string;
+}> = ({ path, className = "", children, onClick, title, dragReference }) => {
+  const workspaceRoot = useSettingsStore(
+    (state) => state.globalSettings.workspaceRoot
+  );
+  const resolvedDragReference =
+    dragReference ?? fileReferenceForDrag(path, workspaceRoot);
+  const dragProps = useFileReferenceDrag(
+    resolvedDragReference ? [resolvedDragReference] : []
+  );
+  return (
+    <button
+      type="button"
+      className={`text-link-fg hover:underline cursor-pointer bg-transparent border-none p-0 font-[inherit] whitespace-normal wrap-anywhere max-w-full ${className}`}
+      onClick={onClick ?? (() => openFile(path))}
+      title={title ?? `Open ${path}`}
+      aria-label={title ?? `Open ${path}`}
+      {...dragProps}
+    >
+      {children ?? path}
+    </button>
+  );
+};
 
 interface FileOperationBlockProps {
   dotStatus: ToolResultStatus;
@@ -170,6 +187,7 @@ const FileOperationBlock: React.FC<FileOperationBlockProps> = ({
             ) : (
               <FilePath
                 path={path}
+                dragReference={selectionSourceText ?? undefined}
                 onClick={openTarget}
                 title={plainTitle}
                 className="inline-block whitespace-normal wrap-anywhere text-left align-top"

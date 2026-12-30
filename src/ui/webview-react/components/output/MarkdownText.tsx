@@ -53,6 +53,12 @@ import {
 } from "@utils/filePathPatterns";
 import { resolveDocumentRelativePath } from "@utils/documentRelativePath";
 import { Icon } from "../shared/Icon";
+import { parseFilePathAndLine } from "@utils/markdownFilePaths";
+import {
+  useFileReferenceDrag,
+  fileReferenceForDrag,
+} from "@utils/fileReferenceDrag";
+import { useSettingsStore } from "@store/settingsStore";
 import { getErrorMessage } from "@root/utils/ErrorUtils";
 import { escapeRegExp } from "@root/utils/TextUtils";
 
@@ -566,17 +572,6 @@ function extractFilePath(href: string): string {
  * Windows drive letters (C:) are never mistaken because lastIndexOf finds the
  * *last* colon, and drive colons always sit at index 1.
  */
-function parseFilePathAndLine(raw: string): { path: string; line?: number } {
-  const colon = raw.lastIndexOf(":");
-  if (colon > 1) {
-    const suffix = raw.slice(colon + 1);
-    if (/^\d+$/.test(suffix)) {
-      return { path: raw.slice(0, colon), line: parseInt(suffix, 10) };
-    }
-  }
-  return { path: raw };
-}
-
 /** Button that opens a local file in VS Code on click. */
 function FileRefButton({
   filePath,
@@ -586,6 +581,12 @@ function FileRefButton({
   children?: React.ReactNode;
 }) {
   const { path, line } = parseFilePathAndLine(filePath);
+  const workspaceRoot = useSettingsStore(
+    (state) => state.globalSettings.workspaceRoot
+  );
+  const dragProps = useFileReferenceDrag([
+    fileReferenceForDrag(filePath, workspaceRoot) ?? "",
+  ]);
   const title = line !== undefined ? `Open ${path}:${line}` : `Open ${path}`;
   return (
     <button
@@ -596,6 +597,7 @@ function FileRefButton({
       }
       title={title}
       aria-label="Open file"
+      {...dragProps}
     >
       <Icon name="file" className="opacity-70" />
       <span className="group-hover:underline">{children}</span>

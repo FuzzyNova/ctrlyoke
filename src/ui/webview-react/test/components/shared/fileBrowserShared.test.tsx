@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { FakeDataTransfer } from "../../fixtures/fileDrag";
 import { WORKSPACE_ENTRY_KINDS } from "@root/types/DashboardConstants";
 import {
   DEFAULT_WORKSPACE_ENTRY_SORT,
@@ -103,6 +104,85 @@ describe("FileBrowserSortHeader", () => {
 });
 
 describe("EntryRow", () => {
+  it("does not make a drag source on a coarse pointer", () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(pointer: coarse)",
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as typeof window.matchMedia;
+    try {
+      render(
+        <EntryRow
+          entry={makeEntry()}
+          isSelected={false}
+          statusColorClass={undefined}
+          onClick={vi.fn()}
+          dragReference="@src/index.ts"
+        />
+      );
+      expect(screen.getByRole("button")).not.toHaveAttribute(
+        "draggable",
+        "true"
+      );
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it("drags opted-in explorer rows as references and leaves picker rows static", () => {
+    const transfer = new FakeDataTransfer({});
+    const { rerender } = render(
+      <EntryRow
+        entry={makeEntry()}
+        isSelected={false}
+        statusColorClass={undefined}
+        onClick={vi.fn()}
+      />
+    );
+    expect(screen.getByRole("button")).not.toHaveAttribute("draggable", "true");
+    rerender(
+      <EntryRow
+        entry={makeEntry()}
+        isSelected={false}
+        statusColorClass={undefined}
+        onClick={vi.fn()}
+        dragReference="@src/index.ts"
+      />
+    );
+    fireEvent.dragStart(screen.getByRole("button"), { dataTransfer: transfer });
+    expect(screen.getByRole("button")).toHaveAttribute("draggable", "true");
+    expect(transfer.getData("application/vnd.ctrlyoke.file-ref")).toBe(
+      '["@src/index.ts"]'
+    );
+    expect(transfer.effectAllowed).toBe("copy");
+  });
+
+  it("drags folder rows with their trailing slash reference", () => {
+    const folder = makeEntry({
+      name: "src",
+      path: "src",
+      kind: WORKSPACE_ENTRY_KINDS.DIRECTORY,
+    });
+    const transfer = new FakeDataTransfer({});
+    render(
+      <EntryRow
+        entry={folder}
+        isSelected={false}
+        statusColorClass={undefined}
+        onClick={vi.fn()}
+        dragReference="@src/"
+      />
+    );
+    fireEvent.dragStart(screen.getByRole("button"), { dataTransfer: transfer });
+    expect(transfer.getData("text/plain")).toBe("@src/");
+  });
+
   it("shares the header tracks and exposes path, full time, and directory presentation", () => {
     const entry = makeEntry({
       name: "src",

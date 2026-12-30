@@ -12,6 +12,8 @@ import {
 } from "@root/types/HostedWorkspaceViewerTypes";
 import { WORKSPACE_ENTRY_KINDS } from "@root/types/DashboardConstants";
 import { Icon } from "../shared/Icon";
+import { useFileReferenceDrag } from "@utils/fileReferenceDrag";
+export { toWorkspaceRelative } from "@utils/workspacePaths";
 
 /**
  * Shared tracks keep the sort header and every entry row aligned. At the
@@ -234,24 +236,6 @@ export function normalizeWorkflowFilePath(filePath: string): string {
  * AI output uses "C:/...". Elsewhere two spellings can be two folders, so a path
  * in another case stays absolute and the server decides whose it is.
  */
-export function toWorkspaceRelative(
-  filePath: string,
-  workspaceRoot: string | null | undefined
-): string {
-  if (!workspaceRoot || !filePath) return toForwardSlashPath(filePath);
-  const norm = toForwardSlashPath(filePath);
-  const root = toForwardSlashPath(workspaceRoot).replace(/\/$/, "");
-  const isWindows = /^(?:[A-Za-z]:|\/\/)/.test(root);
-  const fold = (value: string) => (isWindows ? value.toLowerCase() : value);
-  if (fold(norm) === fold(root)) return "";
-  if (fold(norm).startsWith(fold(root) + "/")) {
-    return norm.slice(root.length + 1);
-  }
-  // Always return forward-slash normalized path so that selectedFilePath is
-  // consistent regardless of whether filePath was absolute or already relative.
-  return norm;
-}
-
 export interface EntryRowProps {
   entry: WorkspaceEntry;
   isSelected: boolean;
@@ -265,6 +249,8 @@ export interface EntryRowProps {
   openContextMenu?: (x: number, y: number, entry: WorkspaceEntry) => void;
   /** Defaults to false. See `FILE_BROWSER_NARROW_THRESHOLD`. */
   isNarrow?: boolean;
+  /** Opt in only for workspace explorer rows; the shared file picker stays static. */
+  dragReference?: string;
 }
 
 const noopOpenContextMenu = () => {};
@@ -278,7 +264,9 @@ export function EntryRow({
   onClick,
   openContextMenu = noopOpenContextMenu,
   isNarrow = false,
+  dragReference,
 }: EntryRowProps) {
+  const dragProps = useFileReferenceDrag(dragReference ? [dragReference] : []);
   const longPressHandlers = useLongPress((x, y) =>
     openContextMenu(x, y, entry)
   );
@@ -297,6 +285,7 @@ export function EntryRow({
         openContextMenu(e.clientX, e.clientY, entry);
       }}
       {...longPressHandlers}
+      {...dragProps}
       className={`cy-list-row grid w-full min-w-0 items-center gap-1.5 px-3 py-1 min-h-[44px] sm:min-h-0 text-sm text-left transition-colors ${
         isSelected
           ? "cy-list-row-selected bg-list-active-bg text-editor-fg"

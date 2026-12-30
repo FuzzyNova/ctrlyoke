@@ -15,10 +15,7 @@ import {
   workspaceMoveEntry,
 } from "@utils/hostedApi";
 import { WebviewLog } from "@utils/logger";
-import {
-  buildDirectoryReference,
-  buildFileReference,
-} from "@root/utils/ContextReferenceBuilder";
+import { workspaceEntryReference } from "@utils/workspaceEntryReference";
 import type { WorkspaceEntry } from "@root/types/HostedWorkspaceViewerTypes";
 import { MESSAGE_TYPES, PROMPT_EDITOR_INSERT_MODES } from "@/types/messages";
 import { WorkspaceFileDeleteConfirmModal } from "@components/shared/WorkspaceFileDeleteConfirmModal";
@@ -102,10 +99,7 @@ export function useWorkspaceExplorerContextMenu({
   const vscode = useVsCodeApi();
 
   const handleAddToCtrlYoke = useCallback((entry: WorkspaceEntry) => {
-    const ref =
-      entry.kind === WORKSPACE_ENTRY_KINDS.DIRECTORY
-        ? buildDirectoryReference(entry.path)
-        : buildFileReference(entry.path);
+    const ref = workspaceEntryReference(entry);
     const editorStore = useEditorStore.getState();
     editorStore.preparePromptEditorForInsert();
     editorStore.enqueuePromptEditorInsert({
