@@ -50,8 +50,9 @@ and (7) gives it the attempt of each status message and search result.
 
 ## Problems today
 
-P3, P4 and P7 were fixed in round 1; P2, P8 and the queue-step half of P1 in round 2. Their rows describe
-the code before that.
+P3, P4 and P7 were fixed in round 1; P2, P8 and the queue-step half of P1 in round 2; P5 and the rest of
+P1 in round 3. Their rows describe the code before that. P6 was measured in round 3 and needs no fix; see
+[Part 4](#part-4-virtualize-the-step-list-p6).
 
 | #   | Problem                                                                                                                                                                                                                                                                                                                                          | Where                                                                                           |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
@@ -293,7 +294,8 @@ earlier pass.
 - **Position**: after the highest queue `stepIndex` with output ordered before the pass's first
   entry. Using the maximum keeps a later rewind from moving it. Count `CLI` and `SUB_WORKFLOW`
   entries, not status lines: a settings notice can be recorded for a step that has not run. If the
-  position falls inside a parallel group, put the divider after the group.
+  position falls inside a parallel group, put the divider after the group. A pass that ran before every
+  queue step, such as an orchestrator's first pass, goes at the top of the list.
 - **Content**: the final-step icon, `formatFinalPassLabel(n)`, muted duration, the footer's identity
   colour, and an `InOutputViewBar` while the pass is in view. No harness, model or stats.
 - **Behaviour**: a native `<button>` that acts like a footer pass row. Not draggable, not a droppable,
@@ -408,6 +410,29 @@ scrollToAttempt: (
 
 ## Part 4: Virtualize the step list (P6)
 
+**Measured on 2026-12-30: not needed, so not built.** The design below is kept in case that changes.
+
+Measured in headless Chromium on macOS, with a production build of the hosted dashboard, a stopped run, and
+60 pointer moves on the steps panel's separator. The 112-step list is this workflow's own run with its steps
+repeated.
+
+| Per resize move            | 14 steps | 112 steps |
+| -------------------------- | -------- | --------- |
+| Main thread, total         | 11.2 ms  | 13.1 ms   |
+| Script                     | 4.9 ms   | 4.4 ms    |
+| Layout                     | 1.3 ms   | 2.3 ms    |
+| Frame time, median and p95 | 16.7, 18 | 16.7, 18  |
+| Expand from the chip rail  | 17 ms    | 40 ms     |
+
+- **A resize holds 60 fps at 112 steps.** Script time does not grow with the step count, so no stray
+  re-render is left to fix. Hiding every row saved only 2.4 ms per move, which is the most virtualization
+  could save.
+- `content-visibility: auto` saved 1.1 ms of layout, which is not worth its estimated heights.
+- With the CPU slowed 4 times, moves at 112 steps took about 62 ms, and the slowest frames 35 ms. Most of
+  that cost is outside the step list.
+- **Not measured**: a VS Code webview, and a run that is streaming output. If a resize is still slow there,
+  profile it as below before building any of this.
+
 ### Measure first
 
 Profile a 100-step workflow while dragging the panel separator:
@@ -420,7 +445,7 @@ Profile a 100-step workflow while dragging the panel separator:
 - **Layout and paint dominate**: virtualize. As a stop-gap, `content-visibility: auto` with
   `contain-intrinsic-size` on `WorkflowStepRowFrame` cuts off-screen layout without touching dnd-kit.
 
-Record the numbers here. Skip the rest of Part 4 if a cheaper fix holds a smooth resize at 100 steps;
+Skip the rest of Part 4 if a cheaper fix holds a smooth resize at 100 steps;
 Part 5 works without it.
 
 ### Model: one item list
@@ -529,9 +554,8 @@ scroll event.
   of the way down.
 - Instant scrolling, at most one per animation frame. Keep only one frame pending, with its id in a
   ref (see the `requestAnimationFrame` bullet in the hooks instructions).
-- Read offsets from the virtualizer, not from `getBoundingClientRect`, so unmounted rows work. If
-  Part 4 is skipped, every row is mounted, so read the row's `offsetTop` instead. Hide this behind one
-  `getItemOffset(targetKey)` function.
+- Part 4 was skipped, so every row is mounted: read the row's rectangle relative to the scroll container.
+  Hide this behind one `getItemOffset(targetKey)` function, so a virtualizer could supply it later.
 
 ### Telling user scrolls from our own
 
@@ -816,7 +840,7 @@ so entries go under **Changed** or **Fixed**.
 | 3     | Attempt index, `anchorRowIndexByAttempt`, `scrollToAttempt`, latest-run landing (P2, P8)                                                    | 1, 2        |
 | 4     | `StepAttemptList` for queue steps and passes; remove the `Retry N of M` row (P1, P5)                                                        | 3           |
 | 5     | Pass dividers (Part 2b)                                                                                                                     | 3           |
-| 6     | Profile, then virtualize if the numbers call for it (P6)                                                                                    | 4, 5        |
+| 6     | Profile, then virtualize if the numbers call for it (P6): not needed                                                                        | 4, 5        |
 | 7     | Panel follows the output (P9)                                                                                                               | 6's outcome |
 | 8     | Hide individual attempts (Part 6)                                                                                                           | 3, 9        |
 | 9     | Attempt on status messages and search results; results land on their attempt (Part 7)                                                       | –           |
@@ -884,6 +908,7 @@ Settled with Nathan on 2026-12-29:
 10. **Drag on a virtualized list**: mount the whole pending section during a drag. It cannot miss a
     droppable. A grow-only range is the fallback if drag start is slow.
 11. **Virtualization is not certain**: profile first, and fix a stray re-render if that is the cause.
+    Profiled on 2026-12-30: neither was needed.
 12. **Selection in read-only workflows**: navigate only, as the panel does today. The chip rail, which
     allows selection in externally owned runs, is aligned with it. Read-only child runs stay
     selectable.
@@ -931,16 +956,23 @@ this section, and queues the next round.
 - Review fixes: no list on a pending step, and a filter stub no longer rescans its hidden rows for every row
   added (`fc295d25e`).
 
+**Round 3**, reviewed 2026-12-30, with every item also checked in the real dashboard:
+
+- Phase 4, the rest: the final step's pass list in the footer (`460bc35df`).
+- Phase 5: pass dividers (`250a857cf`).
+- Phase 8: hidden attempts in the state and output rows (`d9ebd7f3c`), the eye button and filter drawer
+  (`74bb67ec4`), then copy, export, search, and subagents (`6ab91d402`).
+- Phase 6: measured, and closed without a code change. See Part 4.
+- Review fixes: checking one attempt of a hidden step in the drawer did nothing (`79ee435dc`), and a pass
+  that ran before every step had no divider (`c1f97f341`).
+
 ### Next
 
 A forecast, re-planned every pass.
 
-1. **Round 3**: the rest of phase 4 (pass rows in the footer), phase 5 (pass dividers), and phase 8 (hide
-   individual attempts) in three steps: state and rows, then the eye button and drawer, then everything else
-   that reads `hiddenTargetKeys`.
-2. **Round 4**: phase 6 (profile, record the numbers in Part 4, then fix or virtualize), then phase 7 (the
-   panel follows the output).
-3. **Final check**: the whole spec against the code.
+1. **Round 4**: phase 7 (the panel follows the output), and the one test round 3 left out (a paged search
+   result in a hidden attempt).
+2. **Final check**: the whole spec against the code.
 
 ### Decisions
 
@@ -953,4 +985,11 @@ A forecast, re-planned every pass.
   library.
 - **Known limit**: find cannot reach a match that is both in an unloaded page and folded into a filter stub.
   That was so before this plan, and it stays out of scope.
+- **Phase 6 closed without virtualizing**, because the numbers don't call for it. It would have put drag and
+  drop at risk to save about 2 ms per move.
+- **The Filter button's badge** counts each hidden step and attempt, plus one for every other kind of filter.
+  It used to count all hidden steps as one.
+- **Known limit**: if a rewind removes a step's only visible attempt, its other attempts stay hidden but the
+  step itself does not count as hidden. The minimap doesn't dim it, and its menu says **Hide output**. This
+  follows from "pruning never promotes".
 - No open questions for Nathan.
