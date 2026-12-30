@@ -6,6 +6,7 @@ import { TempFileManager } from "../../utils/TempFileManager";
 import { MAX_OUTPUT_SNAPSHOT_BYTES } from "../../types/DashboardConstants";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { PATH_CONSTANTS } from "../../utils/ConfigurationUtils";
+import { sanitizeFileName } from "../../utils/SafePathSegment";
 
 suite("TempFileManager", () => {
   let workspaceRoot: string;
@@ -33,11 +34,94 @@ suite("TempFileManager", () => {
 
   // ──────────────────────────────────────────────────────────────────────────
   suite("getAttachmentsDir", () => {
-    test("is the flat .ctrlyoke/attachments dir (no per-workflow subdir)", () => {
+    test("is the persistent .ctrlyoke/attachments root", () => {
       manager = freshManager();
       assert.strictEqual(
         manager.getAttachmentsDir(),
         path.join(workspaceRoot, ".ctrlyoke", "attachments")
+      );
+    });
+  });
+
+  suite("sanitizeFileName", () => {
+    test("keeps only the final cross-platform segment and safe unicode names", () => {
+      assert.strictEqual(
+        sanitizeFileName("folder\\nested/design notes.pdf"),
+        "design notes.pdf"
+      );
+      assert.strictEqual(sanitizeFileName("../CON.txt"), "_CON.txt");
+      assert.strictEqual(sanitizeFileName("bad<>:|?*name.  "), "bad______name");
+      assert.strictEqual(sanitizeFileName(""), "file");
+      const longName = `${"é".repeat(200)}.pdf`;
+      const shortened = sanitizeFileName(longName);
+      assert.ok(Buffer.byteLength(shortened, "utf8") <= 255);
+      assert.ok(shortened.endsWith(".pdf"));
+    });
+  });
+
+  suite("attachments", () => {
+    test("writes named content-addressed attachments and deduplicates by name", async () => {
+      manager = freshManager();
+      const bytes = Buffer.from("pdf bytes");
+      const first = await manager.createAttachmentFile(
+        bytes,
+        "design notes.pdf"
+      );
+      const second = await manager.createAttachmentFile(
+        bytes,
+        "design notes.pdf"
+      );
+      const otherName = await manager.createAttachmentFile(bytes, "copy.pdf");
+      createdFiles.push(first, otherName);
+      assert.strictEqual(first, second);
+      assert.strictEqual(
+        path.basename(path.dirname(first)),
+        require("crypto")
+          .createHash("sha256")
+          .update(bytes)
+          .digest("hex")
+          .slice(0, 12)
+      );
+      assert.strictEqual(path.basename(first), "design notes.pdf");
+      assert.notStrictEqual(first, otherName);
+      const stale = new Date(Date.now() - 60 * 60 * 1000);
+      await fs.promises.utimes(first, stale, stale);
+      const before = (await fs.promises.stat(first)).mtimeMs;
+      await manager.createAttachmentFile(bytes, "design notes.pdf");
+      assert.ok((await fs.promises.stat(first)).mtimeMs > before);
+    });
+
+    test("streams host copies, rejects invalid sizes, and leaves no final partial file", async () => {
+      class SmallLimitManager extends TempFileManager {
+        protected override getMaxDroppedFileCopyBytes(): number {
+          return 8;
+        }
+      }
+      manager = freshManager();
+      manager = new SmallLimitManager(workspaceRoot);
+      const source = path.join(workspaceRoot, "design notes.pdf");
+      await fs.promises.writeFile(source, Buffer.from("pdf bytes"));
+      await assert.rejects(
+        manager.copyAttachmentFile(source),
+        /design notes\.pdf.*MAX_DROPPED_FILE_COPY_BYTES/
+      );
+      await fs.promises.writeFile(source, Buffer.from("pdf"));
+      const copied = await manager.copyAttachmentFile(source);
+      createdFiles.push(copied);
+      assert.strictEqual(path.basename(copied), "design notes.pdf");
+      assert.deepStrictEqual(
+        await fs.promises.readFile(copied),
+        Buffer.from("pdf")
+      );
+      const empty = path.join(workspaceRoot, "empty.pdf");
+      await fs.promises.writeFile(empty, "");
+      await assert.rejects(
+        manager.copyAttachmentFile(empty),
+        /empty file.*empty\.pdf/
+      );
+      await assert.rejects(
+        manager.copyAttachmentFile(workspaceRoot),
+        /regular file/
       );
     });
   });

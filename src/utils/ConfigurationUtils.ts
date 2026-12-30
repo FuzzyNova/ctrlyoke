@@ -361,7 +361,7 @@ export const PATH_CONSTANTS = {
 
   /**
    * Attachments directory name (subdirectory of CTRLYOKE_DIR).
-   * Content-addressed store for pasted images. Persistent, unlike TEMP_DIR, but
+   * Persistent content-addressed store for pasted images and dropped files, unlike TEMP_DIR, but
    * **gitignored**: it holds assets belonging to ephemeral run work, and no
    * single ignore rule can serve both those and assets of a durable, committed
    * workflow. The split is made by lifecycle instead — Save As copies the assets

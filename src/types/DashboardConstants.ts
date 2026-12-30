@@ -5191,6 +5191,9 @@ export const BULK_EDIT_DISABLED_REASONS = {
 // host save handler (validation) agree on accepted types and limits.
 // ============================================================================
 
+/** Maximum size of a source-checkout artifact copied into an execution checkout (32 MB). */
+export const MAX_SOURCE_RUNTIME_ARTIFACT_COPY_BYTES = 32 * 1024 * 1024;
+
 /** Accepted clipboard image MIME types → on-disk file extension. */
 export const PASTED_IMAGE_MIME_EXTENSIONS: Record<string, string> = {
   "image/png": "png",
@@ -5201,6 +5204,13 @@ export const PASTED_IMAGE_MIME_EXTENSIONS: Record<string, string> = {
 
 /** Maximum size (in bytes) of a pasted image accepted for save (15 MB). */
 export const MAX_PASTED_IMAGE_BYTES = 15 * 1024 * 1024;
+
+/**
+ * Host-side dropped-file copies use this ceiling because worktree runs copy
+ * ignored attachments only up to the source runtime artifact size.
+ */
+export const MAX_DROPPED_FILE_COPY_BYTES =
+  MAX_SOURCE_RUNTIME_ARTIFACT_COPY_BYTES;
 
 /**
  * Maximum UTF-8 size retained in an output snapshot (15 MB), shared with
@@ -5218,9 +5228,6 @@ export const MAX_CONTENT_SIZE = 512 * 1024;
  * larger files are streamed and only the requested lines are retained.
  */
 export const MAX_EXCERPT_BYTES = 4 * 1024 * 1024;
-
-/** Maximum size of a source-checkout artifact copied into an execution checkout (32 MB). */
-export const MAX_SOURCE_RUNTIME_ARTIFACT_COPY_BYTES = 32 * 1024 * 1024;
 
 /**
  * Rough token-length heuristic (OpenAI's documented "~4 characters per token

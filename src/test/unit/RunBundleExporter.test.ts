@@ -155,6 +155,43 @@ suite("RunBundleExporter secrets", () => {
     ]);
   });
 
+  test("exports a nested quoted non-image attachment with spaces", async () => {
+    const relative = path.join(
+      ".ctrlyoke",
+      "attachments",
+      "0123456789ab",
+      "design notes.pdf"
+    );
+    const attachmentPath = path.join(workspace, relative);
+    await fs.mkdir(path.dirname(attachmentPath), { recursive: true });
+    await fs.writeFile(attachmentPath, Buffer.from([0, 1, 2, 255]));
+    const { workflowKey, runRef } = await createRun({
+      state: EXECUTION_STATES.COMPLETED,
+      currentIndex: 1,
+      steps: [
+        {
+          prompt: 'Read @".ctrlyoke/attachments/0123456789ab/design notes.pdf"',
+        },
+      ],
+    });
+    const exported = await exportRunBundle({
+      stateRoot: workspace,
+      workspaceRoot: workspace,
+      workflowKey,
+      runRef,
+      bundleDir: path.join(root, "attachment.ctrlyokerun"),
+      exportedByVersion: "test",
+      homeDir: root,
+    });
+    const bundle = await readRunBundle(exported.bundleDir, workspace);
+    assert.ok(JSON.stringify(bundle.definition).includes("design notes.pdf"));
+    assert.ok(
+      bundle.manifest.assets?.some((asset) =>
+        asset.path.includes("design notes.pdf")
+      )
+    );
+  });
+
   test("round-trips subWorkflowSettled in a run bundle", async () => {
     const { workflowKey, runRef } = await createRun({
       state: EXECUTION_STATES.COMPLETED,
