@@ -1,6 +1,6 @@
 # Prompt Editor File Drop Plan
 
-**Status:** Not started. Spike done on macOS (2026-12-09); see
+**Status:** In progress; see [Progress](#progress). Spike done on macOS (2026-12-09); see
 [Spike results](#spike-results-2026-12-09). Remote-SSH/WSL and Windows are
 still untested.
 
@@ -21,13 +21,13 @@ inserted at the drop point:
   `drop` handler reads every file in `dataTransfer.files` as text and inserts
   it at the drop point. It skips binary files without saying anything. A drop
   without files inserts the `Text` data. Any new handler must claim
-  (`return true`) every drop that carries files or URIs, so this path never
+  (`return true`) every drop that carries files or file URIs, so this path never
   runs.
 - **The image paste already does most of the work.**
-  - The webview side is in `src/ui/webview-react/utils/pastedImages.ts`: a
-    `[Pasting image…]` placeholder, a `seq` request/reply over
-    `SAVE_PASTED_IMAGE` / `PASTED_IMAGE_SAVED`, a "still waiting" timeout, and a
-    `StateField` that keeps the placeholder pinned through edits.
+  - The webview side is `src/ui/webview-react/utils/pastedImages.ts` (reads and
+    posts the image) on top of `pendingAttachments.ts` (placeholder chip with
+    its own ID, `seq` request/reply, timeout, resend after a reconnect), which
+    output snapshots share.
   - The host side is `PromptEditorSupportService.handleSavePastedImage`, which
     writes through `TempFileManager.createPastedImageFile` into the flat,
     content-addressed `.ctrlyoke/attachments/` store.
@@ -117,92 +117,137 @@ and whether Shift behaves the same).
 
 ## Step 1: webview drop handler
 
-- Add `dragover` and `drop` to the editor's `domEventHandlers`, next to the
-  existing `paste` handler. Put the classification and messaging in a new
-  `src/ui/webview-react/utils/droppedFiles.ts`, mirroring `pastedImages.ts`.
-- Insert at `view.posAtCoords({ x: event.clientX, y: event.clientY })`, not at
-  the cursor. Add CodeMirror's `dropCursor()` so the user sees where the drop
-  will land.
-- In `dragover`, set `dropEffect = "copy"` when the drop carries files or URIs.
-- Do nothing in read-only mode.
+- Add `dragover` and `drop` to the `domEventHandlers` of `CodeMirrorEditor` in
+  `PROMPT` mode, next to the existing `paste` handler. Put the classification
+  and messaging in a new `src/ui/webview-react/utils/droppedFiles.ts`,
+  mirroring `pastedImages.ts`.
+- Insert at `view.posAtCoords({ x: event.clientX, y: event.clientY }, false)`,
+  not at the cursor, then put the caret after the insertion and focus the
+  editor. Add CodeMirror's `dropCursor()` so the user sees where the drop will
+  land.
+- An `@` token is only recognized at a boundary, so insert a leading space when
+  the character before the drop point is not whitespace or the line start.
+- In `dragover`, call `preventDefault` and set `dropEffect = "copy"` when
+  `types` holds `Files` or `application/vnd.code.uri-list`. Data is not readable
+  during `dragover`, only `types` is.
+- **Read-only:** insert nothing, but still claim the drop (`dropEffect =
+"none"` in `dragover`, return `true` in `drop`). The editor's `readOnly` prop
+  can change after creation without `view.state.readOnly` changing, so
+  CodeMirror's own check does not cover it, and an unclaimed file drop makes the
+  browser dashboard navigate away to the file.
 - Check, in order:
-  1. `application/vnd.ctrlyoke.file-ref` (from our own drag sources): it
-     carries workspace-relative paths, so insert the references at once.
-  2. `application/vnd.code.uri-list`, then `text/uri-list`: send the URIs to the
-     host (Step 2) behind a placeholder. `text/uri-list` holds only the first
-     URI of a multi-selection, so it is only a fallback.
+  1. `application/vnd.ctrlyoke.file-ref` (from our own drag sources, Step 4):
+     insert the references at once. Lands with Step 4.
+  2. `application/vnd.code.uri-list`: resolve each URI on the host (Step 2)
+     behind a placeholder.
   3. `dataTransfer.files`: upload each file (Step 2) behind a placeholder.
      Skip folders (`webkitGetAsEntry()?.isDirectory`) and say so, and refuse
      files over the size limit before reading them.
-  4. Anything else (plain text): fall through to CodeMirror's default.
-- Several items insert space-separated references, followed by a trailing
-  space as the image paste does.
-- Generalize the pasted-image placeholder machinery (pending map, timeout,
-  `StateField`, unmount cleanup) so drops reuse it rather than copying it.
-  Rename it if its name no longer fits.
-- Define the ctrlyoke MIME type once in `DashboardConstants.ts`.
+  4. `text/uri-list`, only for its `file:` and `vscode-remote:` URIs: as 2. It
+     holds only the first URI of a multi-selection, so it is a fallback. It must
+     come after `files`, and must ignore `http(s):`: a link or image dragged
+     from a web page also carries `text/uri-list`.
+  5. Anything else (plain text, a web link): fall through to CodeMirror's
+     default.
+- Read `files`, the entries and the URI data synchronously in the `drop`
+  handler. The browser empties `dataTransfer` once the handler returns.
+- One placeholder per dropped item, in drop order. Each settles by itself to its
+  reference plus a trailing space, so several items end up space-separated and
+  one failure does not affect the others.
+- `src/ui/webview-react/utils/pendingAttachments.ts` already provides the
+  placeholder chip, `seq` matching, timeout, resend after a reconnect, undo
+  handling and the "still saving" block on Run. Extend it, don't copy it: add a
+  file kind (`[Attaching file…]`), let one kind accept both new reply types, and
+  build a directory reference when the reply says `isDirectory`.
+- In the browser dashboard, a file dropped just outside the editor makes the
+  browser navigate to it and lose the page. Add one window-level
+  `dragover`/`drop` guard that cancels unclaimed drops carrying `Files`.
 
 ## Step 2: host messages
 
-Add two request/reply pairs next to `SAVE_PASTED_IMAGE`, routed through
-`DashboardMessageRouter` and the hosted server like it:
+Add two request/reply pairs next to `SAVE_PASTED_IMAGE`, routed the same way
+(`DashboardMessageRouter` table, `OFF_QUEUE_MESSAGE_TYPES`,
+`WINDOW_LISTENER_REPLY_TYPES`, the inline-run lens policy) and handled in
+`PromptEditorSupportService`. Each message carries **one** item, so the existing
+one-`seq`-per-placeholder machinery works unchanged.
 
-- **`RESOLVE_DROPPED_URIS` → `DROPPED_URIS_RESOLVED`.** For each URI:
-  - Inside a workspace root: reply with the relative path, or a directory
-    reference for a directory. The URI has no trailing slash for a folder,
-    so `stat` it to decide. Parse with `vscode.Uri.parse` and resolve with
-    the workspace roots, so `vscode-remote://` and other non-`file` schemes
-    work. A webview that accepts only `file://` breaks under Remote-SSH.
-  - Outside the workspace: the host reads the file itself and saves it as an
-    attachment, so the bytes never cross `postMessage`.
-- **`SAVE_DROPPED_FILE` → `DROPPED_FILE_SAVED`.** The general form of
-  `SAVE_PASTED_IMAGE`: base64 bytes plus the original file name.
+- **`RESOLVE_DROPPED_URI` `{ seq, uri }` → `DROPPED_URI_RESOLVED`
+  `{ seq, relativePath, isDirectory }` or `{ seq, error }`.**
+  - `PromptEditorSupportService` is free of `vscode`, so convert the URI without
+    `vscode.Uri`. `file:` goes through Node's `fileURLToPath`. For
+    `vscode-remote://<authority>/path`, the extension host runs on that remote,
+    so the URI's path is a local path to it. Refuse every other scheme.
+  - Inside a workspace root: reply with the path from `toLexicalRootPath` +
+    `toViewerPath` (`src/platform/WorkspaceViewerPath.ts`), which adds the
+    folder-name prefix in a multi-root workspace. `stat` it to set
+    `isDirectory`; the URI has no trailing slash for a folder.
+  - The root folder of a single-root workspace has an empty relative path and no
+    valid reference: refuse it with a message.
+  - Outside every workspace root: the host copies the file into the attachment
+    store itself, so the bytes never cross `postMessage`. **Only for the VS Code
+    panel** (`PANEL_CLIENT_ID`). A web page can put a `file:` URI of its choice
+    in a drag, so a browser client must not be able to make the host copy an
+    arbitrary file into the workspace.
+- **`SAVE_DROPPED_FILE` `{ seq, name, dataBase64 }` → `DROPPED_FILE_SAVED`
+  `{ seq, relativePath }` or `{ seq, error }`.** The general form of
+  `SAVE_PASTED_IMAGE`.
 
 ### Attachment naming
 
 Store dropped files as `.ctrlyoke/attachments/<hash12>/<original-name>`. The
 hash folder keeps the content-addressed deduplication; the original name tells
 the agent what it is looking at (`design.pdf`, not `pasted-image-3f2a….bin`).
-Refactor `createPastedImageFile` into one `createAttachmentFile(data, name)`
-used by both images and drops. Decide whether pasted images move to the same
-layout; existing image references must keep resolving either way.
+Add `TempFileManager.createAttachmentFile(data, name)` and share the
+write-or-refresh logic with `createPastedImageFile` and
+`createOutputCaptureFile`. Pasted images keep their flat
+`pasted-image-<hash>.<ext>` name: the clipboard gives them no useful name.
 
-Check that Save As bundling, the attachment token counter and the context
-reference expander all handle a nested attachment path and a non-image
-attachment.
+The name comes from another machine or OS: reduce it to its last path segment
+and replace control characters, `"` (which a quoted reference cannot contain),
+characters Windows forbids, trailing dots and spaces, and reserved Windows device
+names. Keep the extension when shortening a very long name.
+
+Check that Save As bundling, run export/import, the attachment token counter,
+the context reference expander and the worktree copy of ignored files all handle
+a nested attachment path and a non-image attachment.
 
 ### Limits
 
-- Reuse `MAX_PASTED_IMAGE_BYTES` (15 MiB, matched by the hosted server's body
-  limit) for uploaded drops, checked in the webview before reading the bytes.
-  The spike hit 11 MB and 22 MB files in one ordinary drop, so expect users to
-  meet this limit; the message should name the file and the limit. Raising it
-  means sending the bytes in chunks rather than one base64 `postMessage`.
-- Host-side copies of out-of-workspace Explorer files never cross
-  `postMessage`, so they can allow a larger limit.
-- Folders from outside the workspace are refused with a message rather than
-  copied.
-- Decide on a type policy: either allow any file within the size limit, or
-  refuse known binaries (executables, archives) with a clear message.
+- Uploaded drops: `MAX_PASTED_IMAGE_BYTES` (15 MiB, matched by the hosted
+  server's body limit), checked against `File.size` in the webview before
+  reading and again on the host. Expect users to meet this limit; the message
+  names the file and the limit. Raising it means sending the bytes in chunks.
+- Host-side copies of files outside the workspace: 32 MiB, the same as
+  `MAX_SOURCE_RUNTIME_ARTIFACT_COPY_BYTES`. A worktree run copies ignored
+  attachments up to that size, so a larger attachment would fail there later.
+- Folders from outside the workspace are refused with a message.
+- Empty files are refused with a message.
+- Any file type is accepted.
 
-## Step 3 (optional): match OS drops back to the repo
+## Step 3 (deferred): match OS drops back to the repo
 
-An OS drop carries no path, so dropping a repo file from Finder would create
-an attachment that duplicates it. Before uploading, the webview can send
-`{ name, size }`. The host looks for workspace files with the same base name
-and size (reusing the file index behind `@` completion), compares a hash of the
-bytes, and on a match replies with the repo path instead. Ship Steps 1–2
-first, and add this only if duplicates turn out to bother people.
+An OS drop carries no path, so dropping a repo file from Finder creates an
+attachment that duplicates it. If duplicates turn out to bother people, the
+webview can send `{ name, size }` before uploading. The host looks for workspace
+files with the same base name and size (reusing the file index behind `@`
+completion), compares a hash of the bytes, and on a match replies with the repo
+path instead. Not part of this plan's completion.
 
 ## Step 4: drag sources inside the dashboard
 
-Make these natively `draggable`, setting both
-`application/vnd.ctrlyoke.file-ref` and `text/plain` (the `@` reference, so a
-drop on any other text field still produces something useful):
+Make these natively draggable, setting both `application/vnd.ctrlyoke.file-ref`
+and `text/plain` (the reference text, so a drop on any other text field still
+produces something useful). Define the MIME type once in
+`DashboardConstants.ts`.
 
-- Rows in the workspace viewer's explorer tree (`WorkspaceExplorerPane`).
 - File links in the Output pane.
-- Reference chips in the prompt editor (dragging one moves it).
+- Reference chips in the prompt editor (dragging one moves it). CodeMirror's own
+  `dragstart` handler already selects a widget's range when its DOM is
+  `draggable` and the widget's `ignoreEvent` lets the event through, and its
+  drop handler then moves the text.
+- Rows in the workspace viewer's explorer tree (`WorkspaceExplorerPane`). The
+  viewer covers the prompt editor while it is open, so these can only be dropped
+  in the viewer's own file editor, where the `text/plain` reference is enough.
 
 ## Discoverability
 
@@ -210,10 +255,9 @@ In the VS Code panel, drops need Shift: Explorer drags never reach the webview
 without it, and Finder drags only sometimes do. Because a drag without Shift
 produces no events, a hint cannot appear during the drag. Instead:
 
-- Mention "Shift+drag files here to reference them" in static text the user
-  already sees, such as the empty prompt editor's placeholder or its help
-  tooltip, in the VS Code panel only (the hosted dashboard does not need
-  Shift).
+- Mention Shift+dragging files in the empty prompt editor's placeholder
+  (`EDITOR_PLACEHOLDER_TEXT` in `DashboardConstants.ts`), with different wording
+  in the browser dashboard (`isStandalone`), which does not need Shift.
 - When a Finder drag does reach the webview without Shift and then leaves
   within a few milliseconds, nothing useful can be done; don't try to detect
   it.
@@ -222,14 +266,45 @@ produces no events, a hint cannot appear during the drag. Instead:
 ## Tests
 
 - Vitest: classification order, insertion at the drop position, placeholder
-  resolution and failure, read-only no-op, and a plain-text drop still reaching
-  CodeMirror. Synthetic `DragEvent`s with a constructed `DataTransfer` are
-  enough here.
-- Extension host: URI resolution inside and outside the workspace, remote
-  schemes, directory references, attachment naming and deduplication, and the
-  size limit.
+  resolution and failure, read-only drops inserting nothing, a web link and a
+  plain-text drop still reaching CodeMirror. Synthetic `DragEvent`s with a
+  constructed `DataTransfer` are enough here.
+- Extension host: URI resolution inside and outside the workspace, multi-root
+  prefixes, `vscode-remote:` URIs, directory references, the panel-only rule,
+  attachment naming and deduplication, and the size limits.
 
 ## Docs and changelog
 
-Describe dropping files in the prompt editor's docs page, including the Shift
+Describe dropping files in `docs/guide/prompt-editor.md`, including the Shift
 requirement in VS Code. Add an **Added** entry under `## [Unreleased]`.
+
+## Progress
+
+### Done
+
+Nothing yet. The first pass (2026-12-30) corrected this spec against the code.
+
+### Next
+
+1. **Dropping files works end to end:** attachment storage (Step 2, naming),
+   host messages (Step 2), the webview drop handler (Step 1), then the hint,
+   docs and changelog.
+2. **Drag sources inside the dashboard** (Step 4), plus fixes from round 1.
+3. **Final check** of the whole spec against the code.
+
+### Decisions
+
+- One message per dropped item instead of a batch, so the existing
+  placeholder/`seq` machinery fits and one failure stays separate.
+- Any file type is accepted; only size, folders and empty files are refused.
+- Pasted images keep their flat file name.
+- Host-side copies are limited to 32 MiB so worktree runs can use them.
+- Only the VS Code panel can attach a file from outside the workspace by URI.
+- Only prompt-mode `CodeMirrorEditor`s take file drops. The workspace viewer's
+  file editor keeps CodeMirror's default (it inserts the file's contents), and
+  so do script editors.
+- Step 3 is deferred, as the spec recommended, and does not block completion.
+
+**Needs Nathan (does not block the work):** Remote-SSH, WSL and Windows Explorer
+drops can only be checked by hand. The code follows the documented URI forms and
+is covered by unit tests.
