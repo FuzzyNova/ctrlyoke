@@ -36,11 +36,7 @@ import {
   type UndoRedoDirection,
 } from "@root/types/DashboardConstants";
 import { Icon } from "../shared/Icon";
-import { useSettingsStore } from "@store/settingsStore";
-import {
-  fileReferenceForDrag,
-  useFileReferenceDrag,
-} from "@utils/fileReferenceDrag";
+import { useFileLinkDrag } from "@utils/fileReferenceDrag";
 
 // ============================================================================
 // Shared primitives
@@ -54,16 +50,10 @@ const FilePath: React.FC<{
   /** Overrides the default "open whole file" click/title — used for a line-range read. */
   onClick?: () => void;
   title?: string;
-  dragReference?: string;
-}> = ({ path, className = "", children, onClick, title, dragReference }) => {
-  const workspaceRoot = useSettingsStore(
-    (state) => state.globalSettings.workspaceRoot
-  );
-  const resolvedDragReference =
-    dragReference ?? fileReferenceForDrag(path, workspaceRoot);
-  const dragProps = useFileReferenceDrag(
-    resolvedDragReference ? [resolvedDragReference] : []
-  );
+  /** What a drag carries when it isn't the whole file at `path`. */
+  dragSource?: string;
+}> = ({ path, className = "", children, onClick, title, dragSource }) => {
+  const dragProps = useFileLinkDrag(dragSource ?? path);
   return (
     <button
       type="button"
@@ -187,7 +177,7 @@ const FileOperationBlock: React.FC<FileOperationBlockProps> = ({
             ) : (
               <FilePath
                 path={path}
-                dragReference={selectionSourceText ?? undefined}
+                dragSource={selectionSourceText}
                 onClick={openTarget}
                 title={plainTitle}
                 className="inline-block whitespace-normal wrap-anywhere text-left align-top"

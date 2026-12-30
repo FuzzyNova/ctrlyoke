@@ -1,4 +1,4 @@
-import { toForwardSlashPath } from "@components/shared/fileBrowserShared";
+import { toForwardSlashPath } from "@utils/workspacePaths";
 
 /** The part of a path that `..` can never climb above. */
 const PATH_ROOT_PATTERN = /^(?:\/\/[^/]+\/[^/]+\/|[A-Za-z]:\/|\/)/;

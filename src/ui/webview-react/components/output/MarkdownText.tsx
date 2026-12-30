@@ -54,11 +54,7 @@ import {
 import { resolveDocumentRelativePath } from "@utils/documentRelativePath";
 import { Icon } from "../shared/Icon";
 import { parseFilePathAndLine } from "@utils/markdownFilePaths";
-import {
-  useFileReferenceDrag,
-  fileReferenceForDrag,
-} from "@utils/fileReferenceDrag";
-import { useSettingsStore } from "@store/settingsStore";
+import { useFileLinkDrag } from "@utils/fileReferenceDrag";
 import { getErrorMessage } from "@root/utils/ErrorUtils";
 import { escapeRegExp } from "@root/utils/TextUtils";
 
@@ -566,12 +562,6 @@ function extractFilePath(href: string): string {
   return normalizeCodexAbsPath(href);
 }
 
-/**
- * Splits a file path that may have a trailing `:line` suffix (e.g.
- * `src/foo.ts:45`) into the bare path and an optional 1-based line number.
- * Windows drive letters (C:) are never mistaken because lastIndexOf finds the
- * *last* colon, and drive colons always sit at index 1.
- */
 /** Button that opens a local file in VS Code on click. */
 function FileRefButton({
   filePath,
@@ -581,12 +571,7 @@ function FileRefButton({
   children?: React.ReactNode;
 }) {
   const { path, line } = parseFilePathAndLine(filePath);
-  const workspaceRoot = useSettingsStore(
-    (state) => state.globalSettings.workspaceRoot
-  );
-  const dragProps = useFileReferenceDrag([
-    fileReferenceForDrag(filePath, workspaceRoot) ?? "",
-  ]);
+  const dragProps = useFileLinkDrag(filePath);
   const title = line !== undefined ? `Open ${path}:${line}` : `Open ${path}`;
   return (
     <button
@@ -748,6 +733,7 @@ function ImageRefThumbnail({
   rowEnd?: number;
 }) {
   const relativePath = encodedPath ? decodeURIComponent(encodedPath) : "";
+  const dragProps = useFileLinkDrag(relativePath);
   // undefined = loading, null = fall back, string = show <img>.
   const [uri, setUri] = useState<string | null | undefined>(() =>
     imagePreviewUriCache.get(relativePath)
@@ -824,6 +810,7 @@ function ImageRefThumbnail({
             alt={relativePath}
             className="block max-h-60 max-w-full rounded-md border border-panel-border"
             onError={() => setUri(null)}
+            {...dragProps}
           />
         </button>
         <button

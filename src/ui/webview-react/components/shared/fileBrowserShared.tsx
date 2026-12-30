@@ -12,8 +12,10 @@ import {
 } from "@root/types/HostedWorkspaceViewerTypes";
 import { WORKSPACE_ENTRY_KINDS } from "@root/types/DashboardConstants";
 import { Icon } from "../shared/Icon";
-import { useFileReferenceDrag } from "@utils/fileReferenceDrag";
-export { toWorkspaceRelative } from "@utils/workspacePaths";
+import { useReferenceDrag } from "@utils/fileReferenceDrag";
+import { toForwardSlashPath, toWorkspaceRelative } from "@utils/workspacePaths";
+
+export { toForwardSlashPath, toWorkspaceRelative };
 
 /**
  * Shared tracks keep the sort header and every entry row aligned. At the
@@ -192,11 +194,6 @@ export function FileBrowserSortHeader({
   );
 }
 
-/** Spell every path separator `/`, the one form UI-facing paths use. */
-export function toForwardSlashPath(filePath: string): string {
-  return filePath.replace(/\\/g, "/");
-}
-
 /**
  * True for a viewer path that is not workspace-relative: an absolute path, or
  * one that climbs out with `..`. The server decides whether it can be opened.
@@ -225,17 +222,6 @@ export function normalizeWorkflowFilePath(filePath: string): string {
   return toForwardSlashPath(filePath.trim());
 }
 
-/**
- * Strip a workspace root prefix from an absolute path, returning a
- * workspace-relative path. Returns the original string unchanged when the
- * path is already relative or when workspaceRoot is not set. A path equal to
- * the workspace root itself (e.g. a directory picker's default location)
- * maps to `""`, the viewer-path spelling of the root.
- * Handles mixed forward-/back-slash separators (Windows paths sent over HTTP).
- * Ignores case on Windows, where VS Code's uri.fsPath may return "c:\..." while
- * AI output uses "C:/...". Elsewhere two spellings can be two folders, so a path
- * in another case stays absolute and the server decides whose it is.
- */
 export interface EntryRowProps {
   entry: WorkspaceEntry;
   isSelected: boolean;
@@ -266,7 +252,7 @@ export function EntryRow({
   isNarrow = false,
   dragReference,
 }: EntryRowProps) {
-  const dragProps = useFileReferenceDrag(dragReference ? [dragReference] : []);
+  const dragProps = useReferenceDrag(dragReference);
   const longPressHandlers = useLongPress((x, y) =>
     openContextMenu(x, y, entry)
   );

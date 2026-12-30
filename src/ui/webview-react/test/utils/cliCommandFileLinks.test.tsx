@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 vi.mock("@messaging/sendMessage", () => ({
   openFile: vi.fn(),
@@ -10,6 +10,8 @@ import {
   findCliFileReferenceRanges,
   renderCommandTextWithFileLinks,
 } from "@utils/cliCommandFileLinks";
+import { useSettingsStore } from "@store/settingsStore";
+import { FakeDataTransfer } from "../fixtures/fileDrag";
 
 describe("findCliFileReferenceRanges", () => {
   it("matches a Codex-style bare-relative temp file reference with escaped backslashes", () => {
@@ -156,5 +158,26 @@ describe("renderCommandTextWithFileLinks", () => {
 
     expect(container.querySelector("button")).toBeNull();
     expect(container.textContent).toBe(text);
+  });
+
+  it("drags a link as a workspace-relative reference", () => {
+    const initial = useSettingsStore.getState();
+    useSettingsStore.setState({
+      globalSettings: { ...initial.globalSettings, workspaceRoot: "/work/app" },
+    });
+    try {
+      render(
+        <div>
+          {renderCommandTextWithFileLinks("cat src/a.ts", [], "/work/app")}
+        </div>
+      );
+      const transfer = new FakeDataTransfer({});
+      fireEvent.dragStart(screen.getByRole("button"), {
+        dataTransfer: transfer,
+      });
+      expect(transfer.getData("text/plain")).toBe("@src/a.ts");
+    } finally {
+      useSettingsStore.setState(initial, true);
+    }
   });
 });

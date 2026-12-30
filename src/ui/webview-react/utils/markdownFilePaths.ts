@@ -1,4 +1,9 @@
-/** Splits a path's trailing `:line`, preserving Windows drive-letter colons. */
+/**
+ * Splits a file path that may have a trailing `:line` suffix (e.g.
+ * `src/foo.ts:45`) into the bare path and an optional 1-based line number.
+ * Windows drive letters (C:) are never mistaken because lastIndexOf finds the
+ * *last* colon, and drive colons always sit at index 1.
+ */
 export function parseFilePathAndLine(raw: string): {
   path: string;
   line?: number;

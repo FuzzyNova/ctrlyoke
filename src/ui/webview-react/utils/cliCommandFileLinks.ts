@@ -10,6 +10,7 @@
  */
 import React from "react";
 import { openFile } from "@messaging/sendMessage";
+import { useFileLinkDrag } from "@utils/fileReferenceDrag";
 import {
   FILE_EXTENSIONS,
   SEP,
@@ -152,6 +153,27 @@ function buildSpans(
 const LINK_BUTTON_CLASS =
   "text-link-fg hover:underline cursor-pointer bg-transparent border-none p-0 font-[inherit] inline text-left";
 
+function CommandFileLink({
+  path,
+  children,
+}: {
+  path: string;
+  children?: React.ReactNode;
+}) {
+  const dragProps = useFileLinkDrag(path);
+  return React.createElement(
+    "button",
+    {
+      type: "button",
+      className: LINK_BUTTON_CLASS,
+      title: `Open ${path}`,
+      onClick: () => openFile(path),
+      ...dragProps,
+    },
+    children
+  );
+}
+
 /**
  * Renders CLI/script command display text with any embedded file-path
  * references turned into plain links that open the referenced file, while
@@ -190,16 +212,9 @@ export function renderCommandTextWithFileLinks(
       );
     }
 
-    const resolvedPath = span.resolvedPath;
     return React.createElement(
-      "button",
-      {
-        key: `link-${span.start}`,
-        type: "button",
-        className: LINK_BUTTON_CLASS,
-        title: `Open ${resolvedPath}`,
-        onClick: () => openFile(resolvedPath),
-      },
+      CommandFileLink,
+      { key: `link-${span.start}`, path: span.resolvedPath },
       highlighted
     );
   });

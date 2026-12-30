@@ -22,6 +22,32 @@ import { FakeDataTransfer } from "../../fixtures/fileDrag";
 import { MESSAGE_TYPES } from "@/types/messages";
 
 describe("MarkdownText", () => {
+  it("drags an image thumbnail as a file reference", async () => {
+    const postMessage = vi.mocked(window.vscodeApi!.postMessage);
+    postMessage.mockClear();
+    render(<MarkdownText>See src/drag-preview-unique.png</MarkdownText>);
+    const request = postMessage.mock.calls
+      .map(([message]) => message as { type?: string; seq: number })
+      .find(({ type }) => type === MESSAGE_TYPES.REQUEST_FILE_PREVIEW_URI);
+    act(() => {
+      fireEvent(
+        window,
+        new MessageEvent("message", {
+          data: {
+            type: MESSAGE_TYPES.FILE_PREVIEW_URI_RESPONSE,
+            seq: request?.seq,
+            uri: "data:image/png;base64,AA==",
+          },
+        })
+      );
+    });
+    const transfer = new FakeDataTransfer({});
+    fireEvent.dragStart(await screen.findByRole("img"), {
+      dataTransfer: transfer,
+    });
+    expect(transfer.getData("text/plain")).toBe("@src/drag-preview-unique.png");
+  });
+
   it("re-requests an image preview after a timeout instead of caching null", async () => {
     vi.useFakeTimers();
     const postMessage = vi.mocked(window.vscodeApi!.postMessage);

@@ -16,6 +16,30 @@ describe("fileReferenceForDrag", () => {
     ["#selection:src/file.ts:3-8", "/work/app", "#selection:src/file.ts:3-8"],
     ["#sym:src/file.ts:Thing:3-8", "/work/app", "#sym:src/file.ts:Thing:3-8"],
     ["~abcdef", "/work/app", null],
+    ["~/notes/a.md", "/work/app", null],
+    ["@/work/app/src/file.ts", "/work/app", "@src/file.ts"],
+    ['@"/work/app/src/a b.ts"', "/work/app", '@"src/a b.ts"'],
+    ["@/work/app/", "/work/app", null],
+    [
+      "#selection:/work/app/src/file.ts:3-8",
+      "/work/app",
+      "#selection:src/file.ts:3-8",
+    ],
+    [
+      '#selection:"C:\\work\\app\\src\\file.ts":3-8',
+      "c:/work/app",
+      "#selection:src/file.ts:3-8",
+    ],
+    [
+      "#sym.method:/work/app/src/file.ts:Thing:3-8",
+      "/work/app",
+      "#sym.method:src/file.ts:Thing:3-8",
+    ],
+    [
+      "#selection:/outside/file.ts:3-8",
+      "/work/app",
+      "#selection:/outside/file.ts:3-8",
+    ],
   ])("maps %s", (value, root, expected) => {
     expect(fileReferenceForDrag(value, root)).toBe(expected);
   });

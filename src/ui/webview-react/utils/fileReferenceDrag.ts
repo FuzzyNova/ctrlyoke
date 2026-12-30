@@ -1,59 +1,107 @@
-import { useMemo } from "react";
-import { useIsCoarsePointer } from "@hooks/useMediaQuery";
-import { findAtomicReferences } from "@utils/atomicReferences";
-import { parseFilePathAndLine } from "@utils/markdownFilePaths";
-import { toWorkspaceRelative } from "@utils/workspacePaths";
+/** Making links that name a file draggable as `@` references. */
+
+import { useMemo, type DragEvent } from "react";
+import { ATOMIC_REFERENCE_KINDS } from "@root/types/DashboardConstants";
 import {
   buildDirectoryReference,
   buildFileReference,
+  quoteReferenceField,
 } from "@root/utils/ContextReferenceBuilder";
+import { useIsCoarsePointer } from "@hooks/useMediaQuery";
+import { useSettingsStore } from "@store/settingsStore";
+import {
+  findAtomicReferences,
+  type AtomicReferenceChip,
+} from "@utils/atomicReferences";
 import { writeFileRefDrag } from "@utils/fileDrag";
+import { parseFilePathAndLine } from "@utils/markdownFilePaths";
+import { toForwardSlashPath, toWorkspaceRelative } from "@utils/workspacePaths";
 
-/** Convert a path or one existing ctrlyoke reference to its drag payload. */
+const FILE_REFERENCE_KINDS: ReadonlySet<string> = new Set([
+  ATOMIC_REFERENCE_KINDS.FILE,
+  ATOMIC_REFERENCE_KINDS.DIRECTORY,
+  ATOMIC_REFERENCE_KINDS.LINE_RANGE,
+  ATOMIC_REFERENCE_KINDS.SYMBOL,
+]);
+
+/** Whether a reference names a file, directory, line range or symbol. */
+export function isFileReference(
+  descriptor: Pick<AtomicReferenceChip, "attrs">
+): boolean {
+  return FILE_REFERENCE_KINDS.has(descriptor.attrs["data-type"] ?? "");
+}
+
+function pathReference(path: string): string {
+  return /[/\\]$/.test(path)
+    ? buildDirectoryReference(path)
+    : buildFileReference(path);
+}
+
+/**
+ * The reference a dragged link carries, or null when it has none. `source` is
+ * a path, optionally with a `:line`, or a reference as written. An absolute
+ * path inside the workspace becomes relative to it.
+ */
 export function fileReferenceForDrag(
-  value: string,
+  source: string,
   workspaceRoot?: string | null
 ): string | null {
-  if (!value.trim()) return null;
-  if (value.trim().startsWith("~")) return null;
-  const [existing] = findAtomicReferences(value);
-  if (existing?.from === 0 && existing.to === value.length) {
-    return /^@/.test(value) || /^#(?:selection|sym(?:\.[\w-]+)?):/.test(value)
-      ? value
-      : null;
+  const text = source.trim();
+  const [reference] = findAtomicReferences(text);
+  if (reference?.from !== 0 || reference.to !== text.length) {
+    // A home path has no reference form: `~` starts a git reference.
+    if (text.startsWith("~")) return null;
+    const path = toWorkspaceRelative(
+      parseFilePathAndLine(text).path,
+      workspaceRoot
+    );
+    return path ? pathReference(path) : null;
   }
-  const { path } = parseFilePathAndLine(value.trim());
+  if (!isFileReference(reference)) return null;
+  const path = reference.attrs["data-path"] ?? "";
   const relativePath = toWorkspaceRelative(path, workspaceRoot);
+  if (relativePath === toForwardSlashPath(path)) return text;
   if (!relativePath) return null;
-  return /[/\\]$/.test(relativePath)
-    ? buildDirectoryReference(relativePath)
-    : buildFileReference(relativePath);
+  if (text.startsWith("@")) return pathReference(relativePath);
+  // `#selection:` and `#sym:` keep everything but the path.
+  const quoted = `"${path}"`;
+  return text.replace(text.includes(quoted) ? quoted : path, () =>
+    quoteReferenceField(relativePath)
+  );
 }
 
-export interface FileReferenceDragProps {
+interface ReferenceDragProps {
   draggable?: true;
-  onDragStart?: (event: React.DragEvent<HTMLElement>) => void;
+  onDragStart?: (event: DragEvent<HTMLElement>) => void;
 }
 
-/** Shared native drag source props; coarse-pointer devices keep long-press menus. */
-export function useFileReferenceDrag(
-  references: readonly string[] | null | undefined
-): FileReferenceDragProps {
+/**
+ * Props that make an element drag `reference`; none without one, or on a
+ * touchscreen, where a long press opens the element's menu.
+ */
+export function useReferenceDrag(
+  reference: string | null | undefined
+): ReferenceDragProps {
   const coarsePointer = useIsCoarsePointer();
-  return useMemo(() => {
-    if (
-      coarsePointer ||
-      !references?.length ||
-      references.some((ref) => !ref)
-    ) {
-      return {};
-    }
-    return {
-      draggable: true as const,
-      onDragStart: (event: React.DragEvent<HTMLElement>) => {
-        if (!event.dataTransfer) return;
-        writeFileRefDrag(event.dataTransfer, references);
-      },
-    };
-  }, [coarsePointer, references]);
+  return useMemo(
+    () =>
+      coarsePointer || !reference
+        ? {}
+        : {
+            draggable: true,
+            onDragStart: (event) =>
+              writeFileRefDrag(event.dataTransfer, [reference]),
+          },
+    [coarsePointer, reference]
+  );
+}
+
+/** {@link useReferenceDrag} for a link, from its {@link fileReferenceForDrag} source. */
+export function useFileLinkDrag(source: string | null): ReferenceDragProps {
+  const workspaceRoot = useSettingsStore(
+    (state) => state.globalSettings.workspaceRoot
+  );
+  return useReferenceDrag(
+    source === null ? null : fileReferenceForDrag(source, workspaceRoot)
+  );
 }
