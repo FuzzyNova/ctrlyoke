@@ -147,59 +147,63 @@ export const SubagentSpawnOutput = memo<SubagentSpawnOutputProps>(
     return (
       <section className="rounded-md border border-panel-border bg-panel px-3 py-2 text-sm">
         <header className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className="min-w-0 flex-1 font-medium">
+          {/* A real basis, not flex-1's 0: with 0 the header never wraps, and
+              a narrow pane squeezes the title to one word per line. */}
+          <span className="min-w-0 grow basis-[16em] font-medium wrap-anywhere">
             {SUBAGENT_LABEL_PREFIX}
             {highlightText(
               spawn.description || label,
               descriptionFindMatches ?? []
             )}
           </span>
-          {perChildToggles && groups ? (
-            <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-description-fg">
-              {groups.map((group) => {
-                const hidden = isGroupHidden(group.groupKey);
-                return (
-                  <span
-                    key={group.groupKey}
-                    className="flex items-baseline gap-1"
-                  >
-                    {group.label}
-                    <OutputVisibilityButton
-                      aria-label={`${hidden ? "Show" : "Hide"} output of subagent ${group.label}`}
-                      onClick={() =>
-                        onSubagentHiddenChange?.([group.groupKey], !hidden)
-                      }
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+            {perChildToggles && groups ? (
+              <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-description-fg">
+                {groups.map((group) => {
+                  const hidden = isGroupHidden(group.groupKey);
+                  return (
+                    <span
+                      key={group.groupKey}
+                      className="flex items-baseline gap-1"
                     >
-                      {hidden ? "Show" : "Hide"}
-                    </OutputVisibilityButton>
-                  </span>
-                );
-              })}
-            </span>
-          ) : spawn.children?.length ? (
-            <span className="text-xs text-description-fg">{label}</span>
-          ) : null}
-          {spawn.agentType && (
-            <span className="text-xs text-description-fg">
-              {spawn.agentType}
-            </span>
-          )}
-          <span className="text-xs text-description-fg">{stateLabel}</span>
-          {allHidden && (
-            <span className="text-xs text-description-fg">hidden</span>
-          )}
-          {canToggle && groups && (
-            <OutputVisibilityButton
-              onClick={() =>
-                onSubagentHiddenChange?.(
-                  groups.map((group) => group.groupKey),
-                  !allHidden
-                )
-              }
-            >
-              {allHidden ? "Show output" : "Hide output"}
-            </OutputVisibilityButton>
-          )}
+                      {group.label}
+                      <OutputVisibilityButton
+                        aria-label={`${hidden ? "Show" : "Hide"} output of subagent ${group.label}`}
+                        onClick={() =>
+                          onSubagentHiddenChange?.([group.groupKey], !hidden)
+                        }
+                      >
+                        {hidden ? "Show" : "Hide"}
+                      </OutputVisibilityButton>
+                    </span>
+                  );
+                })}
+              </span>
+            ) : spawn.children?.length ? (
+              <span className="text-xs text-description-fg">{label}</span>
+            ) : null}
+            {spawn.agentType && (
+              <span className="text-xs text-description-fg">
+                {spawn.agentType}
+              </span>
+            )}
+            <span className="text-xs text-description-fg">{stateLabel}</span>
+            {allHidden && (
+              <span className="text-xs text-description-fg">hidden</span>
+            )}
+            {canToggle && groups && (
+              <OutputVisibilityButton
+                onClick={() =>
+                  onSubagentHiddenChange?.(
+                    groups.map((group) => group.groupKey),
+                    !allHidden
+                  )
+                }
+              >
+                {allHidden ? "Show output" : "Hide output"}
+              </OutputVisibilityButton>
+            )}
+          </span>
         </header>
         {spawn.statusLine && (
           <div className="mt-1 text-description-fg">

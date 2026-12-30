@@ -39,9 +39,10 @@ function sortedKindCounts(
 }
 
 /**
- * One line standing in for a run of rows the output filters hide, its height
- * set by the font size alone (`filteredRunRowHeight`). It never wraps: a narrow pane clips the
- * trailing kinds of the breakdown instead.
+ * Stands in for a run of rows the output filters hide. It is one line, or two
+ * when it has a subagent strip and is narrower than 40em: the strip, then the
+ * breakdown. `filteredRunRowHeight` applies the same rule, so change both
+ * together. Neither line wraps: trailing kinds that don't fit are clipped.
  */
 export const FilteredRunRowView: React.FC<FilteredRunRowViewProps> = ({
   row,
@@ -96,7 +97,7 @@ export const FilteredRunRowView: React.FC<FilteredRunRowViewProps> = ({
 
   return (
     <div
-      className="flex h-[calc(4em/3+12px)] items-center gap-2 overflow-hidden whitespace-nowrap text-xs text-description-fg"
+      className="@container text-xs text-description-fg"
       style={
         row.depth > 0
           ? { marginLeft: `${row.depth * SUBAGENT_ROW_INDENT_PX}px` }
@@ -104,32 +105,40 @@ export const FilteredRunRowView: React.FC<FilteredRunRowViewProps> = ({
       }
       data-filtered-run-reason={row.reason}
     >
-      {subagent && (
-        <SubagentStrip
-          label={subagent.label}
-          ordinal={subagent.ordinal}
-          hidden={subagentHidden}
-          onHiddenChange={
-            onSubagentHiddenChange ? handleSubagentHiddenChange : undefined
-          }
-          isStickyCopy={isStickyCopy}
-          className="max-w-[60%] shrink-0"
-        />
-      )}
-      {/* Wraps into a clipped second line, so a narrow pane drops whole
-          trailing kinds instead of cutting a badge mid-word. */}
-      <span className="flex h-[calc(4em/3)] min-w-0 flex-1 flex-wrap items-center gap-x-1 overflow-hidden">
-        {summary}
-      </span>
-      {onToggleExpanded && !isStickyCopy && (
-        <OutputVisibilityButton
-          aria-label={toggleLabel}
-          aria-expanded={row.expanded}
-          onClick={handleToggle}
+      <div
+        className={`flex h-[calc(4em/3+12px)] items-center gap-2 overflow-hidden whitespace-nowrap${subagent ? " @max-[40em]:h-[calc(8em/3+18px)] @max-[40em]:flex-col @max-[40em]:items-stretch @max-[40em]:justify-center @max-[40em]:gap-1" : ""}`}
+      >
+        {subagent && (
+          <SubagentStrip
+            label={subagent.label}
+            ordinal={subagent.ordinal}
+            hidden={subagentHidden}
+            onHiddenChange={
+              onSubagentHiddenChange ? handleSubagentHiddenChange : undefined
+            }
+            isStickyCopy={isStickyCopy}
+            className="max-w-[60%] shrink-0 @max-[40em]:max-w-full"
+          />
+        )}
+        <div
+          className={`flex min-w-0 flex-1 items-center gap-2${subagent ? " @max-[40em]:flex-none" : ""}`}
         >
-          {row.expanded ? "Hide" : "Show"}
-        </OutputVisibilityButton>
-      )}
+          {/* Wraps into a clipped second line, so a narrow pane drops whole
+          trailing kinds instead of cutting a badge mid-word. */}
+          <span className="flex h-[calc(4em/3)] min-w-0 flex-1 flex-wrap items-center gap-x-1 overflow-hidden">
+            {summary}
+          </span>
+          {onToggleExpanded && !isStickyCopy && (
+            <OutputVisibilityButton
+              aria-label={toggleLabel}
+              aria-expanded={row.expanded}
+              onClick={handleToggle}
+            >
+              {row.expanded ? "Hide" : "Show"}
+            </OutputVisibilityButton>
+          )}
+        </div>
+      </div>
     </div>
   );
 };

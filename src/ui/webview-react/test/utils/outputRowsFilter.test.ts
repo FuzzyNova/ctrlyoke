@@ -571,7 +571,9 @@ describe("buildOutputRows output filters", () => {
     expect(grandchild?.subagent).toMatchObject({ ordinal: "1.1", depth: 2 });
     const stub = rows.find(isStub)!;
     expect(stub.estimateSize).toBe(28);
-    expect(estimateOutputRowHeight(stub, 13)).toBe(filteredRunRowHeight(13));
+    expect(estimateOutputRowHeight(stub, 13)).toBe(
+      filteredRunRowHeight(stub, 13)
+    );
     expect(estimateOutputRowHeight(stub, 22)).toBe(40);
   });
 
@@ -656,5 +658,24 @@ describe("decideOutputFilter", () => {
       decideOutputFilter(HISTORY_EVENT_KINDS.RESPONSE, false, [], filters)
         ?.reason
     ).toBe(OUTPUT_FILTERED_RUN_REASONS.FILTER);
+  });
+});
+
+describe("filteredRunRowHeight", () => {
+  const subagent = { groupKey: "g", label: "Alpha", ordinal: "1" };
+
+  it("adds a line for the subagent strip below 40em of the row's font", () => {
+    // 12px text: stacks below 480px of row, inside 16px of pane padding.
+    expect(filteredRunRowHeight({ depth: 0, subagent }, 13, 496)).toBe(28);
+    expect(filteredRunRowHeight({ depth: 0, subagent }, 13, 495)).toBe(50);
+    // The indent narrows the row.
+    expect(filteredRunRowHeight({ depth: 1, subagent }, 13, 496)).toBe(50);
+    // A larger font stacks sooner.
+    expect(filteredRunRowHeight({ depth: 0, subagent }, 16, 600)).toBe(58);
+  });
+
+  it("keeps one line without a strip, or before the pane is measured", () => {
+    expect(filteredRunRowHeight({ depth: 0 }, 13, 300)).toBe(28);
+    expect(filteredRunRowHeight({ depth: 0, subagent }, 13)).toBe(28);
   });
 });

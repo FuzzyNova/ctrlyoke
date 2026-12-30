@@ -229,9 +229,39 @@ export function firstHiddenRowKeyOf(stubKey: string): string | undefined {
     : undefined;
 }
 
-/** `FilteredRunRowView`'s one line: its text plus 12px. */
-export function filteredRunRowHeight(outputFontSize: number): number {
-  return outputChromeLineHeight(outputFontSize) + 12;
+/**
+ * Below this width, in `em` of its own `text-xs` font, a `FilteredRunRowView`
+ * with a subagent strip gives the strip its own line. The component's
+ * `@max-[40em]` container query must use the same number.
+ */
+const FILTERED_RUN_STACK_WIDTH_EM = 40;
+
+/** `gap-1` between the two lines of a stacked `FilteredRunRowView`. */
+const FILTERED_RUN_STACK_GAP = 4;
+
+/**
+ * `FilteredRunRowView`: one line of text plus 12px, and a second line for the
+ * subagent strip when it stacks.
+ */
+export function filteredRunRowHeight(
+  row: Pick<FilteredRunRow, "depth" | "subagent">,
+  outputFontSize: number,
+  outputContentWidth?: number
+): number {
+  const width = resolveOutputContentWidth(
+    outputContentWidth,
+    OUTPUT_ROW_HORIZONTAL_PADDING + row.depth * SUBAGENT_ROW_INDENT_PX
+  );
+  const stacked =
+    !!row.subagent &&
+    width < FILTERED_RUN_STACK_WIDTH_EM * (outputFontSize - 1);
+  return (
+    outputChromeLineHeight(outputFontSize) +
+    12 +
+    (stacked
+      ? outputVisibilityButtonHeight(outputFontSize) + FILTERED_RUN_STACK_GAP
+      : 0)
+  );
 }
 
 /** Lines of text in a typical `HeadlessApprovalCard`. */
@@ -2526,7 +2556,7 @@ function estimateOutputRowContentHeight(
     case OUTPUT_ROW_KINDS.STEP_HIDDEN:
       return stepHiddenRowHeight(outputFontSize);
     case OUTPUT_ROW_KINDS.FILTERED_RUN:
-      return filteredRunRowHeight(outputFontSize);
+      return filteredRunRowHeight(row, outputFontSize, outputContentWidth);
     case OUTPUT_ROW_KINDS.FINAL_STEP_LABEL:
       return sectionLabelRowHeight(outputFontSize);
     case OUTPUT_ROW_KINDS.STATUS:

@@ -43,6 +43,33 @@ describe("SubagentSpawnOutput", () => {
     expect(screen.getByText("Subagent: Weather for 64113")).toBeInTheDocument();
   });
 
+  it("wraps the status and toggle below the title together in a narrow pane", () => {
+    render(
+      <SubagentSpawnOutput
+        name="Agent"
+        spawn={{
+          description: "Confirm AWS web search details",
+          agentType: "web-fetch",
+          state: SUBAGENT_SPAWN_STATES.RUNNING,
+        }}
+        groups={[{ groupKey: "g1", label: "Confirm" }]}
+        onSubagentHiddenChange={vi.fn()}
+      />
+    );
+
+    // jsdom has no layout: check what makes the header wrap instead.
+    const title = screen.getByText("Subagent: Confirm AWS web search details");
+    expect(title).toHaveClass("basis-[16em]");
+    expect(title).not.toHaveClass("flex-1");
+    const details = screen.getByText("Running").parentElement;
+    expect(details).toHaveClass("flex-wrap");
+    expect(details).not.toContainElement(title);
+    expect(details).toContainElement(screen.getByText("web-fetch"));
+    expect(details).toContainElement(
+      screen.getByRole("button", { name: "Hide output" })
+    );
+  });
+
   it("collapses the prompt and response by default", () => {
     render(
       <SubagentSpawnOutput

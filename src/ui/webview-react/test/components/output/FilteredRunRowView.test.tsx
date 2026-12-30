@@ -42,11 +42,10 @@ describe("FilteredRunRowView", () => {
       HISTORY_EVENT_KINDS.FILE_EDIT,
       HISTORY_EVENT_KINDS.TOOL,
     ]);
-    // One line, never wrapped.
-    expect(container.firstElementChild).toHaveClass(
-      "h-[calc(4em/3+12px)]",
-      "whitespace-nowrap"
-    );
+    // One line at any width: there is no strip to move to a second one.
+    const line = container.firstElementChild?.firstElementChild;
+    expect(line).toHaveClass("h-[calc(4em/3+12px)]", "whitespace-nowrap");
+    expect(line).not.toHaveClass("@max-[40em]:flex-col");
   });
 
   it("shows the strip in the hidden state on a subagent stub, with Show subagent", () => {
@@ -67,9 +66,12 @@ describe("FilteredRunRowView", () => {
     expect(container.textContent).toContain("#3");
     expect(container.textContent).toContain("· hidden");
     expect(screen.getByText("12 events")).toBeInTheDocument();
-    // One fixed-height line.
-    expect(container.firstElementChild).toHaveClass(
+    // One fixed-height line, or two in a narrow pane (filteredRunRowHeight).
+    expect(container.firstElementChild).toHaveClass("@container");
+    expect(container.firstElementChild?.firstElementChild).toHaveClass(
       "h-[calc(4em/3+12px)]",
+      "@max-[40em]:h-[calc(8em/3+18px)]",
+      "@max-[40em]:flex-col",
       "whitespace-nowrap"
     );
 

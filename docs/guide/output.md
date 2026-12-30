@@ -199,6 +199,8 @@ that subagent's events, and any subagents it started, and keeps the card. The
 hidden output becomes a line that reads **Subagent: name · hidden** with a
 **Show subagent** button. When one card started several subagents, each has its
 own **Hide** and **Show**, and **Hide output** on the card hides all of them.
+In a narrow pane, a hidden line with a subagent's name takes two lines: the name,
+then the hidden events.
 
 ### Sub-workflow output
 
