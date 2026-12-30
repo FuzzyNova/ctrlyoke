@@ -979,6 +979,13 @@ this section, and queues the next round.
   step that only ran its pre-condition, the filter drawer showed a hidden attempt as checked when it was the
   only one left, and a re-run workflow step's condition scripts hid with the wrong child.
 
+**After completion**, 2026-12-30, from using it:
+
+- Following glides instead of jumping, replacing Part 5's "instant scrolling" (`utils/scrollTopGlide.ts`). It
+  still lands at once when the list appears, the view switches, or reduced motion is on.
+- Attempt and pass lists animate open and closed.
+- The start position arrow stays visible on a selected step.
+
 ### Next
 
 Nothing. The spec is complete.

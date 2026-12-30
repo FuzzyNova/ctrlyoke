@@ -12,6 +12,7 @@ import {
   type OutputNavigationController,
 } from "@utils/outputNavigation";
 import { getTargetKey } from "@utils/outputProjection";
+import { OUTPUT_AUTOSCROLL_GLIDE_DURATION_MS } from "@utils/outputMotion";
 import { OUTPUT_USER_SCROLL_INPUT_GRACE_MS } from "@utils/outputScrollConstants";
 
 const VIEWPORT = 400;
@@ -50,6 +51,18 @@ function runFrames() {
     frames.clear();
     due.forEach((callback) => callback(now));
   });
+}
+
+/** Ends a running glide in one step. */
+function finishGlide() {
+  now += OUTPUT_AUTOSCROLL_GLIDE_DURATION_MS;
+  runFrames();
+}
+
+/** Runs the pending frame, then the glide it may start. */
+function settle() {
+  runFrames();
+  finishGlide();
 }
 
 interface ListLayout {
@@ -105,13 +118,18 @@ function renderList(): ListLayout {
   };
 }
 
-function read(key: string | null) {
+function startReading(key: string | null) {
   act(() => {
     useUiStore
       .getState()
       .setOutputInViewTargetKeys(key === null ? [] : [key], key);
   });
   runFrames();
+}
+
+function read(key: string | null) {
+  startReading(key);
+  finishGlide();
 }
 
 /** A user scroll that hides the row being read, long after our own writes. */
@@ -239,8 +257,140 @@ describe("useStepsPanelFollowOutput scrolling", () => {
   it("catches up with the step already being read when the list appears", () => {
     useUiStore.getState().setOutputInViewTargetKeys([step(10)]);
     const list = renderList();
-    runFrames();
+    settle();
     expect(list.writes).toHaveLength(1);
+  });
+});
+
+describe("useStepsPanelFollowOutput gliding", () => {
+  /** Runs one frame of a glide; the browser then reports the scroll. */
+  const advance = (list: ListLayout, ms: number) => {
+    now += ms;
+    runFrames();
+    fireEvent.scroll(list.element);
+  };
+  /** A list that has already landed on its first step. */
+  const renderLandedList = () => {
+    const list = renderList();
+    read(step(1));
+    return list;
+  };
+
+  it("moves through the positions in between", () => {
+    const list = renderLandedList();
+    startReading(step(5));
+    for (let i = 0; i < 10; i++) advance(list, 30);
+
+    expect(list.writes).toHaveLength(10);
+    expect(list.writes).toEqual([...list.writes].sort((a, b) => a - b));
+    expect(list.writes[4]).toBeGreaterThan(0);
+    expect(list.writes[4]).toBeLessThan(208);
+    expect(list.scrollTop()).toBe(208);
+    expect(frames.size).toBe(0);
+  });
+
+  it("carries on to a newer step without stopping", () => {
+    const list = renderLandedList();
+    startReading(step(5));
+    advance(list, 100);
+    advance(list, 16);
+    const [before, after] = list.writes.slice(-2);
+    startReading(step(6));
+    advance(list, 16);
+
+    const speed = (after - before) / 16;
+    expect((list.scrollTop() - after) / 16).toBeGreaterThan(speed * 0.8);
+    settle();
+    expect(list.scrollTop()).toBe(308);
+  });
+
+  it("turns back for a step that the glide would hide", () => {
+    const list = renderLandedList();
+    startReading(step(5));
+    advance(list, 100);
+    startReading(step(1));
+    settle();
+    expect(list.scrollTop()).toBe(52);
+  });
+
+  it.each([
+    ["the wheel", (element: HTMLElement) => fireEvent.wheel(element)],
+    ["a touch", (element: HTMLElement) => fireEvent.touchStart(element)],
+    [
+      "a press on a row",
+      (element: HTMLElement) =>
+        fireEvent.pointerDown(element.querySelector("button")!),
+    ],
+    [
+      "a scroll key",
+      (element: HTMLElement) =>
+        fireEvent.keyDown(element, { key: KEYBOARD_KEYS.PAGE_DOWN }),
+    ],
+  ])("stops for %s", (_name, input) => {
+    const list = renderLandedList();
+    startReading(step(10));
+    advance(list, 100);
+    const stoppedAt = list.scrollTop();
+    input(list.element);
+    settle();
+    expect(list.scrollTop()).toBe(stoppedAt);
+  });
+
+  it("is not taken for the user's scroll just after one", () => {
+    const list = renderLandedList();
+    fireEvent.wheel(list.element);
+    list.scrollTo(20);
+    startReading(step(10));
+    advance(list, 50);
+    // Still out of sight, so a user scroll here would stop the following.
+    startReading(step(14));
+    settle();
+    expect(list.scrollTop()).toBeCloseTo(1460 - (VIEWPORT - 48));
+  });
+
+  it("aims again when something else moves the list", () => {
+    const list = renderLandedList();
+    startReading(step(10));
+    advance(list, 100);
+    list.scrollTo(300);
+    settle();
+    settle();
+    expect(list.scrollTop()).toBeCloseTo(1000 - VIEWPORT / 3);
+  });
+
+  it("stops when a drag starts or the list goes away", () => {
+    const list = renderLandedList();
+    startReading(step(10));
+    list.setDragging(true);
+    expect(frames.size).toBe(0);
+    list.setDragging(false);
+    startReading(step(11));
+    expect(frames.size).toBe(1);
+    list.unmount();
+    expect(frames.size).toBe(0);
+  });
+
+  it("lands at once in a new list or view, and with reduced motion", () => {
+    const list = renderList();
+    startReading(step(5));
+    expect(list.scrollTop()).toBe(208);
+
+    act(() => {
+      useUiStore.setState({
+        displayedViewAddress: {
+          workflowKey: "other" as never,
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+        },
+      });
+    });
+    startReading(step(6));
+    expect(list.scrollTop()).toBe(308);
+
+    vi.spyOn(window, "matchMedia").mockReturnValue({
+      matches: true,
+    } as MediaQueryList);
+    startReading(step(7));
+    expect(list.scrollTop()).toBe(408);
   });
 });
 
@@ -354,7 +504,7 @@ describe("useStepsPanelFollowOutput waiting", () => {
     read(step(10));
     expect(list.writes).toEqual([]);
     list.setDragging(false);
-    runFrames();
+    settle();
     expect(list.writes).toHaveLength(1);
   });
 
@@ -382,7 +532,7 @@ describe("useStepsPanelFollowOutput waiting", () => {
 
     overlay.remove();
     await act(async () => {});
-    runFrames();
+    settle();
     expect(list.writes).toHaveLength(1);
   });
 
@@ -401,7 +551,7 @@ describe("useStepsPanelFollowOutput waiting", () => {
     expect(list.writes).toEqual([]);
 
     pending = false;
-    runFrames();
+    settle();
     expect(list.writes).toEqual([1000 - VIEWPORT / 3]);
     expect(frames.size).toBe(0);
   });

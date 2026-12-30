@@ -8,6 +8,7 @@ import { isProgrammaticScrollEcho } from "@utils/outputAutoscroll";
 import { getActiveOutputNavigationController } from "@utils/outputNavigation";
 import { getTargetKey } from "@utils/outputProjection";
 import { OUTPUT_USER_SCROLL_INPUT_GRACE_MS } from "@utils/outputScrollConstants";
+import { ScrollTopGlide } from "@utils/scrollTopGlide";
 import { areWorkflowAddressesEqual } from "@utils/viewAddress";
 
 /** How far inside each end of the list the step being read is kept: about a row. */
@@ -80,11 +81,16 @@ function isItemVisible(item: ItemOffset, viewportHeight: number): boolean {
   return item.top + item.height > 0 && item.top < viewportHeight;
 }
 
-/** The `scrollTop` that brings the row into the comfort band, or null to stay. */
+/**
+ * The `scrollTop` that brings the row into the comfort band, or null when it
+ * is already there once the list rests at `restingScrollTop`.
+ */
 function resolveFollowScrollTop(
   container: HTMLElement,
-  item: ItemOffset
+  { top, height }: ItemOffset,
+  restingScrollTop: number
 ): number | null {
+  const item = { top: top + container.scrollTop - restingScrollTop, height };
   const viewport = container.clientHeight;
   // A very short list still gets a band half its height.
   const inset = Math.min(STEPS_FOLLOW_BAND_INSET_PX, viewport / 4);
@@ -104,11 +110,11 @@ function resolveFollowScrollTop(
   const next = Math.max(
     0,
     Math.min(
-      container.scrollTop + delta,
+      restingScrollTop + delta,
       container.scrollHeight - container.clientHeight
     )
   );
-  return Math.abs(next - container.scrollTop) < 1 ? null : next;
+  return Math.abs(next - restingScrollTop) < 1 ? null : next;
 }
 
 /**
@@ -128,9 +134,11 @@ function isOverlayOpen(container: HTMLElement): boolean {
 /**
  * Keeps the step being read in the output pane visible in the steps list.
  *
- * It scrolls only when the step being read changes. A user scroll that hides
- * that step turns following off until it is visible again. Everything lives in
- * refs and a store subscription, so following never renders the panel.
+ * It scrolls only when the step being read changes, gliding there unless the
+ * list or its workflow has just appeared. Any input on the list stops the
+ * glide. A user scroll that hides that step turns following off until it is
+ * visible again. Everything lives in refs and a store subscription, so
+ * following never renders the panel.
  *
  * @param isDragging True during a step drag, when the list must not move.
  * @returns A callback ref for the list's scroll container.
@@ -143,7 +151,9 @@ export function useStepsPanelFollowOutput(isDragging: boolean) {
   const missedDuringDragRef = useRef(false);
   const frameRef = useRef<number | null>(null);
   const overlayObserverRef = useRef<MutationObserver | null>(null);
-  const lastProgrammaticScrollTopRef = useRef<number | null>(null);
+  const glideRef = useRef<ScrollTopGlide | null>(null);
+  /** The list has just appeared, so there is no position to glide from. */
+  const landsInstantlyRef = useRef(true);
   const lastUserScrollInputAtRef = useRef<number | null>(null);
   const isPointerScrollingRef = useRef(false);
   const clickedKeyRef = useRef<string | null>(null);
@@ -155,11 +165,13 @@ export function useStepsPanelFollowOutput(isDragging: boolean) {
 
   const requestFollow = useCallback(() => {
     if (frameRef.current !== null) return;
-    const follow = () => {
+    const follow = (now: number) => {
       frameRef.current = null;
       const container = containerRef.current;
+      const glide = glideRef.current;
       const key = useUiStore.getState().outputReadingTargetKey;
-      if (!container || key === null || container.clientHeight === 0) return;
+      if (!container || !glide || key === null || container.clientHeight === 0)
+        return;
       if (isDraggingRef.current) {
         missedDuringDragRef.current = true;
         return;
@@ -182,6 +194,8 @@ export function useStepsPanelFollowOutput(isDragging: boolean) {
         frameRef.current = requestAnimationFrame(follow);
         return;
       }
+      const landsInstantly = landsInstantlyRef.current;
+      landsInstantlyRef.current = false;
       const item = getItemOffset(container, key);
       if (!item) return;
       if (!isFollowingRef.current) {
@@ -195,16 +209,21 @@ export function useStepsPanelFollowOutput(isDragging: boolean) {
           return;
         }
       }
-      const scrollTop = resolveFollowScrollTop(container, item);
+      const scrollTop = resolveFollowScrollTop(
+        container,
+        item,
+        glide.restingScrollTop
+      );
       if (scrollTop === null) return;
-      container.scrollTop = scrollTop;
-      lastProgrammaticScrollTopRef.current = container.scrollTop;
+      if (landsInstantly) glide.jumpTo(scrollTop);
+      else glide.glideTo(scrollTop, now);
     };
     frameRef.current = requestAnimationFrame(follow);
   }, [stopWatchingOverlay]);
 
   useLayoutEffect(() => {
     isDraggingRef.current = isDragging;
+    if (isDragging) glideRef.current?.cancel();
     if (!isDragging && missedDuringDragRef.current) {
       missedDuringDragRef.current = false;
       requestFollow();
@@ -223,6 +242,8 @@ export function useStepsPanelFollowOutput(isDragging: boolean) {
         ) {
           isFollowingRef.current = true;
           clickedKeyRef.current = null;
+          glideRef.current?.cancel();
+          landsInstantlyRef.current = true;
         }
         if (state.outputReadingTargetKey !== previous.outputReadingTargetKey) {
           requestFollow();
@@ -237,16 +258,24 @@ export function useStepsPanelFollowOutput(isDragging: boolean) {
       containerRef.current = container;
       // A list that has just appeared has no scroll position of the user's.
       isFollowingRef.current = true;
-      lastProgrammaticScrollTopRef.current = null;
       lastUserScrollInputAtRef.current = null;
+      landsInstantlyRef.current = true;
+      const glide = new ScrollTopGlide(container, requestFollow);
+      glideRef.current = glide;
 
       const stampInput = () => {
         lastUserScrollInputAtRef.current = performance.now();
       };
+      const handleScrollInput = () => {
+        glide.cancel();
+        stampInput();
+      };
       const handleKeyDown = (event: KeyboardEvent) => {
-        if (SCROLL_KEYS.has(event.key)) stampInput();
+        if (SCROLL_KEYS.has(event.key)) handleScrollInput();
       };
       const handlePointerDown = (event: PointerEvent) => {
+        // Rows must not move under a press.
+        glide.cancel();
         // The scrollbar belongs to the container itself; rows are children.
         if (event.target === container) isPointerScrollingRef.current = true;
       };
@@ -257,6 +286,9 @@ export function useStepsPanelFollowOutput(isDragging: boolean) {
         clickedKeyRef.current = findItemKey(event.target);
       };
       const handleScroll = () => {
+        // Input ends a glide, so this scroll is the glide's own, even just
+        // after the user scrolled.
+        if (glide.isMoving()) return;
         const lastInputAt = lastUserScrollInputAtRef.current;
         const hasRecentUserScrollInput =
           isPointerScrollingRef.current ||
@@ -267,7 +299,7 @@ export function useStepsPanelFollowOutput(isDragging: boolean) {
           hasRecentUserScrollInput &&
           !isProgrammaticScrollEcho({
             scrollTop: container.scrollTop,
-            lastProgrammaticScrollTop: lastProgrammaticScrollTopRef.current,
+            lastProgrammaticScrollTop: glide.lastWrittenScrollTop,
             hasRecentUserScrollInput,
           });
         // Momentum scrolling outlasts the input that started it.
@@ -285,9 +317,9 @@ export function useStepsPanelFollowOutput(isDragging: boolean) {
 
       const passive = { passive: true } as const;
       container.addEventListener("scroll", handleScroll, passive);
-      container.addEventListener("wheel", stampInput, passive);
-      container.addEventListener("touchstart", stampInput, passive);
-      container.addEventListener("touchmove", stampInput, passive);
+      container.addEventListener("wheel", handleScrollInput, passive);
+      container.addEventListener("touchstart", handleScrollInput, passive);
+      container.addEventListener("touchmove", handleScrollInput, passive);
       container.addEventListener("keydown", handleKeyDown, passive);
       container.addEventListener("pointerdown", handlePointerDown, passive);
       container.addEventListener("click", handleClick, passive);
@@ -301,9 +333,9 @@ export function useStepsPanelFollowOutput(isDragging: boolean) {
 
       return () => {
         container.removeEventListener("scroll", handleScroll);
-        container.removeEventListener("wheel", stampInput);
-        container.removeEventListener("touchstart", stampInput);
-        container.removeEventListener("touchmove", stampInput);
+        container.removeEventListener("wheel", handleScrollInput);
+        container.removeEventListener("touchstart", handleScrollInput);
+        container.removeEventListener("touchmove", handleScrollInput);
         container.removeEventListener("keydown", handleKeyDown);
         container.removeEventListener("pointerdown", handlePointerDown);
         container.removeEventListener("click", handleClick);
@@ -312,6 +344,8 @@ export function useStepsPanelFollowOutput(isDragging: boolean) {
         window.removeEventListener("blur", endPointerScroll);
         endPointerScroll();
         stopWatchingOverlay();
+        glide.cancel();
+        glideRef.current = null;
         if (frameRef.current !== null) {
           cancelAnimationFrame(frameRef.current);
           frameRef.current = null;

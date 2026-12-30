@@ -126,7 +126,7 @@ stops the run in the process that owns it.
 You can take a finished, stopped or paused run back to an earlier step:
 
 - Choose **Set Start Position** on a completed step, or click the arrow under
-  its status icon.
+  its status icon. The arrow shows while the step is selected or you point at it.
 - Edit a completed step and click **Update** ("Update prompt and reset execution
   to this step").
 

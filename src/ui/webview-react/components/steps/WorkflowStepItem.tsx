@@ -492,7 +492,13 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
           </span>
           {canSetStartPosition && (
             <button
-              className="cy-touch-hit mt-auto w-4 flex items-center justify-center text-description-fg hover:text-foreground mb-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+              // Hover alone would hide it on touch as soon as another
+              // control is tapped, such as the attempts list's chevron.
+              className={`cy-touch-hit mt-auto w-4 flex items-center justify-center mb-0.5 transition-opacity ${
+                isSelected
+                  ? "text-list-active-fg"
+                  : "text-description-fg hover:text-foreground opacity-0 group-hover/step-row:opacity-100"
+              }`}
               onClick={(e) => {
                 e.stopPropagation();
                 onSetStartPosition?.();

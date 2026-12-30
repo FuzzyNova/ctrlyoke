@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The expanded final step in the steps panel now lists its passes once there are two, with any retries under each pass, or the attempts of a single retried pass. Click a row to scroll the output to it.
 - The steps panel now shows a clickable divider after queue steps that ran before a final-step pass, so you can jump to that pass in the output.
 - When a step has several attempts, the eye button on an output header now hides only that attempt, and you can show it again from its own hidden row. Hiding the whole step leaves one hidden row for each attempt, and the number on the **Filter** button counts each hidden step and attempt. Copy and **Apply output filters** in the export leave hidden attempts out. Opening a history search result or going to a subagent now shows only the attempt it is in, not the whole hidden step.
-- The steps panel now scrolls to keep the step you are reading in the output in view. It stops when you scroll that step out of sight, and follows again once the step is visible.
+- The arrow that sets a step as the start position now stays visible while the step is selected. Before, it only appeared on hover, which made it hard to find and use on a touchscreen.
+- The steps panel now follows the output: as you read, it scrolls by itself to keep the step you are reading in view. It stops when you scroll that step out of sight, and follows again once the step is visible.
 
 ### Fixed
 

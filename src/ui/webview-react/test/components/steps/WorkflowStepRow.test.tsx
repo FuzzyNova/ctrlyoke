@@ -42,6 +42,39 @@ const step = {
   _runtime: { stepId: "child-step", childRun: { attempt: 1 } },
 } as never;
 
+describe("WorkflowStepRow start position button", () => {
+  it.each([true, false])(
+    "with selected: %s, shows without hover only when selected",
+    (isSelected) => {
+      render(
+        <WorkflowStepRow
+          step={{ prompt: "a step" }}
+          index={0}
+          slotNumber={1}
+          currentStep={1}
+          executionState={EXECUTION_STATES.IDLE}
+          status={STEP_STATUS.COMPLETED}
+          isCurrent={false}
+          isSelected={isSelected}
+          canSetStartPosition
+          startPositionDirection="rewind"
+          setPositionTarget={0}
+          isExecutionTargetLocked={false}
+          getStepHarnessModel={() => ({})}
+          getStepOverrides={() => []}
+          onStepClick={vi.fn()}
+          onSetStartPosition={vi.fn()}
+          onOpenContextMenu={vi.fn()}
+        />
+      );
+      const button = screen.getByRole("button", {
+        name: "Set step 1 as start position",
+      });
+      expect(button.classList.contains("opacity-0")).toBe(!isSelected);
+    }
+  );
+});
+
 function renderWorkflowRow(
   rowStep = step,
   rowStatus: StepStatus = STEP_STATUS.RUNNING,

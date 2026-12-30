@@ -7,6 +7,7 @@ import {
   type StepAttemptListRow,
 } from "@components/steps/StepAttemptList";
 import { useUiStore } from "@store/uiStore";
+import { COLLAPSE_ANIMATION_DURATION_MS } from "@utils/panelAnimation";
 import {
   STEP_ATTEMPT_RETRIED_STATUS,
   STEP_STATUS,
@@ -83,6 +84,28 @@ describe("StepAttemptList", () => {
 
     fireEvent.click(chevron());
     expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("keeps the rows mounted until the closing motion ends", () => {
+    vi.useFakeTimers();
+    const { container } = render(<StepAttemptList {...listProps()} />);
+    const region = () => container.querySelector(".cy-collapsible");
+    const mountedRows = () =>
+      container.querySelectorAll('[role="listitem"]').length;
+    expect(region()).toHaveAttribute("data-collapsed", "true");
+    expect(mountedRows()).toBe(0);
+
+    fireEvent.click(chevron());
+    expect(region()).toHaveAttribute("data-collapsed", "false");
+    expect(mountedRows()).toBe(2);
+
+    fireEvent.click(chevron());
+    expect(region()).toHaveAttribute("data-collapsed", "true");
+    act(() => vi.advanceTimersByTime(COLLAPSE_ANIMATION_DURATION_MS));
+    expect(mountedRows()).toBe(2);
+    act(() => vi.advanceTimersByTime(100));
+    expect(mountedRows()).toBe(0);
+    vi.useRealTimers();
   });
 
   it("shows each row's details and reports the row clicked", () => {

@@ -4,9 +4,12 @@ import {
   type StepStatus,
 } from "@root/types/DashboardConstants";
 import { useIsCoarsePointer } from "@hooks/useMediaQuery";
+import { usePresence } from "@hooks/usePresence";
 import { useUiStore } from "@store/uiStore";
+import { COLLAPSE_ANIMATION_DURATION_MS } from "@utils/panelAnimation";
 import type { StepAttemptDisplayStatus } from "@utils/stepAttemptIndex";
 import { formatClockDuration } from "@utils/time";
+import { CollapsibleRegion } from "../shared/CollapsibleRegion";
 import { Icon } from "../shared/Icon";
 import { VirtualizedList } from "../shared/VirtualizedList";
 import { RunDuration } from "../workflow/RunDuration";
@@ -18,6 +21,8 @@ const VIRTUALIZE_ABOVE_ROWS = 50;
 /** Match `--cy-step-attempt-row-height`; only used until a row is measured. */
 const ROW_HEIGHT_PX = 22;
 const COARSE_ROW_HEIGHT_PX = 40;
+/** Past the end of the closing transition, so the rows never vanish early. */
+const UNMOUNT_ROWS_AFTER_MS = COLLAPSE_ANIMATION_DURATION_MS + 50;
 const RETRIED_LABEL = "Retried";
 
 export interface StepAttemptListRow {
@@ -128,6 +133,8 @@ export const StepAttemptList: React.FC<StepAttemptListProps> = ({
   const isExpanded = useUiStore((state) =>
     state.expandedAttemptListKeys.has(listKey)
   );
+  // A closed list keeps no rows mounted; there can be one under every step.
+  const { rendered } = usePresence(isExpanded, UNMOUNT_ROWS_AFTER_MS);
   const toggleAttemptList = useUiStore((state) => state.toggleAttemptList);
   const rowHeight = useIsCoarsePointer() ? COARSE_ROW_HEIGHT_PX : ROW_HEIGHT_PX;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -135,9 +142,9 @@ export const StepAttemptList: React.FC<StepAttemptListProps> = ({
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
-    if (!scroller) {
+    if (!isExpanded) {
       followsNewestRef.current = true;
-    } else if (followsNewestRef.current) {
+    } else if (scroller && followsNewestRef.current) {
       scroller.scrollTop = scroller.scrollHeight;
     }
   }, [isExpanded, rows.length]);
@@ -156,7 +163,10 @@ export const StepAttemptList: React.FC<StepAttemptListProps> = ({
           aria-label={`${isExpanded ? "Hide" : "Show"} ${listLabel}`}
           onClick={() => toggleAttemptList(listKey)}
         >
-          <Icon name={isExpanded ? "chevron-down" : "chevron-right"} />
+          <Icon
+            name="chevron-right"
+            className={`transition-transform motion-reduce:transition-none ${isExpanded ? "rotate-90" : ""}`}
+          />
         </button>
         <button
           type="button"
@@ -192,38 +202,44 @@ export const StepAttemptList: React.FC<StepAttemptListProps> = ({
           )}
         </button>
       </div>
-      {isExpanded && (
-        <div
-          ref={scrollRef}
-          role="list"
-          aria-label={listLabel}
-          className="max-h-[calc(5*var(--cy-step-attempt-row-height)+2px)] overflow-y-auto overscroll-contain rounded-sm border border-panel-border"
-          onScroll={(event) => {
-            const { scrollHeight, scrollTop, clientHeight } =
-              event.currentTarget;
-            followsNewestRef.current =
-              scrollHeight - scrollTop - clientHeight < 2;
-          }}
-        >
-          <VirtualizedList
-            items={[...rows]}
-            getItemKey={(row) => row.key}
-            estimateItemSize={() => rowHeight}
-            scrollContainerRef={scrollRef}
-            threshold={VIRTUALIZE_ABOVE_ROWS + 1}
-            overscan={5}
-            renderItem={(row, index) => (
-              <div
-                role="listitem"
-                aria-posinset={index + 1}
-                aria-setsize={rows.length}
-              >
-                <AttemptRowButton row={row} onSelect={onSelectRow} />
-              </div>
-            )}
-          />
+      {/* Always mounted, so a list that is already open when its row appears
+          does not play the opening motion. */}
+      <CollapsibleRegion collapsed={!isExpanded}>
+        <div className="overflow-hidden">
+          {rendered && (
+            <div
+              ref={scrollRef}
+              role="list"
+              aria-label={listLabel}
+              className="max-h-[calc(5*var(--cy-step-attempt-row-height)+2px)] overflow-y-auto overscroll-contain rounded-sm border border-panel-border"
+              onScroll={(event) => {
+                const { scrollHeight, scrollTop, clientHeight } =
+                  event.currentTarget;
+                followsNewestRef.current =
+                  scrollHeight - scrollTop - clientHeight < 2;
+              }}
+            >
+              <VirtualizedList
+                items={[...rows]}
+                getItemKey={(row) => row.key}
+                estimateItemSize={() => rowHeight}
+                scrollContainerRef={scrollRef}
+                threshold={VIRTUALIZE_ABOVE_ROWS + 1}
+                overscan={5}
+                renderItem={(row, index) => (
+                  <div
+                    role="listitem"
+                    aria-posinset={index + 1}
+                    aria-setsize={rows.length}
+                  >
+                    <AttemptRowButton row={row} onSelect={onSelectRow} />
+                  </div>
+                )}
+              />
+            </div>
+          )}
         </div>
-      )}
+      </CollapsibleRegion>
     </div>
   );
 };

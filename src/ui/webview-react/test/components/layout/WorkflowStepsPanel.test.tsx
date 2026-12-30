@@ -23,6 +23,7 @@ import {
   pendingDragCollisionDetection,
   resolvePendingDragEnd,
 } from "@components/layout/WorkflowStepsPanel";
+import { OUTPUT_AUTOSCROLL_GLIDE_DURATION_MS } from "@utils/outputMotion";
 import {
   PENDING_TAIL_DRAG_ID,
   livePreviewSortingStrategy,
@@ -1807,6 +1808,11 @@ describe("WorkflowStepsPanel following the output", () => {
       setInView(inView, "queue:2");
     });
     act(() => frames.splice(0).forEach((frame) => frame(0)));
+    act(() =>
+      frames
+        .splice(0)
+        .forEach((frame) => frame(OUTPUT_AUTOSCROLL_GLIDE_DURATION_MS))
+    );
 
     // The row's bottom (350) comes up to the bottom of the band (152).
     expect(list.scrollTop).toBe(198);
