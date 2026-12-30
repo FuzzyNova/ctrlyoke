@@ -50,7 +50,8 @@ and (7) gives it the attempt of each status message and search result.
 
 ## Problems today
 
-P3, P4 and P7 were fixed in round 1. Their rows describe the code before that.
+P3, P4 and P7 were fixed in round 1; P2, P8 and the queue-step half of P1 in round 2. Their rows describe
+the code before that.
 
 | #   | Problem                                                                                                                                                                                                                                                                                                                                          | Where                                                                                           |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
@@ -109,6 +110,8 @@ type StepAttemptIndex = ReadonlyMap<string, TargetAttempts>;
   `CLI` entry, a `SUB_WORKFLOW` entry, or a `childRunRows` row with that `pass` (1-based; a running
   child has no settlement yet). `loopCount + 1` still bounds the list, because a rewind resets
   `finalStepLoopCount` while older passes stay in the history.
+  The bound is the list's only: clicking the Final Step row still goes to the newest pass with output,
+  listed or not.
 - **This is the durable retry count.** It works after completion and in history views, so nothing
   new is persisted. `retryStates` stays the live "of M" denominator only.
 
@@ -196,6 +199,10 @@ with an earlier run and one clean re-run gets none. Workflow steps never get one
   `retryStates` is ahead of the attempt index, show the header from `retryStates` even when the index
   has one attempt. Otherwise removing the old `Retry N of M` row would lose the retry's first
   seconds.
+  Until that output arrives, the attempt before it shows as retried or failed, not as running.
+- **A pending step shows no list.** Its attempts belong to a run that a rewind discarded, and the rest of
+  its row shows nothing from that run either.
+- **The timer** runs only while the latest attempt is streaming.
 - **Two targets in the header**: the chevron toggles the list, and the label scrolls the output to
   the latest attempt or pass.
 - **While expanded**: new attempts are appended and the list scrolls to them, unless the user has
@@ -213,6 +220,9 @@ output history), so derive it in one helper beside the index:
 | Any other attempt with `errorMessage`, or a non-zero script `exitCode` | Failed                                  |
 | Other superseded attempt in the same run                               | Muted retry icon, tooltip "Retried"     |
 | Last attempt of an earlier pass                                        | Completed, unless it recorded a failure |
+
+For the final step, "the latest pass" is `finalStepLoopCount`, not the newest pass with output: while the
+next pass's queue runs, the final step's own status is about a pass that has no output yet.
 
 "Retried" is neutral on purpose: an attempt whose end condition was not met finished its turn
 normally, so a red ✗ would be wrong.
@@ -648,6 +658,9 @@ dimension, and `hasActiveOutputFilters` and `pruneHiddenOutputTargets` cover the
   `childOutputKey`. A hidden one replaces its header, summary and latest output with the hidden row. The
   existing `hiddenChildOutputKeys` toggle, which hides only the latest output, is separate and
   unchanged. A condition script hides with the child attempt it checked (child attempts are 1-based).
+- **Row attempts**: rows built from a CLI message, and status rows that name one, already carry `runIndex` and
+  `attemptIndex` (round 2). Child run rows carry none, because a child numbers its own attempts from 1 and
+  the parent's settlement names the parent's. Find a child attempt by its `childOutputKey`.
 - A hidden step with no attempt yet, for example one that only has a pending approval, keeps today's
   single step row.
 - `anchorRowIndexByAttempt` points at the hidden row, so clicking the attempt in the steps panel scrolls
@@ -904,29 +917,40 @@ this section, and queues the next round.
 - Phase 1: navigation in every read-only workflow, final-step navigation, and the edit guards
   (`ecbbee594`).
 - Phase 2: attempt collapsing removed from the output pane, and its bug closed (`dab097bdd`).
-- Review fixes: a type error and a repeated literal in the new tests, and small cleanups.
+- Review fixes: a type error and a repeated literal in the new tests, and small cleanups (`73b400c6c`).
+
+**Round 2**, reviewed 2026-12-30, with the attempts list also checked in the real dashboard:
+
+- Round 1's loose ends: tests for the remaining status report sites, and tooltips in read-only workflows
+  (`35ddf324f`).
+- Phase 3: `anchorRowIndexByAttempt` and `scrollToAttempt` (`e54c9cf26`), then the attempt index and landing
+  on a step's latest run (`ee6df8da7`).
+- Phase 9, the rest: a search result opens at its attempt, loaded and paged (`210241e05`). Its "Hidden
+  attempts" item is part of phase 8.
+- Phase 4, queue steps: the attempts accordion (`d764d0346`).
+- Review fixes: no list on a pending step, and a filter stub no longer rescans its hidden rows for every row
+  added (`fc295d25e`).
 
 ### Next
 
 A forecast, re-planned every pass.
 
-1. **Round 2**: round 1's loose ends (tests for the remaining status report sites, "Click to edit"
-   tooltips in read-only workflows), phase 3 (`anchorRowIndexByAttempt` and `scrollToAttempt`, then the
-   attempt index and latest-run landing), the rest of phase 9 (opening a result at its attempt, loaded
-   and paged), and phase 4's accordion for queue steps.
-2. **Round 3**: the rest of phase 4 (pass rows in the footer) and phase 5 (pass dividers).
-3. **Round 4**: phase 8 (hide individual attempts): state and rows, then the drawer, then everything else
+1. **Round 3**: the rest of phase 4 (pass rows in the footer), phase 5 (pass dividers), and phase 8 (hide
+   individual attempts) in three steps: state and rows, then the eye button and drawer, then everything else
    that reads `hiddenTargetKeys`.
-4. **Round 5**: phase 6 (profile, record the numbers in Part 4, then fix or virtualize), then phase 7 (the
+2. **Round 4**: phase 6 (profile, record the numbers in Part 4, then fix or virtualize), then phase 7 (the
    panel follows the output).
-5. **Final check**: the whole spec against the code.
+3. **Final check**: the whole spec against the code.
 
 ### Decisions
 
-- **Phase 9 is split.** Its backend landed in round 1. Opening a result waited for round 2, because it and
+- **Phase 9 was split.** Its backend landed in round 1. Opening a result waited for round 2, because it and
   phase 2 both change `outputFind.ts` and `OutputSection.tsx`.
-- **Phase 4 is split.** Queue steps come first, so the footer's pass list builds on a reviewed
+- **Phase 4 is split.** Queue steps came first, so the footer's pass list builds on a reviewed
   `StepAttemptList`.
+- **Phase 8 moved into round 3**, because it shares almost no files with the footer and the dividers.
 - **Save as Preset…** stays available in externally owned runs, because it can save to the user's own
   library.
+- **Known limit**: find cannot reach a match that is both in an unloaded page and folded into a filter stub.
+  That was so before this plan, and it stays out of scope.
 - No open questions for Nathan.
