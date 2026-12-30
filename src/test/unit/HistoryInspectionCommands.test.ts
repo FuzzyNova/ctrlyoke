@@ -5372,6 +5372,8 @@ function searchResponse(): HistorySearchResponse {
         startedAt: 1_700_000_000_000,
         executionState: EXECUTION_STATES.COMPLETED,
         target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 2 },
+        runIndex: 1,
+        attemptIndex: 0,
         eventKind: HISTORY_EVENT_KINDS.BASH,
         matchField: HISTORY_MATCH_FIELDS.OUTPUT,
         matchSnippet: "rename raised EPERM",

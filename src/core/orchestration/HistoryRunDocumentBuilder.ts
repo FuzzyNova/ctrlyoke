@@ -90,7 +90,7 @@ export class HistoryRunDocumentBuilder {
         this.buildDocument(
           context,
           target,
-          this.getAttemptIndex(event),
+          this.getAttemptIdentity(event),
           event.sequence,
           event.timestampMs,
           candidate,
@@ -140,23 +140,31 @@ export class HistoryRunDocumentBuilder {
     }
   }
 
-  private getAttemptIndex(event: WorkflowTimelineEvent): number {
+  private getAttemptIdentity(
+    event: WorkflowTimelineEvent
+  ): { runIndex: number; attemptIndex: number } | undefined {
     switch (event.eventType) {
       case TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED:
       case TIMELINE_EVENT_TYPES.CLI_OUTPUT_EVENTS_APPENDED:
       case TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED:
       case TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED:
       case TIMELINE_EVENT_TYPES.ATTEMPT_STARTED:
-        return event.attemptIndex;
+      case TIMELINE_EVENT_TYPES.STATUS_MESSAGE_RECORDED:
+        return event.attemptIndex === undefined
+          ? undefined
+          : {
+              runIndex: event.runIndex ?? 0,
+              attemptIndex: event.attemptIndex,
+            };
       default:
-        return 0;
+        return undefined;
     }
   }
 
   private buildDocument(
     context: HistoryRunDocumentBuilderContext,
     target: OutputExecutionTarget,
-    attemptIndex: number,
+    attemptIdentity: { runIndex: number; attemptIndex: number } | undefined,
     sequence: number,
     timestampMs: number,
     candidate: MatchCandidate,
@@ -189,7 +197,7 @@ export class HistoryRunDocumentBuilder {
       startedAt: manifest.startedAt,
       executionState: manifest.executionState,
       target,
-      attemptIndex,
+      ...(attemptIdentity ?? {}),
       sequence,
       timestampMs,
       eventKind: candidate.eventKind,

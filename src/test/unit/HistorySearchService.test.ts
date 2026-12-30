@@ -103,6 +103,8 @@ suite("HistorySearchService", () => {
     assert.strictEqual(results[0]?.eventKind, "status");
     assert.strictEqual(results[0]?.matchField, "content");
     assert.strictEqual(results[0]?.matchContext, "Prompt 2");
+    assert.strictEqual(Object.hasOwn(results[0], "runIndex"), false);
+    assert.strictEqual(Object.hasOwn(results[0], "attemptIndex"), false);
 
     assert.strictEqual(results[1]?.startedAt, 1000);
     assert.strictEqual(results[1]?.workflowKey, workflowId);
@@ -282,6 +284,61 @@ suite("HistorySearchService", () => {
     const retried = (await service.search("retried-pass-term", workspaceRoot))
       .results;
     assert.strictEqual(retried[0]?.matchContext, "Final Step Pass 1");
+  });
+
+  test("keeps identical matches from a run and its re-run separate", async () => {
+    const workflowId = "search-rerun-identity-2026-12-29";
+    await createRun(workflowId, 1, 9000, [
+      createCliOutputDraft(
+        9100,
+        { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        {
+          elapsed: 1,
+          isStreaming: false,
+          structured: {
+            events: [
+              {
+                type: CLI_EVENT_TYPES.TEXT,
+                data: { text: "rerun identity term" },
+              },
+            ],
+            metadata: {},
+          },
+        },
+        0,
+        0
+      ),
+      createCliOutputDraft(
+        9200,
+        { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        {
+          elapsed: 1,
+          isStreaming: false,
+          structured: {
+            events: [
+              {
+                type: CLI_EVENT_TYPES.TEXT,
+                data: { text: "rerun identity term" },
+              },
+            ],
+            metadata: {},
+          },
+        },
+        0,
+        1
+      ),
+    ]);
+
+    const results = (await service.search("rerun identity term", workspaceRoot))
+      .results;
+    assert.strictEqual(results.length, 2);
+    assert.deepStrictEqual(
+      results.map(({ runIndex, attemptIndex }) => ({ runIndex, attemptIndex })),
+      [
+        { runIndex: 1, attemptIndex: 0 },
+        { runIndex: 0, attemptIndex: 0 },
+      ]
+    );
   });
 
   test("disk-scan fallback finds nested child content", async () => {
@@ -821,8 +878,12 @@ suite("HistorySearchService", () => {
     );
     assert.strictEqual(firstPage.totalCount, 2);
     assert.strictEqual(firstPage.results.length, 1);
+    assert.strictEqual(firstPage.results[0]?.runIndex, 0);
+    assert.strictEqual(firstPage.results[0]?.attemptIndex, 0);
     assert.strictEqual(firstPage.hasMore, true);
     assert.strictEqual(firstPage.offset, 0);
+    assert.strictEqual(firstPage.results[0]?.runIndex, 0);
+    assert.strictEqual(firstPage.results[0]?.attemptIndex, 0);
 
     const secondPage = await service.search(
       {
@@ -1033,12 +1094,14 @@ suite("HistorySearchService", () => {
       isStreaming: boolean;
       structured?: { events: CliEvent[]; metadata: Record<string, unknown> };
     },
-    attemptIndex = 0
+    attemptIndex = 0,
+    runIndex = 0
   ): WorkflowTimelineEventDraft {
     return {
       eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
       timestampMs,
       target,
+      runIndex,
       attemptIndex,
       payload: {
         cliOutput,

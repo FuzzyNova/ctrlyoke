@@ -1232,6 +1232,9 @@ required literal may parse every candidate document.
 `--json` emits one versioned JSON result blob bounded by `--limit` (up to 100
 results). This is deliberately different from `history show --json`, which
 emits NDJSON because a run can contain an unbounded stream of attempts.
+Each search result includes optional `runIndex` and `attemptIndex` fields when
+it belongs to an attempt. Both are zero-based. They are absent when the result
+belongs to the step or the run rather than to one attempt.
 
 ## `ctrlyoke history delete`
 

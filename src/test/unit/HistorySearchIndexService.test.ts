@@ -44,6 +44,7 @@ import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 import { lockFilePath, withFileLock } from "../../utils/FileLockUtils";
 import {
   getSearchIndexDir,
+  getSearchIndexRoot,
   INDEX_SCHEMA_VERSION,
 } from "../../core/orchestration/HistorySearchIndexLayout";
 import { childRunFilePath } from "../helpers/childRunTree";
@@ -165,6 +166,59 @@ suite("HistorySearchIndexService", () => {
       workspaceRoot
     );
     assert.strictEqual(codexResults.totalCount, 1);
+  });
+
+  test("returns run and attempt indices and keeps identical re-run matches distinct", async () => {
+    const workflowId = "search-rerun-index-2026-12-29";
+    await createRun(workflowId, 1, 1250, [
+      createCliOutputDraft(1260, undefined, "same index match", 0, [], 0),
+      createCliOutputDraft(1270, undefined, "same index match", 0, [], 1),
+    ]);
+
+    const response = await new HistorySearchIndexService().search(
+      { query: "same index match", limit: 10 },
+      workspaceRoot
+    );
+    assert.strictEqual(response.results.length, 2);
+    assert.deepStrictEqual(
+      response.results
+        .map(({ runIndex, attemptIndex }) => ({ runIndex, attemptIndex }))
+        .sort((left, right) => (left.runIndex ?? 0) - (right.runIndex ?? 0)),
+      [
+        { runIndex: 0, attemptIndex: 0 },
+        { runIndex: 1, attemptIndex: 0 },
+      ]
+    );
+  });
+
+  test("rebuilds a version 4 index before returning search results", async () => {
+    await createRun("schema-v4-index-2026-12-29", 1, 1350, [
+      createCliOutputDraft(1360, undefined, "schema rebuild term", 2, [], 3),
+    ]);
+    const oldIndexDir = path.join(
+      getSearchIndexRoot(workspaceRoot, getFrozenRunHistoryLocation()),
+      "v4"
+    );
+    await fs.mkdir(oldIndexDir, { recursive: true });
+    await fs.writeFile(
+      path.join(oldIndexDir, "manifest.json"),
+      JSON.stringify({
+        schemaVersion: 4,
+        builtAt: 1,
+        workspaceRootHash: "old-version",
+        indexedRuns: {},
+      }),
+      "utf8"
+    );
+
+    const response = await new HistorySearchIndexService().search(
+      { query: "schema rebuild term", limit: 10 },
+      workspaceRoot
+    );
+    assert.strictEqual(response.totalCount, 1);
+    assert.strictEqual(response.results[0]?.runIndex, 3);
+    assert.strictEqual(response.results[0]?.attemptIndex, 2);
+    assert.strictEqual((await readSearchIndexManifest()).schemaVersion, 5);
   });
 
   test("keeps case-significant regex escapes in separate cached searches", async () => {
@@ -2348,12 +2402,14 @@ suite("HistorySearchIndexService", () => {
     harness: HarnessId | undefined,
     response: string,
     attemptIndex: number,
-    structuredEvents: CliEvent[] = []
+    structuredEvents: CliEvent[] = [],
+    runIndex = 0
   ): WorkflowTimelineEventDraft {
     return {
       eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
       timestampMs,
       target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+      runIndex,
       attemptIndex,
       payload: {
         cliOutput: {

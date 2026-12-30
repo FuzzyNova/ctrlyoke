@@ -21,7 +21,7 @@ import { readLiveInstallations } from "../../utils/CtrlyokeInstallations";
 import { projectStateRoot } from "../../utils/ProjectStatePaths";
 
 /** Bump when the shard format or indexed candidate set changes. */
-export const INDEX_SCHEMA_VERSION = 4 as const;
+export const INDEX_SCHEMA_VERSION = 5 as const;
 
 const VERSION_DIR_PREFIX = "v";
 const VERSION_DIR_PATTERN = /^v\d/u;

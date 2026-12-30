@@ -216,6 +216,8 @@ export interface RunSummary {
 
 export interface HistorySearchResult {
   childPath?: ChildRunPath;
+  runIndex?: number;
+  attemptIndex?: number;
   workflowKey: WorkflowKey;
   runRef: RunRef;
   workflowName: string;
@@ -296,7 +298,8 @@ export interface HistorySearchDocument {
   startedAt: number;
   executionState: string;
   target: OutputExecutionTarget;
-  attemptIndex: number;
+  runIndex?: number;
+  attemptIndex?: number;
   sequence: number;
   timestampMs: number;
   eventKind: HistoryEventKind;

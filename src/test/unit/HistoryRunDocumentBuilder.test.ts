@@ -49,8 +49,11 @@ suite("HistoryRunDocumentBuilder", () => {
       ]
     );
     assert.strictEqual(documentsFromRun[0]?.attemptIndex, 2);
+    assert.strictEqual(documentsFromRun[0]?.runIndex, 0);
     assert.strictEqual(documentsFromRun[1]?.attemptIndex, 3);
-    assert.strictEqual(documentsFromRun[2]?.attemptIndex, 0);
+    assert.strictEqual(documentsFromRun[1]?.runIndex, 0);
+    assert.strictEqual(Object.hasOwn(documentsFromRun[2], "runIndex"), false);
+    assert.strictEqual(Object.hasOwn(documentsFromRun[2], "attemptIndex"), false);
     assert.strictEqual(documentsFromRun[0]?.harness, undefined);
     assert.strictEqual(documentsFromRun[0]?.sessionId, undefined);
     assert.strictEqual(
@@ -77,7 +80,7 @@ suite("HistoryRunDocumentBuilder", () => {
     assert.strictEqual(root.id, "builder-test:run-1000:7:1:prompt:content:0");
     assert.strictEqual(
       JSON.stringify(root),
-      '{"id":"builder-test:run-1000:7:1:prompt:content:0","workflowKey":"builder-test","runRef":"run-1000","workflowName":"Builder Test","runId":7,"startedAt":1000,"executionState":"completed","target":{"kind":"queue","stepIndex":0},"attemptIndex":2,"sequence":1,"timestampMs":1000,"eventKind":"prompt","matchField":"content","text":"prompt","textLower":"prompt"}'
+      '{"id":"builder-test:run-1000:7:1:prompt:content:0","workflowKey":"builder-test","runRef":"run-1000","workflowName":"Builder Test","runId":7,"startedAt":1000,"executionState":"completed","target":{"kind":"queue","stepIndex":0},"runIndex":0,"attemptIndex":2,"sequence":1,"timestampMs":1000,"eventKind":"prompt","matchField":"content","text":"prompt","textLower":"prompt"}'
     );
     assert.strictEqual(Object.hasOwn(root, "childPath"), false);
     assert.notStrictEqual(root.id, child.id);
@@ -115,6 +118,8 @@ suite("HistoryRunDocumentBuilder", () => {
     assert.strictEqual(document?.eventKind, "script");
     assert.strictEqual(document?.matchField, "output");
     assert.strictEqual(document?.text, "stdout search hit");
+    assert.strictEqual(document?.runIndex, 0);
+    assert.strictEqual(document?.attemptIndex, 4);
   });
 
   test("indexes sub-workflow identity and failure details at its attempt", () => {
@@ -150,6 +155,65 @@ suite("HistoryRunDocumentBuilder", () => {
       ["child-search-key#1", "failed", "distinctive child failure"]
     );
     assert.ok(documents.every((item) => item.attemptIndex === 3));
+    assert.ok(documents.every((item) => item.runIndex === 0));
+  });
+
+  test("assigns an attempt identity to status messages only when recorded", () => {
+    const builder = new HistoryRunDocumentBuilder();
+    const context = {
+      manifest: createManifest(),
+      workflowKey: "builder-test" as WorkflowKey,
+      runRef: "run-1000" as RunRef,
+      workflowName: "Builder Test",
+    };
+    const base: StatusMessageRecordedEvent = {
+      eventType: TIMELINE_EVENT_TYPES.STATUS_MESSAGE_RECORDED,
+      workflowId: "builder-test",
+      runId: 7,
+      sequence: 10,
+      timestampMs: 2000,
+      target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+      payload: {
+        statusMessage: {
+          message: "status without an attempt",
+          severity: "info",
+          timestamp: 2000,
+        },
+      },
+    };
+    const [withoutAttempt] = builder.buildEventDocuments(base, context);
+    const [withAttempt] = builder.buildEventDocuments(
+      {
+        ...base,
+        sequence: 11,
+        runIndex: 2,
+        attemptIndex: 4,
+        payload: {
+          statusMessage: {
+            message: "status with an attempt",
+            severity: "info",
+            timestamp: 2100,
+          },
+        },
+      },
+      context
+    );
+    const legacyAttemptEvent = {
+      ...base,
+      sequence: 12,
+      attemptIndex: 5,
+    } as unknown as StatusMessageRecordedEvent;
+    const [legacyAttempt] = builder.buildEventDocuments(
+      legacyAttemptEvent,
+      context
+    );
+
+    assert.strictEqual(Object.hasOwn(withoutAttempt, "runIndex"), false);
+    assert.strictEqual(Object.hasOwn(withoutAttempt, "attemptIndex"), false);
+    assert.strictEqual(withAttempt.runIndex, 2);
+    assert.strictEqual(withAttempt.attemptIndex, 4);
+    assert.strictEqual(legacyAttempt.runIndex, 0);
+    assert.strictEqual(legacyAttempt.attemptIndex, 5);
   });
 
   async function* streamEvents(

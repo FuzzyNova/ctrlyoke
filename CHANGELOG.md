@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `ctrlyoke history search --json` results now include the zero-based `runIndex`
+  and `attemptIndex` when a match belongs to an attempt. Each project's search
+  index is rebuilt once so existing runs gain these fields.
+
 ### Fixed
 
+- Identical history search matches from a step's initial run and its re-run now remain separate results.
 - Web addresses in the prompt editor and in Markdown files in the workspace viewer, such as `www.example.com`, now open with `Ctrl+Click` (`Cmd+Click` on macOS), or a tap on a touchscreen. You can also right-click one, or press and hold it, and choose **Open Link**. Before, they were colored like links but couldn't be opened.
 - In the workspace viewer's Markdown preview, a relative link such as `../plans/PLAN.md` now opens the file relative to the previewed file's folder. Before, it was looked up from the workspace root and usually showed "File not found".
 

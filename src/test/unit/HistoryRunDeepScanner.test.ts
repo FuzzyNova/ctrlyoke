@@ -118,8 +118,23 @@ suite("HistoryRunDeepScanner", () => {
     assert.ok(documents[0].text.length < MAX_INDEXED_TEXT_LENGTH);
     assert.ok(documents[0].text.startsWith("…") === false);
     const result = projectHistorySearchResult(documents[0], "hidden-term");
+    assert.strictEqual(result.runIndex, 0);
+    assert.strictEqual(result.attemptIndex, 0);
     assert.ok(result.matchSnippet.startsWith("…"));
     assert.ok(result.matchSnippet.endsWith("…"));
+  });
+
+  test("projects attempt identity from a deep-scanned document", async () => {
+    const run = await createRun(
+      `${"x".repeat(2400)} deep-attempt-term`,
+      3,
+      2
+    );
+    const documents = await collect(run, "deep-attempt-term");
+    assert.strictEqual(documents.length, 1);
+    const result = projectHistorySearchResult(documents[0], "deep-attempt-term");
+    assert.strictEqual(result.runIndex, 3);
+    assert.strictEqual(result.attemptIndex, 2);
   });
 
   test("stops between events when aborted", async () => {
@@ -162,7 +177,11 @@ suite("HistoryRunDeepScanner", () => {
     manifestPath: string;
   }
 
-  async function createRun(content: string | string[]): Promise<TestRun> {
+  async function createRun(
+    content: string | string[],
+    runIndex = 0,
+    attemptIndex = 0
+  ): Promise<TestRun> {
     const workspaceRoot = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-history-deep-")
     );
@@ -190,7 +209,8 @@ suite("HistoryRunDeepScanner", () => {
         eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
         timestampMs: Date.now(),
         target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
-        attemptIndex: 0,
+        runIndex,
+        attemptIndex,
         payload: {
           cliOutput: createCliOutput(text),
         },
