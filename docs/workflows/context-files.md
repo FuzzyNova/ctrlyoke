@@ -35,10 +35,14 @@ file themselves. The model you select must itself accept images. The
 [harness compatibility matrix](/harnesses/compatibility#compatibility-matrix)
 lists the versions each harness was verified with.
 
-Pasting an image into the prompt editor accepts PNG, JPEG, GIF and WebP files up
-to 15 MB each. That limit applies to pasted images; ctrlyoke does not impose
-that same byte limit on an image referenced from a workspace file. A harness
-may have its own input limits.
+Pasting an image, dropping a file from Finder / File Explorer, or dropping a
+file into the browser dashboard accepts files up to 15 MB. A file outside the
+workspace dragged from the VS Code Explorer can be up to 32 MB. To add a file,
+type an `@` reference, drag it from the VS Code Explorer, or drop it from Finder
+/ File Explorer or into the browser dashboard. Finder / File Explorer drops
+save a copy even when the file is in the workspace, so use the VS Code Explorer
+or type `@` to reference the workspace file itself. A harness may have its own
+input limits.
 
 ### Where paths resolve
 

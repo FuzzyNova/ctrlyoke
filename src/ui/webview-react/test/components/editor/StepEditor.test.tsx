@@ -89,7 +89,10 @@ import {
   type PromptFileAction,
 } from "@components/editor/StepEditor";
 import { usePromptHistoryStore } from "@store/promptHistoryStore";
-import { PROMPT_HISTORY_KINDS } from "@root/types/DashboardConstants";
+import {
+  EDITOR_PLACEHOLDER_TEXT,
+  PROMPT_HISTORY_KINDS,
+} from "@root/types/DashboardConstants";
 import { useEditorStore } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
@@ -2646,6 +2649,20 @@ describe("StepEditor — composer in a joined child's run-mode frame", () => {
 
 describe("empty selected step placeholders", () => {
   it.each([
+    [false, "Drop files to reference them (hold Shift in the VS Code panel)."],
+    [true, "Drop files to reference them."],
+  ])(
+    "uses the correct file drop hint for standalone=%s",
+    (isStandalone, hint) => {
+      expect(EDITOR_PLACEHOLDER_TEXT.DROP_FILES_HINT(isStandalone)).toBe(hint);
+      expect(EDITOR_PLACEHOLDER_TEXT.DEFAULT(isStandalone)).toContain(hint);
+      expect(EDITOR_PLACEHOLDER_TEXT.FINAL_PROMPT(isStandalone)).toContain(
+        hint
+      );
+    }
+  );
+
+  it.each([
     [{ prompt: "" }, "Write a prompt…"],
     [{ type: "script", script: "" }, "Enter a command…"],
   ])(
@@ -2660,6 +2677,11 @@ describe("empty selected step placeholders", () => {
             container.querySelector(`[placeholder="${placeholder}"]`)
         ).toBeTruthy()
       );
+      if ("type" in step && step.type === "script") {
+        expect(
+          container.querySelector(".cm-placeholder")?.textContent
+        ).not.toContain("Drop files to reference them");
+      }
       expect(useWorkflowStore.getState().steps[0]).toEqual(step);
     }
   );

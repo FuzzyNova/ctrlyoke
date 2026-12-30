@@ -381,7 +381,8 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
     props.workflowCompletionContext?.vars ?? null
   );
   const modeRef = useRef<CodeMirrorEditorMode>(mode);
-  const placeholderText = props.placeholder || EDITOR_PLACEHOLDER_TEXT.DEFAULT;
+  const placeholderText =
+    props.placeholder || EDITOR_PLACEHOLDER_TEXT.DEFAULT_FALLBACK;
   const placeholderCompartmentRef = useRef(new Compartment());
   const lineWrappingCompartmentRef = useRef(new Compartment());
   const dropCursorCompartmentRef = useRef(new Compartment());
