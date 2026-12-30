@@ -102,7 +102,8 @@ import { withPanelShortcutHint } from "@utils/platform";
 import { useOutputContextMenu } from "@hooks/useOutputContextMenu";
 import { useLongPress } from "@hooks/useLongPress";
 import { useDelayedFlag } from "@hooks/useDelayedFlag";
-import { toOutputMessageTarget } from "@utils/outputProjection";
+import { getTargetKey, toOutputMessageTarget } from "@utils/outputProjection";
+import { findOutputReveal } from "@utils/revealOutputAttempt";
 import {
   findCollapsedRunHoldingMatch,
   findCollapsedRunHoldingRow,
@@ -115,7 +116,7 @@ import {
   shouldLogScrollFrame,
 } from "@utils/performanceProfiler";
 import { WebviewLog } from "@utils/logger";
-import { firstHiddenRowKeyOf } from "@utils/outputRows";
+import { firstHiddenRowKeyOf, getAttemptRowKeyBase } from "@utils/outputRows";
 import {
   captureViewportRowAnchor,
   findRenderedRowElementByKey,
@@ -153,6 +154,7 @@ import { Icon } from "../shared/Icon";
 // array reference on every useSyncExternalStore snapshot call.
 const EMPTY_TERMINAL_SESSIONS: TerminalSession[] = [];
 const EMPTY_HIDDEN_TARGET_KEYS: readonly string[] = [];
+const EMPTY_HIDDEN_ATTEMPT_KEYS: readonly string[] = [];
 const EMPTY_HIDDEN_AT_MS: Readonly<Record<string, number>> = {};
 
 // Stable workflowId used for standalone user shell sessions (no active workflow).
@@ -625,6 +627,7 @@ const OutputSectionInner: React.FC = () => {
     anchorRowIndexByTarget,
     anchorRowIndexByAttempt,
     attemptsByTarget,
+    attemptKeyOf,
     contentRowCount,
     visibleContentRowCount,
     anyDiffCollapsed,
@@ -671,6 +674,9 @@ const OutputSectionInner: React.FC = () => {
   const outputContentFilters = useOutputContentFilters(outputFilterAddressKey);
   const outputExport = useOutputExport({
     filters: outputContentFilters,
+    hiddenAttemptKeys:
+      hiddenOutputEntry?.hiddenAttemptKeys ?? EMPTY_HIDDEN_ATTEMPT_KEYS,
+    attemptKeyOf,
     allMessages,
     currentStep,
     executionState,
@@ -1280,6 +1286,31 @@ const OutputSectionInner: React.FC = () => {
       setCurrentScrollTarget,
     });
 
+  // A history-search result shows the attempt it came from, if that is hidden.
+  // This runs before find picks a match, and only while the request waits, so
+  // a later hide by the reader sticks.
+  const revealForFind = useMemo(() => {
+    if (!pendingFindRequest?.preferredTarget) return undefined;
+    const targetKey = getTargetKey(
+      toOutputMessageTarget(pendingFindRequest.preferredTarget)
+    );
+    const { runIndex, attemptIndex } = pickOutputAttempt(pendingFindRequest);
+    return findOutputReveal(
+      outputFilterAddressKey,
+      getOutputFilterEntry(outputFilters, outputFilterAddressKey),
+      targetKey,
+      runIndex === undefined
+        ? undefined
+        : getAttemptRowKeyBase(targetKey, runIndex, attemptIndex, undefined),
+      attemptsByTarget.get(targetKey)
+    );
+  }, [
+    attemptsByTarget,
+    outputFilterAddressKey,
+    outputFilters,
+    pendingFindRequest,
+  ]);
+
   // A history-search hit that a filter folded into a collapsed stub is not in
   // any rendered row, so find cannot land on it. The request waits while the
   // one stub holding the hit opens, and reaches find once the rows rebuild.
@@ -1339,7 +1370,7 @@ const OutputSectionInner: React.FC = () => {
         align: "center",
         revealActiveFindMatch: true,
       }),
-    pendingFindRequest && !stubToExpandForFind
+    pendingFindRequest && !revealForFind && !stubToExpandForFind
       ? {
           query: pendingFindRequest.query,
           preferredTarget: pendingFindRequest.preferredTarget
@@ -1352,6 +1383,10 @@ const OutputSectionInner: React.FC = () => {
   findCaseSensitiveRef.current = findState.caseSensitive;
 
   useEffect(() => {
+    if (revealForFind) {
+      revealForFind();
+      return;
+    }
     if (stubToExpandForFind) {
       useUiStore
         .getState()
@@ -1364,6 +1399,7 @@ const OutputSectionInner: React.FC = () => {
   }, [
     outputFilterAddressKey,
     pendingFindRequest,
+    revealForFind,
     setPendingFindRequest,
     stubToExpandForFind,
   ]);
@@ -1746,10 +1782,17 @@ const OutputSectionInner: React.FC = () => {
         ui.outputFilters,
         outputFilterAddressKey
       );
-      // Narrowest change first: a hidden step holds every row, so open it and
-      // look again once its rows exist.
-      if (entry.hiddenTargetKeys.includes(subagent.targetKey)) {
-        ui.toggleHiddenOutputTarget(outputFilterAddressKey, subagent.targetKey);
+      // Narrowest change first: a hidden step or attempt holds its rows, so
+      // show the card's attempt and look again once its rows exist.
+      const reveal = findOutputReveal(
+        outputFilterAddressKey,
+        entry,
+        subagent.targetKey,
+        subagent.attemptKey,
+        attemptsByTarget.get(subagent.targetKey)
+      );
+      if (reveal) {
+        reveal();
         pendingSubagentRef.current = { groupKey, rows };
         return;
       }
@@ -1776,7 +1819,13 @@ const OutputSectionInner: React.FC = () => {
         pendingSubagentRef.current = { groupKey, rows };
       }
     },
-    [filterFacets.subagents, outputFilterAddressKey, rows, scrollToSubagentCard]
+    [
+      attemptsByTarget,
+      filterFacets.subagents,
+      outputFilterAddressKey,
+      rows,
+      scrollToSubagentCard,
+    ]
   );
   useEffect(() => {
     const pending = pendingSubagentRef.current;
@@ -1788,6 +1837,9 @@ const OutputSectionInner: React.FC = () => {
 
   const { openContextMenu, outputContextMenuPortal } = useOutputContextMenu({
     filters: outputContentFilters,
+    hiddenAttemptKeys:
+      hiddenOutputEntry?.hiddenAttemptKeys ?? EMPTY_HIDDEN_ATTEMPT_KEYS,
+    attemptKeyOf,
     anchorScrollFractions: stepScrollFractions,
     allMessages,
     hiddenTargetKeys:

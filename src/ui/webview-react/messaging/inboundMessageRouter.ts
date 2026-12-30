@@ -155,9 +155,7 @@ import {
   areWorkflowAddressesEqual,
   isEditableRunModeState,
   isTopRunModeFrameAddress,
-  workflowViewAddressKey,
 } from "@utils/viewAddress";
-import { getTargetKey, toOutputMessageTarget } from "@utils/outputProjection";
 import { isSameRunAddress } from "@root/utils/ChildRunIdentity";
 import type { ChildRunAddress } from "@root/types/SubWorkflowTypes";
 import { shownRunAddressOfView } from "@utils/inlineAddressNavigation";
@@ -3232,19 +3230,7 @@ export function createMessageHandlers(
     }
     const pendingNavigation = ui.pendingHistorySearchNavigation;
     if (pendingNavigation?.findQuery) {
-      const filterWorkflowKey = workflowViewAddressKey(address);
-      const targetKey = getTargetKey(
-        toOutputMessageTarget(pendingNavigation.target)
-      );
-      if (
-        ui.outputFilters[filterWorkflowKey]?.hiddenTargetKeys.includes(
-          targetKey
-        )
-      ) {
-        // History search is explicit navigation intent. Restore the target
-        // before arming find so the preferred match is present in the rows.
-        ui.toggleHiddenOutputTarget(filterWorkflowKey, targetKey);
-      }
+      // OutputSection shows a hidden result, once the run's attempts are known.
       ui.setPendingFindRequest({
         query: pendingNavigation.findQuery,
         preferredTarget: pendingNavigation.target,

@@ -3,7 +3,7 @@ import { Modal } from "@components/shared";
 import { Icon } from "../../shared/Icon";
 
 interface ExportOutputModalProps {
-  /** A kind, scope, subagent or child-output filter is on. */
+  /** A kind, scope, subagent or child-output filter is on, or an attempt hidden. */
   hasOutputFilters: boolean;
   applyOutputFilters: boolean;
   onApplyOutputFiltersChange: (checked: boolean) => void;
@@ -133,7 +133,8 @@ export const ExportOutputModal: React.FC<ExportOutputModalProps> = ({
               Apply output filters
             </span>
             <span className="block text-xs text-description-fg mt-0.5">
-              When checked, events the filters hide are left out of the export.
+              When checked, hidden events and attempts are left out of the
+              export.
             </span>
           </span>
         </label>

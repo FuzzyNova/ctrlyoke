@@ -5,7 +5,7 @@ import {
   type ContextMenuState,
 } from "../components/shared/ContextMenu";
 import { findOutputRowKey } from "@utils/outputDom";
-import type { OutputRenderRow } from "@utils/outputRows";
+import type { AttemptKeyResolver, OutputRenderRow } from "@utils/outputRows";
 import { describeRowDetails } from "@utils/outputRowDetails";
 import { writeClipboardText } from "@utils/clipboard";
 import { getStepAssistantTextForCopy } from "@utils/outputUtils";
@@ -138,6 +138,34 @@ function buildCopyAllText(
 }
 
 /**
+ * Each step's last output among the attempts that are not hidden, and whether
+ * any output was passed over. A step hidden as a whole lists no attempts, so
+ * it keeps its last output.
+ */
+function findLastVisibleCliIndexPerStep(
+  allMessages: readonly OutputMessage[],
+  lastCliIndexPerStep: Map<string, number>,
+  hiddenAttemptKeys: readonly string[],
+  attemptKeyOf: AttemptKeyResolver
+): { lastVisibleCliIndex: Map<string, number>; hasHiddenAttempts: boolean } {
+  const hidden = new Set(hiddenAttemptKeys);
+  const visible = new Map<string, number>();
+  let hasHiddenAttempts = false;
+  if (hidden.size === 0) {
+    return { lastVisibleCliIndex: lastCliIndexPerStep, hasHiddenAttempts };
+  }
+  allMessages.forEach((message, index) => {
+    const attemptKey = attemptKeyOf(message);
+    if (attemptKey !== undefined && hidden.has(attemptKey)) {
+      hasHiddenAttempts = true;
+    } else if (message.type === OUTPUT_MESSAGE_TYPES.CLI) {
+      visible.set(getTargetKey(message.target), index);
+    }
+  });
+  return { lastVisibleCliIndex: visible, hasHiddenAttempts };
+}
+
+/**
  * The row under the pointer: the clicked element when there is one, else
  * whatever sits at the point (a touch long press reports only coordinates).
  */
@@ -198,6 +226,9 @@ interface UseOutputContextMenuOptions {
   anchorScrollFractions?: Map<string, number>;
   allMessages: OutputMessage[];
   hiddenTargetKeys: readonly string[];
+  /** Attempts hidden on their own; copies leave them out. */
+  hiddenAttemptKeys: readonly string[];
+  attemptKeyOf: AttemptKeyResolver;
   stepScrollFractions: Map<string, number>;
   lastCliIndexPerStep: Map<string, number>;
   /** The rendered output rows, for the Details of the row under the pointer. */
@@ -214,6 +245,8 @@ export function useOutputContextMenu({
   anchorScrollFractions,
   allMessages,
   hiddenTargetKeys,
+  hiddenAttemptKeys,
+  attemptKeyOf,
   stepScrollFractions,
   lastCliIndexPerStep,
   rows,
@@ -254,12 +287,20 @@ export function useOutputContextMenu({
         }
       }
 
+      const { lastVisibleCliIndex, hasHiddenAttempts } =
+        findLastVisibleCliIndexPerStep(
+          allMessages,
+          lastCliIndexPerStep,
+          hiddenAttemptKeys,
+          attemptKeyOf
+        );
+
       let hoveredOutputText: string | undefined;
       let hoveredOutput: CliOutputType | undefined;
       let hoveredTarget: OutputMessage["target"] | undefined;
       let hoveredPrompt: string | undefined;
       if (hoveredStepKey) {
-        const lastCliIdx = lastCliIndexPerStep.get(hoveredStepKey);
+        const lastCliIdx = lastVisibleCliIndex.get(hoveredStepKey);
         if (lastCliIdx !== undefined) {
           const msg = allMessages[lastCliIdx];
           if (msg?.type === OUTPUT_MESSAGE_TYPES.CLI) {
@@ -283,7 +324,7 @@ export function useOutputContextMenu({
         : undefined;
       const copyAllText = buildCopyAllText(
         allMessages,
-        lastCliIndexPerStep,
+        lastVisibleCliIndex,
         hiddenTargetKeys,
         { steps, finalStep },
         KEEP_OUTPUT,
@@ -295,6 +336,7 @@ export function useOutputContextMenu({
       const hiddenStepCount = hiddenTargetKeys.filter((key) =>
         presentTargetKeys.has(key)
       ).length;
+      const isCopyFiltered = !!filtering || hasHiddenAttempts;
       const hasAnyOutput = allMessages.some(
         (m) => m.type === OUTPUT_MESSAGE_TYPES.CLI
       );
@@ -316,10 +358,10 @@ export function useOutputContextMenu({
           },
           { type: "divider" },
           {
-            label: formatCopyAllResponsesLabel(hiddenStepCount, !!filtering),
+            label: formatCopyAllResponsesLabel(hiddenStepCount, isCopyFiltered),
             icon: "codicon-copy",
             disabled: !hasAnyOutput || copyAllText.length === 0,
-            title: filtering
+            title: isCopyFiltered
               ? OUTPUT_COPY_MENU_TITLES.ALL_RESPONSES_FILTERED
               : OUTPUT_COPY_MENU_TITLES.ALL_RESPONSES,
             disabledTitle: "No output to copy",
@@ -327,7 +369,7 @@ export function useOutputContextMenu({
               void copyBuiltFromOutputs((resolve) =>
                 buildCopyAllText(
                   allMessages,
-                  lastCliIndexPerStep,
+                  lastVisibleCliIndex,
                   hiddenTargetKeys,
                   { steps, finalStep },
                   resolve,
@@ -392,6 +434,8 @@ export function useOutputContextMenu({
       anchorScrollFractions,
       allMessages,
       hiddenTargetKeys,
+      hiddenAttemptKeys,
+      attemptKeyOf,
       stepScrollFractions,
       lastCliIndexPerStep,
       rows,

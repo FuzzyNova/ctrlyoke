@@ -342,6 +342,7 @@ vi.mock("@hooks/useOutputFilterFacets", () => ({
               state: "running",
               rowCount: 1,
               targetKey: "queue:1",
+              attemptKey: "queue:1:run0:attempt1",
             },
           ]
         : [],
@@ -483,6 +484,8 @@ vi.mock("@hooks/useLongPress", () => ({
 }));
 
 vi.mock("@utils/outputProjection", () => ({
+  getTargetKey: (target: { kind: string; index: number }) =>
+    `${target.kind}:${target.index}`,
   toOutputMessageTarget: (target: { kind: string; stepIndex?: number }) => ({
     kind: target.kind,
     index: target.stepIndex,
@@ -775,6 +778,37 @@ describe("OutputSection", () => {
       return SHELL_WORKFLOW_ID;
     }
 
+    it.each([
+      ["a hidden step", true],
+      ["a hidden attempt", false],
+    ])("shows only the card's attempt of %s", (_name, wholeStep) => {
+      const keys = [0, 1, 2].map((index) => `queue:1:run0:attempt${index}`);
+      outputAttemptsByTarget = new Map([
+        [
+          "queue:1",
+          keys.map((key) => ({ key, label: key, latestTimestampMs: 1 })),
+        ],
+      ]);
+      const ui = useUiStore.getState();
+      if (wholeStep) {
+        ui.toggleHiddenOutputTarget(addressKey(), "queue:1");
+      } else {
+        ui.setOutputAttemptHidden(addressKey(), "queue:1", keys[1], keys, true);
+      }
+      render(<OutputSection />);
+      fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+      fireEvent.click(screen.getByRole("button", { name: "Go to inner" }));
+
+      const entry = getOutputFilterEntry(
+        useUiStore.getState().outputFilters,
+        addressKey()
+      );
+      expect(entry.hiddenTargetKeys).toEqual([]);
+      expect(entry.hiddenAttemptKeys).toEqual(
+        wholeStep ? [keys[0], keys[2]] : []
+      );
+    });
+
     it("un-hides its step and scrolls once the card renders", () => {
       useUiStore.getState().toggleHiddenOutputTarget(addressKey(), "queue:1");
       render(<OutputSection />);
@@ -913,6 +947,119 @@ describe("OutputSection", () => {
           SHELL_WORKFLOW_ID
         ).expandedHiddenRunKeys
       ).toEqual(["a:filtered"]);
+    });
+
+    describe("in a hidden attempt", () => {
+      const keys = [0, 1, 2].map((index) => `queue:0:run0:attempt${index}`);
+      const resultIn = { ...request, runIndex: 0, attemptIndex: 1 };
+      const filterEntry = () =>
+        getOutputFilterEntry(
+          useUiStore.getState().outputFilters,
+          SHELL_WORKFLOW_ID
+        );
+      const hideStep = () =>
+        useUiStore
+          .getState()
+          .toggleHiddenOutputTarget(SHELL_WORKFLOW_ID, "queue:0");
+      const hideAttempt = (index: number) =>
+        useUiStore
+          .getState()
+          .setOutputAttemptHidden(
+            SHELL_WORKFLOW_ID,
+            "queue:0",
+            keys[index],
+            keys,
+            true
+          );
+
+      beforeEach(() => {
+        outputAttemptsByTarget = new Map([
+          [
+            "queue:0",
+            keys.map((key) => ({ key, label: key, latestTimestampMs: 1 })),
+          ],
+        ]);
+        outputRows = [hiddenResponse];
+      });
+
+      it.each([
+        [
+          "shows only that attempt",
+          () => [1, 2].forEach(hideAttempt),
+          resultIn,
+          [],
+          [keys[2]],
+        ],
+        [
+          "keeps a hidden step's other attempts hidden",
+          hideStep,
+          resultIn,
+          [],
+          [keys[0], keys[2]],
+        ],
+        [
+          "shows the whole step for a result without an attempt",
+          hideStep,
+          request,
+          [],
+          [],
+        ],
+        [
+          "shows every attempt for a result without one",
+          () => hideAttempt(2),
+          request,
+          [],
+          [],
+        ],
+        [
+          "shows the whole step for an attempt that is not listed",
+          hideStep,
+          { ...request, runIndex: 3, attemptIndex: 0 },
+          [],
+          [],
+        ],
+      ])("%s", (_name, hide, pending, steps, attempts) => {
+        hide();
+        useUiStore.getState().setPendingFindRequest(pending);
+        render(<OutputSection />);
+
+        expect(filterEntry().hiddenTargetKeys).toEqual(steps);
+        expect(filterEntry().hiddenAttemptKeys).toEqual(attempts);
+        expect(findRequests).toContainEqual(
+          expect.objectContaining({ query: "needle" })
+        );
+        expect(useUiStore.getState().pendingFindRequest).toBeNull();
+      });
+
+      it("shows the attempt before find gets the request", () => {
+        hideStep();
+        useUiStore.getState().setPendingFindRequest(resultIn);
+        const hiddenAtRequest: boolean[] = [];
+        const push = vi
+          .spyOn(findRequests, "push")
+          .mockImplementation((...values) => {
+            if (values[0] !== null) {
+              hiddenAtRequest.push(filterEntry().hiddenTargetKeys.length > 0);
+            }
+            return Array.prototype.push.apply(findRequests, values);
+          });
+        render(<OutputSection />);
+        push.mockRestore();
+
+        expect(hiddenAtRequest.length).toBeGreaterThan(0);
+        expect(hiddenAtRequest).not.toContain(true);
+      });
+
+      it("leaves the attempt hidden when the reader hides it again", () => {
+        hideAttempt(1);
+        useUiStore.getState().setPendingFindRequest(resultIn);
+        render(<OutputSection />);
+        expect(filterEntry().hiddenAttemptKeys).toEqual([]);
+
+        act(() => hideAttempt(1));
+
+        expect(filterEntry().hiddenAttemptKeys).toEqual([keys[1]]);
+      });
     });
 
     const attempt = { runIndex: 0, attemptIndex: 2 };

@@ -1,3 +1,4 @@
+import { getMessageAttemptKey } from "@utils/outputRows";
 /**
  * Markdown export over a paged run view (dev/backlog/
  * RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Consumers that assume the whole run is
@@ -331,12 +332,56 @@ describe("useOutputExport on a paged run view", () => {
         finalStep: null,
         liveOrderedEntries: stubbed.orderedEntries,
         hiddenTargetKeys: [],
+        hiddenAttemptKeys: [],
+        attemptKeyOf: getMessageAttemptKey,
         isViewingHistory: false,
         steps: [],
         totalSteps: STEPS,
       })
     );
   }
+
+  it("leaves a hidden attempt out without loading its pages", async () => {
+    const { paged, stubbed } = setup();
+    vi.mocked(loadRunViewPages).mockImplementation(async (ids) =>
+      Object.fromEntries(ids.map((id) => [id, paged.pages[id]]))
+    );
+    useRunViewPagesStore.getState().applyRunView({
+      address: ADDRESS,
+      pagedHistory: true,
+      nextSequence: 1,
+      pageTable: paged.pageTable,
+      initialPages: {},
+    });
+    const { result } = renderHook(() =>
+      useOutputExport({
+        allMessages: [],
+        currentStep: STEPS,
+        executionState: "completed",
+        fileName: "wf",
+        finalStep: null,
+        liveOrderedEntries: stubbed.orderedEntries,
+        hiddenTargetKeys: [],
+        hiddenAttemptKeys: ["queue:0:run0:attempt0"],
+        attemptKeyOf: getMessageAttemptKey,
+        isViewingHistory: false,
+        steps: [],
+        totalSteps: STEPS,
+      })
+    );
+
+    act(() => result.current.confirmExport());
+
+    const exported = () =>
+      postMessage.mock.calls
+        .map(([message]) => (message as { content?: string }).content)
+        .find((value) => value !== undefined);
+    await vi.waitFor(() => expect(exported()).toBeDefined());
+    const content = exported();
+    expect(content).not.toMatch(/^## Step 1 /m);
+    expect(content).toMatch(/^## Step 2/m);
+    expect(content).not.toContain("step 0 line");
+  });
 
   class FakeClipboardItem {
     constructor(public readonly items: Record<string, Promise<Blob>>) {}

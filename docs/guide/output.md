@@ -108,7 +108,10 @@ approximate count (**≈**) until matches in unloaded output are confirmed.
 | `Esc`                                            | Close the find bar             |
 
 Opening a result from **Search History** loads that run with the find bar
-already set to your search, and shows the step again if you had hidden it.
+already set to your search. If you had hidden the attempt it came from, only
+that attempt is shown again. A result from a
+[sub-workflow step](/workflows/sub-workflow-steps), or one that belongs to no
+attempt, shows the whole step.
 
 ## Hiding steps {#hiding-steps}
 
@@ -130,6 +133,10 @@ menu, or open **Filter** and click **Clear all**. The **Steps** list in the
 [filter drawer](#filtering-output) hides and shows steps the same way. A hidden
 step keeps one hidden row for each attempt. Click **Show** on a row to bring
 back just that attempt.
+
+**Hide output** and **Show only this step's output** always act on the whole
+step, every attempt included. The minimap dims a step's marker only when the
+whole step is hidden.
 
 ## Filtering output {#filtering-output}
 
@@ -224,13 +231,14 @@ Each command below is named after the step it copies from. On a script step,
   - **Copy All Responses**: every step's prompt and response, in order, so the
     responses read in context. Tool calls, thinking and diffs are left out.
     Script steps contribute their command and output. Hidden steps are
-    skipped, and the item says how many.
+    skipped, and the item says how many. A step contributes its last attempt
+    that isn't hidden.
   - **Copy All (filtered)**: replaces **Copy All Responses** while an
-    [event type, subagent or sub-workflow filter](#filtering-output) is on.
-    It copies only what the output shows, so anything the filters hide is left
+    [event type, subagent or sub-workflow filter](#filtering-output) is on,
+    or while some of a step's [attempts are hidden](#hiding-steps). It copies only what the output shows, so anything the filters hide is left
     out. Events you revealed with **Show** are copied.
   - **Copy Step Response** and **Copy Step Transcript**: the step under the
-    pointer.
+    pointer, taken from its last attempt that isn't hidden.
   - **Details**: when the line under the pointer started, how long it took
     and which step it belongs to. On a step header, it also lists the
     attempt, harness, model and changed files. Choose a line to copy it, or
@@ -243,8 +251,10 @@ Each command below is named after the step it copies from. On a script step,
   - **Step range**: for example `1,3,5-10`. Leave it blank to export every step.
     When steps are hidden, the range starts with the visible steps.
   - **Apply output filters**: appears when an
-    [event type, subagent or sub-workflow filter](#filtering-output) is on, and
-    is checked by default. It leaves hidden events out of the export. Events you
+    [event type, subagent or sub-workflow filter](#filtering-output) is on or
+    an attempt is hidden, and is checked by default. It leaves hidden events out
+    of the export. A hidden attempt is left out with its condition scripts and
+    the status messages about it. Events you
     revealed with **Show** are still left out, because **Show** only changes
     the view. Clear the box to export everything.
 

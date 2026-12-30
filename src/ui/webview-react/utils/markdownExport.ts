@@ -108,6 +108,8 @@ export interface MarkdownExportItem {
   runIndex?: number;
   /** User-defined step name (undefined when none set) */
   stepName?: string;
+  /** Left out of the document, but still counted in the step numbers. */
+  omitted?: boolean;
 }
 
 function formatToolCallForMarkdown(
@@ -515,14 +517,13 @@ export function planMarkdownExport(
 
   // Apply step range filter: exclude status messages when a range is active.
   const stepRange = resolved.stepRange;
-  const items = stepRange
-    ? sortedOutputs.filter((item) => {
-        if (item.type === OUTPUT_MESSAGE_TYPES.STATUS) return false;
-        const key = getTargetKey(item.target);
-        const num = stepSequence.get(key);
-        return num !== undefined && stepRange.includes(num);
-      })
-    : sortedOutputs;
+  const items = sortedOutputs.filter((item) => {
+    if (item.omitted) return false;
+    if (!stepRange) return true;
+    if (item.type === OUTPUT_MESSAGE_TYPES.STATUS) return false;
+    const num = stepSequence.get(getTargetKey(item.target));
+    return num !== undefined && stepRange.includes(num);
+  });
   return { resolved, stepSequence, items };
 }
 

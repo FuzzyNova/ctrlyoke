@@ -36,8 +36,11 @@ run opens in the [Output](/guide/dashboard#layout) pane, and the output find
 bar is filled in with your search, so every occurrence in that run is
 highlighted, starting at the step that matched. A step can run more than once,
 for example when it is retried. The result opens at the attempt it came from.
-If you had hidden that step's output, it is shown again. Press `Esc` to close
-the drawer without opening anything.
+If you had hidden that attempt's output, it is shown again, and the step's other
+hidden attempts stay hidden. A result from a
+[sub-workflow step](/workflows/sub-workflow-steps), or one that belongs to no
+attempt, shows the whole step. Press `Esc` to close the drawer without opening
+anything.
 
 From the opened run you can use the run controls as usual, for example
 **Re-run** it or [continue it from an earlier step](/guide/dashboard#continuing).

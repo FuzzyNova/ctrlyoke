@@ -38,6 +38,7 @@ import {
   type OutputContentFilters,
 } from "@utils/outputMessageFilter";
 import type { CliOutput as CliOutputType } from "@/types/cliEvents";
+import type { AttemptKeyResolver } from "@utils/outputRows";
 
 interface UseOutputExportInput {
   allMessages: OutputMessage[];
@@ -49,6 +50,9 @@ interface UseOutputExportInput {
   liveOrderedEntries?: OrderedHistoryEntry[];
   isViewingHistory: boolean;
   hiddenTargetKeys: readonly string[];
+  /** Attempts hidden on their own; a content filter, like `filters`. */
+  hiddenAttemptKeys: readonly string[];
+  attemptKeyOf: AttemptKeyResolver;
   /** The kind, scope, subagent and child-output filters; absent when none. */
   filters?: OutputContentFilters;
   steps: WorkflowStep[];
@@ -89,6 +93,8 @@ export function useOutputExport({
   liveOrderedEntries,
   isViewingHistory,
   hiddenTargetKeys,
+  hiddenAttemptKeys,
+  attemptKeyOf,
   filters,
   steps,
   totalSteps,
@@ -120,7 +126,20 @@ export function useOutputExport({
     );
   }, [allMessages, exportOrderedEntries]);
 
-  const hasOutputFilters = hasActiveContentFilters(filters);
+  const isInHiddenAttempt = useMemo(() => {
+    const hidden = new Set(hiddenAttemptKeys);
+    return (message: OutputMessage): boolean => {
+      if (hidden.size === 0) return false;
+      const attemptKey = attemptKeyOf(message);
+      return attemptKey !== undefined && hidden.has(attemptKey);
+    };
+  }, [attemptKeyOf, hiddenAttemptKeys]);
+  const hasHiddenAttempts = useMemo(
+    () => exportMessages.some(isInHiddenAttempt),
+    [exportMessages, isInHiddenAttempt]
+  );
+  const hasOutputFilters =
+    hasActiveContentFilters(filters) || hasHiddenAttempts;
   const applyOutputFilters = hasOutputFilters && (applyFiltersChoice ?? true);
 
   const visibleStepRange = useMemo(
@@ -162,6 +181,7 @@ export function useOutputExport({
       applyOutputFilters ? filters : undefined
     );
     return exportMessages.map((msg) => ({
+      omitted: applyOutputFilters && isInHiddenAttempt(msg),
       type: msg.type,
       target: msg.target,
       timestamp: msg.timestamp,
@@ -178,7 +198,14 @@ export function useOutputExport({
           ? getOutputTargetStepName(msg.target, steps, finalStep)
           : undefined,
     }));
-  }, [applyOutputFilters, exportMessages, filters, finalStep, steps]);
+  }, [
+    applyOutputFilters,
+    exportMessages,
+    filters,
+    finalStep,
+    isInHiddenAttempt,
+    steps,
+  ]);
 
   /**
    * Build the markdown for the modal's current options, or null when the

@@ -240,6 +240,27 @@ describe("useFinalStepContextMenu", () => {
     expect(hiddenKeys()).toEqual([]);
   });
 
+  it("hides a partly hidden final step as a whole", () => {
+    seedLoopedFinalStepOutput();
+    useUiStore
+      .getState()
+      .setOutputAttemptHidden(
+        "_shell",
+        "finalStep:0",
+        "finalStep:0:run0:attempt0",
+        ["finalStep:0:run0:attempt0", "finalStep:0:run0:attempt1"],
+        true
+      );
+    render(<TestHarness finalStep={{ prompt: "Final prompt" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hide output" }));
+
+    expect(hiddenKeys()).toEqual(["finalStep:0", "finalStep:1"]);
+    expect(
+      useUiStore.getState().outputFilters._shell?.hiddenAttemptKeys
+    ).toEqual([]);
+  });
+
   it("switches the content label for a script final step", () => {
     render(
       <TestHarness

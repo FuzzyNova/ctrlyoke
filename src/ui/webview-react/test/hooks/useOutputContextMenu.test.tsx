@@ -18,7 +18,11 @@ import {
 } from "@root/types/DashboardConstants";
 import type { CliEvent } from "@root/types/CliOutputTypes";
 import type { WorkflowStep } from "@store/workflowStore";
-import type { OutputRenderRow, StructuredEventRow } from "@utils/outputRows";
+import {
+  getMessageAttemptKey,
+  type OutputRenderRow,
+  type StructuredEventRow,
+} from "@utils/outputRows";
 import { formatTimestamp } from "@utils/time";
 import type { OutputContentFilters } from "@utils/outputMessageFilter";
 import { getStepAssistantTextForCopy } from "@utils/outputUtils";
@@ -83,9 +87,11 @@ function TestHarness({
   steps = [],
   rows = [timedRow],
   filters,
+  hiddenAttemptKeys = [],
 }: {
   allMessages?: OutputMessage[];
   hiddenTargetKeys?: string[];
+  hiddenAttemptKeys?: string[];
   steps?: WorkflowStep[];
   rows?: OutputRenderRow[];
   filters?: OutputContentFilters;
@@ -100,11 +106,16 @@ function TestHarness({
   const { openContextMenu, outputContextMenuPortal } = useOutputContextMenu({
     allMessages,
     hiddenTargetKeys,
+    hiddenAttemptKeys,
+    attemptKeyOf: getMessageAttemptKey,
+    // Reversed, so a step with several messages starts at its first.
     stepScrollFractions: new Map(
-      allMessages.map((message, index) => [
-        `${message.target.kind}:${message.target.index}`,
-        index / Math.max(1, allMessages.length),
-      ])
+      allMessages
+        .map((message, index): [string, number] => [
+          `${message.target.kind}:${message.target.index}`,
+          index / Math.max(1, allMessages.length),
+        ])
+        .reverse()
     ),
     lastCliIndexPerStep,
     rows,
@@ -304,6 +315,47 @@ describe("useOutputContextMenu", () => {
       expect(
         screen.queryByRole("menuitem", { name: "Copy All (filtered)" })
       ).toBeNull();
+    });
+  });
+
+  describe("with a hidden attempt", () => {
+    const attemptMessage = (attemptIndex: number, response: string) => ({
+      ...makeCliMessage(0, response, attemptIndex + 1),
+      attemptIndex,
+    });
+    const attempts = [
+      attemptMessage(0, "first try"),
+      attemptMessage(1, "second try"),
+    ];
+    const openMenu = () => {
+      render(
+        <TestHarness
+          allMessages={attempts}
+          hiddenTargetKeys={[]}
+          hiddenAttemptKeys={["queue:0:run0:attempt1"]}
+        />
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    };
+
+    it.each(["Copy All (filtered)", "Copy Step Response"])(
+      "%s takes the last visible attempt",
+      (label) => {
+        openMenu();
+        fireEvent.click(screen.getByRole("menuitem", { name: label }));
+        const copied = writeText.mock.calls[0][0] as string;
+        expect(copied).toContain("first try");
+        expect(copied).not.toContain("second try");
+      }
+    );
+
+    it("copies the last visible attempt's transcript", () => {
+      openMenu();
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Copy Step Transcript" })
+      );
+      expect(writeText.mock.calls[0][0]).toContain("first try");
+      expect(writeText.mock.calls[0][0]).not.toContain("second try");
     });
   });
 

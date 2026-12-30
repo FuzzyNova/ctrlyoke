@@ -1,3 +1,4 @@
+import { getMessageAttemptKey } from "@utils/outputRows";
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useOutputExport } from "@hooks/useOutputExport";
@@ -5,6 +6,7 @@ import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import type { OutputMessage } from "@utils/outputProjection";
 import { FINAL_STEP_PHASES } from "@/types/messages";
 import {
+  EXECUTION_PHASES,
   OUTPUT_HISTORY_KINDS,
   OUTPUT_MESSAGE_TYPES,
 } from "@root/types/DashboardConstants";
@@ -86,6 +88,8 @@ function renderExportHook({
         historyOrderedEntries,
         liveOrderedEntries: isViewingHistory ? undefined : liveEntries,
         hiddenTargetKeys,
+        hiddenAttemptKeys: [],
+        attemptKeyOf: getMessageAttemptKey,
         isViewingHistory,
         steps,
         totalSteps: 3,
@@ -289,6 +293,8 @@ describe("useOutputExport output filters", () => {
         finalStep: null,
         liveOrderedEntries: entries,
         hiddenTargetKeys: [],
+        hiddenAttemptKeys: [],
+        attemptKeyOf: getMessageAttemptKey,
         filters,
         isViewingHistory: false,
         steps: [{ prompt: "one" }],
@@ -329,5 +335,118 @@ describe("useOutputExport output filters", () => {
     act(() => result.current.setApplyOutputFilters(false));
     act(() => result.current.openModal());
     expect(result.current.applyOutputFilters).toBe(true);
+  });
+});
+
+describe("useOutputExport hidden attempts", () => {
+  const postMessage = getVsCodeApi().postMessage as ReturnType<typeof vi.fn>;
+  const queue = (stepIndex: number) => ({
+    kind: FINAL_STEP_PHASES.QUEUE,
+    stepIndex,
+  });
+  const cli = (
+    stepIndex: number,
+    attemptIndex: number,
+    sequence: number,
+    text: string
+  ) =>
+    ({
+      kind: OUTPUT_HISTORY_KINDS.CLI,
+      target: queue(stepIndex),
+      timestampMs: sequence,
+      sequence,
+      attemptIndex,
+      cliOutput: {
+        structured: {
+          events: [{ type: "text", data: { text } }],
+          metadata: {},
+        },
+        elapsed: 1,
+        isStreaming: false,
+      },
+    }) as OrderedHistoryEntry;
+  const status = (
+    sequence: number,
+    message: string,
+    attemptIndex?: number
+  ): OrderedHistoryEntry =>
+    ({
+      kind: OUTPUT_HISTORY_KINDS.STATUS,
+      target: queue(0),
+      timestampMs: sequence,
+      sequence,
+      statusMessage: { message, severity: "info", timestamp: sequence },
+      ...(attemptIndex === undefined ? {} : { runIndex: 0, attemptIndex }),
+    }) as OrderedHistoryEntry;
+  const condition = {
+    ...cli(0, 0, 2, "condition words"),
+    phase: EXECUTION_PHASES.END_CONDITION,
+  } as OrderedHistoryEntry;
+  const entries = [
+    cli(0, 0, 1, "first try"),
+    condition,
+    status(3, "first failed", 0),
+    cli(0, 1, 4, "second try"),
+    status(5, "about the step"),
+    cli(1, 0, 6, "next step"),
+  ];
+  const render = (hiddenAttemptKeys: string[], liveEntries = entries) =>
+    renderHook(() =>
+      useOutputExport({
+        allMessages: [],
+        currentStep: 2,
+        executionState: "completed",
+        fileName: "workflow",
+        finalStep: null,
+        liveOrderedEntries: liveEntries,
+        hiddenTargetKeys: [],
+        hiddenAttemptKeys,
+        attemptKeyOf: getMessageAttemptKey,
+        isViewingHistory: false,
+        steps: [{ prompt: "one" }, { prompt: "two" }],
+        totalSteps: 2,
+      })
+    );
+  const exported = () =>
+    (postMessage.mock.calls[0][0] as { content: string }).content;
+  const firstAttempt = "queue:0:run0:attempt0";
+
+  beforeEach(() => postMessage.mockClear());
+
+  it("leaves out a hidden attempt, its condition script and its status", () => {
+    const { result } = render([firstAttempt]);
+    expect(result.current.hasOutputFilters).toBe(true);
+    expect(result.current.applyOutputFilters).toBe(true);
+    act(() => result.current.confirmExport());
+    expect(exported()).not.toContain("first try");
+    expect(exported()).not.toContain("condition words");
+    expect(exported()).not.toContain("first failed");
+    expect(exported()).toContain("second try");
+    expect(exported()).toContain("about the step");
+  });
+
+  it("leaves nothing out without the option", () => {
+    const { result } = render([firstAttempt]);
+    act(() => result.current.openModal());
+    expect(result.current.stepRange).toBe("");
+    act(() => result.current.setApplyOutputFilters(false));
+    act(() => result.current.confirmExport());
+    expect(exported()).toContain("first try");
+    expect(exported()).toContain("condition words");
+    expect(exported()).toContain("first failed");
+  });
+
+  it("keeps the step numbers when a step has no attempt left to export", () => {
+    const { result } = render([firstAttempt, "queue:0:run0:attempt1"]);
+    act(() => result.current.openModal());
+    act(() => result.current.updateStepRange("2"));
+    act(() => result.current.confirmExport());
+    expect(exported()).toContain("next step");
+    expect(exported()).not.toContain("try");
+  });
+
+  it("offers no option for a hidden key that matches no output", () => {
+    const { result } = render(["queue:7:run0:attempt0"]);
+    expect(result.current.hasOutputFilters).toBe(false);
   });
 });

@@ -2052,14 +2052,15 @@ describe("OUTPUT_HISTORY_LOADED", () => {
       preferredTarget: { kind: "queue", stepIndex: 0 },
     });
     expect(useUiStore.getState().pendingHistorySearchNavigation).toBeNull();
-    // Un-hides the step only: no other dimension and no kind setting changes.
+    // The router changes no filter: OutputSection shows the result once the
+    // run's attempts are known.
     expect(
       getOutputFilterEntry(
         useUiStore.getState().outputFilters,
         workflowViewAddressKey(address)
       )
     ).toMatchObject({
-      hiddenTargetKeys: [],
+      hiddenTargetKeys: ["queue:0"],
       expandedHiddenRunKeys: [],
       hiddenSubagentKeys: [],
     });

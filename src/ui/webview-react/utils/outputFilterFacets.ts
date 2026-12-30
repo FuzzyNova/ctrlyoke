@@ -34,7 +34,12 @@ import {
   isRenderableStructuredEvent,
   isScriptOutput,
 } from "./outputRenderUtils";
-import { childOutputKey, childRunRowTarget, messageEvents } from "./outputRows";
+import {
+  childOutputKey,
+  childRunRowTarget,
+  getMessageAttemptKey,
+  messageEvents,
+} from "./outputRows";
 import { indexToolCallKinds, structuredEventKind } from "./outputRowEventKind";
 
 /** Event counts of one kind: overall and per step target (`getTargetKey`). */
@@ -59,6 +64,8 @@ export interface SubagentFacet {
   state: SubagentSpawnState | undefined;
   rowCount: number;
   targetKey: string;
+  /** The attempt that holds the spawn card. */
+  attemptKey?: string;
 }
 
 export interface ChildAttemptFacet {
@@ -168,7 +175,25 @@ export function computeMessageFacets(
   const toolCallKinds = new Map<string, HistoryEventKind>();
   const targetEvents = new Map<string, CliEvent[]>();
   const targetOrder: { key: string; message: OutputMessage }[] = [];
+  // Where each spawn call sits, and where each group's rows start, which
+  // stands in for a call that is not seen.
+  const spawnAttemptKeys = new Map<string, string | undefined>();
+  const groupAttemptKeys = new Map<string, string | undefined>();
   for (const { message, events } of counted) {
+    for (const event of events) {
+      if (event.type === CLI_EVENT_TYPES.TOOL_CALL) {
+        const call = event.data as ToolCall;
+        if (call.id && call.subagentSpawn && !spawnAttemptKeys.has(call.id)) {
+          spawnAttemptKeys.set(call.id, getMessageAttemptKey(message));
+        }
+      }
+      if (event.subagent) {
+        const groupKey = subagentGroupKey(event.subagent);
+        if (!groupAttemptKeys.has(groupKey)) {
+          groupAttemptKeys.set(groupKey, getMessageAttemptKey(message));
+        }
+      }
+    }
     indexSubagentSpawns(events, spawnEvents);
     indexToolCallKinds(events, toolCallKinds);
     const key = getTargetKey(message.target);
@@ -307,6 +332,9 @@ export function computeMessageFacets(
         state: spawn?.state,
         rowCount: rowsByGroup.get(`${targetKey}\u0000${groupKey}`) ?? 0,
         targetKey,
+        attemptKey:
+          spawnAttemptKeys.get(attribution.parentToolCallId) ??
+          groupAttemptKeys.get(groupKey),
       });
     }
   }

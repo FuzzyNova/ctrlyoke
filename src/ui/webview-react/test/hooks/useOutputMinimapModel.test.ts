@@ -139,6 +139,42 @@ describe("useOutputMinimapModel hidden activity", () => {
     });
   });
 
+  it("leaves a step with one hidden attempt undimmed", () => {
+    // Attempt keys never reach the model: only a hidden step's key dims.
+    const { result } = renderHook(() =>
+      useOutputMinimapModel({
+        allMessages: [makeMessage(200)],
+        showChangeActions: false,
+        finalStep: null,
+        finalStepWorkspaceSnapshots: {},
+        firstRowIndexByTarget: new Map([["queue:2", 0]]),
+        hiddenAtMs: { "queue:2:run0:attempt0": 100 },
+        hiddenTargetKeys: [],
+        historyOutputs: null,
+        isViewingHistory: false,
+        lastCliIndexPerStep: new Map(),
+        onOpenMinimapDialog: vi.fn(),
+        outputFontSize: 14,
+        rowLayout: {
+          rowStartsByIndex: [0],
+          rowStartsByKey: new Map(),
+          totalSize: 40,
+        },
+        rows: [] as OutputRenderRow[],
+        stepOutputsMap: new Map(),
+        steps: [],
+        undoRecords: {},
+        uniqueStepTargets: [target],
+        workspaceSnapshots: {},
+      })
+    );
+
+    expect(result.current.minimapSteps[0]).toMatchObject({
+      hidden: false,
+      hasHiddenActivity: false,
+    });
+  });
+
   it("marks a hidden target active when newer output arrives", () => {
     const { result } = renderModel([makeMessage(200)], 100);
 

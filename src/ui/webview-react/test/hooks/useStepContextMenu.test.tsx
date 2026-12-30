@@ -168,6 +168,28 @@ describe("useStepContextMenu", () => {
     ).toBeDisabled();
   });
 
+  it("hides a partly hidden step as a whole", () => {
+    useUiStore
+      .getState()
+      .setOutputAttemptHidden(
+        "_shell",
+        "queue:0",
+        "queue:0:run0:attempt0",
+        ["queue:0:run0:attempt0", "queue:0:run0:attempt1"],
+        true
+      );
+    render(<TestHarness step={{ prompt: "Original prompt" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+
+    expect(screen.queryByRole("menuitem", { name: "Show output" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hide output" }));
+
+    expect(useUiStore.getState().outputFilters._shell).toMatchObject({
+      hiddenTargetKeys: ["queue:0"],
+      hiddenAttemptKeys: [],
+    });
+  });
+
   it("omits Set Start Position inside an inline projection, which the host refuses", () => {
     useUiStore.setState({
       inlineFrames: [

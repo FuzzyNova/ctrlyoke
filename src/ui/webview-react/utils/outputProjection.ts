@@ -28,6 +28,7 @@ import {
   cliEntryIdentityKey,
   getCliEntryIdentity,
   normalizeStructuredActivityEvents,
+  pickOutputAttempt,
   type CliEntryIdentity,
 } from "@root/utils/OutputAttemptIdentity";
 import { formatTime } from "./outputUtils";
@@ -137,6 +138,7 @@ export function mapOrderedHistoryEntriesToMessages(
           target: toOutputMessageTarget(entry.target),
           timestamp: timestampMs,
           sequence: entry.sequence,
+          ...pickOutputAttempt(entry),
           data: {
             message: entry.statusMessage.message,
             severity: entry.statusMessage.severity,

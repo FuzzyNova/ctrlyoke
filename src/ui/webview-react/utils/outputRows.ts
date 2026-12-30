@@ -866,6 +866,11 @@ export interface BuildOutputRowsResult {
    */
   attemptsByTarget: ReadonlyMap<string, readonly OutputAttempt[]>;
   /**
+   * The attempt a message belongs to, a workflow step's child attempts
+   * included; undefined when it names none.
+   */
+  attemptKeyOf: AttemptKeyResolver;
+  /**
    * Content rows built (events, responses, prompts, commands, script output,
    * statuses and errors; not stubs, framing rows or a child's latest output),
    * and how many of them render. Rows of a hidden step or attempt are never built.
@@ -3087,8 +3092,31 @@ function buildChildOutputRows(
 
 interface OutputAttemptIndex {
   attemptsByTarget: ReadonlyMap<string, readonly OutputAttempt[]>;
-  /** The attempt a message belongs to; undefined when it names none. */
-  attemptKeyOf(message: OutputMessage): string | undefined;
+  attemptKeyOf: AttemptKeyResolver;
+}
+
+export type AttemptKeyResolver = (message: OutputMessage) => string | undefined;
+
+/**
+ * The attempt key of a message outside a workflow step, whose attempts are its
+ * child runs (`buildOutputRows` resolves those).
+ */
+export function getMessageAttemptKey(
+  message: OutputMessage
+): string | undefined {
+  // A status without an attempt is about the step, never attempt 0.
+  if (
+    message.type !== OUTPUT_MESSAGE_TYPES.CLI &&
+    message.attemptIndex === undefined
+  ) {
+    return undefined;
+  }
+  return getAttemptRowKeyBase(
+    getTargetKey(message.target),
+    getMessageRunIndex(message),
+    message.attemptIndex ?? 0,
+    undefined
+  );
 }
 
 /**
@@ -3143,22 +3171,14 @@ function indexOutputAttempts(
       );
       return child && childOutputKey(targetKey, child);
     }
+    if (!group) return getMessageAttemptKey(message);
     // A status without an attempt is about the step, never attempt 0.
     if (!isCli && message.attemptIndex === undefined) return undefined;
-    const attemptIndex = message.attemptIndex ?? 0;
-    if (group) {
-      // A condition script checks a child attempt; those count from 1.
-      const child = group.rows.find(
-        (row) => row.child.attempt === attemptIndex + 1
-      );
-      return child && childOutputKey(targetKey, child);
-    }
-    return getAttemptRowKeyBase(
-      targetKey,
-      getMessageRunIndex(message),
-      attemptIndex,
-      undefined
+    // A condition script checks a child attempt; those count from 1.
+    const child = group.rows.find(
+      (row) => row.child.attempt === (message.attemptIndex ?? 0) + 1
     );
+    return child && childOutputKey(targetKey, child);
   };
 
   for (const message of messages) {
@@ -4719,6 +4739,7 @@ export function buildOutputRows(
     anchorRowIndexByTarget,
     anchorRowIndexByAttempt,
     attemptsByTarget,
+    attemptKeyOf,
     contentRowCount: filtered.contentRowCount,
     visibleContentRowCount: filtered.visibleContentRowCount,
   };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkflowStep } from "@store/workflowStore";
 import {
+  computeMessageFacets,
   computeOutputFilterFacets,
   subagentAncestorKeys,
 } from "@utils/outputFilterFacets";
@@ -320,6 +321,34 @@ describe("computeOutputFilterFacets", () => {
     expect(facets.subagents[0].groupKey).toBe(subagentGroupKey(A));
     // Spawn cards are headers: they are in no kind's count.
     expect(facets.kinds.has(HISTORY_EVENT_KINDS.TOOL)).toBe(false);
+  });
+
+  it("names the attempt that holds each subagent's spawn card", () => {
+    const spawnIn = (attemptIndex: number, id: string) => ({
+      ...cliMessage(
+        [
+          {
+            type: CLI_EVENT_TYPES.TOOL_CALL,
+            data: {
+              id,
+              name: "Agent",
+              parameters: {},
+              subagentSpawn: { description: id },
+            },
+          } as CliEvent,
+        ],
+        0
+      ),
+      attemptIndex,
+    });
+    const facets = computeMessageFacets({
+      allMessages: [spawnIn(0, "early"), spawnIn(1, "late")],
+    });
+
+    expect(facets.subagents.map((item) => item.attemptKey)).toEqual([
+      "queue:0:run0:attempt0",
+      "queue:0:run0:attempt1",
+    ]);
   });
 
   it("describes a child attempt by the key the row builder uses", () => {
