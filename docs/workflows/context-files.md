@@ -35,14 +35,11 @@ file themselves. The model you select must itself accept images. The
 [harness compatibility matrix](/harnesses/compatibility#compatibility-matrix)
 lists the versions each harness was verified with.
 
-Pasting an image, dropping a file from Finder / File Explorer, or dropping a
-file into the browser dashboard accepts files up to 15 MB. A file outside the
-workspace dragged from the VS Code Explorer can be up to 32 MB. To add a file,
-type an `@` reference, drag it from the VS Code Explorer, or drop it from Finder
-/ File Explorer or into the browser dashboard. Finder / File Explorer drops
-save a copy even when the file is in the workspace, so use the VS Code Explorer
-or type `@` to reference the workspace file itself. A harness may have its own
-input limits.
+Pasting an image into the prompt editor accepts PNG, JPEG, GIF, and WebP files
+up to 15 MB each. You can also [drop files](/guide/prompt-editor#dropping-files)
+of any type into it, with limits of their own. These limits apply only to files
+ctrlyoke copies; it does not impose them on a workspace file you reference. A
+harness may have its own input limits.
 
 ### Where paths resolve
 

@@ -50,6 +50,13 @@ suite("TempFileManager", () => {
         "design notes.pdf"
       );
       assert.strictEqual(sanitizeFileName("../CON.txt"), "_CON.txt");
+      assert.strictEqual(sanitizeFileName("nul.tar.gz"), "_nul.tar.gz");
+      assert.strictEqual(sanitizeFileName("con .txt"), "_con .txt");
+      assert.strictEqual(sanitizeFileName("console.log"), "console.log");
+      assert.strictEqual(
+        sanitizeFileName(`${"a".repeat(254)} b`),
+        "a".repeat(254)
+      );
       assert.strictEqual(sanitizeFileName("bad<>:|?*name.  "), "bad______name");
       assert.strictEqual(sanitizeFileName(""), "file");
       const longName = `${"é".repeat(200)}.pdf`;

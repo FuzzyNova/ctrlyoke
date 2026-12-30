@@ -7,7 +7,7 @@ import {
 import { formatBytes } from "@root/utils/ByteFormat";
 import { MAX_PASTED_IMAGE_BYTES } from "@/types/messages";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
-import { DRAG_DATA_TYPES } from "@utils/fileDrag";
+import { DRAG_DATA_TYPES, FILE_ITEM_KIND } from "@utils/fileDrag";
 import { notifyUser } from "@utils/notifyUser";
 import { beginFileAttachment } from "@utils/pendingAttachments";
 import { readBlobAsBase64 } from "@utils/readBlobAsBase64";
@@ -47,7 +47,7 @@ export function readDroppedItems(transfer: DataTransfer): DroppedItems | null {
   if (files.length > 0) {
     // `files` lists the file-kind items, in the same order.
     const items = Array.from(transfer.items).filter(
-      (item) => item.kind === "file"
+      (item) => item.kind === FILE_ITEM_KIND
     );
     return {
       files: files.map((file, index) => ({

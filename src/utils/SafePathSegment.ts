@@ -32,10 +32,13 @@ export function sanitizeFileName(name: string, maxBytes = 255): string {
     .replace(/[. ]+$/g, "");
   if (!safe || safe === "." || safe === "..") safe = "file";
 
+  // Windows reserves a device name whatever follows its first dot.
+  const deviceName = safe.split(".")[0].trimEnd().toLowerCase();
+  if (WINDOWS_RESERVED_NAMES.has(deviceName)) safe = `_${safe}`;
+
   const dot = safe.lastIndexOf(".");
   let stem = dot > 0 ? safe.slice(0, dot) : safe;
   let extension = dot > 0 ? safe.slice(dot) : "";
-  if (WINDOWS_RESERVED_NAMES.has(stem.toLowerCase())) stem = `_${stem}`;
 
   const fit = (value: string, bytes: number): string => {
     let result = "";
@@ -53,7 +56,8 @@ export function sanitizeFileName(name: string, maxBytes = 255): string {
       stem = fit(stem, maxBytes - Buffer.byteLength(extension, "utf8"));
     }
   }
-  return `${stem}${extension}` || "file";
+  // Shortening can leave a new trailing dot or space.
+  return `${stem}${extension}`.replace(/[. ]+$/, "") || "file";
 }
 
 export function isSafeSegment(segment: string): boolean {

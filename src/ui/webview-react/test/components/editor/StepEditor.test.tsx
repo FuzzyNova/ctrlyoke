@@ -2677,7 +2677,7 @@ describe("empty selected step placeholders", () => {
             container.querySelector(`[placeholder="${placeholder}"]`)
         ).toBeTruthy()
       );
-      if ("type" in step && step.type === "script") {
+      if ("script" in step) {
         expect(
           container.querySelector(".cm-placeholder")?.textContent
         ).not.toContain("Drop files to reference them");

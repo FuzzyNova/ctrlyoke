@@ -8,6 +8,9 @@ export const DRAG_DATA_TYPES = {
   URI_LIST: "text/uri-list",
 } as const;
 
+/** The `DataTransferItem.kind` of a dragged file. */
+export const FILE_ITEM_KIND = "file";
+
 const DRAG_EVENT_NAMES: ReadonlySet<string> = new Set([
   "dragenter",
   "dragover",
