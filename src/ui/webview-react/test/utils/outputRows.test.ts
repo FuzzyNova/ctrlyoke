@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { useUiStore, getOutputFilterEntry } from "@store/uiStore";
 import type { WorkflowStep } from "@store/workflowStore";
 import {
   buildOutputRows,
@@ -12,7 +13,10 @@ import {
   mapOrderedHistoryEntriesToMessages,
   type OutputMessage,
 } from "@utils/outputProjection";
+import type { WorkflowOutputHistory } from "@root/types/OutputHistoryTypes";
 import { buildPagedRunHistory } from "@root/utils/RunViewPagedHistory";
+import { findOutputReveal } from "@utils/revealOutputAttempt";
+import { fillEventBody } from "@utils/runViewBodies";
 import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import { CLI_EVENT_TYPES, OPERATION_STATUS } from "@/types/cliEvents";
 import {
@@ -5050,6 +5054,149 @@ describe("outputRows", () => {
       expect(
         result.attemptsByTarget.get("queue:0")?.map(({ key }) => key)
       ).toEqual([keyOf(0, 0), keyOf(0, 1)]);
+    });
+
+    it("keeps the same attempt keys when a paged run page is unloaded or loaded", () => {
+      const events = [
+        { type: CLI_EVENT_TYPES.TEXT, data: { text: "attempt output" } },
+        {
+          type: CLI_EVENT_TYPES.BASH_COMMAND,
+          data: {
+            command: "ls",
+            output: "line\n".repeat(500),
+            status: OPERATION_STATUS.COMPLETED,
+          },
+        },
+      ];
+      const history = {
+        orderedEntries: [],
+        activityEntries: [0, 1, 2].map((attemptIndex) => ({
+          timestampMs: attemptIndex,
+          sequence: attemptIndex,
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const,
+          runIndex: 0,
+          attemptIndex,
+          kind: OUTPUT_ACTIVITY_KINDS.STRUCTURED,
+          events,
+        })),
+      } as unknown as WorkflowOutputHistory;
+      const paged = buildPagedRunHistory(history, {
+        pageBudgetBytes: 256,
+        nextSequence: 1,
+      });
+      const unloadedRows = build(
+        mapOrderedHistoryEntriesToMessages(
+          paged.history.orderedEntries,
+          paged.history.activityEntries
+        )
+      );
+      const loadedHistory = {
+        ...paged.history,
+        activityEntries: paged.history.activityEntries?.map((entry) =>
+          entry.kind === OUTPUT_ACTIVITY_KINDS.STRUCTURED
+            ? {
+                ...entry,
+                events:
+                  entry.events?.map((event) =>
+                    fillEventBody(event, paged.pages)
+                  ) ?? [],
+              }
+            : entry
+        ),
+      };
+      const loadedRows = build(
+        mapOrderedHistoryEntriesToMessages(
+          loadedHistory.orderedEntries,
+          loadedHistory.activityEntries
+        )
+      );
+
+      expect(Object.keys(paged.pages)).not.toHaveLength(0);
+      expect(
+        unloadedRows.attemptsByTarget.get("queue:0")?.map(({ key }) => key)
+      ).toEqual(
+        loadedRows.attemptsByTarget.get("queue:0")?.map(({ key }) => key)
+      );
+      expect(
+        unloadedRows.attemptsByTarget.get("queue:0")?.map(({ key }) => key)
+      ).toEqual([keyOf(0, 0), keyOf(0, 1), keyOf(0, 2)]);
+    });
+
+    it("reveals only the requested attempt using the paged attempt index", () => {
+      const history = {
+        orderedEntries: [],
+        activityEntries: [0, 1, 2].map((attemptIndex) => ({
+          timestampMs: attemptIndex,
+          sequence: attemptIndex,
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const,
+          runIndex: 0,
+          attemptIndex,
+          kind: OUTPUT_ACTIVITY_KINDS.STRUCTURED,
+          events: [
+            { type: CLI_EVENT_TYPES.TEXT, data: { text: "match" } },
+            {
+              type: CLI_EVENT_TYPES.BASH_COMMAND,
+              data: {
+                command: "ls",
+                output: "line\n".repeat(500),
+                status: OPERATION_STATUS.COMPLETED,
+              },
+            },
+          ],
+        })),
+      } as never;
+      const { history: pagedHistory, pages } = buildPagedRunHistory(history, {
+        pageBudgetBytes: 256,
+        nextSequence: 1,
+      });
+      const { attemptsByTarget } = build(
+        mapOrderedHistoryEntriesToMessages(
+          pagedHistory.orderedEntries,
+          pagedHistory.activityEntries
+        )
+      );
+      const attempts = attemptsByTarget.get("queue:0")!;
+      const address = "paged-history";
+      const filterEntry = () =>
+        getOutputFilterEntry(useUiStore.getState().outputFilters, address);
+      const resetFilter = () => useUiStore.setState({ outputFilters: {} });
+
+      expect(Object.keys(pages)).not.toHaveLength(0);
+      resetFilter();
+      useUiStore.getState().setOutputAttemptHidden(
+        address,
+        "queue:0",
+        attempts[1].key,
+        attempts.map(({ key }) => key),
+        true
+      );
+      const showRetry = findOutputReveal(
+        address,
+        filterEntry(),
+        "queue:0",
+        attempts[1].key,
+        attempts
+      );
+      expect(showRetry).toBeTypeOf("function");
+      showRetry?.();
+      expect(filterEntry().hiddenAttemptKeys).toEqual([]);
+
+      useUiStore.getState().toggleHiddenOutputTarget(address, "queue:0");
+      const showFromHiddenStep = findOutputReveal(
+        address,
+        filterEntry(),
+        "queue:0",
+        attempts[1].key,
+        attempts
+      );
+      expect(showFromHiddenStep).toBeTypeOf("function");
+      showFromHiddenStep?.();
+      expect(filterEntry().hiddenTargetKeys).toEqual([]);
+      expect(filterEntry().hiddenAttemptKeys).toEqual([
+        attempts[0].key,
+        attempts[2].key,
+      ]);
+      resetFilter();
     });
 
     it("replaces a workflow step's child attempt with its own row", () => {

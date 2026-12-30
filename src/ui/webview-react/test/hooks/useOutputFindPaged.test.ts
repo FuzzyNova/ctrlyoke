@@ -417,7 +417,7 @@ describe("useOutputFind on a paged run view with an attempt preference", () => {
 
   const revealed = () => onReveal.mock.lastCall?.[0].rowKey;
 
-  it("moves to the attempt when it is only in an unloaded page", async () => {
+  it("lands on the requested attempt's same-text match when its page arrives", async () => {
     const hook = openWithAttempt([initial, stubbed("b")]);
     expect(revealed()).toBe("initial");
 
