@@ -245,6 +245,9 @@ export interface OutputRowBase<TRowKind extends OutputRowKind = OutputRowKind> {
   rowKind: TRowKind;
   target: OutputMessageTarget;
   estimateSize: number;
+  /** The history attempt that produced this row, when the source names one. */
+  runIndex?: number;
+  attemptIndex?: number;
   groupStart?: boolean;
   groupEnd?: boolean;
   promptUndo?: OutputRowPromptUndoMeta;
@@ -770,7 +773,7 @@ export function getConcurrentGroupForStep(
  * already emitted (no header, prompt or command row), and the pre-condition
  * was not the block's last slice (no verdict row).
  */
-function getAttemptRowKeyBase(
+export function getAttemptRowKeyBase(
   targetKey: string,
   runIndex: number,
   attemptIndex: number,
@@ -814,6 +817,7 @@ export interface BuildOutputRowsResult {
   lastCliIndexPerStep: Map<string, number>;
   firstRowIndexByTarget: Map<string, number>;
   anchorRowIndexByTarget: Map<string, number>;
+  anchorRowIndexByAttempt: Map<string, number>;
   /**
    * Content rows built (events, responses, prompts, commands, script output,
    * statuses and errors; not stubs, framing rows or a child's latest output),
@@ -3446,6 +3450,22 @@ function applyOutputRowFilters(
     if (rowGroupKey !== run.groupKey) run.mixedGroups = true;
     if (!stub.expanded) {
       (stub.hiddenRows ??= []).push(row);
+      const firstHiddenRow = stub.hiddenRows[0];
+      if (
+        firstHiddenRow.runIndex !== undefined &&
+        firstHiddenRow.attemptIndex !== undefined &&
+        stub.hiddenRows.every(
+          (hiddenRow) =>
+            hiddenRow.runIndex === firstHiddenRow.runIndex &&
+            hiddenRow.attemptIndex === firstHiddenRow.attemptIndex
+        )
+      ) {
+        stub.runIndex = firstHiddenRow.runIndex;
+        stub.attemptIndex = firstHiddenRow.attemptIndex;
+      } else {
+        delete stub.runIndex;
+        delete stub.attemptIndex;
+      }
       if (row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT && row.diff) {
         (stub.hiddenDiffRows ??= []).push(row);
       }
@@ -3556,6 +3576,7 @@ export function buildOutputRows(
   const stepColorByTargetKey = new Map<string, string | undefined>();
   const firstRowIndexByTarget = new Map<string, number>();
   const anchorRowIndexByTarget = new Map<string, number>();
+  const anchorRowIndexByAttempt = new Map<string, number>();
   const parallelGroupHeaderRows = new Map<string, ParallelGroupHeaderRow>();
   const parallelGroupUndoMeta = new Map<string, OutputRowPromptUndoMeta>();
   const approvalsByTargetKey = new Map<
@@ -3861,6 +3882,12 @@ export function buildOutputRows(
         rowKind: OUTPUT_ROW_KINDS.STATUS,
         target,
         status: message.data as OutputStatusMessage,
+        ...(message.attemptIndex !== undefined
+          ? {
+              runIndex: message.runIndex ?? 0,
+              attemptIndex: message.attemptIndex,
+            }
+          : {}),
         activityKey: message.activityKey,
         ...(stampActivityFirst
           ? getActivityAttribution(getStepTargetIdentity(input, target))
@@ -3960,6 +3987,15 @@ export function buildOutputRows(
         : undefined;
 
     if (emitsLeadingChrome) {
+      const attemptKey = getAttemptRowKeyBase(
+        targetKey,
+        runIndex,
+        attemptIndex,
+        undefined
+      );
+      if (!anchorRowIndexByAttempt.has(attemptKey)) {
+        anchorRowIndexByAttempt.set(attemptKey, rows.length);
+      }
       rows.push({
         key: `${attemptRowKeyBase}:header`,
         rowKind: OUTPUT_ROW_KINDS.CLI_HEADER,
@@ -4321,6 +4357,14 @@ export function buildOutputRows(
     }
 
     if (rows.length > groupStartIndex) {
+      for (
+        let rowIndex = groupStartIndex;
+        rowIndex < rows.length;
+        rowIndex += 1
+      ) {
+        rows[rowIndex].runIndex = runIndex;
+        rows[rowIndex].attemptIndex = attemptIndex;
+      }
       previousRowTargetKey = targetKey;
       // The block's top padding and bottom border belong to the attempt, not to
       // each activity slice inside it: `cli-header` is always the first row and
@@ -4386,6 +4430,12 @@ export function buildOutputRows(
         indexMap.set(targetKey, filtered.newIndexByOldIndex[index] ?? index);
       }
     }
+    for (const [attemptKey, index] of anchorRowIndexByAttempt) {
+      anchorRowIndexByAttempt.set(
+        attemptKey,
+        filtered.newIndexByOldIndex[index] ?? index
+      );
+    }
   }
 
   return {
@@ -4416,6 +4466,7 @@ export function buildOutputRows(
     lastCliIndexPerStep,
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
+    anchorRowIndexByAttempt,
     contentRowCount: filtered.contentRowCount,
     visibleContentRowCount: filtered.visibleContentRowCount,
   };

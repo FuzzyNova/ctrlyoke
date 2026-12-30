@@ -618,6 +618,7 @@ const OutputSectionInner: React.FC = () => {
     lastCliIndexPerStep,
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
+    anchorRowIndexByAttempt,
     contentRowCount,
     visibleContentRowCount,
     anyDiffCollapsed,
@@ -1252,6 +1253,7 @@ const OutputSectionInner: React.FC = () => {
     useOutputNavigation({
       autoscrollEnabledRef: autoscrollEnabled,
       anchorRowIndexByTarget,
+      anchorRowIndexByAttempt,
       finalizeSettlingDelayMs: 1000,
       firstRowIndexByTarget,
       isOutputVirtualized,

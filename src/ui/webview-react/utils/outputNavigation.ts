@@ -15,6 +15,11 @@ export interface OutputNavigationController {
     target: OutputMessageTarget,
     options?: OutputNavigationOptions
   ) => void;
+  scrollToAttempt: (
+    target: OutputMessageTarget,
+    attempt: { runIndex: number; attemptIndex: number },
+    options?: OutputNavigationOptions
+  ) => void;
   getTargetScrollFraction: (target: OutputMessageTarget) => number | null;
 }
 

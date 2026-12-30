@@ -404,4 +404,89 @@ describe("useOutputNavigation", () => {
       behavior: "auto",
     });
   });
+
+  it("scrolls to an attempt row, falls back to a hidden target, and ignores a missing target", () => {
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, index: 0 } as const;
+    const rows = [
+      {
+        key: "queue:0:anchor",
+        rowKind: OUTPUT_ROW_KINDS.STEP_ANCHOR,
+        target,
+        estimateSize: 1,
+      },
+      {
+        key: "queue:0:hidden",
+        rowKind: OUTPUT_ROW_KINDS.STEP_HIDDEN,
+        target,
+        estimateSize: 40,
+      },
+      {
+        key: "queue:1:header",
+        rowKind: OUTPUT_ROW_KINDS.CLI_HEADER,
+        target: { kind: FINAL_STEP_PHASES.QUEUE, index: 1 },
+        estimateSize: 44,
+      },
+    ] as const;
+    const rowVirtualizer = {
+      scrollToIndex: vi.fn(),
+      scrollToOffset: vi.fn(),
+    };
+    const { result } = renderHook(() =>
+      useOutputNavigation({
+        anchorRowIndexByAttempt: new Map([["queue:1:run2:attempt3", 2]]),
+        anchorRowIndexByTarget: new Map([
+          ["queue:0", 0],
+          ["queue:1", 2],
+        ]),
+        autoscrollEnabledRef: { current: false },
+        finalizeSettlingDelayMs: 1000,
+        firstRowIndexByTarget: new Map(),
+        isOutputVirtualized: true,
+        isProgrammaticScrollRef: { current: false },
+        lastScrollTopRef: { current: null },
+        maxAlignmentAttempts: 8,
+        maxStabilizationMs: 1000,
+        measurementVersion: 0,
+        measurementVersionRef: { current: 0 },
+        navigationFrameRef: { current: null },
+        outputRef: { current: document.createElement("div") },
+        pendingNavigationRef: { current: null } as never,
+        postNavSettlingRef: { current: false },
+        postNavSettlingTimerRef: { current: null },
+        rowLayout: {
+          rowSizesByKey: new Map(),
+          rowStartsByIndex: [0, 1, 41],
+          totalSize: 100,
+        },
+        rowVirtualizer,
+        rows: [...rows],
+        setCurrentScrollTarget: vi.fn(),
+      })
+    );
+
+    act(() => {
+      result.current.navigationController.scrollToAttempt(
+        { kind: FINAL_STEP_PHASES.QUEUE, index: 1 },
+        { runIndex: 2, attemptIndex: 3 }
+      );
+      result.current.navigationController.scrollToAttempt(
+        { kind: FINAL_STEP_PHASES.QUEUE, index: 1 },
+        { runIndex: 2, attemptIndex: 4 }
+      );
+      result.current.navigationController.scrollToAttempt(target, {
+        runIndex: 0,
+        attemptIndex: 4,
+      });
+      result.current.navigationController.scrollToAttempt(
+        { kind: FINAL_STEP_PHASES.QUEUE, index: 9 },
+        { runIndex: 0, attemptIndex: 0 }
+      );
+    });
+
+    const navigatedIndices = rowVirtualizer.scrollToIndex.mock.calls.map(
+      ([index]) => index
+    );
+    expect(navigatedIndices[0]).toBe(2);
+    expect(navigatedIndices).toContain(1);
+  });
 });

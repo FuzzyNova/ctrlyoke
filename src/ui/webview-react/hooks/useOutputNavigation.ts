@@ -4,7 +4,7 @@ import {
   getTargetKey,
   type OutputMessageTarget,
 } from "@utils/outputProjection";
-import type { OutputRowBase } from "@utils/outputRows";
+import { getAttemptRowKeyBase, type OutputRowBase } from "@utils/outputRows";
 import {
   alignRowElementToViewport,
   findRenderedRowElement,
@@ -61,6 +61,7 @@ interface RowVirtualizerLike {
 interface UseOutputNavigationInput {
   autoscrollEnabledRef: RefObject<boolean>;
   anchorRowIndexByTarget?: Map<string, number>;
+  anchorRowIndexByAttempt?: Map<string, number>;
   finalizeSettlingDelayMs: number;
   firstRowIndexByTarget: Map<string, number>;
   isOutputVirtualized: boolean;
@@ -91,6 +92,7 @@ interface UseOutputNavigationInput {
 export function useOutputNavigation({
   autoscrollEnabledRef,
   anchorRowIndexByTarget,
+  anchorRowIndexByAttempt,
   finalizeSettlingDelayMs,
   firstRowIndexByTarget,
   isOutputVirtualized,
@@ -378,31 +380,44 @@ export function useOutputNavigation({
       schedulePendingNavigationStabilization();
     };
 
+    const scrollToTarget = (
+      target: OutputMessageTarget,
+      options?: OutputNavigationOptions
+    ) => {
+      const targetKey = getTargetKey(target);
+      const firstRowIndex = (
+        anchorRowIndexByTarget ?? firstRowIndexByTarget
+      ).get(targetKey);
+      if (firstRowIndex === undefined) return;
+
+      // Hidden targets retain a one-pixel anchor for minimap positioning,
+      // followed by their visible placeholder.
+      const rowIndex =
+        rows[firstRowIndex]?.rowKind === OUTPUT_ROW_KINDS.STEP_ANCHOR &&
+        rows[firstRowIndex + 1]?.rowKind === OUTPUT_ROW_KINDS.STEP_HIDDEN &&
+        rows[firstRowIndex + 1]?.target.kind === target.kind &&
+        rows[firstRowIndex + 1]?.target.index === target.index
+          ? firstRowIndex + 1
+          : firstRowIndex;
+      scrollToRowIndex(rowIndex, options);
+    };
+
     return {
       scrollToRowIndex,
-      scrollToTarget: (
-        target: OutputMessageTarget,
-        options?: OutputNavigationOptions
-      ) => {
-        const targetKey = getTargetKey(target);
-        const firstRowIndex = (
-          anchorRowIndexByTarget ?? firstRowIndexByTarget
-        ).get(targetKey);
-        if (firstRowIndex === undefined) {
+      scrollToTarget,
+      scrollToAttempt: (target, attempt, options) => {
+        const rowIndex = anchorRowIndexByAttempt?.get(
+          getAttemptRowKeyBase(
+            getTargetKey(target),
+            attempt.runIndex,
+            attempt.attemptIndex,
+            undefined
+          )
+        );
+        if (rowIndex === undefined) {
+          scrollToTarget(target, options);
           return;
         }
-
-        // Hidden targets retain a one-pixel anchor for minimap positioning,
-        // followed by their visible placeholder. Navigation should land on
-        // the placeholder so the user can see the hidden-step affordance.
-        const rowIndex =
-          rows[firstRowIndex]?.rowKind === OUTPUT_ROW_KINDS.STEP_ANCHOR &&
-          rows[firstRowIndex + 1]?.rowKind === OUTPUT_ROW_KINDS.STEP_HIDDEN &&
-          rows[firstRowIndex + 1]?.target.kind === target.kind &&
-          rows[firstRowIndex + 1]?.target.index === target.index
-            ? firstRowIndex + 1
-            : firstRowIndex;
-
         scrollToRowIndex(rowIndex, options);
       },
       getTargetScrollFraction: (target: OutputMessageTarget) => {
@@ -418,6 +433,7 @@ export function useOutputNavigation({
   }, [
     autoscrollEnabledRef,
     anchorRowIndexByTarget,
+    anchorRowIndexByAttempt,
     finalizePendingNavigation,
     firstRowIndexByTarget,
     isOutputVirtualized,

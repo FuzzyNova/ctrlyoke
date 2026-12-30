@@ -107,6 +107,7 @@ export function stubOutputNavigation() {
   setActiveOutputNavigationController({
     scrollToRowIndex: vi.fn(),
     scrollToTarget,
+    scrollToAttempt: vi.fn(),
     getTargetScrollFraction: () => 0.25,
   });
   // A spy, not `vi.unstubAllGlobals`, which would drop the setup file's stubs.

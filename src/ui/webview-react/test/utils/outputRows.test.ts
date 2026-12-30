@@ -36,8 +36,11 @@ import {
   FILE_OPERATION_KINDS,
   HARNESS_CHART_COLORS,
   HARNESS_IDS,
+  HISTORY_EVENT_KINDS,
   OUTPUT_HISTORY_KINDS,
+  OUTPUT_MESSAGE_TYPES,
   OUTPUT_ROW_KINDS,
+  STATUS_MESSAGE_SEVERITY,
   STEP_COLOR_MODES,
   STEP_STATUS,
   STEP_TYPES,
@@ -112,6 +115,168 @@ describe("outputRows", () => {
         )
         .map((row) => row.rowKind)
     ).toEqual([OUTPUT_ROW_KINDS.PROMPT, OUTPUT_ROW_KINDS.CLI_COMMAND]);
+  });
+
+  it("indexes attempt headers and stamps rows with their source attempt", () => {
+    const queueTarget = { kind: FINAL_STEP_PHASES.QUEUE, index: 0 } as const;
+    const finalTarget = {
+      kind: FINAL_STEP_PHASES.FINAL_STEP,
+      index: 2,
+    } as const;
+    const result = buildOutputRows({
+      allMessages: [
+        {
+          type: "cli",
+          target: queueTarget,
+          timestamp: 1,
+          runIndex: 0,
+          attemptIndex: 1,
+          phase: EXECUTION_PHASES.PRE_CONDITION,
+          data: {
+            cliCommand: "node verify.js",
+            source: SCRIPT_OUTPUT_SOURCES.PRE_CONDITION,
+            structured: { events: [], metadata: {} },
+            elapsed: 0,
+            isStreaming: false,
+          },
+        },
+        {
+          type: "cli",
+          target: queueTarget,
+          timestamp: 2,
+          runIndex: 0,
+          attemptIndex: 1,
+          prompt: "retry prompt",
+          data: {
+            structured: {
+              events: [
+                { type: "text", data: { text: "response one" } },
+                { type: "text", data: { text: "response two" } },
+              ],
+              metadata: {},
+            },
+            elapsed: 0,
+            isStreaming: false,
+          },
+        },
+        {
+          type: "cli",
+          target: queueTarget,
+          timestamp: 3,
+          runIndex: 1,
+          attemptIndex: 0,
+          prompt: "rerun prompt",
+          data: {
+            structured: { events: [], metadata: {} },
+            elapsed: 0,
+            isStreaming: false,
+          },
+        },
+        {
+          type: "cli",
+          target: finalTarget,
+          timestamp: 4,
+          runIndex: 0,
+          attemptIndex: 2,
+          prompt: "pass prompt",
+          data: {
+            structured: { events: [], metadata: {} },
+            elapsed: 0,
+            isStreaming: false,
+          },
+        },
+        {
+          type: OUTPUT_MESSAGE_TYPES.STATUS,
+          target: queueTarget,
+          timestamp: 5,
+          runIndex: 1,
+          attemptIndex: 0,
+          data: {
+            message: "attempt status",
+            severity: STATUS_MESSAGE_SEVERITY.INFO,
+            timestamp: "now",
+            timestampMs: 5,
+          },
+        },
+        {
+          type: OUTPUT_MESSAGE_TYPES.STATUS,
+          target: queueTarget,
+          timestamp: 6,
+          data: {
+            message: "unscoped status",
+            severity: STATUS_MESSAGE_SEVERITY.INFO,
+            timestamp: "now",
+            timestampMs: 6,
+          },
+        },
+      ],
+      steps: [...steps, { name: "Parallel peer" } as WorkflowStep],
+      finalStep: { name: "Wrap up", prompt: "Finish" },
+      streamingChunks: {},
+      finalStepStreamingChunks: {},
+      isExecutionActive: false,
+      showChangeActions: false,
+      isViewingHistory: true,
+      historyOutputs: null,
+      workspaceSnapshots: {},
+      finalStepWorkspaceSnapshots: {},
+      undoRecords: {},
+      diffCollapseState: new Map(),
+      diffExpansionState: new Map(),
+      toolCallExpansionState: new Map(),
+      hiddenEventKinds: new Set([HISTORY_EVENT_KINDS.RESPONSE]),
+      parallelGroups: [
+        {
+          id: "parallel-0-1",
+          startIndex: 0,
+          endIndex: 1,
+          failFast: false,
+        },
+      ],
+      defaultDiffCollapsed: false,
+    });
+
+    const firstAttemptHeaderIndex = result.rows.findIndex(
+      (row) =>
+        row.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER &&
+        row.target === queueTarget &&
+        row.runIndex === 0
+    );
+    expect(result.anchorRowIndexByAttempt.get("queue:0:run0:attempt1")).toBe(
+      firstAttemptHeaderIndex
+    );
+    expect(
+      result.rows.findIndex(
+        (row) => row.rowKind === OUTPUT_ROW_KINDS.PARALLEL_GROUP_HEADER
+      )
+    ).toBeLessThan(firstAttemptHeaderIndex);
+    expect(result.anchorRowIndexByAttempt.get("queue:0:run1:attempt0")).toBe(
+      result.rows.findIndex(
+        (row) =>
+          row.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER &&
+          row.target === queueTarget &&
+          row.runIndex === 1
+      )
+    );
+    expect(
+      result.anchorRowIndexByAttempt.has("finalStep:2:run0:attempt2")
+    ).toBe(true);
+    expect(
+      result.rows
+        .filter((row) => row.target === queueTarget && row.attemptIndex === 1)
+        .every((row) => row.runIndex === 0)
+    ).toBe(true);
+    const attemptStatus = result.rows.find(
+      (row) => row.rowKind === OUTPUT_ROW_KINDS.STATUS && row.attemptIndex === 0
+    );
+    const unscopedStatus = result.rows.find(
+      (row) =>
+        row.rowKind === OUTPUT_ROW_KINDS.STATUS &&
+        (row.status as { message?: string }).message === "unscoped status"
+    );
+    expect(attemptStatus).toMatchObject({ runIndex: 1, attemptIndex: 0 });
+    expect(unscopedStatus).not.toHaveProperty("attemptIndex");
+    expect(unscopedStatus).not.toHaveProperty("runIndex");
   });
 
   it("adds approval cards to queue steps and final-step passes without output", () => {
@@ -864,6 +1029,36 @@ describe("outputRows", () => {
       OUTPUT_ROW_KINDS.SCRIPT_COMMAND,
       OUTPUT_ROW_KINDS.SCRIPT_VERDICT,
       OUTPUT_ROW_KINDS.STATS,
+    ]);
+    expect(
+      rows
+        .filter(
+          (row) =>
+            row.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER ||
+            row.rowKind === OUTPUT_ROW_KINDS.PROMPT ||
+            row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT ||
+            row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_COMMAND ||
+            row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_VERDICT ||
+            row.rowKind === OUTPUT_ROW_KINDS.STATS
+        )
+        .map(({ runIndex, attemptIndex }) => [runIndex, attemptIndex])
+    ).toEqual([
+      [0, 0],
+      [0, 0],
+      [0, 0],
+      [0, 0],
+      [0, 0],
+      [0, 0],
+      [0, 0],
+      [0, 0],
+      [0, 1],
+      [0, 1],
+      [0, 1],
+      [0, 1],
+      [0, 1],
+      [0, 1],
+      [0, 1],
+      [0, 1],
     ]);
   });
 
