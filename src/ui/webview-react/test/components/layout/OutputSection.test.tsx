@@ -382,7 +382,7 @@ vi.mock("@components/output/OutputFilterDrawer", () => ({
         {steps
           .map(
             (step) =>
-              `${step.label}: ${step.attempts?.map((attempt) => attempt.label).join(", ") ?? "single"}`
+              `${step.label}: ${step.attempts?.map((attempt) => `${attempt.label}${attempt.hidden ? " (hidden)" : ""}`).join(", ") ?? "single"}`
           )
           .join(";")}
       </div>
@@ -697,6 +697,25 @@ describe("OutputSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
     expect(screen.getByTestId("filter-drawer-steps")).toHaveTextContent(
       "Step 1: Initial Attempt, Retry 1, Retry 2"
+    );
+  });
+
+  it("marks every attempt of a hidden step as hidden in the drawer", () => {
+    minimapSteps = [{ key: "queue:0", label: "Step 1", hidden: true }];
+    outputAttemptsByTarget = new Map([
+      [
+        "queue:0",
+        ["Initial Attempt", "Retry 1"].map((label) => ({
+          key: label,
+          label,
+          latestTimestampMs: 1,
+        })),
+      ],
+    ]);
+    render(<OutputSection />);
+    fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+    expect(screen.getByTestId("filter-drawer-steps")).toHaveTextContent(
+      "Step 1: Initial Attempt (hidden), Retry 1 (hidden)"
     );
   });
 

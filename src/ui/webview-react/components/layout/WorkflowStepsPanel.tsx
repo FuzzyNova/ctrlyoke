@@ -37,7 +37,10 @@ import {
   useSortableDndSensors,
   useStepListContextMenus,
 } from "@hooks/index";
-import { useFinalPassDividerPositions } from "@hooks/useLatestStepOutput";
+import {
+  getStepAttempts,
+  useFinalPassDividerPositions,
+} from "@hooks/useLatestStepOutput";
 import { getHarnessDisplayName } from "../../types/messages";
 import { formatParallelStepsLabel } from "@root/utils/FinalStepLabels";
 import type { HarnessId } from "../../types/messages";
@@ -53,7 +56,6 @@ import {
 } from "../steps/WorkflowStepRow";
 import { ParallelGroupPanel } from "../steps/ParallelGroupPanel";
 import { FinalPassDivider } from "../steps/FinalPassDivider";
-import { getStepAttempts } from "@hooks/useLatestStepOutput";
 import { getFinalPassDurationSeconds } from "@hooks/useFinalStepAttemptList";
 import { getStepKindIconClass } from "@utils/status";
 import {

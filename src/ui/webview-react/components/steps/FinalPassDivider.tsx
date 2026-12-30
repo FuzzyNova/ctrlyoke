@@ -1,8 +1,9 @@
+import type { MouseEvent } from "react";
 import { formatFinalPassLabel } from "@root/utils/FinalStepLabels";
 import { FINAL_STEP_PHASES } from "@root/types/DashboardConstants";
 import { useUiStore } from "@store/uiStore";
 import { getTargetKey } from "@utils/outputProjection";
-import { formatDuration } from "@utils/time";
+import { formatClockDuration } from "@utils/time";
 import { Icon } from "../shared/Icon";
 import { InOutputViewBar } from "./InOutputView";
 
@@ -43,7 +44,6 @@ export function FinalPassDivider({
       }}
       data-final-pass-divider={loopIndex}
     >
-      {inView && <InOutputViewBar className="left-0 w-[3px]" />}
       {stepColor && (
         <span
           aria-hidden="true"
@@ -51,23 +51,17 @@ export function FinalPassDivider({
           style={{ backgroundColor: stepColor }}
         />
       )}
+      {/* Just inside the identity bar, as in the footer. */}
+      {inView && <InOutputViewBar className="left-[2px] w-[3px]" />}
       <Icon name={iconClass} className="shrink-0" />
       <span className="min-w-0 flex-1 truncate">
         {formatFinalPassLabel(loopIndex + 1)}
       </span>
       {durationSeconds !== undefined && (
         <span className="shrink-0 text-muted-foreground">
-          {formatDuration(durationSeconds * 1000)}
+          {formatClockDuration(durationSeconds * 1000)}
         </span>
-      )}
-      {stepColor && (
-        <span
-          aria-hidden="true"
-          className="absolute inset-y-0 right-0 w-[2px]"
-          style={{ backgroundColor: stepColor }}
-        />
       )}
     </button>
   );
 }
-import type { MouseEvent } from "react";

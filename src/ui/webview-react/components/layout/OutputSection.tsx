@@ -1682,14 +1682,12 @@ const OutputSectionInner: React.FC = () => {
     outputFilterEntry,
     hiddenEventKinds.length
   );
-  const activeFilterCount =
-    activeFilterDimensions -
-    Number(
-      outputFilterEntry.hiddenTargetKeys.length > 0 ||
-        outputFilterEntry.hiddenAttemptKeys.length > 0
-    ) +
+  const hiddenStepAndAttemptCount =
     outputFilterEntry.hiddenTargetKeys.length +
     outputFilterEntry.hiddenAttemptKeys.length;
+  // The badge counts each hidden step and attempt, not one for all of them.
+  const activeFilterCount =
+    activeFilterDimensions + Math.max(hiddenStepAndAttemptCount - 1, 0);
   const handleClearOutputFilters = useCallback(() => {
     clearAllOutputFilters(outputFilterAddressKey);
   }, [clearAllOutputFilters, outputFilterAddressKey]);
@@ -1730,7 +1728,9 @@ const OutputSectionInner: React.FC = () => {
           key: attempt.key,
           label: attempt.label,
           hidden:
-            hiddenOutputEntry?.hiddenAttemptKeys.includes(attempt.key) ?? false,
+            step.hidden ||
+            (hiddenOutputEntry?.hiddenAttemptKeys.includes(attempt.key) ??
+              false),
         }));
         return {
           key: step.key,
@@ -1739,7 +1739,6 @@ const OutputSectionInner: React.FC = () => {
             step.hidden ||
             (filterAttempts.length > 1 &&
               filterAttempts.every((attempt) => attempt.hidden)),
-          stepHidden: step.hidden,
           attempts: filterAttempts,
         };
       }),

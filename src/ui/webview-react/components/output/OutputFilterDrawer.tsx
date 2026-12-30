@@ -29,8 +29,9 @@ import { Icon } from "../shared/Icon";
 export interface OutputFilterDrawerStep {
   key: string;
   label: string;
+  /** Every attempt is hidden, by the step's own key or one by one. */
   hidden: boolean;
-  stepHidden?: boolean;
+  /** `hidden` is also true for each attempt of a step hidden as a whole. */
   attempts?: readonly { key: string; label: string; hidden: boolean }[];
 }
 
@@ -231,6 +232,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
   const toggleHiddenOutputTarget = useUiStore(
     (s) => s.toggleHiddenOutputTarget
   );
+  const setOutputTargetsHidden = useUiStore((s) => s.setOutputTargetsHidden);
   const setOutputAttemptHidden = useUiStore((s) => s.setOutputAttemptHidden);
   const setSubagentScope = useUiStore((s) => s.setSubagentScope);
   const toggleHiddenSubagent = useUiStore((s) => s.toggleHiddenSubagent);
@@ -649,25 +651,15 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                         <GroupCheckbox
                           id={id}
                           label={`Show ${step.label}`}
-                          checkedCount={step.hidden ? 0 : visibleAttempts}
+                          checkedCount={visibleAttempts}
                           total={attempts.length}
-                          onChange={() => {
-                            if (step.stepHidden) {
-                              toggleHiddenOutputTarget(addressKey, step.key);
-                            } else if (visibleAttempts === attempts.length) {
-                              toggleHiddenOutputTarget(addressKey, step.key);
-                            } else {
-                              attempts.forEach((attempt) =>
-                                setOutputAttemptHidden(
-                                  addressKey,
-                                  step.key,
-                                  attempt.key,
-                                  attempts.map(({ key }) => key),
-                                  false
-                                )
-                              );
-                            }
-                          }}
+                          onChange={() =>
+                            setOutputTargetsHidden(
+                              addressKey,
+                              [step.key],
+                              visibleAttempts === attempts.length
+                            )
+                          }
                         />
                       ) : (
                         <input
@@ -689,15 +681,11 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                     </div>
                     {attempts.length > 1 &&
                       attempts.map((attempt) => (
-                        <div
-                          key={attempt.key}
-                          className={ROW_CLASS}
-                          style={{ paddingLeft: "12px" }}
-                        >
+                        <div key={attempt.key} className={`${ROW_CLASS} pl-4`}>
                           <input
                             id={`output-filter-attempt-${attempt.key}`}
                             type="checkbox"
-                            checked={!step.hidden && !attempt.hidden}
+                            checked={!attempt.hidden}
                             onChange={() =>
                               setOutputAttemptHidden(
                                 addressKey,

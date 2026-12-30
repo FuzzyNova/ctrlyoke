@@ -24,7 +24,7 @@ describe("FinalPassDivider", () => {
     );
     const button = screen.getByRole("button", { name: "Final Step Pass 2" });
     expect(button).toHaveTextContent("Final Step Pass 2");
-    expect(button).toHaveTextContent("1m 30s");
+    expect(button).toHaveTextContent("1:30");
     expect(button.querySelector(".codicon-comment")).not.toBeNull();
     expect(button.querySelector('[aria-hidden="true"]')).toBeInTheDocument();
     fireEvent.click(button);

@@ -39,7 +39,7 @@ export function getAttemptKeysWithHiddenActivity(
 }
 
 /**
- * Whether a row shows the hidden-activity dot. \`activityKeys\` holds the target
+ * Whether a row shows the hidden-activity dot. `activityKeys` holds the target
  * keys of hidden steps and the attempt keys from the function above. A row that
  * names its attempt answers for that attempt alone.
  */

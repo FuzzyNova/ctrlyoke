@@ -183,6 +183,13 @@ describe("OutputFilterDrawer", () => {
     ];
 
     it("nests attempt checkboxes, exposes mixed state, and shows all on a mixed step click", () => {
+      useUiStore.getState().setOutputAttemptHidden(
+        ADDRESS,
+        "queue:0",
+        "queue:0:run0:attempt0",
+        steps[0].attempts!.map(({ key }) => key),
+        true
+      );
       renderDrawer({ steps });
       const step = screen.getByRole("checkbox", { name: "Show Step 1" });
       expect(step).toBePartiallyChecked();
@@ -214,6 +221,28 @@ describe("OutputFilterDrawer", () => {
       ).toBeNull();
     });
 
+    it("shows one attempt of a step that is hidden as a whole", () => {
+      useUiStore.getState().toggleHiddenOutputTarget(ADDRESS, "queue:0");
+      renderDrawer({
+        steps: steps.map((step) => ({
+          ...step,
+          hidden: step.key === "queue:0",
+          attempts: step.attempts?.map((attempt) => ({
+            ...attempt,
+            hidden: true,
+          })),
+        })),
+      });
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Show Retry 1 for Step 1" })
+      );
+      expect(entry().hiddenTargetKeys).toEqual([]);
+      expect(entry().hiddenAttemptKeys).toEqual([
+        "queue:0:run0:attempt0",
+        "queue:0:run0:attempt2",
+      ]);
+    });
+
     it("shows the hidden step's checkbox cleared when all attempts are hidden", () => {
       const allHidden = steps.map((step) => ({
         ...step,
@@ -222,7 +251,6 @@ describe("OutputFilterDrawer", () => {
           hidden: true,
         })),
         hidden: step.key === "queue:0",
-        stepHidden: false,
       }));
       renderDrawer({ steps: allHidden });
       expect(
@@ -247,7 +275,7 @@ describe("OutputFilterDrawer", () => {
               hidden: attempt.key.endsWith("attempt0"),
             })),
           },
-          { ...steps[1], hidden: true, stepHidden: true },
+          { ...steps[1], hidden: true },
         ],
       });
       expect(screen.getByText(/Showing 12 of 20 events/)).toHaveTextContent(
