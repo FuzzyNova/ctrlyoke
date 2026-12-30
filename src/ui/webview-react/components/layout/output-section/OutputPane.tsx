@@ -116,7 +116,6 @@ interface OutputPaneProps {
     toggleKey: string,
     expanded: boolean
   ) => void;
-  onAttemptGroupToggle: (groupKey: string) => void;
   /** Show/Hide on a filtered-run stub (its row key). */
   onFilteredRunToggle?: (rowKey: string) => void;
   /** The subagents hidden in this view, for strips and spawn cards. */
@@ -186,7 +185,6 @@ function renderOutputRow(
     | "onBashExpansionChange"
     | "onScriptVerdictExpansionChange"
     | "onScriptOutputExpansionChange"
-    | "onAttemptGroupToggle"
     | "onFilteredRunToggle"
     | "hiddenSubagentKeys"
     | "onSubagentHiddenChange"
@@ -228,7 +226,6 @@ function renderOutputRow(
       onBashExpansionChange={props.onBashExpansionChange}
       onScriptVerdictExpansionChange={props.onScriptVerdictExpansionChange}
       onScriptOutputExpansionChange={props.onScriptOutputExpansionChange}
-      onAttemptGroupToggle={props.onAttemptGroupToggle}
       onFilteredRunToggle={props.onFilteredRunToggle}
       hiddenSubagentKeys={props.hiddenSubagentKeys}
       onSubagentHiddenChange={props.onSubagentHiddenChange}

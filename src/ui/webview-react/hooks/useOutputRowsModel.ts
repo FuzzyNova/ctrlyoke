@@ -5,7 +5,6 @@ import {
 } from "@utils/outputProjection";
 import {
   buildOutputRows,
-  getCollapsibleAttemptGroupKeys,
   messageEvents,
   type StructuredEventLayoutInput,
 } from "@utils/outputRows";
@@ -293,34 +292,6 @@ export function useOutputRowsModel({
     [allMessages]
   );
 
-  const collapsibleAttemptGroupKeys = useMemo(
-    () => getCollapsibleAttemptGroupKeys(allMessages),
-    [allMessages]
-  );
-
-  // Seed the initial render from the loaded messages so the row builder does
-  // not first build the entire output with every attempt group expanded and
-  // then immediately rebuild after the effect below collapses those groups.
-  const [collapsedAttemptGroupKeys, setCollapsedAttemptGroupKeys] = useState<
-    Set<string>
-  >(() => new Set(collapsibleAttemptGroupKeys));
-
-  useEffect(() => {
-    setCollapsedAttemptGroupKeys((previous) => {
-      const next = new Set(
-        [...previous].filter((key) => collapsibleAttemptGroupKeys.has(key))
-      );
-      for (const key of collapsibleAttemptGroupKeys) next.add(key);
-      if (
-        next.size === previous.size &&
-        [...next].every((key) => previous.has(key))
-      ) {
-        return previous;
-      }
-      return next;
-    });
-  }, [collapsibleAttemptGroupKeys]);
-
   // The build inputs a structured event row's derived layout reads. Shared
   // with the body swap below so a row filled from a fetched page is laid out
   // exactly as the full build would lay it out.
@@ -399,7 +370,6 @@ export function useOutputRowsModel({
             bashExpansionState,
             scriptVerdictExpansionState,
             scriptOutputExpansionState,
-            collapsedAttemptGroupKeys,
             hiddenTargetKeys,
             hiddenChildOutputKeys,
             hiddenEventKinds,
@@ -458,7 +428,6 @@ export function useOutputRowsModel({
       bashExpansionState,
       scriptVerdictExpansionState,
       scriptOutputExpansionState,
-      collapsedAttemptGroupKeys,
       hiddenTargetKeys,
       hiddenChildOutputKeys,
       hiddenEventKinds,
@@ -866,18 +835,6 @@ export function useOutputRowsModel({
     [invalidateMeasuredRowForUserResize]
   );
 
-  const handleAttemptGroupToggle = useCallback((groupKey: string) => {
-    setCollapsedAttemptGroupKeys((previous) => {
-      const next = new Set(previous);
-      if (next.has(groupKey)) {
-        next.delete(groupKey);
-      } else {
-        next.add(groupKey);
-      }
-      return next;
-    });
-  }, []);
-
   return {
     allMessages,
     rows,
@@ -894,7 +851,6 @@ export function useOutputRowsModel({
     bashExpansionState,
     handleScriptVerdictExpansionChange,
     handleScriptOutputExpansionChange,
-    handleAttemptGroupToggle,
     handleDiffCollapsedChange,
     handleDiffGapExpand,
     handleToolCallExpansionChange,

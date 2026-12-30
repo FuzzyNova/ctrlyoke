@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-29 by Claude, while updating `dev/backlog/WORKFLOW_STEP_PANEL_IMPROVEMENTS.md`
 - **Area:** `src/ui/webview-react/utils/outputRows.ts`, `src/ui/webview-react/hooks/useOutputRowsModel.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

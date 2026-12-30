@@ -203,7 +203,6 @@ function getRowHeightBucket(row: OutputRenderRow): string {
     case OUTPUT_ROW_KINDS.PLAIN_RESPONSE:
     case OUTPUT_ROW_KINDS.SCRIPT_OUTPUT:
     case OUTPUT_ROW_KINDS.SCRIPT_VERDICT:
-    case OUTPUT_ROW_KINDS.ATTEMPT_GROUP_SUMMARY:
     case OUTPUT_ROW_KINDS.STATS:
       return row.rowKind;
     case OUTPUT_ROW_KINDS.STRUCTURED_EVENT:

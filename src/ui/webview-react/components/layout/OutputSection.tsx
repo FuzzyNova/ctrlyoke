@@ -628,7 +628,6 @@ const OutputSectionInner: React.FC = () => {
     handleBashExpansionChange,
     handleScriptVerdictExpansionChange,
     handleScriptOutputExpansionChange,
-    handleAttemptGroupToggle,
   } = useOutputRowsModel({
     importedSequenceBoundary,
     isViewingHistory,
@@ -1710,8 +1709,7 @@ const OutputSectionInner: React.FC = () => {
         filterFacets.subagents,
         subagent
       ).filter((key) => entry.hiddenSubagentKeys.includes(key));
-      // Nothing to un-hide (for example a collapsed retry attempt group): the
-      // card stays where it is.
+      // Nothing to un-hide: the card stays where it is.
       if (hiddenAncestors.length > 0) {
         ui.setHiddenSubagents(outputFilterAddressKey, hiddenAncestors, false);
         pendingSubagentRef.current = { groupKey, rows };
@@ -2088,7 +2086,6 @@ const OutputSectionInner: React.FC = () => {
                 handleScriptVerdictExpansionChange
               }
               onScriptOutputExpansionChange={handleScriptOutputExpansionChange}
-              onAttemptGroupToggle={handleAttemptGroupToggle}
               onFilteredRunToggle={handleFilteredRunToggle}
               hiddenSubagentKeys={hiddenSubagentKeys}
               onSubagentHiddenChange={handleSubagentHiddenChange}

@@ -14,7 +14,6 @@ import {
   formatCostLabel,
   formatContextWindowUsage,
   formatTokenCount,
-  formatTokenTotal,
   resolveTokenTotal,
   buildAttemptTokenTooltipLines,
 } from "@root/utils/TokenFormatting";
@@ -306,7 +305,6 @@ interface OutputRowProps {
     toggleKey: string,
     expanded: boolean
   ) => void;
-  onAttemptGroupToggle?: (groupKey: string) => void;
   /** Shows or hides the rows a `FILTERED_RUN` stub stands for. */
   onFilteredRunToggle?: (rowKey: string) => void;
   /** The subagents the user hid, for the strip and spawn-card toggles. */
@@ -1943,7 +1941,6 @@ function OutputRowComponent({
   onBashExpansionChange,
   onScriptVerdictExpansionChange,
   onScriptOutputExpansionChange,
-  onAttemptGroupToggle,
   onFilteredRunToggle,
   hiddenSubagentKeys,
   onSubagentHiddenChange,
@@ -2236,24 +2233,6 @@ function OutputRowComponent({
     case OUTPUT_ROW_KINDS.STATS:
       content = <StatsRowView row={row} />;
       break;
-    case OUTPUT_ROW_KINDS.ATTEMPT_GROUP_SUMMARY: {
-      const totalLabel = formatTokenTotal(row.total, row.coverage);
-      content = (
-        <button
-          type="button"
-          className="cy-dropdown-row inline-flex items-center gap-1 rounded-sm px-1 py-0.5 text-xs text-description-fg hover:text-foreground"
-          aria-label={`Expand ${row.attemptCount} attempts${totalLabel ? `, ${totalLabel} total` : ""}`}
-          onClick={() => onAttemptGroupToggle?.(row.groupKey)}
-        >
-          <Icon name="chevron-right" />
-          <span>
-            {row.attemptCount} attempts
-            {totalLabel ? ` · ${totalLabel} total` : ""}
-          </span>
-        </button>
-      );
-      break;
-    }
   }
 
   // Each assistant message is an article, so browse mode can step from one
@@ -2290,8 +2269,7 @@ function OutputRowComponent({
     // Stands in for CLI-group rows, so it can close the attempt's block.
     row.rowKind === OUTPUT_ROW_KINDS.FILTERED_RUN ||
     row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_VERDICT ||
-    row.rowKind === OUTPUT_ROW_KINDS.STATS ||
-    row.rowKind === OUTPUT_ROW_KINDS.ATTEMPT_GROUP_SUMMARY;
+    row.rowKind === OUTPUT_ROW_KINDS.STATS;
   const stepColorBarStyle = row.stepColor
     ? getStepIdentityBarStyle(row.stepColor)
     : undefined;

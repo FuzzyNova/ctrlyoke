@@ -72,8 +72,6 @@ function getScrollSeekRowLabel(row: OutputRenderRow): string {
       return "Stats";
     case OUTPUT_ROW_KINDS.SCRIPT_VERDICT:
       return "Script verdict";
-    case OUTPUT_ROW_KINDS.ATTEMPT_GROUP_SUMMARY:
-      return "Attempts";
     case OUTPUT_ROW_KINDS.ERROR:
       return "Error";
     case OUTPUT_ROW_KINDS.STEP_ANCHOR:

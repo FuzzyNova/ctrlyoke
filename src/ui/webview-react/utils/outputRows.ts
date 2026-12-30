@@ -34,7 +34,6 @@ import {
   STATUS_MESSAGE_SEVERITY,
   STEP_COLOR_MODES,
   STEP_STATUS,
-  WORKFLOW_TOKEN_COVERAGE,
   STEP_TYPES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   type HarnessId,
@@ -43,7 +42,6 @@ import {
   type OutputSubagentScope,
   type ScriptOutputSource,
   type StepType,
-  type WorkflowTokenCoverage,
 } from "@root/types/DashboardConstants";
 import { getStepType } from "@root/types/CtrlYokeTypes";
 import type {
@@ -75,7 +73,6 @@ import {
   normalizeTextForLayout,
   sanitizeTerminalOutput,
 } from "@root/utils/TerminalOutputSanitizer";
-import { resolveTokenTotal } from "@root/utils/TokenFormatting";
 import { getBackgroundTaskLabel } from "@root/utils/BackgroundWorkHoldText";
 import {
   getScriptOutputText,
@@ -271,16 +268,6 @@ export interface OutputRowBase<TRowKind extends OutputRowKind = OutputRowKind> {
    * which would act on the parent's step.
    */
   isChildLatestEvent?: boolean;
-}
-
-export interface AttemptGroupSummaryRow extends OutputRowBase<
-  typeof OUTPUT_ROW_KINDS.ATTEMPT_GROUP_SUMMARY
-> {
-  target: OutputMessageTarget;
-  groupKey: string;
-  attemptCount: number;
-  total?: number;
-  coverage: WorkflowTokenCoverage;
 }
 
 export interface StepAnchorRow extends OutputRowBase<
@@ -648,7 +635,6 @@ export type OutputRenderRow =
   | PlainResponseRow
   | ScriptOutputRow
   | ScriptVerdictRow
-  | AttemptGroupSummaryRow
   | StatsRow;
 
 export interface BuildOutputRowsInput {
@@ -697,8 +683,6 @@ export interface BuildOutputRowsInput {
   scriptVerdictExpansionState?: ReadonlyMap<string, boolean>;
   /** Keyed by `ScriptOutputRow.tailToggle.key`, not by row key. */
   scriptOutputExpansionState?: ReadonlyMap<string, boolean>;
-  /** Retry/manual-rerun groups currently shown as one aggregate row. */
-  collapsedAttemptGroupKeys?: ReadonlySet<string>;
   /** Steps whose content is replaced by one StepHiddenRow. */
   hiddenTargetKeys?: ReadonlySet<string>;
   hiddenChildOutputKeys?: ReadonlySet<string>;
@@ -820,41 +804,6 @@ function getRowKeyBase(
   return message.isActivity && message.activityKey
     ? `${attemptRowKeyBase}:activity:${message.activityKey}`
     : attemptRowKeyBase;
-}
-
-interface AttemptGroupAggregate {
-  key: string;
-  target: OutputMessageTarget;
-  firstMessageIndex: number;
-  attempts: Map<string, CliOutputType>;
-}
-
-function getAttemptGroupKey(message: OutputMessage): string | undefined {
-  if (message.type !== OUTPUT_MESSAGE_TYPES.CLI) return undefined;
-  const output = message.data as CliOutputType;
-  const runIndex = message.runIndex ?? output.runIndex ?? 0;
-  return `${getTargetKey(message.target)}:run${runIndex}`;
-}
-
-/** Finds the retry/manual-rerun groups eligible for a collapsed summary. */
-export function getCollapsibleAttemptGroupKeys(
-  messages: readonly OutputMessage[]
-): ReadonlySet<string> {
-  const groups = new Map<string, Set<string>>();
-  for (const message of messages) {
-    const groupKey = getAttemptGroupKey(message);
-    if (!groupKey || message.type !== OUTPUT_MESSAGE_TYPES.CLI) continue;
-    const attemptKey = `${groupKey}:attempt${message.attemptIndex ?? 0}`;
-    const attempts = groups.get(groupKey) ?? new Set<string>();
-    attempts.add(attemptKey);
-    groups.set(groupKey, attempts);
-  }
-
-  return new Set(
-    [...groups.entries()]
-      .filter(([, attempts]) => attempts.size > 1)
-      .map(([groupKey]) => groupKey)
-  );
 }
 
 export interface BuildOutputRowsResult {
@@ -2594,8 +2543,6 @@ function estimateOutputRowContentHeight(
             outputContentWidth,
             outputFontSize
           );
-    case OUTPUT_ROW_KINDS.ATTEMPT_GROUP_SUMMARY:
-      return outputChromeLineHeight(outputFontSize) + 7; // py-0.5 and the inline strut
     case OUTPUT_ROW_KINDS.STATS:
       return estimateStatsRowHeight(row, outputContentWidth, outputFontSize);
     case OUTPUT_ROW_KINDS.STRUCTURED_EVENT:
@@ -3635,8 +3582,6 @@ export function buildOutputRows(
   const approvalRowsAddedForTargets = new Set<string>();
   const collapsedToolOutputLineCount =
     input.collapsedToolOutputLineCount ?? DEFAULT_COLLAPSED_OUTPUT_MAX_LINES;
-  const attemptGroups = new Map<string, AttemptGroupAggregate>();
-  const attemptGroupByMessageIndex = new Map<number, string>();
   // Keyed by full identity, not target — see the matching suppression in
   // `outputProjection.mapOrderedHistoryEntriesToMessages`. A step's condition
   // scripts and its retries share its target, so a target-keyed set hid an
@@ -3778,27 +3723,6 @@ export function buildOutputRows(
     );
   }
   const attemptsWithLeadingChrome = new Set<string>();
-
-  for (const [messageIndex, message] of allMessages.entries()) {
-    if (message.isActivity) continue;
-    const groupKey = getAttemptGroupKey(message);
-    if (!groupKey || message.type !== OUTPUT_MESSAGE_TYPES.CLI) continue;
-    const output = message.data as CliOutputType;
-    const runIndex = message.runIndex ?? output.runIndex ?? 0;
-    const attemptKey = `${runIndex}:${message.attemptIndex ?? 0}`;
-    const group =
-      attemptGroups.get(groupKey) ??
-      ({
-        key: groupKey,
-        target: message.target,
-        firstMessageIndex: messageIndex,
-        attempts: new Map<string, CliOutputType>(),
-      } satisfies AttemptGroupAggregate);
-    group.attempts.set(attemptKey, output);
-    group.firstMessageIndex = Math.min(group.firstMessageIndex, messageIndex);
-    attemptGroups.set(groupKey, group);
-    attemptGroupByMessageIndex.set(messageIndex, groupKey);
-  }
 
   for (const [messageIndex, message] of allMessages.entries()) {
     const targetKey = getTargetKey(message.target);
@@ -3950,51 +3874,6 @@ export function buildOutputRows(
       !message.isActivity &&
       activityIdentities.has(outputMessageIdentityKey(message))
     ) {
-      continue;
-    }
-
-    const attemptGroupKey = attemptGroupByMessageIndex.get(messageIndex);
-    const attemptGroup = attemptGroupKey
-      ? attemptGroups.get(attemptGroupKey)
-      : undefined;
-    if (
-      attemptGroup &&
-      input.collapsedAttemptGroupKeys?.has(attemptGroup.key)
-    ) {
-      if (messageIndex !== attemptGroup.firstMessageIndex) continue;
-
-      let total = 0;
-      let hasUsableTotal = false;
-      let hasMissingTotal = false;
-      for (const output of attemptGroup.attempts.values()) {
-        const attemptTotal = resolveTokenTotal(
-          output.tokens?.total,
-          output.tokens?.prompt,
-          output.tokens?.completion
-        );
-        if (attemptTotal === undefined) {
-          hasMissingTotal = true;
-        } else {
-          total += attemptTotal;
-          hasUsableTotal = true;
-        }
-      }
-
-      rows.push({
-        key: `${attemptGroup.key}:summary`,
-        rowKind: OUTPUT_ROW_KINDS.ATTEMPT_GROUP_SUMMARY,
-        target: attemptGroup.target,
-        groupKey: attemptGroup.key,
-        attemptCount: attemptGroup.attempts.size,
-        total: hasUsableTotal ? total : undefined,
-        coverage: hasMissingTotal
-          ? WORKFLOW_TOKEN_COVERAGE.PARTIAL
-          : WORKFLOW_TOKEN_COVERAGE.COMPLETE,
-        groupStart: true,
-        groupEnd: true,
-        estimateSize: 36,
-      });
-      previousRowTargetKey = targetKey;
       continue;
     }
 

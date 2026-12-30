@@ -7777,7 +7777,6 @@ export const PARALLEL_GROUP_HEADER_LABELS = {
 // OUTPUT ROW KINDS - Discriminants for rendered output rows
 // ============================================================================
 export const OUTPUT_ROW_KINDS = {
-  ATTEMPT_GROUP_SUMMARY: "attempt-group-summary",
   PARALLEL_GROUP_HEADER: "parallel-group-header",
   /** A workflow step's header for one child attempt, like a CLI step's header. */
   SUB_WORKFLOW_HEADER: "sub-workflow-header",

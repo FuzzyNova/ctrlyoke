@@ -153,11 +153,6 @@ describe("outputRowEventKind", () => {
       undefined,
     ],
     ["a CLI header", row(OUTPUT_ROW_KINDS.CLI_HEADER), undefined],
-    [
-      "an attempt summary",
-      row(OUTPUT_ROW_KINDS.ATTEMPT_GROUP_SUMMARY),
-      undefined,
-    ],
     ["a stats row", row(OUTPUT_ROW_KINDS.STATS), undefined],
     [
       "a sub-workflow header",

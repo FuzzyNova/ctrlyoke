@@ -757,24 +757,61 @@ describe("outputRows", () => {
     });
   });
 
-  it("collapses retry attempts into an explicitly labelled aggregate", () => {
-    const target = { kind: FINAL_STEP_PHASES.QUEUE, index: 0 } as const;
-    const allMessages: OutputMessage[] = [0, 1].map((attemptIndex) => ({
-      type: "cli" as const,
-      target,
-      timestamp: 1000 + attemptIndex,
-      attemptIndex,
-      runIndex: 0,
-      data: {
-        prompt: "Inspect code",
-        response: "done",
-        elapsed: 1,
-        isStreaming: false,
-        tokens: { prompt: 100, completion: 100, total: 200 },
-      },
-    }));
-
-    const common = {
+  it("keeps silent end-condition rows visible for every retry attempt", () => {
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
+    const entries = [0, 1].flatMap((attemptIndex) => {
+      const timestampMs = 1000 + attemptIndex * 10;
+      return [
+        {
+          kind: "cli" as const,
+          target,
+          runIndex: 0,
+          attemptIndex,
+          prompt: `Inspect attempt ${attemptIndex}`,
+          cliOutput: { cliCommand: "agent", elapsed: 1, isStreaming: false },
+          timestampMs,
+          sequence: attemptIndex * 3,
+        },
+        {
+          kind: "cli" as const,
+          target,
+          runIndex: 0,
+          attemptIndex,
+          phase: EXECUTION_PHASES.END_CONDITION,
+          cliOutput: {
+            cliCommand: "node condition.js",
+            exitCode: 0,
+            source: SCRIPT_OUTPUT_SOURCES.END_CONDITION,
+            elapsed: 0,
+            isStreaming: false,
+            scriptVerdict: {
+              compareSource: "exitCode",
+              operator: "eq",
+              actual: "0",
+              exitCode: 0,
+              outcome: "passed",
+              action: "continue",
+              durationMs: 0,
+            },
+          },
+          timestampMs: timestampMs + 2,
+          sequence: attemptIndex * 3 + 1,
+        },
+      ];
+    });
+    const allMessages = mapOrderedHistoryEntriesToMessages(
+      entries,
+      [0, 1].map((attemptIndex) => ({
+        timestampMs: 1001 + attemptIndex * 10,
+        sequence: attemptIndex * 3 + 2,
+        target,
+        runIndex: 0,
+        attemptIndex,
+        kind: OUTPUT_ACTIVITY_KINDS.STRUCTURED,
+        events: [{ type: CLI_EVENT_TYPES.TEXT, data: { text: "done" } }],
+      }))
+    );
+    const rows = buildOutputRows({
       allMessages,
       steps,
       finalStep: null,
@@ -782,7 +819,7 @@ describe("outputRows", () => {
       finalStepStreamingChunks: {},
       isExecutionActive: false,
       showChangeActions: false,
-      isViewingHistory: false,
+      isViewingHistory: true,
       historyOutputs: null,
       workspaceSnapshots: {},
       finalStepWorkspaceSnapshots: {},
@@ -791,25 +828,45 @@ describe("outputRows", () => {
       diffExpansionState: new Map(),
       toolCallExpansionState: new Map(),
       defaultDiffCollapsed: false,
-    };
+    }).rows;
 
-    const collapsed = buildOutputRows({
-      ...common,
-      collapsedAttemptGroupKeys: new Set(["queue:0:run0"]),
-    });
-    const summary = collapsed.rows.find(
-      (row) => row.rowKind === OUTPUT_ROW_KINDS.ATTEMPT_GROUP_SUMMARY
-    );
-    expect(summary).toMatchObject({
-      attemptCount: 2,
-      total: 400,
-      coverage: "complete",
-    });
-
-    const expanded = buildOutputRows(common);
     expect(
-      expanded.rows.filter((row) => row.rowKind === OUTPUT_ROW_KINDS.STATS)
-    ).toHaveLength(2);
+      rows.some((row) => row.key.endsWith(":summary"))
+    ).toBe(false);
+    expect(
+      rows
+        .filter(
+          (row) =>
+            row.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER ||
+            row.rowKind === OUTPUT_ROW_KINDS.PROMPT ||
+            row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT ||
+            row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_COMMAND ||
+            row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_VERDICT ||
+            row.rowKind === OUTPUT_ROW_KINDS.STATS
+        )
+        .map((row) =>
+          row.rowKind === OUTPUT_ROW_KINDS.PROMPT
+            ? `${row.rowKind}:${row.text}`
+            : row.rowKind
+        )
+    ).toEqual([
+      OUTPUT_ROW_KINDS.CLI_HEADER,
+      `${OUTPUT_ROW_KINDS.PROMPT}:Inspect attempt 0`,
+      OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+      OUTPUT_ROW_KINDS.STATS,
+      OUTPUT_ROW_KINDS.CLI_HEADER,
+      OUTPUT_ROW_KINDS.SCRIPT_COMMAND,
+      OUTPUT_ROW_KINDS.SCRIPT_VERDICT,
+      OUTPUT_ROW_KINDS.STATS,
+      OUTPUT_ROW_KINDS.CLI_HEADER,
+      `${OUTPUT_ROW_KINDS.PROMPT}:Inspect attempt 1`,
+      OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+      OUTPUT_ROW_KINDS.STATS,
+      OUTPUT_ROW_KINDS.CLI_HEADER,
+      OUTPUT_ROW_KINDS.SCRIPT_COMMAND,
+      OUTPUT_ROW_KINDS.SCRIPT_VERDICT,
+      OUTPUT_ROW_KINDS.STATS,
+    ]);
   });
 
   it("retains a hidden target anchor and replaces its content with one placeholder", () => {

@@ -70,7 +70,6 @@ function buildProps(
     onBashExpansionChange: vi.fn(),
     onScriptVerdictExpansionChange: vi.fn(),
     onScriptOutputExpansionChange: vi.fn(),
-    onAttemptGroupToggle: vi.fn(),
     onContextMenuOpen: vi.fn(),
     onDiffCollapsedChange: vi.fn(),
     onDiffGapExpand: vi.fn(),
