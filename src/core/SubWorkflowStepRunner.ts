@@ -158,6 +158,7 @@ interface SubWorkflowStepRunnerDependencies {
   reportStatus(
     context: WorkflowExecutionContext,
     target: ExecutionTarget,
+    attemptIndex: number,
     message: string,
     severity: StatusMessageSeverity
   ): void;
@@ -447,6 +448,7 @@ export class SubWorkflowStepRunner {
           await this.warnAboutUndecidedRoots(
             context,
             target,
+            attemptIndex,
             prepared,
             resumeChildRun
           );
@@ -624,6 +626,7 @@ export class SubWorkflowStepRunner {
   private async warnAboutUndecidedRoots(
     context: WorkflowExecutionContext,
     target: ExecutionTarget,
+    attemptIndex: number,
     prepared: Extract<PreparedSubWorkflowLaunch, { ok: true }>,
     resumeChildRun: RunAddress | undefined
   ): Promise<void> {
@@ -647,6 +650,7 @@ export class SubWorkflowStepRunner {
     this.deps.reportStatus(
       context,
       target,
+      attemptIndex,
       escapeUntrustedDisplayText(
         `This sub-workflow runs without folders it lists, because they have not been approved yet: ${undecided.join(", ")}. ` +
           `Run "ctrlyoke trust-workflow-external-roots ${trustPath}" to review them.`

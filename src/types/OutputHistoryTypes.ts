@@ -1,6 +1,7 @@
 import {
   ExecutionState,
   FINAL_STEP_PHASES,
+  OUTPUT_ACTIVITY_KINDS,
   OUTPUT_HISTORY_KINDS,
   UNDO_DIALOG_SCOPE_MODES,
   type ExecutionPhase,
@@ -49,11 +50,28 @@ export interface OrderedCliHistoryEntry extends OrderedHistoryEntryBase {
   prompt?: string;
 }
 
-export interface OrderedStatusHistoryEntry extends OrderedHistoryEntryBase {
-  kind: typeof OUTPUT_HISTORY_KINDS.STATUS;
-  target: OutputExecutionTarget;
-  statusMessage: StatusMessage;
+/** One execution attempt of a target. */
+export interface OutputAttemptRef {
+  /** Manual re-run, 0-based (0 = the original run). */
+  runIndex: number;
+  /** Retry within that run, 0-based (0 = the initial attempt). */
+  attemptIndex: number;
 }
+
+/** An attempt that may be unknown: both indices are present, or neither. */
+export type OptionalOutputAttempt =
+  OutputAttemptRef | { runIndex?: undefined; attemptIndex?: undefined };
+
+/**
+ * A status message. Its attempt is the one it is about; without one it is about
+ * the run, or predates attempt recording, and belongs to the whole target.
+ */
+export type OrderedStatusHistoryEntry = OrderedHistoryEntryBase &
+  OptionalOutputAttempt & {
+    kind: typeof OUTPUT_HISTORY_KINDS.STATUS;
+    target: OutputExecutionTarget;
+    statusMessage: StatusMessage;
+  };
 
 export interface OrderedRuntimeHistoryEntry extends OrderedHistoryEntryBase {
   kind: typeof OUTPUT_HISTORY_KINDS.RUNTIME;
@@ -72,14 +90,22 @@ export interface OrderedSubWorkflowHistoryEntry extends OrderedHistoryEntryBase 
   childRun?: RunAddress;
 }
 
-export interface OutputActivityEntry {
+/** Every activity names its attempt, except a status about no attempt. */
+export type OutputActivityEntry = OutputActivityEntryBase &
+  (
+    | (OptionalOutputAttempt & {
+        kind: typeof OUTPUT_ACTIVITY_KINDS.STATUS;
+      })
+    | (OutputAttemptRef & {
+        kind: Exclude<OutputActivityKind, typeof OUTPUT_ACTIVITY_KINDS.STATUS>;
+      })
+  );
+
+interface OutputActivityEntryBase {
   timestampMs: number;
   sequence: number;
   target: OutputExecutionTarget;
-  runIndex: number;
-  attemptIndex: number;
   phase?: ExecutionPhase;
-  kind: OutputActivityKind;
   events?: CliEvent[];
   /** Events were normalized across the complete attempt; do not normalize them again.
    * Set on every structured slice of that attempt. A slice normalization emptied

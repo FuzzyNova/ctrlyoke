@@ -11867,3 +11867,119 @@ suite("WorkflowExecutor usage guard", () => {
     });
   });
 });
+
+suite("WorkflowExecutor status message attempts", () => {
+  /** Each status message with the attempt it was reported for. */
+  function recordStatusAttempts(context: WorkflowExecutionContext) {
+    const reports: Array<{ message: string; attempt: string }> = [];
+    const report = context.statusReporter.report.bind(context.statusReporter);
+    context.statusReporter.report = (target, message, severity, options) => {
+      const attempt = options?.attempt;
+      reports.push({
+        message: message.split(".")[0],
+        attempt: attempt
+          ? `${attempt.runIndex}:${attempt.attemptIndex}`
+          : "run",
+      });
+      report(target, message, severity, options);
+    };
+    return reports;
+  }
+
+  for (const runIndex of [0, 2]) {
+    const run = runIndex === 0 ? "the original run" : "a re-run";
+
+    async function runFailingStep(
+      onError: "retry" | "continue",
+      stopOnSend?: number
+    ) {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      let sends = 0;
+      integration.processExitFailure = true;
+      integration.onSend = async () => {
+        if (++sends === stopOnSend) await requestQueueStop(queue);
+        return { success: false };
+      };
+      queue.loadPrompts({
+        steps: [
+          {
+            prompt: "fails",
+            errorBehavior: { onError, maxRetries: 1, retryDelaySec: 0 },
+          },
+        ],
+      });
+      const context = makeContext(integration);
+      context.targetRunIndices = new Map([["queue:0", runIndex]]);
+      const reports = recordStatusAttempts(context);
+      await makeExecutor(queue).execute(integration, context);
+      return reports.map(({ attempt }, index) => ({
+        kind: /Retrying|Stopping|Continuing|Stopped by user/.exec(
+          reports[index].message
+        )?.[0],
+        attempt,
+      }));
+    }
+
+    test(`failure messages name the attempt that failed in ${run}`, async () => {
+      const reports = await runFailingStep("retry");
+
+      assert.deepStrictEqual(
+        reports.map(({ attempt }) => attempt),
+        [`${runIndex}:0`, `${runIndex}:1`]
+      );
+    });
+
+    test(`continuing past a failure names the failed attempt in ${run}`, async () => {
+      const reports = await runFailingStep("continue");
+
+      assert.deepStrictEqual(
+        reports.map(({ attempt }) => attempt),
+        [`${runIndex}:0`]
+      );
+    });
+
+    test(`"Stopped by user" names the running retry in ${run}`, async () => {
+      const reports = await runFailingStep("retry", 2);
+
+      assert.deepStrictEqual(reports.at(-1), {
+        kind: "Stopped by user",
+        attempt: `${runIndex}:1`,
+      });
+    });
+
+    test(`harness warnings name the running attempt in ${run}`, async () => {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      integration.lastParsedOutput = {
+        events: [],
+        metadata: { warnings: ["Harness warning"] },
+      } as unknown as UniversalCliOutput;
+      queue.loadPrompts({ steps: [{ prompt: "warns" }] });
+      const context = makeContext(integration);
+      context.targetRunIndices = new Map([["queue:0", runIndex]]);
+      const reports = recordStatusAttempts(context);
+
+      await makeExecutor(queue).execute(integration, context);
+
+      assert.deepStrictEqual(reports, [
+        { message: "Harness warning", attempt: `${runIndex}:0` },
+      ]);
+    });
+  }
+
+  test("a step skipped before any attempt began names none", async () => {
+    const queue = new PromptQueue();
+    const integration = new MockHarnessIntegration(undefined, false);
+    queue.loadPrompts({ steps: [{ prompt: "off", enabled: false }] });
+    const context = makeContext(integration);
+    const reports = recordStatusAttempts(context);
+
+    await makeExecutor(queue).execute(integration, context);
+
+    assert.deepStrictEqual(
+      reports.map(({ attempt }) => attempt),
+      ["run"]
+    );
+  });
+});

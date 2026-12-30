@@ -257,8 +257,8 @@ export function mapOrderedHistoryEntriesToMessages(
       previous.activityKind === activity.kind &&
       getTargetKey(previous.target) ===
         getTargetKey(toOutputMessageTarget(activity.target)) &&
-      (previous.runIndex ?? 0) === activity.runIndex &&
-      (previous.attemptIndex ?? 0) === activity.attemptIndex &&
+      (previous.runIndex ?? 0) === (activity.runIndex ?? 0) &&
+      (previous.attemptIndex ?? 0) === (activity.attemptIndex ?? 0) &&
       (previous.phase ?? EXECUTION_PHASES.PROMPT) ===
         (activity.phase ?? EXECUTION_PHASES.PROMPT);
     // Structured slices are keyed by sequence and so are always distinct;
@@ -324,8 +324,8 @@ export function mapOrderedHistoryEntriesToMessages(
   // silently streams no chunk, so its row — command, exit code, verdict — was
   // erased by the AI response's activities at the same step.
   //
-  // Status activities stay target-keyed: an `OrderedStatusHistoryEntry` has no
-  // run/attempt/phase of its own, so target is the whole of its identity.
+  // Status activities stay target-keyed: a status may name no attempt, so
+  // target is the whole of the identity every status has.
   const cliActivityIdentities = new Set<string>();
   const statusActivityTargets = new Set<string>();
   for (const message of projected) {

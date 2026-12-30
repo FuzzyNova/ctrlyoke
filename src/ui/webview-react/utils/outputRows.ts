@@ -3919,19 +3919,12 @@ export function buildOutputRows(
       const activityFirst =
         message.isActivity && previousActivityTargetKey !== targetKey;
       // A status has no header of its own, so the CLI path's leading-chrome
-      // check becomes "its attempt has already opened": one that precedes a
-      // new attempt's header is not resuming anything.
+      // check becomes "its step has already opened its first attempt": one
+      // that precedes that header is not resuming anything.
       const resumesAfterOtherStep =
         !isFirstForTarget &&
         previousRowTargetKey !== targetKey &&
-        openedAttempts.has(
-          getAttemptRowKeyBase(
-            targetKey,
-            message.runIndex ?? 0,
-            message.attemptIndex ?? 0,
-            undefined
-          )
-        );
+        openedAttempts.has(getAttemptRowKeyBase(targetKey, 0, 0, undefined));
       const stampActivityFirst =
         message.isActivity &&
         (resumesAfterOtherStep || (isInParallelGroup(target) && activityFirst));

@@ -6,6 +6,7 @@ import type {
   WorktreeRunProjection,
   CoordinationScopeSnapshot,
 } from "../types/CtrlYokeTypes";
+import type { OutputAttemptRef } from "../types/OutputHistoryTypes";
 import type {
   FinalStepPhase,
   ExecutionPhase,
@@ -395,7 +396,8 @@ export class DashboardBroadcastHub
     message: string,
     severity?: StatusMessageSeverity,
     workflowId?: string,
-    timestampMs?: number
+    timestampMs?: number,
+    attempt?: OutputAttemptRef
   ): void {
     for (const client of this.clients) {
       client.updateStatusMessage?.(
@@ -403,7 +405,8 @@ export class DashboardBroadcastHub
         message,
         severity,
         workflowId,
-        timestampMs
+        timestampMs,
+        attempt
       );
     }
   }

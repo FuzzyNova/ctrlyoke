@@ -9,6 +9,7 @@
  * - Applies inbound message state changes through centralized handlers
  * - Sets up message listener with proper cleanup
  */
+import { pickOutputAttempt } from "@root/utils/OutputAttemptIdentity";
 import { resolveFavoriteWorkflowReference } from "@utils/favoriteWorkflowReference";
 import { useEffect, useMemo } from "react";
 import {
@@ -1972,6 +1973,7 @@ export function createMessageHandlers(
         severity: message.severity ?? "info",
         timestamp: resolvedTimestampMs,
       },
+      ...pickOutputAttempt(message),
       timestampMs: resolvedTimestampMs,
       sequence: store.liveSequence,
     };

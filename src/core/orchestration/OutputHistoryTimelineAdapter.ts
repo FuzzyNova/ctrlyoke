@@ -6,6 +6,7 @@ import {
   RUN_OUTPUT_RESOLVER_EVENT_KINDS,
   type ExecutionPhase,
 } from "../../types/DashboardConstants";
+import { pickOutputAttempt } from "../../utils/OutputAttemptIdentity";
 import type {
   OrderedHistoryEntry,
   OutputActivityEntry,
@@ -354,13 +355,14 @@ export class OutputHistoryTimelineAdapter {
           }
           break;
         }
-        case TIMELINE_EVENT_TYPES.STATUS_MESSAGE_RECORDED:
+        case TIMELINE_EVENT_TYPES.STATUS_MESSAGE_RECORDED: {
+          // Absent for run-level messages and older timelines.
+          const attempt = pickOutputAttempt(event);
           activityEntries.push({
             timestampMs: event.timestampMs,
             sequence: event.sequence,
             target: event.target,
-            runIndex: 0,
-            attemptIndex: 0,
+            ...attempt,
             kind: OUTPUT_ACTIVITY_KINDS.STATUS,
             text: event.payload.statusMessage.message,
             severity: event.payload.statusMessage.severity,
@@ -369,10 +371,12 @@ export class OutputHistoryTimelineAdapter {
             kind: OUTPUT_HISTORY_KINDS.STATUS,
             target: event.target,
             statusMessage: event.payload.statusMessage,
+            ...attempt,
             timestampMs: event.timestampMs,
             sequence: event.sequence,
           });
           break;
+        }
         case TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED:
           scriptOutputs.set(
             getCliEntryKey(

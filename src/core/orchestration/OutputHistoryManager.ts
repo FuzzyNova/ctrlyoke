@@ -19,6 +19,7 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import {
   WorkflowOutputHistory,
+  OutputAttemptRef,
   OutputExecutionTarget,
   OutputActivityEntry,
   WorkspaceSnapshot,
@@ -1016,7 +1017,8 @@ export class OutputHistoryManager {
   async appendStatusMessage(
     historyFilePath: string,
     target: OutputExecutionTarget,
-    statusMessage: StatusMessage
+    statusMessage: StatusMessage,
+    attempt?: OutputAttemptRef
   ): Promise<void> {
     if (!historyFilePath) {
       return;
@@ -1024,7 +1026,7 @@ export class OutputHistoryManager {
 
     try {
       await this.timelineRecorder.appendEvents(historyFilePath, [
-        this.createStatusMessageRecordedDraft(target, statusMessage),
+        this.createStatusMessageRecordedDraft(target, statusMessage, attempt),
       ]);
       this.refreshSearchIndex();
     } catch (error) {
@@ -2641,9 +2643,10 @@ export class OutputHistoryManager {
 
   private createStatusMessageRecordedDraft(
     target: OutputExecutionTarget,
-    statusMessage: StatusMessage
+    statusMessage: StatusMessage,
+    attempt: OutputAttemptRef | undefined
   ): WorkflowTimelineEventDraft {
-    return {
+    const draft = {
       eventType: TIMELINE_EVENT_TYPES.STATUS_MESSAGE_RECORDED,
       timestampMs: statusMessage.timestamp,
       target,
@@ -2651,6 +2654,7 @@ export class OutputHistoryManager {
         statusMessage,
       },
     };
+    return attempt ? { ...draft, ...attempt } : draft;
   }
 
   /**

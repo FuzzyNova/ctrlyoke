@@ -1301,6 +1301,26 @@ suite("OutputCaptureBuffer", () => {
       assert.strictEqual(statusCalls[0].args[0], -1); // legacy index for loop 0
       assert.strictEqual(statusCalls[0].args[1], "status msg");
       assert.strictEqual(statusCalls[0].args[2], "info");
+      assert.strictEqual(statusCalls[0].args[5], undefined);
+    });
+
+    test("should keep a status message's attempt through replay", () => {
+      const { callbacks } = makeCallbacks();
+      const buffer = new OutputCaptureBuffer("tag", callbacks);
+      const attempt = { runIndex: 1, attemptIndex: 2 };
+
+      buffer.onFinalStepStatusMessage(0, "retrying", "warning", attempt);
+
+      const { sink, calls } = makeDashboardSink();
+      buffer.replayTo(
+        sink,
+        { status: EXECUTION_STATES.IDLE, currentIndex: 0 },
+        null,
+        "tag"
+      );
+
+      const replayed = calls.find((c) => c.method === "updateStatusMessage");
+      assert.deepStrictEqual(replayed?.args[5], attempt);
     });
 
     test("should replay completed + streaming in a multi-step scenario", () => {

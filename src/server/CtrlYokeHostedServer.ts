@@ -1,4 +1,5 @@
 import express from "express";
+import type { OutputAttemptRef } from "../types/OutputHistoryTypes";
 import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import {
@@ -1188,14 +1189,16 @@ export class CtrlYokeHostedServer
     message: string,
     severity?: StatusMessageSeverity,
     workflowId?: string,
-    timestampMs?: number
+    timestampMs?: number,
+    attempt?: OutputAttemptRef
   ): void {
     this.sink.updateStatusMessage(
       stepIndex,
       message,
       severity,
       workflowId,
-      timestampMs
+      timestampMs,
+      attempt
     );
   }
   updateStepsExtended(

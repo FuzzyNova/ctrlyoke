@@ -25,6 +25,7 @@ import type {
   WorkflowOutputHistory,
   OrderedHistoryEntry,
   OrderedCliHistoryEntry,
+  OptionalOutputAttempt,
 } from "@root/types/OutputHistoryTypes";
 
 // ---------------------------------------------------------------------------
@@ -1835,5 +1836,98 @@ describe("hydrateLiveRunHistory activity reconciliation", () => {
     // its own row, even when its live sequence equals the durable one's.
     store().appendLiveEntry(liveStatus(900));
     expect(statusTexts()).toEqual([durableStatus.text, durableStatus.text]);
+  });
+});
+
+describe("status attempts when the same status arrives twice", () => {
+  const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
+  const attempt = { runIndex: 1, attemptIndex: 2 };
+  const message = "Retrying attempt 1/1";
+
+  const liveStatus = (named: OptionalOutputAttempt) => ({
+    kind: OUTPUT_HISTORY_KINDS.STATUS,
+    target,
+    ...named,
+    statusMessage: { message, severity: "warning" as const, timestamp: 180 },
+    timestampMs: 180,
+    sequence: store().liveSequence,
+  });
+
+  const history = (named: OptionalOutputAttempt): WorkflowOutputHistory => ({
+    workflowId: "workflow",
+    runId: 1,
+    startedAt: 0,
+    executionState: EXECUTION_STATES.RUNNING,
+    promptOutputs: {},
+    orderedEntries: [{ ...liveStatus(named), sequence: 4 }],
+    activityEntries: [
+      {
+        kind: OUTPUT_ACTIVITY_KINDS.STATUS,
+        target,
+        ...named,
+        text: message,
+        severity: "warning",
+        timestampMs: 180,
+        sequence: 4,
+      },
+    ],
+  });
+
+  const statuses = () => ({
+    ordered: store()
+      .liveOrderedEntries.filter(
+        (entry) => entry.kind === OUTPUT_HISTORY_KINDS.STATUS
+      )
+      .map((entry) => entry.attemptIndex),
+    activity: store()
+      .liveActivityEntries.filter(
+        (entry) => entry.kind === OUTPUT_ACTIVITY_KINDS.STATUS
+      )
+      .map((entry) => entry.attemptIndex),
+  });
+
+  beforeEach(() => {
+    store().loadWorkflow({ fileName: "wf.yaml", steps: [makePrompt()] });
+  });
+
+  it.each([
+    ["live", attempt, {}],
+    ["durable", {}, attempt],
+  ])(
+    "keeps one copy, with its attempt, when only the %s one names it",
+    (_side, live, durable) => {
+      store().appendLiveEntry(liveStatus(live));
+      store().hydrateLiveRunHistory(history(durable));
+
+      expect(statuses()).toEqual({ ordered: [2], activity: [2] });
+    }
+  );
+
+  it.each([
+    ["live", attempt, {}],
+    ["durable", {}, attempt],
+  ])(
+    "drops a late live delivery when only the %s copy names the attempt",
+    (_side, live, durable) => {
+      store().hydrateLiveRunHistory(history(durable));
+      store().appendLiveEntry(liveStatus(live));
+
+      expect(statuses().ordered).toHaveLength(1);
+      expect(statuses().activity).toHaveLength(1);
+    }
+  );
+
+  it("keeps the same text from two different attempts apart", () => {
+    store().appendLiveEntry(liveStatus(attempt));
+    store().hydrateLiveRunHistory(history({ runIndex: 1, attemptIndex: 1 }));
+
+    // Sorted by time, then sequence: the live copy first.
+    expect(statuses().activity).toEqual([2, 1]);
+  });
+
+  it("invents no attempt for a live status without one", () => {
+    store().appendLiveEntry(liveStatus({}));
+
+    expect(store().liveActivityEntries[0]).not.toHaveProperty("attemptIndex");
   });
 });

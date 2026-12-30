@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import type { OutputAttemptRef } from "../types/OutputHistoryTypes";
 import * as fsSync from "fs";
 import {
   DEFAULT_WORKFLOW_NAME,
@@ -658,14 +659,16 @@ export class CtrlYokeWebviewProvider
     message: string,
     severity?: StatusMessageSeverity,
     workflowId?: string,
-    timestampMs?: number
+    timestampMs?: number,
+    attempt?: OutputAttemptRef
   ): void {
     this.sink.updateStatusMessage(
       stepIndex,
       message,
       severity,
       workflowId,
-      timestampMs
+      timestampMs,
+      attempt
     );
   }
   public updateExecutionCompleted(workflowId?: string): void {

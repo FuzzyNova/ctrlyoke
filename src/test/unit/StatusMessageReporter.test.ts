@@ -5,7 +5,10 @@ import {
   FINAL_STEP_PHASES,
   type StatusMessageSeverity,
 } from "../../types/DashboardConstants";
-import type { OutputExecutionTarget } from "../../types/OutputHistoryTypes";
+import type {
+  OutputAttemptRef,
+  OutputExecutionTarget,
+} from "../../types/OutputHistoryTypes";
 import type { StatusMessage } from "../../types/WebviewMessageTypes";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
 import {
@@ -20,6 +23,7 @@ class DashboardSinkDouble implements IDashboardSink {
     severity: StatusMessageSeverity | undefined;
     workflowId: string | undefined;
     timestampMs: number | undefined;
+    attempt?: OutputAttemptRef;
   }> = [];
 
   updateFileSelected(): Promise<void> {
@@ -45,9 +49,11 @@ class DashboardSinkDouble implements IDashboardSink {
     message: string,
     severity?: StatusMessageSeverity,
     workflowId?: string,
-    timestampMs?: number
+    timestampMs?: number,
+    attempt?: OutputAttemptRef
   ): void {
     this.statusMessages.push({
+      ...(attempt ? { attempt } : {}),
       stepIndex,
       message,
       severity,
@@ -80,6 +86,7 @@ class HistoryManagerDouble extends OutputHistoryManager {
     filePath: string;
     target: OutputExecutionTarget;
     statusMessage: StatusMessage;
+    attempt?: OutputAttemptRef;
   }> = [];
   rejectWrites = false;
 
@@ -90,9 +97,15 @@ class HistoryManagerDouble extends OutputHistoryManager {
   override appendStatusMessage(
     filePath: string,
     target: OutputExecutionTarget,
-    statusMessage: StatusMessage
+    statusMessage: StatusMessage,
+    attempt?: OutputAttemptRef
   ): Promise<void> {
-    this.statusMessages.push({ filePath, target, statusMessage });
+    this.statusMessages.push({
+      filePath,
+      target,
+      statusMessage,
+      ...(attempt ? { attempt } : {}),
+    });
     return this.rejectWrites
       ? Promise.reject(new Error("write failed"))
       : Promise.resolve();
@@ -158,6 +171,24 @@ suite("StatusMessageReporter", () => {
         },
       },
     ]);
+  });
+
+  test("passes the attempt to the live push, history, and notification", () => {
+    const dashboard = new DashboardSinkDouble();
+    const history = new HistoryManagerDouble();
+    const notified: Array<OutputAttemptRef | undefined> = [];
+    const reporter = new StatusMessageReporter(
+      () => dashboard,
+      () => ({ filePath: "run/events.jsonl", manager: history }),
+      (_target, _message, _severity, attempt) => notified.push(attempt)
+    );
+    const attempt = { runIndex: 1, attemptIndex: 2 };
+
+    reporter.report(queueTarget, "retrying", "warning", { attempt });
+
+    assert.deepStrictEqual(dashboard.statusMessages[0].attempt, attempt);
+    assert.deepStrictEqual(history.statusMessages[0].attempt, attempt);
+    assert.deepStrictEqual(notified, [attempt]);
   });
 
   test("live dedupe does not suppress persistence", () => {

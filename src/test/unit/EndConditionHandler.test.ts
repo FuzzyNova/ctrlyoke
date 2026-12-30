@@ -291,6 +291,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async (_retryPrompt, _currentIndex, attemptIndex) => ({
@@ -330,6 +331,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async () => {
@@ -379,6 +381,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async () => {
@@ -433,6 +436,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
         vars: { CHECK: "expected" },
       },
@@ -497,6 +501,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async () => {
@@ -562,6 +567,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async (_retryPrompt, _currentIndex, attemptIndex) => ({
@@ -601,6 +607,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async (_retryPrompt, _currentIndex, attemptIndex) => {
@@ -640,6 +647,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async () => {
@@ -676,6 +684,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async () => {
@@ -722,6 +731,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async (_retryPrompt, _currentIndex, attemptIndex) => ({
@@ -778,6 +788,7 @@ suite("EndConditionHandler", () => {
           currentPromptFilePath: "workflow.ctrlyoke.yaml",
           runtime,
           attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          runIndex: 0,
           attemptIndex: 0,
         },
         async (retryPromptStep, _currentIndex, attemptIndex) => {
@@ -902,6 +913,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async () => {
@@ -938,6 +950,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async (_retryPrompt, _currentIndex, attemptIndex) => {
@@ -991,6 +1004,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async (retryPromptStep, _currentIndex, attemptIndex) => {
@@ -1069,6 +1083,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async (retryPromptStep, _currentIndex, attemptIndex) => {
@@ -1108,6 +1123,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async (_retryPrompt, _currentIndex, attemptIndex) => ({
@@ -1157,6 +1173,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async (_retryPrompt, _currentIndex, attemptIndex) => ({
@@ -1191,6 +1208,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async (_retryPrompt, _currentIndex, attemptIndex) => {
@@ -1233,6 +1251,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async (retryPromptStep, _currentIndex, attemptIndex) => {
@@ -1274,6 +1293,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
         evaluateCondition: async () => ({
           evaluationResult: successResult("done"),
@@ -1310,6 +1330,7 @@ suite("EndConditionHandler", () => {
         currentPromptFilePath: "workflow.ctrlyoke.yaml",
         runtime,
         attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
         attemptIndex: 0,
       },
       async (retryPromptStep, _currentIndex, attemptIndex) => {
@@ -1319,4 +1340,64 @@ suite("EndConditionHandler", () => {
     );
     assert.strictEqual(fallbackText, "run task");
   });
+});
+
+suite("EndConditionHandler status message attempts", () => {
+  for (const runIndex of [0, 2]) {
+    for (const kind of ["failure", "pass"] as const) {
+      test(`${kind} retries name the attempt they start, run ${runIndex}`, async () => {
+        const platform = new MockPlatform();
+        const runtime = new WorkflowStateMachine();
+        const queue = new PromptQueue(runtime);
+        const prompt =
+          kind === "pass"
+            ? createPrompt(1, "retry")
+            : createPrompt(1, "continue", { onFail: "retry" });
+        const initial = kind === "pass" ? successResult() : validationFailure();
+        const history = new HistoryManagerDouble();
+        const attempts: Array<string> = [];
+        const reporter = createReporter(undefined, history);
+        const report = reporter.report.bind(reporter);
+        reporter.report = (target, message, severity, options) => {
+          attempts.push(
+            `${message.split(" ")[0]} ${options?.attempt?.runIndex}:${options?.attempt?.attemptIndex}`
+          );
+          report(target, message, severity, options);
+        };
+        const handler = new EndConditionHandler(
+          new TestEndConditionEvaluator(platform, [initial]),
+          queue,
+          reporter
+        );
+        queue.loadPrompts({ steps: [prompt] });
+
+        // Attempt 3: pass retries are counted apart from attempt indices.
+        await handler.handleEndConditionResult(
+          prompt,
+          initial,
+          {
+            integration: new MockHarnessIntegration(undefined, false),
+            totalSteps: 1,
+            workspaceFolderPath: process.cwd(),
+            currentPromptFilePath: "workflow.ctrlyoke.yaml",
+            runtime,
+            attemptTarget: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+            runIndex,
+            attemptIndex: 3,
+          },
+          async (_retryPrompt, _currentIndex, attemptIndex) => ({
+            attemptIndex,
+          })
+        );
+
+        assert.deepStrictEqual(
+          attempts,
+          kind === "pass"
+            ? [`Re-running ${runIndex}:4`]
+            : // The final failure is about the retry that failed.
+              [`Retrying ${runIndex}:4`, `End ${runIndex}:4`]
+        );
+      });
+    }
+  }
 });

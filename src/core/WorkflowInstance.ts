@@ -1227,7 +1227,7 @@ export class WorkflowInstance
           ? { filePath, manager: this.outputHistoryManager }
           : undefined;
       },
-      (target, message, severity) => {
+      (target, message, severity, attempt) => {
         if (target.kind === FINAL_STEP_PHASES.QUEUE) {
           if (target.stepIndex === undefined) {
             throw new Error("Queue status message target requires stepIndex");
@@ -1246,7 +1246,8 @@ export class WorkflowInstance
           this.outputCaptureBuffer.onFinalStepStatusMessage(
             target.loopIndex,
             message,
-            severity
+            severity,
+            attempt
           );
         }
       },

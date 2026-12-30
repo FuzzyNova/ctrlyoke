@@ -7,6 +7,7 @@ import {
   type ExecutionMode,
   STATUS_MESSAGE_SEVERITY,
 } from "../types/DashboardConstants";
+import type { OutputAttemptRef } from "../types/OutputHistoryTypes";
 import type { IDashboardSink } from "../types/IDashboardSink";
 import type {
   CliEvent,
@@ -369,7 +370,8 @@ export class PostMessageDashboardSink implements IDashboardSink {
     message: string,
     severity: StatusMessageSeverity = STATUS_MESSAGE_SEVERITY.INFO,
     workflowId?: string,
-    timestampMs?: number
+    timestampMs?: number,
+    attempt?: OutputAttemptRef
   ): void {
     this.send({
       type: MESSAGE_TYPES.STATUS_MESSAGE,
@@ -378,6 +380,7 @@ export class PostMessageDashboardSink implements IDashboardSink {
       severity,
       ...(workflowId !== undefined ? { workflowId } : {}),
       ...(timestampMs !== undefined ? { timestampMs } : {}),
+      ...attempt,
     });
   }
 

@@ -1,4 +1,5 @@
 import type { IDashboardSink } from "../types/IDashboardSink";
+import type { OutputAttemptRef } from "../types/OutputHistoryTypes";
 import type { CtrlYokeNotificationEvent } from "./notifications/NotificationEventFactory";
 import type {
   CliEvent,
@@ -315,14 +316,16 @@ export class WorkflowTaggedSink implements IDashboardSink {
     message: string,
     severity?: StatusMessageSeverity,
     _workflowId?: string,
-    timestampMs?: number
+    timestampMs?: number,
+    attempt?: OutputAttemptRef
   ): void {
     this.inner.updateStatusMessage(
       stepIndex,
       message,
       severity,
       this.workflowId,
-      timestampMs
+      timestampMs,
+      attempt
     );
   }
 

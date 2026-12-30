@@ -13,7 +13,10 @@ import {
   type StatusMessageSeverity,
 } from "../types/DashboardConstants";
 import type { IDashboardSink } from "../types/IDashboardSink";
-import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
+import type {
+  OutputAttemptRef,
+  OutputExecutionTarget,
+} from "../types/OutputHistoryTypes";
 import { queueTargetKey } from "../utils/OutputTargetKeys";
 import { normalizeCliEvents } from "../utils/CliEventNormalizer";
 import { Log } from "../utils/Log";
@@ -140,6 +143,7 @@ interface StatusMessageEntry {
   message: string;
   severity: string;
   timestamp: number;
+  attempt?: OutputAttemptRef;
 }
 
 export interface OutputCaptureCallbacks {
@@ -483,10 +487,11 @@ export class OutputCaptureBuffer {
   onFinalStepStatusMessage(
     loopIndex: number,
     message: string,
-    severity: string
+    severity: string,
+    attempt?: OutputAttemptRef
   ): void {
     const messages = this.finalStepStatusMessages.get(loopIndex) ?? [];
-    messages.push({ message, severity, timestamp: Date.now() });
+    messages.push({ message, severity, timestamp: Date.now(), attempt });
     this.finalStepStatusMessages.set(loopIndex, messages);
     // Signed negative index encoding: loop N => -(N+1)
     this.callbacks.onStatusMessage(-(loopIndex + 1), message, severity);
@@ -612,7 +617,8 @@ export class OutputCaptureBuffer {
             msg.message,
             msg.severity as StatusMessageSeverity,
             undefined,
-            msg.timestamp
+            msg.timestamp,
+            msg.attempt
           );
         }
       }

@@ -103,7 +103,10 @@ import type {
   WorktreePreset,
   WorktreePresets,
 } from "./CtrlYokeTypes";
-import type { OutputExecutionTarget } from "./OutputHistoryTypes";
+import type {
+  OptionalOutputAttempt,
+  OutputExecutionTarget,
+} from "./OutputHistoryTypes";
 import type { HarnessVersionAssessment } from "../utils/HarnessVersion";
 import type { GitWorkingTreeCounts } from "../utils/GitUtils";
 import type {
@@ -1107,7 +1110,7 @@ export interface TerminalOpenTabsMessage {
 /**
  * Status message (extension -> webview)
  */
-export interface StatusMessageMessage {
+export type StatusMessageMessage = OptionalOutputAttempt & {
   type: typeof MESSAGE_TYPES.STATUS_MESSAGE;
   stepIndex: number;
   message: string;
@@ -1117,7 +1120,7 @@ export interface StatusMessageMessage {
    *  this value rather than its own receipt-time Date.now() — a receive-time
    *  stamp races the CLI/script row this status message is ordered against. */
   timestampMs?: number;
-}
+};
 
 /**
  * Steps extended message (extension -> webview)

@@ -594,6 +594,8 @@ type FinalPassTarget = Extract<
 interface TargetQuotaPause {
   readonly reason: WorkflowPauseReason;
   readonly target: ExecutionTarget;
+  /** The attempt that failed. */
+  readonly attemptIndex: number;
   readonly failureLabel: string;
   readonly failureReason: string;
   readonly timestampMs: number;
@@ -875,8 +877,14 @@ export class WorkflowExecutor {
         ),
       getPromptFileResolutionOptions: (context) =>
         this.getPromptFileResolutionOptions(context),
-      reportStatus: (context, target, message, severity) =>
-        void this.trackStatusMessage(context, target, message, severity),
+      reportStatus: (context, target, attemptIndex, message, severity) =>
+        void this.trackStatusMessage(
+          context,
+          target,
+          attemptIndex,
+          message,
+          severity
+        ),
       getParallelGroupStartBoundary: (stepIndex) =>
         this.getParallelGroupStartBoundary(stepIndex),
     });
@@ -1006,6 +1014,7 @@ export class WorkflowExecutor {
       await this.trackStatusMessage(
         context,
         pause.target,
+        pause.attemptIndex,
         stopping
           ? `${pause.failureLabel}. Stopping workflow. ${pause.failureReason}`
           : `${pause.failureLabel}. ${pause.failureReason}`,
@@ -1169,6 +1178,8 @@ export class WorkflowExecutor {
       await this.trackStatusMessage(
         context,
         announced.target,
+        // The wait is the run's, not the limited attempt's.
+        undefined,
         reason.message,
         STATUS_MESSAGE_SEVERITY.WARNING
       );
@@ -2997,6 +3008,7 @@ export class WorkflowExecutor {
       await this.trackStatusMessage(
         context,
         target,
+        attempt?.attemptIndex,
         "The harness handled this input itself, e.g. a TUI command like /config, so no AI turn started.",
         STATUS_MESSAGE_SEVERITY.WARNING
       );
@@ -3240,6 +3252,7 @@ export class WorkflowExecutor {
         this.substituteStepLabel(authoredStep, variables, viewIndex),
         target,
         context,
+        undefined,
         "Skipped because enabled=false",
         "[Disabled]"
       );
@@ -3372,7 +3385,8 @@ export class WorkflowExecutor {
       const resolvedPreSecretNames = await this.registerResolvedSecrets(
         preSecretNames,
         context,
-        target
+        target,
+        attemptIndex
       );
       await this.promptQueue.persistRuntimeMetadata(
         target.kind === FINAL_STEP_PHASES.QUEUE
@@ -3487,7 +3501,12 @@ export class WorkflowExecutor {
 
           if (preAction === CONDITION_ACTIONS.SKIP_PROMPT) {
             runtime.completeAttempt(target, attemptIndex);
-            return this.handleSkippedStep(prompt, target, context);
+            return this.handleSkippedStep(
+              prompt,
+              target,
+              context,
+              attemptIndex
+            );
           }
           if (preAction === CONDITION_ACTIONS.STOP_WORKFLOW) {
             Log.info("[WorkflowExecutor] Pre-condition stopWorkflow triggered");
@@ -3564,6 +3583,7 @@ export class WorkflowExecutor {
         secretNames,
         context,
         target,
+        attemptIndex,
         mcpNormalization.trustedUserScopeSecretNames
       );
       context.secretRedactor?.addResolvedValues(resolvedSecrets.values);
@@ -3647,6 +3667,8 @@ export class WorkflowExecutor {
           : state.steps.length;
 
       let result: { duration: number } | null = null;
+      // Fixed here: `attemptIndex` moves on when a retry is scheduled.
+      const runningAttemptIndex = attemptIndex;
       const attemptProperties =
         attemptIndex === 0
           ? resolvedProperties
@@ -3695,7 +3717,13 @@ export class WorkflowExecutor {
             context.reportCompatibilityDiagnostics,
           requestHeadlessApproval: context.requestHeadlessApproval,
           reportStatusMessage: (message, severity) =>
-            void this.trackStatusMessage(context, target, message, severity),
+            void this.trackStatusMessage(
+              context,
+              target,
+              runningAttemptIndex,
+              message,
+              severity
+            ),
           markNoTurnStarted: () => this.markNoTurnStarted(target),
           analyzeCompatibilityForPrompt: context.analyzeCompatibilityForPrompt,
           resolvePriorContextItems: context.resolvePriorContextItems,
@@ -3932,6 +3960,8 @@ export class WorkflowExecutor {
     step: WorkflowStep,
     target: ExecutionTarget,
     context: WorkflowExecutionContext,
+    /** The attempt whose pre-condition skipped it; `undefined` when none began. */
+    attemptIndex: number | undefined,
     reason: string = "Skipped by pre-condition",
     logPrefix: string = "[Pre-condition]"
   ): Promise<boolean> {
@@ -3957,6 +3987,7 @@ export class WorkflowExecutor {
     await this.trackStatusMessage(
       context,
       target,
+      attemptIndex,
       `${reason}: ${stepLabel}`,
       STATUS_MESSAGE_SEVERITY.INFO
     );
@@ -4106,7 +4137,8 @@ export class WorkflowExecutor {
     const resolvedSecrets = await this.resolveGrantedSecretValues(
       declaredSecretNames,
       context,
-      target
+      target,
+      attemptIndex
     );
     context.secretRedactor?.addResolvedValues(resolvedSecrets.values);
     const secretNames = resolvedSecrets.resolvedNames;
@@ -5481,6 +5513,8 @@ export class WorkflowExecutor {
   private async trackStatusMessage(
     context: WorkflowExecutionContext,
     target: ExecutionTarget,
+    /** The attempt the message is about; `undefined` when it is about the run. */
+    attemptIndex: number | undefined,
     message: string,
     severity: string = STATUS_MESSAGE_SEVERITY.INFO,
     timestampMs?: number
@@ -5497,7 +5531,17 @@ export class WorkflowExecutor {
       target,
       message,
       severity as StatusMessageSeverity,
-      { timestampMs: resolvedTimestampMs }
+      {
+        timestampMs: resolvedTimestampMs,
+        ...(attemptIndex === undefined
+          ? {}
+          : {
+              attempt: {
+                runIndex: this.getRunIndexForTarget(context, target),
+                attemptIndex,
+              },
+            }),
+      }
     );
   }
 
@@ -5596,7 +5640,8 @@ export class WorkflowExecutor {
   private async registerResolvedSecrets(
     names: readonly string[],
     context: WorkflowExecutionContext,
-    target: ExecutionTarget
+    target: ExecutionTarget,
+    attemptIndex: number
   ): Promise<string[]> {
     if (names.length === 0) {
       return [];
@@ -5604,7 +5649,8 @@ export class WorkflowExecutor {
     const resolved = await this.resolveGrantedSecretValues(
       names,
       context,
-      target
+      target,
+      attemptIndex
     );
     context.secretRedactor?.addResolvedValues(resolved.values);
     return resolved.resolvedNames;
@@ -5633,6 +5679,7 @@ export class WorkflowExecutor {
     names: readonly string[],
     context: WorkflowExecutionContext,
     target: ExecutionTarget,
+    attemptIndex: number,
     trustedNames: readonly string[] = []
   ): Promise<{ values: Record<string, string>; resolvedNames: string[] }> {
     if (names.length === 0) {
@@ -5677,6 +5724,7 @@ export class WorkflowExecutor {
       await this.trackStatusMessage(
         context,
         target,
+        attemptIndex,
         `Context resolution warning: declared secret${
           missing.length > 1 ? "s are" : " is"
         } not available: ${missing.join(", ")}.${approvalNote}`,
@@ -5778,6 +5826,7 @@ export class WorkflowExecutor {
       await this.trackStatusMessage(
         context,
         target,
+        attemptIndex,
         `${phase} could not run: ${reason} → ${actionText}`,
         severity
       );
@@ -6316,6 +6365,7 @@ export class WorkflowExecutor {
       currentPromptFilePath: context.currentPromptFilePath,
       runtime: this.promptQueue.getRuntimeStateMachine(),
       attemptTarget: target,
+      runIndex,
       attemptIndex,
       vars,
       evaluateCondition: (condition, retryAttemptIndex) =>
@@ -6891,6 +6941,7 @@ export class WorkflowExecutor {
         retrySecretNames,
         context,
         target,
+        retryAttemptIndex,
         mcpNormalization.trustedUserScopeSecretNames
       );
       context.secretRedactor?.addResolvedValues(retrySecrets.values);
@@ -6937,6 +6988,7 @@ export class WorkflowExecutor {
                   sessionId: undefined,
                 }
               : resolvedProperties;
+        const runningAttemptIndex = sendAttemptIndex;
         result = await this.executeWithStreaming(
           effectiveRetryPrompt,
           integration,
@@ -6981,7 +7033,13 @@ export class WorkflowExecutor {
               context.reportCompatibilityDiagnostics,
             requestHeadlessApproval: context.requestHeadlessApproval,
             reportStatusMessage: (message, severity) =>
-              void this.trackStatusMessage(context, target, message, severity),
+              void this.trackStatusMessage(
+                context,
+                target,
+                runningAttemptIndex,
+                message,
+                severity
+              ),
             markNoTurnStarted: () => this.markNoTurnStarted(target),
             analyzeCompatibilityForPrompt:
               context.analyzeCompatibilityForPrompt,
@@ -7553,6 +7611,7 @@ export class WorkflowExecutor {
       await this.trackStatusMessage(
         context,
         target,
+        attemptIndex,
         "Stopped by user",
         STATUS_MESSAGE_SEVERITY.WARNING,
         statusTimestampMs
@@ -7733,6 +7792,7 @@ export class WorkflowExecutor {
       this.targetQuotaPauses.set(quotaKey, {
         reason: quotaPause,
         target,
+        attemptIndex,
         failureLabel,
         failureReason,
         timestampMs: statusTimestampMs,
@@ -7754,6 +7814,7 @@ export class WorkflowExecutor {
       await this.trackStatusMessage(
         context,
         target,
+        attemptIndex,
         `${failureLabel}. Retrying attempt ${retryCount}/${retryLimit}. ${failureReason}`,
         STATUS_MESSAGE_SEVERITY.WARNING,
         statusTimestampMs
@@ -7822,6 +7883,7 @@ export class WorkflowExecutor {
       await this.trackStatusMessage(
         context,
         target,
+        attemptIndex,
         `${failureLabel}. Continuing to the next step. ${failureReason}`,
         STATUS_MESSAGE_SEVERITY.WARNING,
         statusTimestampMs
@@ -7861,6 +7923,7 @@ export class WorkflowExecutor {
       await this.trackStatusMessage(
         context,
         target,
+        attemptIndex,
         `${failureLabel}. Stopping workflow. ${failureReason}`,
         STATUS_MESSAGE_SEVERITY.ERROR,
         statusTimestampMs
@@ -7972,6 +8035,7 @@ export class WorkflowExecutor {
       await this.trackStatusMessage(
         context,
         target,
+        attemptIndex,
         warning,
         STATUS_MESSAGE_SEVERITY.WARNING
       );

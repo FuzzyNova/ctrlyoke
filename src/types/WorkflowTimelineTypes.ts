@@ -26,6 +26,7 @@ import type {
 } from "./CtrlYokeTypes";
 import type { ChildRunLaunchContext } from "./SubWorkflowTypes";
 import type {
+  OptionalOutputAttempt,
   OutputExecutionTarget,
   WorkspaceSnapshot,
   UndoRecord,
@@ -511,12 +512,13 @@ export interface RunImportedEventDraft extends RunTimelineEventDraftBase {
   payload: Record<string, never>;
 }
 
-export interface StatusMessageRecordedEventDraft extends TargetedTimelineEventDraftBase {
-  eventType: typeof TIMELINE_EVENT_TYPES.STATUS_MESSAGE_RECORDED;
-  payload: {
-    statusMessage: StatusMessage;
+export type StatusMessageRecordedEventDraft = TargetedTimelineEventDraftBase &
+  OptionalOutputAttempt & {
+    eventType: typeof TIMELINE_EVENT_TYPES.STATUS_MESSAGE_RECORDED;
+    payload: {
+      statusMessage: StatusMessage;
+    };
   };
-}
 
 /**
  * A ctrlyoke MCP mutation tool refused a call from the step's own harness (see
@@ -738,12 +740,13 @@ export interface WorkflowRuntimeTransitionRecordedEvent extends RunTimelineEvent
   };
 }
 
-export interface StatusMessageRecordedEvent extends TargetedTimelineEventBase {
-  eventType: typeof TIMELINE_EVENT_TYPES.STATUS_MESSAGE_RECORDED;
-  payload: {
-    statusMessage: StatusMessage;
+export type StatusMessageRecordedEvent = TargetedTimelineEventBase &
+  OptionalOutputAttempt & {
+    eventType: typeof TIMELINE_EVENT_TYPES.STATUS_MESSAGE_RECORDED;
+    payload: {
+      statusMessage: StatusMessage;
+    };
   };
-}
 
 /**
  * A ctrlyoke MCP mutation tool refused a call from the step's own harness (see

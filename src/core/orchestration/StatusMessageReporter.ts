@@ -3,7 +3,10 @@ import {
   FINAL_STEP_PHASES,
   type StatusMessageSeverity,
 } from "../../types/DashboardConstants";
-import type { OutputExecutionTarget } from "../../types/OutputHistoryTypes";
+import type {
+  OutputAttemptRef,
+  OutputExecutionTarget,
+} from "../../types/OutputHistoryTypes";
 import type { StatusMessage } from "../../types/WebviewMessageTypes";
 import type { OutputHistoryManager } from "./OutputHistoryManager";
 import { Log } from "../../utils/Log";
@@ -16,6 +19,8 @@ export interface WorkflowEventTarget {
 
 export interface StatusMessageReportOptions {
   timestampMs?: number;
+  /** The attempt the message is about; omitted for run-level messages. */
+  attempt?: OutputAttemptRef;
   /** Live push fires at most once per key until resetDedupeState(). */
   liveDedupeKey?: string;
   /** Persisted write fires at most once per key while a history sink is active. */
@@ -77,7 +82,8 @@ export class StatusMessageReporter {
     private readonly notifyStatusMessage?: (
       target: WorkflowEventTarget,
       message: string,
-      severity: StatusMessageSeverity
+      severity: StatusMessageSeverity,
+      attempt?: OutputAttemptRef
     ) => void,
     private readonly getWorkflowId?: () => string | undefined
   ) {}
@@ -101,9 +107,10 @@ export class StatusMessageReporter {
         message,
         severity,
         this.getWorkflowId?.(),
-        timestampMs
+        timestampMs,
+        options?.attempt
       );
-      this.notifyStatusMessage?.(target, message, severity);
+      this.notifyStatusMessage?.(target, message, severity, options?.attempt);
     }
 
     const historySink = this.getActiveHistorySink();
@@ -122,7 +129,8 @@ export class StatusMessageReporter {
           .appendStatusMessage(
             historySink.filePath,
             toOutputExecutionTarget(target),
-            statusMessage
+            statusMessage,
+            options?.attempt
           )
           .catch((error: unknown) =>
             Log.warn(

@@ -63,6 +63,8 @@ export interface RetryContext {
   currentPromptFilePath: string | undefined;
   runtime: WorkflowStateMachine;
   attemptTarget: WorkflowAttemptTarget;
+  /** The manual re-run these attempts belong to (0 = the original run). */
+  runIndex: number;
   attemptIndex: number;
   /** Workflow variables injected into every retry evaluation. */
   vars?: Record<string, string>;
@@ -316,7 +318,13 @@ export class EndConditionHandler {
         this.statusMessageReporter.report(
           retryContext.attemptTarget,
           failureReason,
-          STATUS_MESSAGE_SEVERITY.ERROR
+          STATUS_MESSAGE_SEVERITY.ERROR,
+          {
+            attempt: {
+              runIndex: retryContext.runIndex,
+              attemptIndex: currentAttemptIndex,
+            },
+          }
         );
         retryContext.runtime.failAttempt(
           retryContext.attemptTarget,
@@ -414,7 +422,14 @@ export class EndConditionHandler {
           stepIndex: currentIndex,
         },
         statusMessage,
-        STATUS_MESSAGE_SEVERITY.WARNING
+        STATUS_MESSAGE_SEVERITY.WARNING,
+        {
+          // The message announces the attempt about to start.
+          attempt: {
+            runIndex: retryContext.runIndex,
+            attemptIndex: nextAttemptIndex,
+          },
+        }
       );
     }
 

@@ -116,6 +116,7 @@ export function isStepContentEqual(a: WorkflowStep, b: WorkflowStep): boolean {
 import type {
   OrderedHistoryEntry,
   OrderedCliHistoryEntry,
+  OptionalOutputAttempt,
   OrderedStatusHistoryEntry,
   OutputActivityEntry,
   OutputExecutionTarget,
@@ -144,7 +145,9 @@ import {
   toOutputMessageTarget,
 } from "@utils/outputProjection";
 import {
-  cliEntryIdentityKey,
+  activityIdentityKey,
+  executionTargetKey,
+  pickOutputAttempt,
   getCliEntryIdentity,
   type CliEntryIdentity,
 } from "@root/utils/OutputAttemptIdentity";
@@ -671,7 +674,7 @@ function activityEntryKey(entry: OutputActivityEntry): string {
   // Compose the canonical identity key rather than re-deriving its fields by
   // hand — a hand-rolled duplicate of the same format is exactly what let the
   // outputProjection.ts activity/aggregate lookup silently drift apart.
-  return `${cliEntryIdentityKey(entry)}:${entry.kind}`;
+  return `${activityIdentityKey(entry)}:${entry.kind}`;
 }
 
 /**
@@ -734,9 +737,50 @@ function mergeActivityEntry(
  * Content identity for a status activity, used instead of its sequence.
  * `appendLiveEntry` stamps a live status with the webview's own `liveSequence`,
  * which has no relationship to the timeline sequence the durable copy carries.
+ * The attempt is left out, so a copy that names one matches a copy that does not.
  */
 function statusActivityContentKey(entry: OutputActivityEntry): string {
-  return `${activityEntryKey(entry)}:${entry.severity ?? ""}:${entry.text ?? ""}`;
+  return `${executionTargetKey(entry.target)}:${entry.severity ?? ""}:${entry.text ?? ""}`;
+}
+
+/**
+ * The unclaimed durable status `live` is a copy of, or -1. Copies naming two
+ * different attempts are two occurrences of the same text.
+ */
+function findStatusActivityCopy(
+  durable: readonly OutputActivityEntry[],
+  live: OutputActivityEntry,
+  claimed: ReadonlySet<number>
+): number {
+  const contentKey = statusActivityContentKey(live);
+  const matches = (sameAttempt: (candidate: OutputActivityEntry) => boolean) =>
+    durable.findIndex(
+      (candidate, index) =>
+        !claimed.has(index) &&
+        candidate.kind === OUTPUT_ACTIVITY_KINDS.STATUS &&
+        statusActivityContentKey(candidate) === contentKey &&
+        sameAttempt(candidate)
+    );
+  const exact = matches(
+    (candidate) =>
+      candidate.runIndex === live.runIndex &&
+      candidate.attemptIndex === live.attemptIndex
+  );
+  if (exact >= 0) return exact;
+  return matches(
+    (candidate) =>
+      candidate.attemptIndex === undefined || live.attemptIndex === undefined
+  );
+}
+
+/** `kept`, with the attempt of `copy` when only the copy names one. */
+function withStatusAttempt<T extends OptionalOutputAttempt>(
+  kept: T,
+  copy: OptionalOutputAttempt
+): T {
+  return kept.attemptIndex === undefined && copy.attemptIndex !== undefined
+    ? { ...kept, runIndex: copy.runIndex, attemptIndex: copy.attemptIndex }
+    : kept;
 }
 
 /**
@@ -775,15 +819,17 @@ function reconcileActivityEntries(
 
   for (const entry of live) {
     if (entry.kind === OUTPUT_ACTIVITY_KINDS.STATUS) {
-      const contentKey = statusActivityContentKey(entry);
-      const matchingIdx = merged.findIndex(
-        (candidate, candidateIdx) =>
-          !claimedStatusIndices.has(candidateIdx) &&
-          candidate.kind === OUTPUT_ACTIVITY_KINDS.STATUS &&
-          statusActivityContentKey(candidate) === contentKey
+      const matchingIdx = findStatusActivityCopy(
+        merged,
+        entry,
+        claimedStatusIndices
       );
       if (matchingIdx >= 0) {
         claimedStatusIndices.add(matchingIdx);
+        const match = merged[matchingIdx];
+        if (match.kind === OUTPUT_ACTIVITY_KINDS.STATUS) {
+          merged[matchingIdx] = withStatusAttempt(match, entry);
+        }
         continue;
       }
       merged.push(entry);
@@ -884,6 +930,10 @@ function overlayLiveHistoryEntries(
         // semantic occurrence once so the full buffer can overlay history
         // without duplicating it, while genuinely newer repeats still append.
         matchedStatusIndices.add(matchingIdx);
+        const match = entries[matchingIdx];
+        if (match.kind === OUTPUT_HISTORY_KINDS.STATUS) {
+          entries[matchingIdx] = withStatusAttempt(match, overlayEntry);
+        }
         continue;
       }
     }
@@ -1327,8 +1377,7 @@ export const useWorkflowStore = create<
               timestampMs: statusEntry.timestampMs,
               sequence: statusEntry.sequence,
               target: statusEntry.target,
-              runIndex: 0,
-              attemptIndex: 0,
+              ...pickOutputAttempt(statusEntry),
               kind: OUTPUT_ACTIVITY_KINDS.STATUS,
               text: statusEntry.statusMessage.message,
               severity: statusEntry.statusMessage.severity,

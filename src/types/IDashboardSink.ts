@@ -5,6 +5,7 @@ import type {
   HeadlessControlTargetMessage,
   UndoExecutionTarget,
 } from "./WebviewMessageTypes";
+import type { OutputAttemptRef } from "./OutputHistoryTypes";
 import type {
   WorkflowStep,
   WorkflowViewAddress,
@@ -195,7 +196,9 @@ export interface IDashboardSink {
     workflowId?: string,
     /** Origination time on the extension-host clock. Must be threaded through to
      *  the webview rather than re-stamped on receipt — see PostMessageDashboardSink. */
-    timestampMs?: number
+    timestampMs?: number,
+    /** The attempt the message is about; omitted for run-level messages. */
+    attempt?: OutputAttemptRef
   ): void;
 
   updateStepsExtended(

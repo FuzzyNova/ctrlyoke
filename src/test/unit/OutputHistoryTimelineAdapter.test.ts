@@ -1,4 +1,9 @@
 import * as assert from "assert";
+import type {
+  OptionalOutputAttempt,
+  OrderedHistoryEntry,
+  OutputActivityEntry,
+} from "../../types/OutputHistoryTypes";
 import { promises as fs } from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -22,8 +27,8 @@ import {
   type CliOutputRecordedEvent,
   type CliOutputChunkAppendedEvent,
   type CliOutputEventsAppendedEvent,
-  type ScriptExecutionRecordedEvent,
   type StatusMessageRecordedEvent,
+  type ScriptExecutionRecordedEvent,
   type WorkflowRunManifest,
 } from "../../types/WorkflowTimelineTypes";
 import {
@@ -414,8 +419,8 @@ suite("OutputHistoryTimelineAdapter", () => {
         {
           sequence: 6,
           target: TARGET,
-          runIndex: 0,
-          attemptIndex: 0,
+          runIndex: undefined,
+          attemptIndex: undefined,
           kind: "status",
         },
       ]
@@ -549,5 +554,46 @@ suite("OutputHistoryTimelineAdapter", () => {
         }
       });
     }
+  });
+});
+
+suite("OutputHistoryTimelineAdapter status attempts", () => {
+  const status = (
+    sequence: number,
+    attempt: OptionalOutputAttempt
+  ): StatusMessageRecordedEvent => ({
+    eventType: TIMELINE_EVENT_TYPES.STATUS_MESSAGE_RECORDED,
+    workflowId: "workflow",
+    runId: 1,
+    sequence,
+    timestampMs: sequence,
+    target: TARGET,
+    ...attempt,
+    payload: {
+      statusMessage: {
+        message: "notice",
+        severity: "info",
+        timestamp: sequence,
+      },
+    },
+  });
+
+  test("copies a status's attempt and invents none for one without", () => {
+    const history = new OutputHistoryTimelineAdapter().project(MANIFEST, [
+      status(0, { runIndex: 1, attemptIndex: 2 }),
+      status(1, {}),
+    ]);
+    const attempts = (
+      entries: ReadonlyArray<OrderedHistoryEntry | OutputActivityEntry>
+    ) =>
+      entries.map((entry) =>
+        "runIndex" in entry ? [entry.runIndex, entry.attemptIndex] : []
+      );
+
+    assert.deepStrictEqual(attempts(history.orderedEntries), [[1, 2], []]);
+    assert.deepStrictEqual(attempts(history.activityEntries ?? []), [
+      [1, 2],
+      [],
+    ]);
   });
 });

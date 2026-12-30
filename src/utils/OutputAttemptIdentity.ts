@@ -1,4 +1,5 @@
 import type {
+  OptionalOutputAttempt,
   OrderedCliHistoryEntry,
   OutputActivityEntry,
   OutputExecutionTarget,
@@ -31,19 +32,41 @@ export function getCliEntryIdentity(
   };
 }
 
-export function cliEntryIdentityKey(identity: CliEntryIdentity): string {
+/**
+ * The attempt a status names, as a value to spread onto a copy of it: both
+ * indices or neither, never a defaulted 0.
+ */
+export function pickOutputAttempt(
+  source: OptionalOutputAttempt
+): OptionalOutputAttempt {
+  return source.runIndex === undefined || source.attemptIndex === undefined
+    ? {}
+    : { runIndex: source.runIndex, attemptIndex: source.attemptIndex };
+}
+
+export function executionTargetKey(target: OutputExecutionTarget): string {
   const targetIndex =
-    identity.target.kind === FINAL_STEP_PHASES.QUEUE
-      ? identity.target.stepIndex
-      : identity.target.loopIndex;
-  return `${identity.target.kind}:${targetIndex}:${identity.runIndex}:${identity.attemptIndex}:${identity.phase ?? EXECUTION_PHASES.PROMPT}`;
+    target.kind === FINAL_STEP_PHASES.QUEUE
+      ? target.stepIndex
+      : target.loopIndex;
+  return `${target.kind}:${targetIndex}`;
+}
+
+export function cliEntryIdentityKey(identity: CliEntryIdentity): string {
+  return `${executionTargetKey(identity.target)}:${identity.runIndex}:${identity.attemptIndex}:${identity.phase ?? EXECUTION_PHASES.PROMPT}`;
 }
 
 export function activityIdentityKey(entry: OutputActivityEntry): string {
   // Must match `cliEntryIdentityKey`'s format exactly: `aggregateByIdentity` is
   // keyed by the latter and looked up by the former, so a diverging format
   // silently orphans every activity's aggregate lookup.
-  return cliEntryIdentityKey(entry);
+  // A status about no attempt keys like the first one. Row keys add the kind
+  // and sequence, so it cannot collide with that attempt's own rows.
+  return cliEntryIdentityKey({
+    ...entry,
+    runIndex: entry.runIndex ?? 0,
+    attemptIndex: entry.attemptIndex ?? 0,
+  });
 }
 
 /**
