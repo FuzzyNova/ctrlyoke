@@ -7,6 +7,7 @@ export interface FakeDropEntry {
 
 export class FakeDataTransfer {
   dropEffect = "none";
+  effectAllowed = "uninitialized";
   readonly files: File[];
   readonly items: Array<{
     kind: "file" | "string";
@@ -37,6 +38,18 @@ export class FakeDataTransfer {
     this.types = [...Object.keys(data), ...(files.length ? ["Files"] : [])];
   }
 
+  setData(type: string, value: string): void {
+    this.data[type] = value;
+    if (!this.types.includes(type)) this.types.push(type);
+  }
+
+  clearData(): void {
+    for (const type of Object.keys(this.data)) {
+      delete this.data[type];
+      this.types.splice(this.types.indexOf(type), 1);
+    }
+  }
+
   getData(type: string): string {
     return this.data[type] ?? "";
   }
@@ -45,15 +58,14 @@ export class FakeDataTransfer {
 /** Dispatches a drag event and returns it, to check what was claimed. */
 export function dispatchDrag(
   target: Element,
-  type: "dragover" | "drop",
+  type: "dragstart" | "dragover" | "drop" | "dragend",
   transfer: FakeDataTransfer,
-  coords: { x: number; y: number } = { x: 0, y: 0 }
+  init: MouseEventInit = {}
 ): Event {
   const event = new MouseEvent(type, {
     bubbles: true,
     cancelable: true,
-    clientX: coords.x,
-    clientY: coords.y,
+    ...init,
   });
   Object.defineProperty(event, "dataTransfer", { value: transfer });
   target.dispatchEvent(event);

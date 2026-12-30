@@ -1,4 +1,5 @@
 import { isolateHistory } from "@codemirror/commands";
+import { ChangeSet } from "@codemirror/state";
 import { EditorView, type DOMEventHandlers } from "@codemirror/view";
 import {
   MESSAGE_TYPES,
@@ -7,7 +8,18 @@ import {
 import { formatBytes } from "@root/utils/ByteFormat";
 import { MAX_PASTED_IMAGE_BYTES } from "@/types/messages";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
-import { DRAG_DATA_TYPES, FILE_ITEM_KIND } from "@utils/fileDrag";
+import { findAtomicReferences } from "@utils/atomicReferences";
+import {
+  dragMoves,
+  draggedChipOf,
+  setDraggedChip,
+  type DraggedChip,
+} from "@utils/chipDrag";
+import {
+  DRAG_DATA_TYPES,
+  FILE_ITEM_KIND,
+  readFileRefDrag,
+} from "@utils/fileDrag";
 import { notifyUser } from "@utils/notifyUser";
 import { beginFileAttachment } from "@utils/pendingAttachments";
 import { readBlobAsBase64 } from "@utils/readBlobAsBase64";
@@ -128,19 +140,48 @@ function dropPosition(view: EditorView, x: number, y: number): number {
   return position;
 }
 
-function insertPlaceholders(
+const SPACE = /^[ \t]/;
+
+/**
+ * Inserts dropped text as one undo step, apart from any word before it, and
+ * leaves the caret after it. `moved` is deleted in the same step.
+ */
+function insertAtDrop(
   view: EditorView,
   position: number,
-  placeholders: string
+  text: string,
+  moved?: DraggedChip
 ): void {
   const { state } = view;
-  const before = state.sliceDoc(state.doc.lineAt(position).from, position);
+  let removal = ChangeSet.empty(state.doc.length);
+  if (moved) {
+    const line = state.doc.lineAt(moved.from);
+    const before = state.sliceDoc(line.from, moved.from);
+    // Take one of the two spaces around the chip with it.
+    const doubled =
+      (before === "" || /[ \t]$/.test(before)) &&
+      SPACE.test(state.sliceDoc(moved.to, moved.to + 1));
+    removal = state.changes({
+      from: moved.from,
+      to: doubled ? moved.to + 1 : moved.to,
+    });
+  }
+  const doc = removal.apply(state.doc);
+  const at = removal.mapPos(position);
+  const line = doc.lineAt(at);
   // An `@` right after other text is not read as a reference.
-  const insert = /\S$/.test(before) ? ` ${placeholders}` : placeholders;
+  const lead = /\S$/.test(doc.sliceString(line.from, at)) ? " " : "";
+  // A reference brings its own trailing space, unless one is already there.
+  const spaced = text.endsWith(" ") && SPACE.test(doc.sliceString(at, at + 1));
+  const insert = lead + (spaced ? text.slice(0, -1) : text);
+  const insertion = ChangeSet.of({ from: at, insert }, doc.length);
+  // A move to where the chip already was.
+  if (moved && insertion.apply(doc).eq(state.doc)) return;
   view.dispatch({
-    changes: { from: position, insert },
-    selection: { anchor: position + insert.length },
-    userEvent: "input.drop",
+    changes: removal.compose(insertion),
+    selection: { anchor: at + insert.length + (spaced ? 1 : 0) },
+    effects: moved ? setDraggedChip.of(null) : [],
+    userEvent: moved ? "move.drop" : "input.drop",
     // Its own undo step, apart from typing just before the drop.
     annotations: isolateHistory.of("full"),
     scrollIntoView: true,
@@ -148,14 +189,42 @@ function insertPlaceholders(
   view.focus();
 }
 
+/** Inserts dragged references, moving the chip when it came from this editor. */
+function dropReferences(
+  view: EditorView,
+  event: DragEvent,
+  references: readonly string[]
+): void {
+  const position = dropPosition(view, event.clientX, event.clientY);
+  const text = `${references.join(" ")} `;
+  const chip = draggedChipOf(view.state);
+  const isSource =
+    chip !== null &&
+    references.length === 1 &&
+    references[0] === chip.text &&
+    view.state.sliceDoc(chip.from, chip.to) === chip.text &&
+    findAtomicReferences(view.state.doc.toString()).some(
+      ({ from, to }) => from === chip.from && to === chip.to
+    );
+  if (!isSource) return insertAtDrop(view, position, text);
+  // Onto itself or its own edges.
+  if (position >= chip.from && position <= chip.to) return;
+  insertAtDrop(view, position, text, dragMoves(event) ? chip : undefined);
+}
+
 /**
- * Inserts a placeholder for each dropped item at the drop point and has the
- * extension host save or resolve it. Returns false when the drop holds no
- * files, so CodeMirror's default handles it. The view needs
+ * Inserts dragged references, or a placeholder for each dropped item which the
+ * extension host then saves or resolves. Returns false when the drop holds
+ * neither, so CodeMirror's default handles it. The view needs
  * `createPendingAttachmentExtension`.
  */
-function dropFilesAsReferences(view: EditorView, event: DragEvent): boolean {
+function dropAsReferences(view: EditorView, event: DragEvent): boolean {
   if (!event.dataTransfer) return false;
+  const references = readFileRefDrag(event.dataTransfer);
+  if (references) {
+    dropReferences(view, event, references);
+    return true;
+  }
   const items = readDroppedItems(event.dataTransfer);
   if (!items) return false;
   const position = dropPosition(view, event.clientX, event.clientY);
@@ -164,13 +233,13 @@ function dropFilesAsReferences(view: EditorView, event: DragEvent): boolean {
       ? items.uris.map(attachUri)
       : acceptedFiles(items.files).map(attachFile)
   ).join("");
-  if (placeholders) insertPlaceholders(view, position, placeholders);
+  if (placeholders) insertAtDrop(view, position, placeholders);
   return true;
 }
 
 /**
- * The editor's file drag and drop. A handler that returns true cancels the
- * browser's default, and CodeMirror's.
+ * The editor's file and reference drag and drop. A handler that returns true
+ * cancels the browser's default, and CodeMirror's.
  */
 export function createFileDropHandlers(
   isReadOnly: () => boolean
@@ -185,6 +254,11 @@ export function createFileDropHandlers(
         return true;
       }
       // Only `types` can be read until the drop.
+      if (transfer.types.includes(DRAG_DATA_TYPES.FILE_REF)) {
+        const moving = draggedChipOf(view.state) !== null && dragMoves(event);
+        transfer.dropEffect = moving ? "move" : "copy";
+        return true;
+      }
       if (
         !transfer.types.includes(DRAG_DATA_TYPES.FILES) &&
         !transfer.types.includes(DRAG_DATA_TYPES.CODE_URI_LIST)
@@ -195,6 +269,6 @@ export function createFileDropHandlers(
       return true;
     },
     // A locked editor claims every drop, so nothing is inserted.
-    drop: (event, view) => locked(view) || dropFilesAsReferences(view, event),
+    drop: (event, view) => locked(view) || dropAsReferences(view, event),
   };
 }

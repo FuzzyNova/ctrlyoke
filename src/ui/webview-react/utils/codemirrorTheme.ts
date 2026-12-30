@@ -20,6 +20,11 @@ export function createAtomicReferenceWidgetTheme() {
       whiteSpace: "nowrap",
       verticalAlign: "baseline",
     },
+    // Keeps a text selection from being dragged in place of the chip.
+    '.cm-atomic-ref[draggable="true"]': {
+      userSelect: "none",
+      WebkitUserSelect: "none",
+    },
   });
 }
 

@@ -1,4 +1,12 @@
-import { beforeAll, afterEach, describe, expect, it, vi } from "vitest";
+import {
+  beforeAll,
+  beforeEach,
+  afterEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { fireEvent, render } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { EditorState, type Extension } from "@codemirror/state";
@@ -9,7 +17,7 @@ import {
   type Completion,
 } from "@codemirror/autocomplete";
 import { forEachDiagnostic, forceLinting } from "@codemirror/lint";
-import { deleteCharBackward } from "@codemirror/commands";
+import { deleteCharBackward, undo } from "@codemirror/commands";
 import {
   buildCodeMirrorCompletionResult,
   buildPromptReferenceInsertion,
@@ -1515,6 +1523,176 @@ describe("CodeMirrorEditor file drops", () => {
     expect(dispatchDrag(content, "dragover", uriDrag()).defaultPrevented).toBe(
       false
     );
+  });
+});
+
+describe("CodeMirrorEditor chip dragging", () => {
+  const atomicBefore =
+    useSettingsStore.getState().globalSettings.atomicContextReferences;
+
+  beforeEach(() => setAtomic(true));
+  afterEach(() => setAtomic(atomicBefore));
+
+  function setAtomic(atomicContextReferences: boolean) {
+    useSettingsStore.setState(({ globalSettings }) => ({
+      globalSettings: { ...globalSettings, atomicContextReferences },
+    }));
+  }
+
+  function setup(value: string, readOnly = false) {
+    const { container } = render(
+      <CodeMirrorEditor
+        value={value}
+        onChange={vi.fn()}
+        affUri=""
+        dicUri=""
+        readOnly={readOnly}
+      />
+    );
+    const view = EditorView.findFromDOM(
+      container.querySelector(".cm-editor") as HTMLElement
+    )!;
+    const dropAt = vi.spyOn(view, "posAtCoords");
+    const chip = () => container.querySelector<HTMLElement>(".cm-atomic-ref")!;
+    const text = () => view.state.doc.toString();
+    /** Starts dragging the first chip; `send` drops it at `position`. */
+    function drag() {
+      const source = chip();
+      const transfer = new FakeDataTransfer({});
+      dispatchDrag(source, "dragstart", transfer);
+      return {
+        source,
+        transfer,
+        send(position: number, init: MouseEventInit = {}) {
+          dropAt.mockReturnValue(position);
+          dispatchDrag(view.contentDOM, "dragover", transfer, init);
+          const effect = transfer.dropEffect;
+          dispatchDrag(view.contentDOM, "drop", transfer, init);
+          dispatchDrag(source, "dragend", transfer);
+          return effect;
+        },
+      };
+    }
+    return { container, view, chip, text, drag, dropAt };
+  }
+
+  it("drags the chip's reference, not the selection", () => {
+    const { view, chip, drag } = setup("see @src/a.ts now");
+    view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+    expect(chip().draggable).toBe(true);
+    const { transfer } = drag();
+    expect(transfer.getData("text/plain")).toBe("@src/a.ts");
+    expect(transfer.getData("application/vnd.ctrlyoke.file-ref")).toBe(
+      '["@src/a.ts"]'
+    );
+    expect(transfer.effectAllowed).toBe("copyMove");
+  });
+
+  it.each([
+    ["forward", "a @x.ts b c", 11, "a b c @x.ts "],
+    ["backward", "a b @x.ts c", 0, "@x.ts a b c"],
+    ["to the middle", "@x.ts a b", 7, "a @x.ts b"],
+    ["from a line's end", "a\nb @x.ts", 1, "a @x.ts \nb "],
+    ["between words", "a @x.ts b\ncd", 11, "a b\nc @x.ts d"],
+  ])("moves a chip %s in one undo step", (_name, doc, at, expected) => {
+    const { view, text, drag } = setup(doc);
+    expect(drag().send(at)).toBe("move");
+    expect(text()).toBe(expected);
+    undo(view);
+    expect(text()).toBe(doc);
+  });
+
+  it.each([2, 4, 7])("ignores a drop on itself at %i", (at) => {
+    const { text, drag } = setup("a @x.ts b");
+    drag().send(at);
+    drag().send(at, { ctrlKey: true, altKey: true });
+    expect(text()).toBe("a @x.ts b");
+  });
+
+  it("copies with the platform's modifier", () => {
+    const { text, drag } = setup("@x.ts a");
+    const mac = navigator.platform.toLowerCase().includes("mac");
+    const modifier = mac ? { altKey: true } : { ctrlKey: true };
+    expect(drag().send(7, modifier)).toBe("copy");
+    expect(text()).toBe("@x.ts a @x.ts ");
+  });
+
+  it("follows the source through an edit made during the drag", () => {
+    const { view, text, drag } = setup("a @x.ts b");
+    const dragging = drag();
+    view.dispatch({ changes: { from: 0, insert: "new " } });
+    dragging.send(text().length);
+    expect(text()).toBe("new a b @x.ts ");
+  });
+
+  it("deletes nothing once the source is no longer that reference", () => {
+    const { view, text, drag } = setup("a @x.ts b");
+    const dragging = drag();
+    view.dispatch({ changes: { from: 3, to: 4, insert: "y" } });
+    dragging.send(0);
+    expect(text()).toBe("@x.ts a @y.ts b");
+  });
+
+  it("inserts without deleting after a drag from another source", () => {
+    const { view, text, drag, dropAt } = setup("@x.ts a");
+    // A drag of this editor's chip that ended elsewhere.
+    dispatchDrag(drag().source, "dragend", new FakeDataTransfer({}));
+    dropAt.mockReturnValue(7);
+    const transfer = new FakeDataTransfer({
+      data: { "application/vnd.ctrlyoke.file-ref": '["@x.ts"]' },
+    });
+    dispatchDrag(view.contentDOM, "drop", transfer);
+    expect(text()).toBe("@x.ts a @x.ts ");
+  });
+
+  it("only copies out of a locked editor", () => {
+    const source = setup("@x.ts", true);
+    const target = setup("a");
+    const { transfer, send } = source.drag();
+    expect(transfer.effectAllowed).toBe("copy");
+    send(5);
+    expect(source.text()).toBe("@x.ts");
+
+    target.dropAt.mockReturnValue(1);
+    dispatchDrag(target.view.contentDOM, "drop", transfer);
+    expect(target.text()).toBe("a @x.ts ");
+    expect(source.text()).toBe("@x.ts");
+  });
+
+  it("inserts nothing into a locked editor", () => {
+    const source = setup("@x.ts");
+    const target = setup("keep", true);
+    const { transfer } = source.drag();
+    expect(
+      dispatchDrag(target.view.contentDOM, "drop", transfer).defaultPrevented
+    ).toBe(true);
+    expect(target.text()).toBe("keep");
+  });
+
+  it("is off when the pointer is coarse", () => {
+    const query = window.matchMedia("");
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      ...query,
+      media,
+      matches: media === "(pointer: coarse)",
+    }));
+    try {
+      expect(setup("@x.ts").chip().draggable).toBeFalsy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("leaves a selected-text drag to CodeMirror", () => {
+    const { view, text, dropAt } = setup("@x.ts hello end");
+    view.dispatch({ selection: { anchor: 6, head: 11 } });
+    const transfer = new FakeDataTransfer({});
+    dispatchDrag(view.contentDOM, "dragstart", transfer);
+    expect(transfer.getData("Text")).toBe("hello");
+    dropAt.mockReturnValue(15);
+    dispatchDrag(view.contentDOM, "drop", transfer);
+    expect(text()).toContain("endhello");
+    expect(text()).not.toContain("hello end");
   });
 });
 

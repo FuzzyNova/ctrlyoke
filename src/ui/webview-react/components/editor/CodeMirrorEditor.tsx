@@ -147,6 +147,7 @@ import {
   beginOutputAttachment,
   createPendingAttachmentExtension,
 } from "@utils/pendingAttachments";
+import { draggedChipField, makeChipDraggable } from "@utils/chipDrag";
 import { createFileDropHandlers } from "@utils/droppedFiles";
 import { isFileDragEvent } from "@utils/fileDrag";
 import { createPromptCompletionClient } from "@utils/promptCompletion/createPromptCompletionClient";
@@ -770,7 +771,11 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
               Prec.high(
                 createAtomicReferenceExtension(
                   symbolIconCacheRef.current,
-                  referenceValidityRef.current
+                  referenceValidityRef.current,
+                  undefined,
+                  mode === CODE_MIRROR_EDITOR_MODES.PROMPT
+                    ? () => readOnlyRef.current
+                    : undefined
                 )
               ),
             ]
@@ -1240,7 +1245,11 @@ const ATOMIC_REFERENCE_CHIP_CLASS = "cm-atomic-ref";
 // instead of the full path. The full reference text stays in the document (so
 // context expansion is unchanged) and is surfaced on hover via the title.
 class AtomicReferenceWidget extends WidgetType {
-  constructor(private readonly chip: AtomicReferenceChip) {
+  constructor(
+    private readonly chip: AtomicReferenceChip,
+    /** Set where chips can be dragged; says whether the editor is locked. */
+    private readonly dragLock?: () => boolean
+  ) {
     super();
   }
 
@@ -1266,7 +1275,7 @@ class AtomicReferenceWidget extends WidgetType {
     );
   }
 
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
     // Deliberately NOT `cm-link`: a chip already reads as clickable, and that
     // class's link color + underline paint *inside* the chip box (its rules are
     // unlayered CodeMirror theme CSS, so they beat the layered
@@ -1302,6 +1311,14 @@ class AtomicReferenceWidget extends WidgetType {
     label.className = "cm-atomic-ref-label atomic-reference-chip-label";
     label.textContent = this.chip.label;
     chip.appendChild(label);
+    if (this.dragLock) {
+      makeChipDraggable(
+        chip,
+        view,
+        () => findChipRange(view, chip),
+        this.dragLock
+      );
+    }
     return chip;
   }
 }
@@ -1342,7 +1359,9 @@ const referenceValidityUpdatedEffect = StateEffect.define<void>();
 export function createAtomicReferenceExtension(
   symbolIconCache?: Map<string, string>,
   referenceValidity?: Map<string, boolean>,
-  rangeLimiter?: (view: EditorView, from: number, to: number) => boolean
+  rangeLimiter?: (view: EditorView, from: number, to: number) => boolean,
+  /** Makes chips draggable; `createFileDropHandlers` then moves them. */
+  dragLock?: () => boolean
 ) {
   const getSymbolIcon: SymbolIconResolver | undefined = symbolIconCache
     ? (path, symbolName, lineStart, lineEnd) =>
@@ -1373,7 +1392,9 @@ export function createAtomicReferenceExtension(
       builder.add(
         chip.from,
         chip.to,
-        Decoration.replace({ widget: new AtomicReferenceWidget(chip) })
+        Decoration.replace({
+          widget: new AtomicReferenceWidget(chip, dragLock),
+        })
       );
     }
     return builder.finish();
@@ -1416,7 +1437,11 @@ export function createAtomicReferenceExtension(
         ),
     }
   );
-  return [typingCaretField, chipPlugin];
+  return [
+    typingCaretField,
+    chipPlugin,
+    ...(dragLock ? [draggedChipField] : []),
+  ];
 }
 
 // The caret position while the user is typing there with an empty selection;

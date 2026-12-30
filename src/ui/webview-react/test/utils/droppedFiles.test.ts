@@ -12,7 +12,11 @@ import { history, undo } from "@codemirror/commands";
 import { MESSAGE_TYPES } from "@root/types/DashboardConstants";
 import { MAX_PASTED_IMAGE_BYTES } from "@/types/messages";
 import { createFileDropHandlers, readDroppedItems } from "@utils/droppedFiles";
-import { installFileDropGuard } from "@utils/fileDrag";
+import {
+  installFileDropGuard,
+  readFileRefDrag,
+  writeFileRefDrag,
+} from "@utils/fileDrag";
 import {
   confirmAttachmentsReady,
   createPendingAttachmentExtension,
@@ -293,6 +297,80 @@ describe("dropping onto an editor", () => {
     expect(view.state.doc.toString()).toBe("x ");
     undo(view);
     expect(view.state.doc.toString()).toBe("x");
+  });
+});
+
+const FILE_REF = "application/vnd.ctrlyoke.file-ref";
+const refDrag = (payload: unknown, extra: Record<string, string> = {}) =>
+  new FakeDataTransfer({
+    data: {
+      [FILE_REF]:
+        typeof payload === "string" ? payload : JSON.stringify(payload),
+      ...extra,
+    },
+  });
+
+describe("dragged references", () => {
+  const asTransfer = (fake: FakeDataTransfer) =>
+    fake as unknown as DataTransfer;
+
+  it("writes both types and reads them back", () => {
+    const transfer = new FakeDataTransfer({ data: { "text/html": "x" } });
+    writeFileRefDrag(asTransfer(transfer), ["@a.ts", "@dir/"]);
+    expect(transfer.types).toEqual([FILE_REF, "text/plain"]);
+    expect(transfer.getData("text/plain")).toBe("@a.ts @dir/");
+    expect(transfer.effectAllowed).toBe("copy");
+    expect(readFileRefDrag(asTransfer(transfer))).toEqual(["@a.ts", "@dir/"]);
+  });
+
+  it.each([
+    "not json",
+    '"@a.ts"',
+    "[]",
+    "[1]",
+    '["plain"]',
+    '["see @a.ts"]',
+    '["@a.ts "]',
+    '["@a.ts @b.ts"]',
+    '["`@a.ts`"]',
+    '["@a.ts", "rm -rf"]',
+  ])("rejects the payload %s", (payload) => {
+    expect(readFileRefDrag(asTransfer(refDrag(payload)))).toBeNull();
+  });
+
+  it("inserts several at once, ahead of every other type", () => {
+    const view = createView("see this", 3);
+    const transfer = refDrag(["@a.ts", "@b.ts"], { [URI_LIST]: "file:///w/c" });
+    expect(drop(view, transfer).defaultPrevented).toBe(true);
+    expect(view.state.doc.toString()).toBe("see @a.ts @b.ts this");
+    expect(view.state.selection.main.head).toBe("see @a.ts @b.ts ".length);
+    expect(requests()).toHaveLength(0);
+    undo(view);
+    expect(view.state.doc.toString()).toBe("see this");
+  });
+
+  it.each([
+    ["", 0, "@a.ts "],
+    ["word", 4, "word @a.ts "],
+    ["word", 0, "@a.ts word"],
+  ])("spaces a drop into %j at %i", (doc, at, expected) => {
+    const view = createView(doc, at);
+    drop(view, refDrag(["@a.ts"]));
+    expect(view.state.doc.toString()).toBe(expected);
+  });
+
+  it("falls through to the later checks when malformed", () => {
+    const view = createView("");
+    drop(view, refDrag(["nope"], { [URI_LIST]: "file:///w/a" }));
+    expect(requests()).toMatchObject([{ uri: "file:///w/a" }]);
+  });
+
+  it("accepts the type in dragover as a copy", () => {
+    const view = createView("");
+    const transfer = refDrag(["@a.ts"]);
+    const event = dispatchDrag(view.contentDOM, "dragover", transfer);
+    expect(event.defaultPrevented).toBe(true);
+    expect(transfer.dropEffect).toBe("copy");
   });
 });
 
