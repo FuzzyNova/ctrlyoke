@@ -5,6 +5,8 @@ import { linkedNodeOf, linkedPresetName } from "@root/types/StepPresetLinks";
 import { isUnresolvedPresetLink } from "@root/types/CtrlYokeTypes";
 import { selectOwnStepPresets, useSettingsStore } from "@store/settingsStore";
 import { openPresetInEditor } from "@utils/presetEditor";
+import { useActiveWorkflowExternalOwner } from "./useActiveWorkflowExternalOwner";
+import { useIsStepListBlocked } from "./useIsStepListBlocked";
 
 export interface LinkedPresetInfo {
   /** The step preset the step is linked to. */
@@ -29,7 +31,14 @@ export function useLinkedPreset(step: unknown): LinkedPresetInfo | undefined {
   // A lane wrapper carries the marker on its inline root.
   const unresolved = isUnresolvedPresetLink(linkedNodeOf(step)?.presetLink);
   const preset = name ? getDeclaredPreset(ownPresets, name) : undefined;
-  const canEdit = preset !== undefined && !unresolved;
+  // Editing the preset writes to the displayed workflow.
+  const isStepListBlocked = useIsStepListBlocked();
+  const isExternallyManaged = useActiveWorkflowExternalOwner() !== undefined;
+  const canEdit =
+    preset !== undefined &&
+    !unresolved &&
+    !isStepListBlocked &&
+    !isExternallyManaged;
   return useMemo(() => {
     if (!name) return undefined;
     return {

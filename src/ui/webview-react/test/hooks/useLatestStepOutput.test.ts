@@ -3,6 +3,7 @@ import { StepOutputTextMode } from "../../../../types/DashboardConstants";
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  getLatestFinalPassLoopIndex,
   useFinalStepLatestOutput,
   useFinalStepLatestPrompt,
   useLatestStepOutput,
@@ -262,5 +263,83 @@ describe("useFinalStepLatestOutput", () => {
         StepOutputTextMode.TRANSCRIPT
       )
     ).toBe("pass 2 output");
+  });
+});
+
+describe("getLatestFinalPassLoopIndex", () => {
+  const appendPass = (loopIndex: number, phase?: string) =>
+    useWorkflowStore.getState().appendLiveEntry({
+      kind: OUTPUT_HISTORY_KINDS.CLI,
+      target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex },
+      attemptIndex: 0,
+      phase: phase as never,
+      cliOutput: makeOutput(),
+      timestampMs: 1,
+      sequence: loopIndex + 1,
+    });
+
+  beforeEach(() => {
+    useUiStore.setState({ childRunRows: [] });
+  });
+
+  it("is undefined with no final-step output", () => {
+    expect(getLatestFinalPassLoopIndex()).toBeUndefined();
+  });
+
+  it("takes the newest pass with output, not the loop count", () => {
+    appendPass(0);
+    appendPass(1);
+    useWorkflowStore.setState({ finalStepLoopCount: 2 });
+
+    expect(getLatestFinalPassLoopIndex()).toBe(1);
+  });
+
+  it("ignores a pass that only has condition script output", () => {
+    appendPass(0);
+    appendPass(1, EXECUTION_PHASES.PRE_CONDITION);
+
+    expect(getLatestFinalPassLoopIndex()).toBe(0);
+  });
+
+  it("counts a settled sub-workflow entry", () => {
+    useWorkflowStore.getState().appendLiveEntry({
+      kind: OUTPUT_HISTORY_KINDS.SUB_WORKFLOW,
+      target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 3 },
+      subWorkflowOutput: { outcome: { status: "completed" } },
+      timestampMs: 1,
+      sequence: 1,
+    } as never);
+
+    expect(getLatestFinalPassLoopIndex()).toBe(3);
+  });
+
+  it("counts a running child by its 1-based pass", () => {
+    appendPass(0);
+    useUiStore.setState({
+      childRunRows: [{ stepId: "final", pass: 3 }, { stepId: "a" }] as never,
+    });
+
+    expect(getLatestFinalPassLoopIndex()).toBe(2);
+  });
+
+  it("reads the historical entries while a run's history is viewed", () => {
+    appendPass(4);
+    useWorkflowStore.setState({
+      historyOutputs: {
+        orderedEntries: [
+          {
+            kind: OUTPUT_HISTORY_KINDS.CLI,
+            target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+            attemptIndex: 0,
+            cliOutput: makeOutput(),
+            timestampMs: 1,
+            sequence: 1,
+          },
+        ],
+      } as never,
+    });
+    useUiStore.setState({ isViewingHistory: true });
+
+    expect(getLatestFinalPassLoopIndex()).toBe(1);
   });
 });

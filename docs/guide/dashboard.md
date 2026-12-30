@@ -315,7 +315,10 @@ footer at the bottom. If the final step's last pass tried to queue, edit,
 remove, or reorder steps and ctrlyoke refused the call, a warning appears
 above the final step's status row right away.
 
-- Click a step to open it in the prompt editor.
+- Click a step to open it in the prompt editor. The output scrolls to that
+  step's output.
+- Click the final step to do the same. The output scrolls to its latest pass
+  that has output. A pass is one run of the final step.
 - Drag a pending step by its handle to reorder it.
 - `Ctrl+Click` (`Cmd+Click` on macOS) adds a step to a selection, and
   `Shift+Click` selects a range, so you can enable, disable, move or delete
@@ -323,6 +326,19 @@ above the final step's status row right away.
 - `Ctrl+A` (`Cmd+A` on macOS) selects every step. Select All applies only to
   the panel you're working in: in the output pane it selects the output text,
   and elsewhere on the dashboard it selects nothing.
+
+Some workflows are read-only. You can still scroll the list and click a step or
+the final step to jump to its output. You can also copy from a step's menu and
+open a sub-workflow. What else works depends on why it is read-only:
+
+- **Another process owns the run** (the CLI, `ctrlyoke server` or another VS Code
+  window): clicking does not open a step in the prompt editor, and you cannot
+  select or change steps.
+- **A deleted workflow, the commit message workflow, or an
+  [inline workflow](/workflows/sub-workflow-steps#editing-an-inline-workflow)
+  whose step has started**: the list is also dimmed.
+- **A read-only sub-workflow run**: you can still open and select its steps, but
+  you cannot change them.
 
 ### Context window bar {#context-window}
 

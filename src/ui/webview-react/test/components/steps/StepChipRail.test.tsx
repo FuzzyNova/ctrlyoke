@@ -1,6 +1,13 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StepChipRail } from "@components/steps/StepChipRail";
 import {
   HARNESS_CHART_COLORS,
@@ -18,6 +25,10 @@ import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import type { StepHarnessModel } from "@components/steps/WorkflowStepRow";
+import {
+  READ_ONLY_STATES,
+  stubOutputNavigation,
+} from "../../fixtures/readOnlyStates";
 
 function resetStores() {
   useWorkflowStore.getState().resetWorkflow();
@@ -411,4 +422,58 @@ describe("empty step chips", () => {
       document.querySelector('[data-workflow-chip-index="1"]')
     ).toHaveAttribute("title", expect.stringContaining("Empty script"));
   });
+});
+
+describe("StepChipRail navigation in read-only workflows", () => {
+  let navigation: ReturnType<typeof stubOutputNavigation>;
+
+  beforeEach(() => {
+    cleanup();
+    resetStores();
+    useUiStore.getState().resetUi();
+    useUiStore.setState({ loadedWorkflows: [], activeWorkflowId: null });
+    useEditorStore.getState().resetEditor();
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "test.prompt.md",
+      steps: [{ prompt: "One" }, { prompt: "Two" }],
+    });
+    navigation = stubOutputNavigation();
+  });
+
+  afterEach(() => {
+    cleanup();
+    navigation.restore();
+  });
+
+  it.each(READ_ONLY_STATES)(
+    "navigates in $name and selects only where allowed",
+    ({ apply, selectable }) => {
+      act(apply);
+      render(<StepChipRail onExpand={vi.fn()} />);
+      const list = screen.getByRole("listbox");
+
+      expect(list.className).not.toContain("pointer-events-none");
+      fireEvent.click(
+        document.querySelector('[data-workflow-chip-index="1"]')!
+      );
+
+      expect(navigation.scrollToTarget).toHaveBeenCalledWith(
+        { kind: FINAL_STEP_PHASES.QUEUE, index: 1 },
+        expect.anything()
+      );
+      expect(
+        useEditorStore.getState().selectionTarget.kind ===
+          FINAL_STEP_PHASES.QUEUE
+      ).toBe(selectable);
+
+      fireEvent.contextMenu(
+        document.querySelector('[data-workflow-chip-index="0"]')!
+      );
+      expect(
+        within(screen.getByRole("menu")).getByRole("menuitem", {
+          name: "Delete",
+        })
+      ).toBeDisabled();
+    }
+  );
 });

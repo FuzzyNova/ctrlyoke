@@ -213,11 +213,24 @@ describe("WorkflowStepsPanel in a run-mode inline frame", () => {
     );
   });
 
-  it("still dims and blocks the list of a started definition-mode wrapper", () => {
+  it("dims a started definition-mode wrapper, which scrolls but offers no selection or edit", () => {
     openFrame(INLINE_FRAME_MODES.DEFINITION);
     render(<WorkflowStepsPanel />);
-    expect(screen.getByRole("listbox").className).toContain(
-      "pointer-events-none"
+    const list = screen.getByRole("listbox");
+    expect(list.className).toContain("opacity-60");
+    expect(list.className).toContain("overflow-y-auto");
+    expect(list.className).not.toContain("pointer-events-none");
+
+    fireEvent.click(screen.getByText("Plain child step"));
+    fireEvent.keyDown(list, { key: "a", ctrlKey: true });
+    fireEvent.keyDown(list, { key: "Delete" });
+
+    expect(useEditorStore.getState().selectionTarget.kind).not.toBe(
+      FINAL_STEP_PHASES.QUEUE
+    );
+    expect(useEditorStore.getState().multiSelection).toBeNull();
+    expect(postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: MESSAGE_TYPES.DELETE_PROMPT })
     );
   });
 });

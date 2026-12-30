@@ -430,6 +430,7 @@ export const StepChipRail: React.FC<StepChipRailProps> = ({
   );
   const {
     isStepListBlocked,
+    allowSelection,
     isPaused,
     stepContextMenu: {
       openContextMenu,
@@ -450,7 +451,7 @@ export const StepChipRail: React.FC<StepChipRailProps> = ({
 
   const getStepStatus = useStepStatus();
   const getContextPct = useContextPct();
-  const handleStepClick = useStepClickHandler();
+  const handleStepClick = useStepClickHandler(allowSelection);
 
   const bgLongPressHandlers = useLongPress(openPasteToEndMenu, 500, true);
 
@@ -690,7 +691,7 @@ export const StepChipRail: React.FC<StepChipRailProps> = ({
 
       {/* Prompt chips — scrollable, scrollbars hidden */}
       <div
-        className={`flex-1 overflow-y-auto overflow-x-hidden min-h-0 scrollbar-hide${isStepListBlocked ? " pointer-events-none opacity-60 select-none" : ""}`}
+        className={`flex-1 overflow-y-auto overflow-x-hidden min-h-0 scrollbar-hide${isStepListBlocked ? " opacity-60 select-none" : ""}`}
         role="listbox"
         tabIndex={0}
         onClick={(e) => {
