@@ -3,16 +3,20 @@ import { describe, expect, it } from "vitest";
 import { StepDetailRows } from "@components/steps/StepDetailRows";
 import { STEP_STATUS } from "@/types/messages";
 
-describe("StepDetailRows retry label", () => {
-  it("shows the unlimited retry denominator as infinity", () => {
+describe("StepDetailRows duration", () => {
+  it.each([
+    [false, "Step duration"],
+    [true, "Latest attempt duration"],
+  ])("with an attempts list %s, titles it %s", (hasAttemptList, title) => {
     render(
       <StepDetailRows
-        status={STEP_STATUS.RUNNING}
-        retryState={{ currentRetry: 1, maxRetries: -1 }}
+        status={STEP_STATUS.COMPLETED}
+        details={{ duration: 31 }}
+        hasAttemptList={hasAttemptList}
       />
     );
 
-    expect(screen.getByText("Retry 1 of ∞")).toBeInTheDocument();
+    expect(screen.getByTitle(title)).toHaveTextContent("0:31");
   });
 });
 

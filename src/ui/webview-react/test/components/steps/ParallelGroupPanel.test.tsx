@@ -9,7 +9,8 @@ import { useSettingsStore } from "@store/settingsStore";
 import { EXECUTION_STATES, STEP_STATUS } from "@/types/messages";
 import { STEP_COLOR_MODES } from "@root/types/DashboardConstants";
 import type { ParallelGroupDefinition } from "@root/types/CtrlYokeTypes";
-import type { WorkflowStep } from "@store/workflowStore";
+import { useWorkflowStore, type WorkflowStep } from "@store/workflowStore";
+import { appendStepAttempt } from "../../fixtures/stepAttempts";
 
 const group: ParallelGroupDefinition = {
   id: "group-1",
@@ -222,4 +223,51 @@ describe("ParallelGroupPanel", () => {
       isStepExecutionLocked(terminalStep, 0, 0, EXECUTION_STATES.IDLE)
     ).toBe(false);
   });
+
+  it.each([false, true])(
+    "gives a member its attempts list (during a drag: %s)",
+    (sortable) => {
+      appendStepAttempt(1, 0);
+      appendStepAttempt(1, 1);
+      render(
+        <ParallelGroupPanel
+          group={group}
+          steps={steps}
+          currentStep={0}
+          executionState={EXECUTION_STATES.IDLE}
+          finalStepPhase={null}
+          statuses={[STEP_STATUS.PENDING, STEP_STATUS.COMPLETED]}
+          retryStates={{}}
+          liveContextWindow={{}}
+          canSetStartPosition
+          memberIds={
+            sortable ? ["step-pending-0", "step-pending-1"] : undefined
+          }
+          getLatestOutput={() => null}
+          getStepHarnessModel={() => ({
+            harnessId: undefined,
+            harnessLabel: undefined,
+            harnessIsDefault: true,
+            modelLabel: undefined,
+            modelIsDefault: true,
+          })}
+          getStepOverrides={() => []}
+          onStepClick={vi.fn()}
+          onSetStartPosition={vi.fn()}
+          onOpenContextMenu={vi.fn()}
+          onFailFastChange={vi.fn()}
+          stepColorMode={STEP_COLOR_MODES.NONE}
+          harnessColorSettings={{ byHarness: {}, script: "#808080" }}
+        />
+      );
+
+      expect(
+        screen.getAllByRole("button", { name: /Show attempts of/ })
+      ).toHaveLength(1);
+      expect(
+        screen.getByRole("button", { name: "Show attempts of step 2" })
+      ).toBeInTheDocument();
+      useWorkflowStore.setState({ liveOrderedEntries: [] });
+    }
+  );
 });

@@ -8,14 +8,15 @@ import {
   type WorktreePositionDirection,
 } from "@root/types/DashboardConstants";
 import React from "react";
-import { useLongPress } from "../../hooks/useLongPress";
+import { useRowContextMenu } from "../../hooks/useRowContextMenu";
+import { getStepRowSurfaceClasses } from "./stepRowStyles";
 import { StatusIcon } from "./StatusIcon";
 import { ContextWindowBar } from "./ContextWindowBar";
 import { StepDetailRows } from "./StepDetailRows";
 import type { StepOverrideChip } from "./StepDetailRows";
 export type { StepOverrideChip };
 import type { HarnessId, StepStatus } from "../../types/messages";
-import type { RetryState, CliOutput } from "../../store/workflowStore";
+import type { CliOutput } from "../../store/workflowStore";
 import {
   formatTokenCount,
   resolveTokenTotal,
@@ -96,8 +97,8 @@ interface WorkflowStepProps {
   isEmpty?: boolean;
   /** Optional human-readable display name */
   name?: string;
-  /** Retry state if retrying */
-  retryState?: RetryState;
+  /** An attempts list follows this row. */
+  hasAttemptList?: boolean;
   /** Additional details (duration, end condition result) */
   details?: StepDetails;
   /** Latest CLI output for this prompt */
@@ -207,7 +208,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
   isDisabled = false,
   isEmpty = false,
   name,
-  retryState,
+  hasAttemptList,
   details,
   latestOutput,
   isCurrent = false,
@@ -243,14 +244,10 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
   onContextMenu,
   dragHandleProps,
 }) => {
-  const longPressTriggeredAtRef = React.useRef<number | null>(null);
   const showCostEstimates = useSettingsStore(
     (state) => state.fullGlobalSettings?.settings.ui.showCostEstimates !== false
   );
-  const longPressHandlers = useLongPress((x, y) => {
-    longPressTriggeredAtRef.current = Date.now();
-    onContextMenu?.(x, y);
-  });
+  const contextMenu = useRowContextMenu(onContextMenu);
 
   // Derive context window percentage from live data only while this row is the
   // running step. After completion, the CLI output/runtime metadata is durable
@@ -286,8 +283,12 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
     hideBorderBottom ? "" : "border-b border-panel-border",
     isEmpty && !isDisabled ? `border ${dropdownBorderClass(true)}` : "",
     "transition-colors",
-    dimmed ? "opacity-80" : "",
-    isDisabled ? "opacity-85" : "",
+    ...getStepRowSurfaceClasses({
+      isSelected,
+      isCurrent,
+      isDisabled,
+      dimmed,
+    }),
   ];
 
   const titleTextClass =
@@ -329,13 +330,13 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
                 harnessIsDefault={harnessIsDefault}
                 modelLabel={modelLabel}
                 modelIsDefault={modelIsDefault}
-                retryState={retryState}
                 latestOutput={latestOutput}
                 details={details}
                 runtimeMeta={runtimeMeta}
                 isSelected={isSelected}
                 overrides={overrides}
                 attemptTotalLabel={attemptTotalLabel}
+                hasAttemptList={hasAttemptList}
               />
             </div>
           </>
@@ -374,12 +375,12 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
             <div className={detailsClass}>
               <StepDetailRows
                 status={status}
-                retryState={retryState}
                 latestOutput={latestOutput}
                 details={details}
                 runtimeMeta={runtimeMeta}
                 isSelected={isSelected}
                 attemptTotalLabel={attemptTotalLabel}
+                hasAttemptList={hasAttemptList}
               />
             </div>
           </>
@@ -450,39 +451,15 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
     }
   };
 
-  // Add hover and selection states
-  if (isSelected) {
-    containerClasses.push("bg-list-active-bg", "text-list-active-fg");
-  } else if (isCurrent) {
-    containerClasses.push("bg-list-inactive-bg");
-  } else {
-    containerClasses.push("hover:bg-list-hover-bg");
-  }
-
   return (
     <div
       className={containerClasses.join(" ")}
       data-prompt-index={index}
       onClick={(event) => {
-        if (
-          longPressTriggeredAtRef.current !== null &&
-          Date.now() - longPressTriggeredAtRef.current < 1000
-        ) {
-          longPressTriggeredAtRef.current = null;
-          return;
-        }
+        if (contextMenu.consumeLongPressClick()) return;
         onClick?.(getStepClickModifiers(event));
       }}
-      onContextMenu={
-        onContextMenu
-          ? (e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onContextMenu(e.clientX, e.clientY);
-            }
-          : undefined
-      }
-      {...longPressHandlers}
+      {...contextMenu.handlers}
       title={hoverTooltip}
       role="button"
       tabIndex={0}

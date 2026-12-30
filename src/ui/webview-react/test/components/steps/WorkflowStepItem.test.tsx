@@ -334,3 +334,22 @@ describe("WorkflowStepItem workflow-step drill-in", () => {
     expect(screen.queryByTestId("sub-workflow-open-button")).toBeNull();
   });
 });
+
+describe("WorkflowStepItem with an attempts list", () => {
+  it.each([
+    [false, "Step duration"],
+    [true, "Latest attempt duration"],
+  ])("with a list %s, titles the duration %s", (hasAttemptList, title) => {
+    render(
+      <WorkflowStepItem
+        text="Prompt"
+        index={0}
+        status={STEP_STATUS.COMPLETED}
+        details={{ duration: 31 }}
+        hasAttemptList={hasAttemptList}
+      />
+    );
+
+    expect(screen.getByTitle(title)).toBeInTheDocument();
+  });
+});

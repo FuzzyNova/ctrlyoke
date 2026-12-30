@@ -735,6 +735,12 @@ interface UiState {
   /** Pinned workflow-dropdown sections the user collapsed to their header. */
   collapsedWorkflowListSections: WorkflowListSection[];
   finalStepFooterExpanded: boolean;
+  /**
+   * The attempt lists the user opened in the steps panel, by
+   * `getAttemptListKey`. In the store so a list stays open when its row
+   * remounts. Not persisted.
+   */
+  expandedAttemptListKeys: ReadonlySet<string>;
   outputCollapsed: boolean;
   editorCollapsed: boolean;
 
@@ -1241,6 +1247,7 @@ interface UiActions {
   togglePromptsCollapse: () => void;
   toggleWorkflowListSectionCollapsed: (section: WorkflowListSection) => void;
   toggleFinalStepFooterExpanded: () => void;
+  toggleAttemptList: (listKey: string) => void;
   setFinalStepFooterExpanded: (expanded: boolean) => void;
   toggleOutputCollapse: () => void;
   toggleEditorCollapse: () => void;
@@ -1740,6 +1747,7 @@ const initialState: UiState = {
   stepsCollapsed: false,
   collapsedWorkflowListSections: [],
   finalStepFooterExpanded: false,
+  expandedAttemptListKeys: new Set<string>(),
   outputCollapsed: false,
   editorCollapsed: false,
   diffsCollapsed: true, // collapsed by default to keep the DOM lean
@@ -1954,6 +1962,13 @@ export const useUiStore = create<UiState & UiActions>()(
         set((state) => ({
           finalStepFooterExpanded: !state.finalStepFooterExpanded,
         })),
+
+      toggleAttemptList: (listKey) =>
+        set((state) => {
+          const next = new Set(state.expandedAttemptListKeys);
+          if (!next.delete(listKey)) next.add(listKey);
+          return { expandedAttemptListKeys: next };
+        }),
 
       setFinalStepFooterExpanded: (expanded) =>
         set({ finalStepFooterExpanded: expanded }),

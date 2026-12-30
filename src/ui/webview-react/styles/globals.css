@@ -1438,6 +1438,7 @@ body.vscode-high-contrast-light {
 :root {
   --cy-touch-target: 30px;
   --cy-touch-target-min-width: 30px;
+  --cy-step-attempt-row-height: 22px;
   --cy-footer-nav-button-height: var(--cy-touch-target);
   --cy-overflow-menu-touch-target: var(--cy-touch-target);
   --cy-editor-footer-button-height: var(--cy-touch-target);
@@ -1453,6 +1454,7 @@ body.vscode-high-contrast-light {
 @media (pointer: coarse) {
   :root {
     --cy-touch-target: 40px;
+    --cy-step-attempt-row-height: var(--cy-touch-target);
     --cy-footer-nav-button-height: calc(var(--cy-touch-target) - 8px);
     --cy-overflow-menu-touch-target: calc(var(--cy-touch-target) + 8px);
     --cy-editor-footer-button-height: calc(var(--cy-touch-target) - 4px);

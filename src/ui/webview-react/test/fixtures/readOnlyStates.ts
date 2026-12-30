@@ -104,10 +104,12 @@ export const READ_ONLY_STATES: readonly ReadOnlyState[] = [
  */
 export function stubOutputNavigation() {
   const scrollToTarget = vi.fn<OutputNavigationController["scrollToTarget"]>();
+  const scrollToAttempt =
+    vi.fn<OutputNavigationController["scrollToAttempt"]>();
   setActiveOutputNavigationController({
     scrollToRowIndex: vi.fn(),
     scrollToTarget,
-    scrollToAttempt: vi.fn(),
+    scrollToAttempt,
     getTargetScrollFraction: () => 0.25,
   });
   // A spy, not `vi.unstubAllGlobals`, which would drop the setup file's stubs.
@@ -119,6 +121,7 @@ export function stubOutputNavigation() {
     });
   return {
     scrollToTarget,
+    scrollToAttempt,
     restore: () => {
       frames.mockRestore();
       setActiveOutputNavigationController(null);

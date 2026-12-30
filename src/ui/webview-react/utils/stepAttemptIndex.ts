@@ -20,6 +20,7 @@ import {
   isPromptExecutionPhase,
   type StepStatus,
 } from "@root/types/DashboardConstants";
+import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
 import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import type { CliOutput } from "../types/messages";
 import {
@@ -27,6 +28,7 @@ import {
   toOutputMessageTarget,
   type OutputMessageTarget,
 } from "./outputProjection";
+import { workflowViewAddressKey } from "./viewAddress";
 
 export interface StepAttempt extends OutputAttemptRef {
   /** Newest snapshot; duration and tokens derive from it. */
@@ -172,6 +174,20 @@ export function getFinalStepPassLoopIndexes(
   );
 }
 
+/**
+ * The key an open attempt list is remembered by. The view address keeps a
+ * child run's step 1 apart from its parent's, and the run index makes a re-run
+ * start closed.
+ */
+export function getAttemptListKey(
+  address: WorkflowViewAddress | null,
+  targetKey: string,
+  latestRunIndex: number
+): string {
+  const view = address ? workflowViewAddressKey(address) : "";
+  return `${view}|${targetKey}:run${latestRunIndex}`;
+}
+
 export type StepAttemptDisplayStatus =
   StepStatus | typeof STEP_ATTEMPT_RETRIED_STATUS;
 
@@ -191,9 +207,12 @@ export function getStepAttemptStatus(
     stepStatus: StepStatus;
     /** For a final-step target: the newest pass. */
     latestPassLoopIndex?: number;
+    /** A retry was announced and has no output, so no entry is the latest. */
+    hasUnindexedRetry?: boolean;
   }
 ): StepAttemptDisplayStatus {
   const isLastOfTarget =
+    !options.hasUnindexedRetry &&
     attempts[attempts.length - 1]?.attemptIndex === attempt.attemptIndex;
   const isEarlierPass =
     target.kind === FINAL_STEP_PHASES.FINAL_STEP &&

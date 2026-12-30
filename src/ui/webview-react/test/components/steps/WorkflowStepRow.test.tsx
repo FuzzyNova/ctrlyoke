@@ -1,11 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { Profiler } from "react";
 import {
   WorkflowStepRow,
   type StepHarnessModel,
+  type WorkflowStepRowProps,
 } from "@components/steps/WorkflowStepRow";
 import {
   EXECUTION_STATES,
+  FINAL_STEP_PHASES,
   OUTPUT_HISTORY_KINDS,
   STEP_STATUS,
   STEP_TYPES,
@@ -17,8 +20,18 @@ import {
 } from "@root/types/DashboardConstants";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
+import { useEditorStore } from "@store/editorStore";
+import { stubOutputNavigation } from "../../fixtures/readOnlyStates";
+import { appendStepAttempt } from "../../fixtures/stepAttempts";
+import { runViewAddress } from "../../fixtures/viewAddresses";
 
-vi.mock("@hooks/useVsCodeApi", () => ({ getVsCodeApi: () => ({}) }));
+vi.mock("@hooks/useVsCodeApi", () => ({
+  getVsCodeApi: () => ({
+    getState: () => null,
+    setState: () => {},
+    postMessage: () => {},
+  }),
+}));
 vi.mock("@utils/runNavigation", () => ({ navigateToWorkflowAddress: vi.fn() }));
 
 const step = {
@@ -400,5 +413,281 @@ describe("empty step display", () => {
     const filled = renderWorkflowRow({ prompt: "Hello" } as never);
     expect(screen.getByText("Hello")).not.toHaveClass("italic");
     expect(filled.container.querySelector(".border-warning-fg")).toBeNull();
+  });
+});
+
+describe("WorkflowStepRow attempts list", () => {
+  let navigation: ReturnType<typeof stubOutputNavigation>;
+  const promptStep = { prompt: "Fix the tests" };
+  const onOpenContextMenu = vi.fn();
+  const onStepClick = vi.fn();
+
+  function row(props: Partial<WorkflowStepRowProps> = {}) {
+    return (
+      <WorkflowStepRow
+        step={promptStep}
+        index={0}
+        slotNumber={1}
+        currentStep={0}
+        executionState={EXECUTION_STATES.IDLE}
+        status={STEP_STATUS.COMPLETED}
+        isCurrent={false}
+        isSelected={false}
+        canSetStartPosition={false}
+        startPositionDirection="forward"
+        setPositionTarget={0}
+        isExecutionTargetLocked={false}
+        getStepHarnessModel={getStepHarnessModel}
+        getStepOverrides={getStepOverrides}
+        onStepClick={onStepClick}
+        onSetStartPosition={vi.fn()}
+        onOpenContextMenu={onOpenContextMenu}
+        {...props}
+      />
+    );
+  }
+
+  const getStepHarnessModel = () => ({});
+  const getStepOverrides = () => [];
+  const chevron = () =>
+    screen.queryByRole("button", { name: /attempts of step 1/ });
+  const header = () =>
+    screen.getByRole("button", { name: /scroll output of step 1/ });
+  const attemptRow = (label: string) =>
+    within(screen.getByRole("list")).getByRole("button", {
+      name: new RegExp(label),
+    });
+  const running = { status: STEP_STATUS.RUNNING, isCurrent: true };
+
+  beforeEach(() => {
+    useWorkflowStore.setState({
+      liveOrderedEntries: [],
+      historyOutputs: null,
+      steps: [promptStep] as never,
+    });
+    useUiStore.setState({
+      expandedAttemptListKeys: new Set(),
+      displayedViewAddress: runViewAddress("wf", "run-1"),
+      isViewingHistory: false,
+    });
+    useEditorStore.getState().enterNewPromptMode();
+    onOpenContextMenu.mockClear();
+    onStepClick.mockClear();
+    navigation = stubOutputNavigation();
+  });
+
+  afterEach(() => {
+    navigation.restore();
+    useUiStore.setState({ displayedViewAddress: null });
+    useWorkflowStore.setState({ liveOrderedEntries: [], steps: [] });
+  });
+
+  it("shows none for one attempt", () => {
+    appendStepAttempt(0, 0);
+    render(row());
+    expect(chevron()).toBeNull();
+  });
+
+  it("shows none for a clean re-run of a retried step", () => {
+    appendStepAttempt(0, 0);
+    appendStepAttempt(0, 1);
+    appendStepAttempt(0, 0, { runIndex: 1 });
+    render(row());
+    expect(chevron()).toBeNull();
+  });
+
+  it("shows none for a workflow step", () => {
+    appendStepAttempt(0, 0);
+    appendStepAttempt(0, 1);
+    render(row({ step }));
+    expect(chevron()).toBeNull();
+  });
+
+  it("shows one for a script step", () => {
+    appendStepAttempt(0, 0);
+    appendStepAttempt(0, 1);
+    render(row({ step: { type: STEP_TYPES.SCRIPT, script: "x" } as never }));
+    expect(chevron()).not.toBeNull();
+  });
+
+  it("summarizes a finished step", () => {
+    appendStepAttempt(0, 0);
+    appendStepAttempt(0, 1);
+    // The host leaves the retry state behind when a retried step fails.
+    render(
+      row({
+        retryState: { currentRetry: 1, maxRetries: 5 },
+        latestOutput: { elapsed: 31, isStreaming: false },
+      })
+    );
+
+    expect(header()).toHaveTextContent("Retry 1·2 attempts");
+    expect(header()).not.toHaveTextContent("of 5");
+    expect(screen.getByTitle("Latest attempt duration")).toBeInTheDocument();
+  });
+
+  it("takes both retry numbers from the retry state while running", () => {
+    appendStepAttempt(0, 0);
+    appendStepAttempt(0, 1);
+    appendStepAttempt(0, 2, { isStreaming: true, elapsed: 0 });
+    render(
+      row({ ...running, retryState: { currentRetry: 1, maxRetries: -1 } })
+    );
+
+    expect(header()).toHaveTextContent("Retry 1 of ∞·");
+    expect(header()).not.toHaveTextContent("attempts");
+  });
+
+  it("shows a retry announced before its output", () => {
+    appendStepAttempt(0, 0);
+    render(row({ ...running, retryState: { currentRetry: 1, maxRetries: 5 } }));
+
+    expect(header()).toHaveTextContent(/^Retry 1 of 5$/);
+    fireEvent.click(chevron()!);
+    expect(
+      within(attemptRow("Initial Attempt")).getByRole("img")
+    ).toHaveProperty("title", "Retried");
+  });
+
+  it("marks each attempt's status", () => {
+    appendStepAttempt(0, 0);
+    appendStepAttempt(0, 1, { errorMessage: "boom" });
+    appendStepAttempt(0, 2);
+    render(row());
+    fireEvent.click(chevron()!);
+
+    const icon = (label: string) =>
+      within(attemptRow(label)).getByRole("img").getAttribute("aria-label");
+    expect(icon("Initial Attempt")).toBe("Retried");
+    expect(icon("Retry 1")).toBe(STEP_STATUS.FAILED);
+    expect(icon("Retry 2")).toBe(STEP_STATUS.COMPLETED);
+  });
+
+  it("scrolls to the latest attempt from the label without selecting", () => {
+    appendStepAttempt(0, 0);
+    appendStepAttempt(0, 1);
+    render(row());
+
+    fireEvent.click(header());
+
+    expect(navigation.scrollToAttempt).toHaveBeenCalledWith(
+      { kind: FINAL_STEP_PHASES.QUEUE, index: 0 },
+      { runIndex: 0, attemptIndex: 1 },
+      expect.anything()
+    );
+    expect(onStepClick).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().selectionTarget.kind).not.toBe(
+      FINAL_STEP_PHASES.QUEUE
+    );
+  });
+
+  it.each([true, false])(
+    "scrolls to a clicked attempt; selects the step: %s",
+    (allowSelection) => {
+      appendStepAttempt(0, 0);
+      appendStepAttempt(0, 1);
+      render(row({ allowSelection }));
+      fireEvent.click(chevron()!);
+
+      fireEvent.click(attemptRow("Initial Attempt"));
+
+      expect(navigation.scrollToAttempt).toHaveBeenCalledWith(
+        { kind: FINAL_STEP_PHASES.QUEUE, index: 0 },
+        { runIndex: 0, attemptIndex: 0 },
+        expect.anything()
+      );
+      expect(
+        useEditorStore.getState().selectionTarget.kind ===
+          FINAL_STEP_PHASES.QUEUE
+      ).toBe(allowSelection);
+    }
+  );
+
+  it("opens the step's menu on right-click and long press", () => {
+    vi.useFakeTimers();
+    appendStepAttempt(0, 0);
+    appendStepAttempt(0, 1);
+    render(row());
+
+    fireEvent.contextMenu(header(), { clientX: 3, clientY: 4 });
+    expect(onOpenContextMenu).toHaveBeenLastCalledWith(
+      3,
+      4,
+      expect.objectContaining({ deleteIndex: 0 })
+    );
+
+    fireEvent.touchStart(chevron()!, {
+      touches: [{ clientX: 5, clientY: 6 }],
+    });
+    act(() => vi.advanceTimersByTime(600));
+    fireEvent.touchEnd(chevron()!);
+    // The press's own release must not toggle the list.
+    fireEvent.click(chevron()!);
+
+    expect(onOpenContextMenu).toHaveBeenCalledTimes(2);
+    expect(chevron()).toHaveAttribute("aria-expanded", "false");
+    vi.useRealTimers();
+  });
+
+  it("draws one row: shared styling and one bottom border", () => {
+    appendStepAttempt(0, 0);
+    appendStepAttempt(0, 1);
+    const { rerender } = render(row({ isSelected: true }));
+    const item = () => screen.getByRole("button", { name: "Step 1" });
+    const list = () => screen.getByTestId("step-attempts");
+
+    expect(item()).not.toHaveClass("border-b");
+    expect(list()).toHaveClass("border-b", "bg-list-active-bg");
+    expect(item()).not.toContainElement(list());
+
+    rerender(row({ dimmed: true, hideBorderBottom: true }));
+    expect(list()).not.toHaveClass("border-b");
+    expect(list()).toHaveClass("opacity-80");
+  });
+
+  it("keeps the open state per view address and per run", () => {
+    appendStepAttempt(0, 0);
+    appendStepAttempt(0, 1);
+    render(row());
+    fireEvent.click(chevron()!);
+
+    act(() =>
+      useUiStore.setState({
+        displayedViewAddress: runViewAddress("wf", "run-2"),
+      })
+    );
+    expect(chevron()).toHaveAttribute("aria-expanded", "false");
+    act(() =>
+      useUiStore.setState({
+        displayedViewAddress: runViewAddress("wf", "run-1"),
+      })
+    );
+    expect(chevron()).toHaveAttribute("aria-expanded", "true");
+
+    act(() => {
+      appendStepAttempt(0, 0, { runIndex: 1 });
+      appendStepAttempt(0, 1, { runIndex: 1 });
+    });
+    expect(chevron()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("does not re-render another step's row for streamed output", () => {
+    appendStepAttempt(0, 0);
+    const renders = vi.fn();
+    render(
+      <Profiler id="row" onRender={renders}>
+        {row()}
+      </Profiler>
+    );
+    renders.mockClear();
+
+    act(() => {
+      appendStepAttempt(1, 0);
+      appendStepAttempt(1, 1);
+    });
+    expect(renders).not.toHaveBeenCalled();
+
+    act(() => appendStepAttempt(0, 1));
+    expect(renders).toHaveBeenCalled();
   });
 });

@@ -1,0 +1,202 @@
+import React, { useLayoutEffect, useRef } from "react";
+import {
+  STEP_ATTEMPT_RETRIED_STATUS,
+  type StepStatus,
+} from "@root/types/DashboardConstants";
+import { useIsCoarsePointer } from "@hooks/useMediaQuery";
+import { useUiStore } from "@store/uiStore";
+import type { StepAttemptDisplayStatus } from "@utils/stepAttemptIndex";
+import { formatClockDuration } from "@utils/time";
+import { Icon } from "../shared/Icon";
+import { VirtualizedList } from "../shared/VirtualizedList";
+import { RunDuration } from "../workflow/RunDuration";
+import { StatusIcon } from "./StatusIcon";
+
+/** Longer lists render only the rows in view. */
+const VIRTUALIZE_ABOVE_ROWS = 50;
+/** Match `--cy-step-attempt-row-height`; only used until a row is measured. */
+const ROW_HEIGHT_PX = 22;
+const COARSE_ROW_HEIGHT_PX = 40;
+const RETRIED_LABEL = "Retried";
+
+export interface StepAttemptListRow {
+  key: string;
+  label: string;
+  durationSeconds?: number;
+  tokenLabel?: string;
+  status: StepAttemptDisplayStatus;
+}
+
+export interface StepAttemptListHeader {
+  /** Names the latest row, e.g. "Retry 3". */
+  label: string;
+  status: StepStatus;
+  /** Set while the latest row runs: its timer counts from here. */
+  tickingSince?: number;
+  /** How many rows there are, e.g. "4 attempts". */
+  countLabel?: string;
+}
+
+export interface StepAttemptListProps {
+  /** Key of the open state in `uiStore.expandedAttemptListKeys`. */
+  listKey: string;
+  /** What the list belongs to, for accessible names, e.g. "step 3". */
+  itemName: string;
+  /** Names the list, e.g. "attempts of step 3". */
+  listLabel: string;
+  header: StepAttemptListHeader;
+  /** Oldest first. */
+  rows: readonly StepAttemptListRow[];
+  onSelectHeader: () => void;
+  onSelectRow: (key: string) => void;
+  /** Uses the selected row's text color. */
+  isSelected?: boolean;
+}
+
+const AttemptStatusIcon: React.FC<{ status: StepAttemptDisplayStatus }> = ({
+  status,
+}) =>
+  status === STEP_ATTEMPT_RETRIED_STATUS ? (
+    <Icon
+      name="refresh"
+      className="shrink-0 opacity-60"
+      title={RETRIED_LABEL}
+      aria-label={RETRIED_LABEL}
+    />
+  ) : (
+    <StatusIcon status={status} className="shrink-0" animate />
+  );
+
+/**
+ * A closed one-line summary of the latest row, which opens into every row.
+ * The caller supplies the container and its context menu.
+ */
+export const StepAttemptList: React.FC<StepAttemptListProps> = ({
+  listKey,
+  itemName,
+  listLabel,
+  header,
+  rows,
+  onSelectHeader,
+  onSelectRow,
+  isSelected = false,
+}) => {
+  const isExpanded = useUiStore((state) =>
+    state.expandedAttemptListKeys.has(listKey)
+  );
+  const toggleAttemptList = useUiStore((state) => state.toggleAttemptList);
+  const rowHeight = useIsCoarsePointer() ? COARSE_ROW_HEIGHT_PX : ROW_HEIGHT_PX;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const followsNewestRef = useRef(true);
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) {
+      followsNewestRef.current = true;
+    } else if (followsNewestRef.current) {
+      scroller.scrollTop = scroller.scrollHeight;
+    }
+  }, [isExpanded, rows.length]);
+
+  const textColor = isSelected
+    ? "text-list-active-fg"
+    : "text-description-fg hover:text-foreground";
+
+  return (
+    <div className={`text-xxs ${textColor}`}>
+      <div className="flex h-(--cy-step-attempt-row-height) items-stretch gap-1">
+        <button
+          type="button"
+          className="flex w-4 shrink-0 items-center justify-center pointer-coarse:w-8"
+          aria-expanded={isExpanded}
+          aria-label={`${isExpanded ? "Hide" : "Show"} ${listLabel}`}
+          onClick={() => toggleAttemptList(listKey)}
+        >
+          <Icon name={isExpanded ? "chevron-down" : "chevron-right"} />
+        </button>
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-1 text-left"
+          aria-label={[
+            header.label,
+            header.status,
+            header.countLabel,
+            `scroll output of ${itemName}`,
+          ]
+            .filter(Boolean)
+            .join(", ")}
+          title="Scroll output to the latest"
+          onClick={onSelectHeader}
+        >
+          <span className="truncate">{header.label}</span>
+          {header.tickingSince !== undefined && (
+            <>
+              <span className="opacity-40">·</span>
+              <RunDuration
+                durationMs={0}
+                tickingSince={header.tickingSince}
+                title="Latest attempt duration"
+              />
+            </>
+          )}
+          <AttemptStatusIcon status={header.status} />
+          {header.countLabel && (
+            <>
+              <span className="opacity-40">·</span>
+              <span className="truncate">{header.countLabel}</span>
+            </>
+          )}
+        </button>
+      </div>
+      {isExpanded && (
+        <div
+          ref={scrollRef}
+          role="list"
+          aria-label={listLabel}
+          className="max-h-[calc(5*var(--cy-step-attempt-row-height)+2px)] overflow-y-auto overscroll-contain rounded-sm border border-panel-border"
+          onScroll={(event) => {
+            const { scrollHeight, scrollTop, clientHeight } =
+              event.currentTarget;
+            followsNewestRef.current =
+              scrollHeight - scrollTop - clientHeight < 2;
+          }}
+        >
+          <VirtualizedList
+            items={[...rows]}
+            getItemKey={(row) => row.key}
+            estimateItemSize={() => rowHeight}
+            scrollContainerRef={scrollRef}
+            threshold={VIRTUALIZE_ABOVE_ROWS + 1}
+            overscan={5}
+            renderItem={(row, index) => (
+              <div
+                role="listitem"
+                aria-posinset={index + 1}
+                aria-setsize={rows.length}
+              >
+                <button
+                  type="button"
+                  className="flex h-(--cy-step-attempt-row-height) w-full items-center gap-1.5 px-1.5 text-left hover:bg-list-hover-bg"
+                  onClick={() => onSelectRow(row.key)}
+                >
+                  <span className="min-w-0 flex-1 truncate">{row.label}</span>
+                  {row.durationSeconds !== undefined && (
+                    <span className="shrink-0 opacity-75">
+                      {formatClockDuration(row.durationSeconds * 1000)}
+                    </span>
+                  )}
+                  {row.tokenLabel && (
+                    <span className="shrink-0 opacity-75">
+                      {row.tokenLabel}
+                    </span>
+                  )}
+                  <AttemptStatusIcon status={row.status} />
+                </button>
+              </div>
+            )}
+          />
+        </div>
+      )}
+    </div>
+  );
+};

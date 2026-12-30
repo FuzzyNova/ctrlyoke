@@ -51,6 +51,7 @@ import {
   READ_ONLY_STATES,
   stubOutputNavigation,
 } from "../../fixtures/readOnlyStates";
+import { appendStepAttempt } from "../../fixtures/stepAttempts";
 
 function resetStores() {
   useWorkflowStore.getState().resetWorkflow();
@@ -2307,6 +2308,37 @@ describe("WorkflowStepsPanel navigation in read-only workflows", () => {
   });
 
   const editMenuLabels = ["Delete", "Disable", "Move Down", "Paste Step"];
+
+  describe.each(READ_ONLY_STATES)(
+    "attempt rows in $name",
+    ({ apply, selectable }) => {
+      it("scroll the output, and select only where allowed", () => {
+        // Step 2 is pending, so its row is the sortable one.
+        appendStepAttempt(1, 0);
+        appendStepAttempt(1, 1);
+        useUiStore.setState({ expandedAttemptListKeys: new Set() });
+        act(apply);
+        render(<WorkflowStepsPanel />);
+
+        fireEvent.click(
+          screen.getByRole("button", { name: "Show attempts of step 2" })
+        );
+        fireEvent.click(
+          screen.getByRole("button", { name: /^Initial Attempt/ })
+        );
+
+        expect(navigation.scrollToAttempt).toHaveBeenCalledWith(
+          { kind: FINAL_STEP_PHASES.QUEUE, index: 1 },
+          { runIndex: 0, attemptIndex: 0 },
+          expect.anything()
+        );
+        expect(
+          useEditorStore.getState().selectionTarget.kind ===
+            FINAL_STEP_PHASES.QUEUE
+        ).toBe(selectable);
+      });
+    }
+  );
 
   describe.each(READ_ONLY_STATES)("$name", ({ apply, selectable }) => {
     beforeEach(() => act(apply));

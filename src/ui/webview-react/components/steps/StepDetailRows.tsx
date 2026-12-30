@@ -1,12 +1,11 @@
 import React from "react";
 import { STEP_STATUS } from "../../types/messages";
 import type { HarnessId, StepStatus } from "../../types/messages";
-import type { RetryState, CliOutput } from "../../store/workflowStore";
+import type { CliOutput } from "../../store/workflowStore";
 import type { StepDetails } from "./WorkflowStepItem";
 import { HarnessIcon } from "@components/shared/HarnessIcon";
 import { Icon } from "../shared/Icon";
 import { CopyButton } from "../shared/CopyButton";
-import { formatRetryDenominator } from "../../../../utils/LimitUtils";
 import { formatClockDuration } from "../../utils/time";
 import { stepReasoningEffortLabel } from "../../utils/stepReasoningEffortLabel";
 import type { ReasoningEffortRuntime } from "@root/types/CtrlYokeTypes";
@@ -30,7 +29,6 @@ interface StepDetailRowsProps {
   harnessIsDefault?: boolean;
   modelLabel?: string;
   modelIsDefault?: boolean;
-  retryState?: RetryState;
   latestOutput?: CliOutput | null;
   details?: StepDetails;
   isSelected?: boolean;
@@ -42,6 +40,8 @@ interface StepDetailRowsProps {
   overrides?: StepOverrideChip[];
   /** Formatted attempt token total (e.g. "14.2k"), shown alongside duration/session ID regardless of compaction state */
   attemptTotalLabel?: string;
+  /** The step lists several attempts, so the duration is the latest one's. */
+  hasAttemptList?: boolean;
 }
 
 /** One property-override chip, as every step row renders it. */
@@ -81,7 +81,7 @@ export const StepMetaRow: React.FC<{
 /**
  * StepDetailRows - Shared secondary metadata rows for prompt display.
  *
- * Renders harness/model info, retry state, compact stats (context %, session ID,
+ * Renders harness/model info, compact stats (context %, session ID,
  * duration), end condition result, status message, and property overrides.
  * Used by both PromptStep and FinalStepFooter so future additions automatically
  * appear in both places.
@@ -93,13 +93,13 @@ export const StepDetailRows: React.FC<StepDetailRowsProps> = ({
   harnessIsDefault,
   modelLabel,
   modelIsDefault,
-  retryState,
   latestOutput,
   details,
   isSelected = false,
   runtimeMeta,
   overrides,
   attemptTotalLabel,
+  hasAttemptList = false,
 }) => {
   const showCompactStats =
     status === STEP_STATUS.COMPLETED ||
@@ -172,17 +172,6 @@ export const StepDetailRows: React.FC<StepDetailRowsProps> = ({
         </div>
       )}
 
-      {/* Retry indicator */}
-      {retryState && retryState.currentRetry > 0 && (
-        <div className="mt-1 pl-5 flex items-center gap-1.5 text-xs font-semibold text-warning-fg">
-          <Icon name="refresh" />
-          <span>
-            Retry {retryState.currentRetry} of{" "}
-            {formatRetryDenominator(retryState.maxRetries)}
-          </span>
-        </div>
-      )}
-
       {/* Compact stats — for terminal prompts: [duration] [token total] [sessionId {copy}], wrapping like the overrides row at narrow widths */}
       {showCompactStats &&
         (sessionId || durationSeconds !== undefined || attemptTotalLabel) && (
@@ -190,7 +179,12 @@ export const StepDetailRows: React.FC<StepDetailRowsProps> = ({
             isSelected={isSelected}
             parts={[
               durationSeconds !== undefined ? (
-                <span key="dur" title="Step duration">
+                <span
+                  key="dur"
+                  title={
+                    hasAttemptList ? "Latest attempt duration" : "Step duration"
+                  }
+                >
                   {formatClockDuration(durationSeconds * 1000)}
                 </span>
               ) : null,

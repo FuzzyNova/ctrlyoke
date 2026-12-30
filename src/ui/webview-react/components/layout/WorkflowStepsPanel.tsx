@@ -2184,6 +2184,7 @@ const WorkflowStepsPanelInner: React.FC<{
                           liveContextWindow={liveContextWindow?.[index]}
                           isCurrent={isCurrent}
                           isSelected={isSelected}
+                          allowSelection={allowSelection}
                           canSetStartPosition={
                             canChangeStartPosition && !isCurrentStep
                           }

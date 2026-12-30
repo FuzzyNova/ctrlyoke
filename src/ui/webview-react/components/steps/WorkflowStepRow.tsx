@@ -1,5 +1,9 @@
 import { getEmptyStepLabel } from "@utils/stepLabels";
 import { useLinkedPreset } from "@hooks/useLinkedPreset";
+import { useQueueStepAttemptList } from "@hooks/useQueueStepAttemptList";
+import { useRowContextMenu } from "@hooks/useRowContextMenu";
+import { StepAttemptList } from "./StepAttemptList";
+import { getStepRowSurfaceClasses } from "./stepRowStyles";
 import React, { useCallback } from "react";
 import { getProtectedTerminalFailure } from "@root/utils/StepStatusDerivation";
 import { useSortable } from "@dnd-kit/sortable";
@@ -30,7 +34,7 @@ import {
   type StepDetails,
   type StepClickModifiers,
 } from "./WorkflowStepItem";
-import type { WorkflowStep } from "@store/workflowStore";
+import type { RetryState, WorkflowStep } from "@store/workflowStore";
 import { getWorkflowStepDisplayText } from "@root/utils/InlineWorkflowSummary";
 import {
   ExecutingStepHighlight,
@@ -84,7 +88,7 @@ export type WorkflowStepRowProps = {
   parallelGroups?: readonly ParallelGroupDefinition[];
   allSteps?: readonly WorkflowStep[];
   status: StepStatus;
-  retryState?: WorkflowStepComponentProps["retryState"];
+  retryState?: RetryState;
   latestOutput?: WorkflowStepComponentProps["latestOutput"];
   liveContextWindow?: WorkflowStepComponentProps["liveContextWindow"];
   isCurrent: boolean;
@@ -233,7 +237,19 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
       ]
     );
 
-    return (
+    const attemptList = useQueueStepAttemptList({
+      step,
+      index,
+      slotNumber,
+      status,
+      retryState,
+      isSelected,
+      allowSelection,
+    });
+    const attemptListMenu = useRowContextMenu(handleContextMenu);
+    const isDisabled = step.enabled === false;
+
+    const item = (
       <WorkflowStepItem
         text={getEmptyStepLabel(step) ?? getStepText(step)}
         isEmpty={isEmptyStep(step)}
@@ -241,12 +257,12 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
         displayNumber={slotNumber}
         name={displayedName}
         status={status}
-        retryState={retryState}
+        hasAttemptList={attemptList !== undefined}
         details={details}
         latestOutput={latestOutput}
         liveContextWindow={liveContextWindow}
         runtimeMeta={step._runtime}
-        isDisabled={step.enabled === false}
+        isDisabled={isDisabled}
         isCurrent={isCurrent}
         isSelected={isSelected}
         allowSelection={allowSelection}
@@ -261,7 +277,7 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
         startPositionDirection={startPositionDirection}
         onSetStartPosition={() => onSetStartPosition(setPositionTarget)}
         onContextMenu={handleContextMenu}
-        hideBorderBottom={hideBorderBottom}
+        hideBorderBottom={hideBorderBottom || attemptList !== undefined}
         dimmed={dimmed}
         dragHandleProps={dragHandleProps}
         stepType={getStepType(step)}
@@ -276,6 +292,37 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
             : undefined
         }
       />
+    );
+
+    // The list is the item's sibling: the item is a `role="button"`, which
+    // must not contain other buttons.
+    return (
+      <>
+        {item}
+        {attemptList && (
+          <div
+            className={[
+              "cy-no-select pb-1.5 pl-9 pr-3",
+              hideBorderBottom ? "" : "border-b border-panel-border",
+              ...getStepRowSurfaceClasses({
+                isSelected,
+                isCurrent,
+                isDisabled,
+                dimmed,
+              }),
+            ].join(" ")}
+            data-testid="step-attempts"
+            {...attemptListMenu.handlers}
+            onClickCapture={(event) => {
+              if (attemptListMenu.consumeLongPressClick()) {
+                event.stopPropagation();
+              }
+            }}
+          >
+            <StepAttemptList {...attemptList} />
+          </div>
+        )}
+      </>
     );
   }
 );

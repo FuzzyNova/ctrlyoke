@@ -340,6 +340,24 @@ open a sub-workflow. What else works depends on why it is read-only:
 - **A read-only sub-workflow run**: you can still open and select its steps, but
   you cannot change them.
 
+### Retried steps {#retried-steps}
+
+When a prompt or script step is tried more than once, each try is called an
+attempt. The step then shows a line under it, such as **Retry 3 · 4 attempts**.
+While the step is running, the line shows the retry limit and a timer, such as
+**Retry 3 of 5 · 0:42.0**.
+
+- Click the arrow to list every attempt, with its time, token count, and status.
+  The list stays closed until you open it.
+- Click an attempt to scroll the output to it. This also opens the step in the
+  prompt editor, unless the workflow is read-only.
+- Click the line itself to scroll the output to the latest attempt.
+
+A circular arrow marks an attempt that was retried without recording an error.
+For example, its end condition did not pass. If you run the step again, the
+list shows only the attempts of the latest run. A sub-workflow step has no
+list. Use [**Runs**](#runs-of-this-step) instead.
+
 ### Context window bar {#context-window}
 
 While a step runs, a thin vertical bar at the right edge of its row shows how

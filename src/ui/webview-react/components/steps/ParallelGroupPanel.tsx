@@ -11,7 +11,7 @@ import {
 import type { ParallelGroupDefinition } from "@root/types/CtrlYokeTypes";
 import { formatParallelStepsLabel } from "@root/utils/FinalStepLabels";
 import type { HarnessColorSettings } from "@root/types/CtrlYokeSettings";
-import type { WorkflowStep } from "@store/workflowStore";
+import type { RetryState, WorkflowStep } from "@store/workflowStore";
 import type { StepClickModifiers } from "./WorkflowStepItem";
 import {
   WorkflowStepRow,
@@ -106,7 +106,7 @@ type ParallelGroupPanelProps = {
   executionState: ExecutionState;
   finalStepPhase: FinalStepPhase | null;
   statuses: StepStatus[];
-  retryStates: Record<number, WorkflowStepComponentProps["retryState"]>;
+  retryStates: Record<number, RetryState>;
   liveContextWindow: Record<
     number,
     WorkflowStepComponentProps["liveContextWindow"]

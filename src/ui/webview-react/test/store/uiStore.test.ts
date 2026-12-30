@@ -1981,3 +1981,19 @@ describe("child changes state follows the displayed address", () => {
     expect(store().childChangeHistories).toEqual({});
   });
 });
+
+describe("attempt lists", () => {
+  it("opens and closes one list at a time, without persisting it", () => {
+    const { toggleAttemptList } = useUiStore.getState();
+    useUiStore.setState({ expandedAttemptListKeys: new Set() });
+
+    toggleAttemptList("a");
+    toggleAttemptList("b");
+    toggleAttemptList("a");
+
+    expect([...useUiStore.getState().expandedAttemptListKeys]).toEqual(["b"]);
+    expect(
+      useUiStore.persist.getOptions().partialize?.(useUiStore.getState())
+    ).not.toHaveProperty("expandedAttemptListKeys");
+  });
+});

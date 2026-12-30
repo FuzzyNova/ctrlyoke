@@ -76,6 +76,8 @@ export function liveRunDuration(
 
 interface RunDurationProps extends RunDurationValue {
   className?: string;
+  /** Replaces the run-time tooltip, for a duration that is not a run's. */
+  title?: string;
 }
 
 /**
@@ -88,6 +90,7 @@ export const RunDuration: React.FC<RunDurationProps> = ({
   durationMs,
   tickingSince,
   className = "",
+  title = RUN_DURATION_TITLE,
 }) => {
   const [now, setNow] = useState(() => Date.now());
 
@@ -106,7 +109,7 @@ export const RunDuration: React.FC<RunDurationProps> = ({
   }, [tickingSince, tickMs]);
 
   return (
-    <span className={`font-mono ${className}`} title={RUN_DURATION_TITLE}>
+    <span className={`font-mono ${className}`} title={title}>
       {formatClockDuration(elapsedMs)}
     </span>
   );
