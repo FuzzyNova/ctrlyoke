@@ -1753,6 +1753,67 @@ describe("WorkflowStepsPanel parallel group boundaries", () => {
   });
 });
 
+describe("WorkflowStepsPanel following the output", () => {
+  beforeEach(() => {
+    resetStores();
+    useUiStore.getState().setOutputInViewTargetKeys([]);
+  });
+
+  afterEach(() => {
+    cleanup();
+    useUiStore.getState().setOutputInViewTargetKeys([]);
+    vi.restoreAllMocks();
+  });
+
+  it("scrolls to a group member being read without rendering the panel", () => {
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "test.prompt.md",
+      steps: [{ prompt: "one" }, { prompt: "two" }, { prompt: "three" }],
+      parallelGroups: [
+        { id: "followed", startIndex: 1, endIndex: 2, failFast: false },
+      ],
+    });
+    let commits = 0;
+    render(
+      <React.Profiler id="steps" onRender={() => commits++}>
+        <WorkflowStepsPanel />
+      </React.Profiler>
+    );
+    const list = screen.getByRole("listbox");
+    Object.defineProperties(list, {
+      clientHeight: { configurable: true, value: 200 },
+      scrollHeight: { configurable: true, value: 1000 },
+      scrollTop: { configurable: true, writable: true, value: 0 },
+    });
+    list.getBoundingClientRect = () => new DOMRect(0, 0, 300, 200);
+    screen
+      .getByText("three")
+      .closest<HTMLElement>(
+        "[data-workflow-step-index]"
+      )!.getBoundingClientRect = () => new DOMRect(0, 300, 300, 50);
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) =>
+      frames.push(callback)
+    );
+    // Both members are in view before and after: only the step being read
+    // changes, so no row's in-view marker has anything to redraw.
+    const inView = ["queue:1", "queue:2"];
+    const setInView = useUiStore.getState().setOutputInViewTargetKeys;
+    act(() => setInView(inView, "queue:1"));
+    act(() => frames.splice(0).forEach((frame) => frame(0)));
+    const initialCommits = commits;
+
+    act(() => {
+      setInView(inView, "queue:2");
+    });
+    act(() => frames.splice(0).forEach((frame) => frame(0)));
+
+    // The row's bottom (350) comes up to the bottom of the band (152).
+    expect(list.scrollTop).toBe(198);
+    expect(commits).toBe(initialCommits);
+  });
+});
+
 describe("WorkflowStepsPanel inherited model", () => {
   beforeEach(() => {
     resetStores();

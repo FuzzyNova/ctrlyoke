@@ -7886,6 +7886,8 @@ export const KEYBOARD_KEYS = {
   ARROW_RIGHT: "ArrowRight",
   HOME: "Home",
   END: "End",
+  PAGE_UP: "PageUp",
+  PAGE_DOWN: "PageDown",
   BACKSPACE: "Backspace",
   TAB: "Tab",
   SPACE: " ",

@@ -89,7 +89,7 @@ export function useOutputViewportSteps({
       "[data-output-row-container]"
     );
     if (!isActive || !scrollElement || !slot || !rowContainer) {
-      setInView(EMPTY_TARGET_KEYS);
+      setInView(EMPTY_TARGET_KEYS, null);
       if (stickyIndicesRef.current) setStickyIndices(null);
       return;
     }
@@ -105,7 +105,7 @@ export function useOutputViewportSteps({
         scrollElement.getBoundingClientRect().bottom - containerTop,
       stickyHeightPx: stickyContentRef.current?.offsetHeight ?? 0,
     });
-    setInView(result.inViewTargetKeys);
+    setInView(result.inViewTargetKeys, result.readingTargetKey);
 
     const nextIndices =
       isStickyEnabled && result.sticky

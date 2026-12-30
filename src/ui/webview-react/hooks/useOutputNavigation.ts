@@ -429,6 +429,7 @@ export function useOutputNavigation({
 
         return rowLayout.rowStartsByIndex[rowIndex] / totalSize;
       },
+      isNavigationPending: () => pendingNavigationRef.current !== null,
     };
   }, [
     autoscrollEnabledRef,

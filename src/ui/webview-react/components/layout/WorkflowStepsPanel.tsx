@@ -28,6 +28,7 @@ import { useEditorStore } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { useElementNarrow } from "../../hooks/useElementNarrow";
 import { useSubWorkflowRanWithIndex } from "@hooks/useSubWorkflowRanWithIndex";
+import { useStepsPanelFollowOutput } from "@hooks/useStepsPanelFollowOutput";
 import {
   useStepStatus,
   useStepClickHandler,
@@ -893,7 +894,14 @@ const WorkflowStepsPanelInner: React.FC<{
     togglePromptsCollapse,
     finalStepFooterExpanded,
     toggleFinalStepFooterExpanded,
-  } = useUiStore();
+  } = useUiStore(
+    useShallow((state) => ({
+      stepsCollapsed: state.stepsCollapsed,
+      togglePromptsCollapse: state.togglePromptsCollapse,
+      finalStepFooterExpanded: state.finalStepFooterExpanded,
+      toggleFinalStepFooterExpanded: state.toggleFinalStepFooterExpanded,
+    }))
+  );
   const isInlineProjection = useIsViewingInlineProjection();
   const runWarnings = useUiStore((state) => state.runWarnings);
   const {
@@ -1113,6 +1121,7 @@ const WorkflowStepsPanelInner: React.FC<{
     useState(committedDragState);
   /** The step or group currently being dragged, or `null` when idle. */
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
+  const followOutputRef = useStepsPanelFollowOutput(activeDragId !== null);
   if (committedDragState !== prevCommittedDragState) {
     setPrevCommittedDragState(committedDragState);
     if (optimisticDragState !== null) {
@@ -1874,6 +1883,7 @@ const WorkflowStepsPanelInner: React.FC<{
 
       {/* Step list */}
       <div
+        ref={followOutputRef}
         className={`flex-1 overflow-y-auto min-h-0${isStepListBlocked ? " opacity-60 select-none" : ""}`}
         role="listbox"
         tabIndex={0}

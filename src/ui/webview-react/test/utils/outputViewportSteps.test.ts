@@ -266,6 +266,7 @@ describe("resolveOutputViewportSteps", () => {
   it("sticks nothing while the step's header is still in view", () => {
     expect(resolveAt(0)).toEqual({
       inViewTargetKeys: [getTargetKey(target(0))],
+      readingTargetKey: getTargetKey(target(0)),
       sticky: null,
     });
     // Exactly at the top edge counts as in view: the real header is there.
@@ -398,7 +399,19 @@ describe("resolveOutputViewportSteps", () => {
     ]);
   });
 
+  it("names the topmost step in view as the step being read", () => {
+    expect(resolveAt(450).readingTargetKey).toBe(getTargetKey(target(0)));
+    expect(resolveAt(699).readingTargetKey).toBe(getTargetKey(target(1)));
+    // A parallel group: the first of its members in row order.
+    expect(resolveAt(1301, 200).readingTargetKey).toBe(getTargetKey(target(3)));
+  });
+
   it("reports nothing without rows or a usable viewport", () => {
+    const nothing = {
+      inViewTargetKeys: [],
+      readingTargetKey: null,
+      sticky: null,
+    };
     expect(
       resolveOutputViewportSteps({
         rows: [],
@@ -409,7 +422,7 @@ describe("resolveOutputViewportSteps", () => {
         viewportBottom: 500,
         stickyHeightPx: 0,
       })
-    ).toEqual({ inViewTargetKeys: [], sticky: null });
-    expect(resolveAt(200, 0)).toEqual({ inViewTargetKeys: [], sticky: null });
+    ).toEqual(nothing);
+    expect(resolveAt(200, 0)).toEqual(nothing);
   });
 });

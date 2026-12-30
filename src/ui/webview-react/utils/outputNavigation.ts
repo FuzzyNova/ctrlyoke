@@ -21,6 +21,8 @@ export interface OutputNavigationController {
     options?: OutputNavigationOptions
   ) => void;
   getTargetScrollFraction: (target: OutputMessageTarget) => number | null;
+  /** Whether a navigation is still settling on its row. */
+  isNavigationPending: () => boolean;
 }
 
 let activeOutputNavigationController: OutputNavigationController | null = null;

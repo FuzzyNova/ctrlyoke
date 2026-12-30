@@ -49,6 +49,8 @@ export interface OutputViewportStepsResult {
    * cut off by an edge needs `MIN_IN_VIEW_STEP_PX` on screen to count.
    */
   inViewTargetKeys: string[];
+  /** The step being read: the topmost one in view, which the header names. */
+  readingTargetKey: string | null;
   sticky: OutputStickyStep | null;
 }
 
@@ -233,7 +235,7 @@ export function resolveOutputViewportSteps({
     rowStarts.length < rows.length ||
     viewportBottom <= viewportTop
   ) {
-    return { inViewTargetKeys: [], sticky: null };
+    return { inViewTargetKeys: [], readingTargetKey: null, sticky: null };
   }
 
   const rowEnd = (index: number) =>
@@ -280,9 +282,10 @@ export function resolveOutputViewportSteps({
     )
     .map(([key]) => key);
 
+  const readingTargetKey = inViewTargetKeys[0] ?? null;
   const section = findSectionContaining(model.sections, firstRow);
   if (!section || lastRow >= section.endRow) {
-    return { inViewTargetKeys, sticky: null };
+    return { inViewTargetKeys, readingTargetKey, sticky: null };
   }
 
   let headerPosition = -1;
@@ -293,7 +296,7 @@ export function resolveOutputViewportSteps({
     }
   }
   if (headerPosition < 0) {
-    return { inViewTargetKeys, sticky: null };
+    return { inViewTargetKeys, readingTargetKey, sticky: null };
   }
 
   const headerRow = section.headerRows[headerPosition];
@@ -319,11 +322,12 @@ export function resolveOutputViewportSteps({
     nextHeaderRow !== undefined &&
     rowStarts[nextHeaderRow] < viewportBottom - MIN_IN_VIEW_STEP_PX
   ) {
-    return { inViewTargetKeys, sticky: null };
+    return { inViewTargetKeys, readingTargetKey, sticky: null };
   }
 
   return {
     inViewTargetKeys,
+    readingTargetKey,
     sticky: {
       headerRow,
       previewRow: model.previewRowByHeaderRow.get(headerRow),

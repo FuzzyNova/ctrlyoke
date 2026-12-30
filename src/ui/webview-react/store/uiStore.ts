@@ -1191,6 +1191,11 @@ interface UiState {
    * written while the output tab is visible, and cleared when it is not.
    */
   outputInViewTargetKeys: readonly string[];
+  /**
+   * The topmost of `outputInViewTargetKeys`: the step being read, which the
+   * steps panel keeps in view. Written and cleared with them.
+   */
+  outputReadingTargetKey: string | null;
 
   // Terminal tab state (per workflow, defaults to 'output')
   activeOutputTabs: Record<string, OutputTab>;
@@ -1535,7 +1540,10 @@ interface UiActions {
   // Run summary banner pin state
   toggleRunBannerPinned: () => void;
   toggleStepHeaderPinned: () => void;
-  setOutputInViewTargetKeys: (keys: readonly string[]) => void;
+  setOutputInViewTargetKeys: (
+    keys: readonly string[],
+    readingTargetKey?: string | null
+  ) => void;
 
   // Loading state
   setLoading: (loading: boolean, message?: string) => void;
@@ -1865,6 +1873,7 @@ const initialState: UiState = {
   runBannerPinned: false,
   stepHeaderPinned: true,
   outputInViewTargetKeys: [],
+  outputReadingTargetKey: null,
   toastQueue: [],
   harnessDetectionRetryResult: null,
   contentPreviewModal: null,
@@ -2958,15 +2967,24 @@ export const useUiStore = create<UiState & UiActions>()(
         set((state) => ({ stepHeaderPinned: !state.stepHeaderPinned })),
 
       // Called on scroll; only a change in membership may notify subscribers.
-      setOutputInViewTargetKeys: (keys) =>
-        set((state) =>
-          state.outputInViewTargetKeys.length === keys.length &&
-          state.outputInViewTargetKeys.every(
-            (key, index) => key === keys[index]
-          )
-            ? state
-            : { outputInViewTargetKeys: keys }
-        ),
+      setOutputInViewTargetKeys: (keys, readingTargetKey = keys[0] ?? null) =>
+        set((state) => {
+          const sameKeys =
+            state.outputInViewTargetKeys.length === keys.length &&
+            state.outputInViewTargetKeys.every(
+              (key, index) => key === keys[index]
+            );
+          if (sameKeys && state.outputReadingTargetKey === readingTargetKey) {
+            return state;
+          }
+          return {
+            // Unchanged membership keeps its identity for its subscribers.
+            outputInViewTargetKeys: sameKeys
+              ? state.outputInViewTargetKeys
+              : keys,
+            outputReadingTargetKey: readingTargetKey,
+          };
+        }),
 
       // ============================================================================
       // LOADING STATE

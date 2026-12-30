@@ -59,6 +59,10 @@ screen. Once it has run more than once, its row also names the pass you are
 reading (for example "Pass 1" beside the current "Pass 3"), and its chip shows
 that pass's number.
 
+As you scroll the output, the steps panel scrolls too, to keep the step you are
+reading in view. If you scroll the panel until that step is out of sight, the
+panel stays where you put it, and follows again once the step is visible.
+
 ## The toolbar
 
 | Control                                       | What it does                                                                                                                                                                                                                                                                                      |

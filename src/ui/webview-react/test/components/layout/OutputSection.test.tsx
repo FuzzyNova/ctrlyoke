@@ -95,6 +95,7 @@ vi.mock("@hooks/useOutputNavigation", () => ({
       scrollToRowIndex: vi.fn(),
       scrollToTarget: vi.fn(),
       scrollToAttempt: vi.fn(),
+      isNavigationPending: () => false,
     },
     navigationPendingRowIndex: null,
   }),

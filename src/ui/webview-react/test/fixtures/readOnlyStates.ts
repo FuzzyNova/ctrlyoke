@@ -111,6 +111,7 @@ export function stubOutputNavigation() {
     scrollToTarget,
     scrollToAttempt,
     getTargetScrollFraction: () => 0.25,
+    isNavigationPending: () => false,
   });
   // A spy, not `vi.unstubAllGlobals`, which would drop the setup file's stubs.
   const frames = vi

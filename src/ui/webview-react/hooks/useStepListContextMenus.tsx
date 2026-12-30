@@ -75,7 +75,12 @@ export function useStepListContextMenus({
       finalStepPhase: state.finalStepPhase,
     }))
   );
-  const { pendingRewind, setFinalStepFooterExpanded } = useUiStore();
+  const { pendingRewind, setFinalStepFooterExpanded } = useUiStore(
+    useShallow((state) => ({
+      pendingRewind: state.pendingRewind,
+      setFinalStepFooterExpanded: state.setFinalStepFooterExpanded,
+    }))
+  );
   const { selectFinalStep, selectPrompt } = useEditorStore();
   const { globalSettings } = useSettingsStore();
 

@@ -48,6 +48,7 @@ describe("useStepClickHandler", () => {
       scrollToTarget,
       scrollToAttempt: vi.fn(),
       getTargetScrollFraction: vi.fn(() => 0.25),
+      isNavigationPending: () => false,
     };
     setActiveOutputNavigationController(controller);
 
@@ -74,6 +75,7 @@ describe("useStepClickHandler", () => {
       scrollToTarget,
       scrollToAttempt: vi.fn(),
       getTargetScrollFraction: vi.fn(() => null),
+      isNavigationPending: () => false,
     };
     setActiveOutputNavigationController(controller);
 
@@ -93,6 +95,7 @@ describe("useStepClickHandler", () => {
       scrollToTarget,
       scrollToAttempt: vi.fn(),
       getTargetScrollFraction: vi.fn(() => 0.25),
+      isNavigationPending: () => false,
     });
     useEditorStore
       .getState()
@@ -115,6 +118,7 @@ describe("useStepClickHandler", () => {
       scrollToTarget,
       scrollToAttempt: vi.fn(),
       getTargetScrollFraction: vi.fn(() => 0.25),
+      isNavigationPending: () => false,
     });
     useEditorStore.getState().selectAllSteps();
     const { result } = renderHook(() => useStepClickHandler());
@@ -132,6 +136,7 @@ describe("useStepClickHandler", () => {
       scrollToTarget,
       scrollToAttempt: vi.fn(),
       getTargetScrollFraction: vi.fn(() => 0.25),
+      isNavigationPending: () => false,
     });
     const { result } = renderHook(() => useStepClickHandler(false));
 
@@ -159,6 +164,7 @@ describe("useStepClickHandler", () => {
         scrollToTarget,
         scrollToAttempt: vi.fn(),
         getTargetScrollFraction: vi.fn(() => 0.25),
+        isNavigationPending: () => false,
       });
       const { result } = renderHook(() => useStepClickHandler(false));
 
@@ -196,6 +202,7 @@ describe("useStepClickHandler", () => {
         scrollToTarget: navigation.scrollToTarget,
         scrollToAttempt,
         getTargetScrollFraction: () => 0.25,
+        isNavigationPending: () => false,
       });
     });
 

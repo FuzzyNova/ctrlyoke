@@ -194,4 +194,26 @@ describe("setOutputInViewTargetKeys", () => {
     expect(useUiStore.getState().outputInViewTargetKeys).toBe(stored);
     useUiStore.getState().setOutputInViewTargetKeys([]);
   });
+
+  it("writes the step being read in the same update, and only on a change", () => {
+    const listener = vi.fn();
+    const unsubscribe = useUiStore.subscribe(listener);
+    const set = useUiStore.getState().setOutputInViewTargetKeys;
+
+    set(["queue:0", "queue:1"], "queue:0");
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().outputReadingTargetKey).toBe("queue:0");
+
+    set(["queue:0", "queue:1"], "queue:0");
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    const stored = useUiStore.getState().outputInViewTargetKeys;
+    set(["queue:0", "queue:1"], "queue:1");
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(useUiStore.getState().outputInViewTargetKeys).toBe(stored);
+
+    set([], null);
+    expect(useUiStore.getState().outputReadingTargetKey).toBeNull();
+    unsubscribe();
+  });
 });

@@ -150,6 +150,46 @@ describe("useOutputNavigation", () => {
     );
   });
 
+  it("reports a navigation as pending until it settles", () => {
+    const pendingNavigationRef = { current: null as object | null };
+    const { result, unmount } = renderHook(() =>
+      useOutputNavigation({
+        autoscrollEnabledRef: { current: false },
+        finalizeSettlingDelayMs: 0,
+        firstRowIndexByTarget: new Map(),
+        isOutputVirtualized: false,
+        isProgrammaticScrollRef: { current: false },
+        lastScrollTopRef: { current: null },
+        maxAlignmentAttempts: 1,
+        maxStabilizationMs: 1,
+        measurementVersion: 0,
+        measurementVersionRef: { current: 0 },
+        navigationFrameRef: { current: null },
+        outputRef: { current: null },
+        pendingNavigationRef: pendingNavigationRef as never,
+        postNavSettlingRef: { current: false },
+        postNavSettlingTimerRef: { current: null },
+        rowLayout: {
+          rowSizesByKey: new Map(),
+          rowStartsByIndex: [],
+          totalSize: 0,
+        },
+        rowVirtualizer: { scrollToIndex: vi.fn(), scrollToOffset: vi.fn() },
+        rows: [],
+        setCurrentScrollTarget: vi.fn(),
+      })
+    );
+    const isPending = () =>
+      result.current.navigationController.isNavigationPending();
+
+    expect(isPending()).toBe(false);
+    pendingNavigationRef.current = {};
+    expect(isPending()).toBe(true);
+    pendingNavigationRef.current = null;
+    expect(isPending()).toBe(false);
+    unmount();
+  });
+
   it("uses auto behavior for non-virtual navigation even when smooth is requested", () => {
     const target = { kind: FINAL_STEP_PHASES.QUEUE, index: 0 } as const;
     const scrollElement = document.createElement("div");
