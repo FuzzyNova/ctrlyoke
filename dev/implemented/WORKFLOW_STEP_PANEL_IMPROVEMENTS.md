@@ -1,7 +1,6 @@
 # Workflow Step Panel Improvements Plan
 
-**Status:** In progress, see [Progress](#progress). Planned 2026-11-09. Checked against the code at
-`58daff216` and updated on 2026-12-30.
+**Status:** Complete, 2026-12-30. See [Progress](#progress). Planned 2026-11-09.
 
 Nathan settled every [decision](#decisions): the first six on 2026-11-09, the rest on 2026-12-29.
 There are no open questions.
@@ -51,7 +50,7 @@ and (7) gives it the attempt of each status message and search result.
 ## Problems today
 
 P3, P4 and P7 were fixed in round 1; P2, P8 and the queue-step half of P1 in round 2; P5 and the rest of
-P1 in round 3. Their rows describe the code before that. P6 was measured in round 3 and needs no fix; see
+P1 in round 3; P9 in round 4. Their rows describe the code before that. P6 was measured in round 3 and needs no fix; see
 [Part 4](#part-4-virtualize-the-step-list-p6).
 
 | #   | Problem                                                                                                                                                                                                                                                                                                                                          | Where                                                                                           |
@@ -106,7 +105,9 @@ type StepAttemptIndex = ReadonlyMap<string, TargetAttempts>;
   shell and the final result. Keep the first one's position and the newest payload, as
   `mapOrderedHistoryEntriesToMessages` does. Without this, every historical step looks retried.
 - **Only the latest run counts** (decision 4). Earlier runs stay in the output pane but get no rows
-  here. `latestRunIndex` lets navigation land on the current run.
+  here. `latestRunIndex` lets navigation land on the current run. A worktree setup or condition script of
+  a later run also starts that run, with no attempts yet, so the discarded run's attempts don't come back
+  while a re-run's pre-condition runs.
 - **Passes**: a pass exists when any `FINAL_STEP` entry exists for its `loopIndex`: a prompt-phase
   `CLI` entry, a `SUB_WORKFLOW` entry, or a `childRunRows` row with that `pass` (1-based; a running
   child has no settlement yet). `loopCount + 1` still bounds the list, because a rewind resets
@@ -293,7 +294,8 @@ earlier pass.
   after a pass see no change.
 - **Position**: after the highest queue `stepIndex` with output ordered before the pass's first
   entry. Using the maximum keeps a later rewind from moving it. Count `CLI` and `SUB_WORKFLOW`
-  entries, not status lines: a settings notice can be recorded for a step that has not run. If the
+  entries, condition scripts included, but not status lines: a settings notice can be recorded for a step
+  that has not run. If the
   position falls inside a parallel group, put the divider after the group. A pass that ran before every
   queue step, such as an orchestrator's first pass, goes at the top of the list.
 - **Content**: the final-step icon, `formatFinalPassLabel(n)`, muted duration, the footer's identity
@@ -541,7 +543,7 @@ from `resolveOutputViewportSteps` as `readingTargetKey`, and store it in `uiStor
 scroll event.
 
 - Queue step → its item.
-- Group member → its row's offset inside the group, or the group itself if that is not measured.
+- Group member → its own row, which is always mounted.
 - Final-step pass → its divider, else the footer. The footer is always visible: do not scroll, and do
   not disarm.
 - `null` (terminal tab, collapsed or empty output) → do nothing.
@@ -555,7 +557,7 @@ scroll event.
 - Instant scrolling, at most one per animation frame. Keep only one frame pending, with its id in a
   ref (see the `requestAnimationFrame` bullet in the hooks instructions).
 - Part 4 was skipped, so every row is mounted: read the row's rectangle relative to the scroll container.
-  Hide this behind one `getItemOffset(targetKey)` function, so a virtualizer could supply it later.
+  Hide this behind one `getItemOffset(container, targetKey)` function, so a virtualizer could supply it later.
 
 ### Telling user scrolls from our own
 
@@ -573,7 +575,7 @@ Any other scroll (virtualizer corrections, browser scroll anchoring) never disar
 ### When not to follow
 
 - During a step drag. Resume after it ends.
-- While a context menu or other overlay of the panel is open.
+- While any menu or dialog is open.
 - While the output is still settling after a navigation. Add `isNavigationPending()` to the
   controller, reading `pendingNavigationRef`, and retry on the next frame until it is false.
 - When the panel is collapsed to the chip rail or its mobile overlay is closed.
@@ -681,7 +683,9 @@ dimension, and `hasActiveOutputFilters` and `pruneHiddenOutputTargets` cover the
 - **Workflow steps**: the attempts are the child rows from `appendChildRunRows`, keyed by
   `childOutputKey`. A hidden one replaces its header, summary and latest output with the hidden row. The
   existing `hiddenChildOutputKeys` toggle, which hides only the latest output, is separate and
-  unchanged. A condition script hides with the child attempt it checked (child attempts are 1-based).
+  unchanged. A condition script hides with the child attempt it checked (child attempts are 1-based). They
+  keep counting across re-runs while the parent's attempt index restarts, so a re-run's child is found by
+  its start time.
 - **Row attempts**: rows built from a CLI message, and status rows that name one, already carry `runIndex` and
   `attemptIndex` (round 2). Child run rows carry none, because a child numbers its own attempts from 1 and
   the parent's settlement names the parent's. Find a child attempt by its `childOutputKey`.
@@ -966,13 +970,18 @@ this section, and queues the next round.
 - Review fixes: checking one attempt of a hidden step in the drawer did nothing (`79ee435dc`), and a pass
   that ran before every step had no divider (`c1f97f341`).
 
+**Round 4**, reviewed 2026-12-30, with following also checked in the real dashboard:
+
+- Phase 7: the steps panel follows the output (`c19af3b1a`).
+- The paged search test that round 3 left out (`44839f09b`). The code already worked.
+- Final check of the whole spec against the code. It found four small bugs and two missing tests, all fixed
+  in `c710c7cca`: a re-run showed the old run's attempts while its pre-condition ran, a divider ignored a
+  step that only ran its pre-condition, the filter drawer showed a hidden attempt as checked when it was the
+  only one left, and a re-run workflow step's condition scripts hid with the wrong child.
+
 ### Next
 
-A forecast, re-planned every pass.
-
-1. **Round 4**: phase 7 (the panel follows the output), and the one test round 3 left out (a paged search
-   result in a hidden attempt).
-2. **Final check**: the whole spec against the code.
+Nothing. The spec is complete.
 
 ### Decisions
 
@@ -992,4 +1001,10 @@ A forecast, re-planned every pass.
 - **Known limit**: if a rewind removes a step's only visible attempt, its other attempts stay hidden but the
   step itself does not count as hidden. The minimap doesn't dim it, and its menu says **Hide output**. This
   follows from "pruning never promotes".
+- **Following** (Part 5) turns on again when the panel appears or another run or view opens. A click on a
+  row that is already fully visible doesn't move the list.
+- **A search result in a workflow step's hidden attempt** shows the whole step, because the result names the
+  parent's attempt and the rows are the child's. `docs/guide/history.md` says so.
+- **Dividers after a rewind**: a divider shows only in the done section or on its boundary, so rewinding
+  before it hides it until the steps have run again.
 - No open questions for Nathan.

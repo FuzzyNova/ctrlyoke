@@ -1,6 +1,6 @@
 # Collapsed attempt group hides silent end-condition rows
 
-- **Found:** 2026-12-29 by Claude, while updating `dev/backlog/WORKFLOW_STEP_PANEL_IMPROVEMENTS.md`
+- **Found:** 2026-12-29 by Claude, while updating `dev/implemented/WORKFLOW_STEP_PANEL_IMPROVEMENTS.md`
 - **Area:** `src/ui/webview-react/utils/outputRows.ts`, `src/ui/webview-react/hooks/useOutputRowsModel.ts`
 - **Resolution:** fixed in this commit
 
@@ -43,4 +43,4 @@ an expanded group closes again.
 Remove attempt-group collapsing: `ATTEMPT_GROUP_SUMMARY`, `collapsedAttemptGroupKeys` and
 `getCollapsibleAttemptGroupKeys`. It already does nothing for attempts that have activity, and the
 step panel plan moves the attempt count into the steps panel. This is phase 2 of
-`dev/backlog/WORKFLOW_STEP_PANEL_IMPROVEMENTS.md`.
+`dev/implemented/WORKFLOW_STEP_PANEL_IMPROVEMENTS.md`.
