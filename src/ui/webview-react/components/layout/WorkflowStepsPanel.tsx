@@ -8,7 +8,11 @@ import React, {
   useState,
 } from "react";
 import { useWorkflowStore, type WorkflowStep } from "@store/workflowStore";
-import { isPromptStep, isSubWorkflowStep } from "@root/types/CtrlYokeTypes";
+import {
+  getStepType,
+  isPromptStep,
+  isSubWorkflowStep,
+} from "@root/types/CtrlYokeTypes";
 import {
   DOCS_URLS,
   KEYBOARD_KEYS,
@@ -33,6 +37,7 @@ import {
   useSortableDndSensors,
   useStepListContextMenus,
 } from "@hooks/index";
+import { useFinalPassDividerPositions } from "@hooks/useLatestStepOutput";
 import { getHarnessDisplayName } from "../../types/messages";
 import { formatParallelStepsLabel } from "@root/utils/FinalStepLabels";
 import type { HarnessId } from "../../types/messages";
@@ -47,6 +52,10 @@ import {
   SortableWorkflowStepWrapper,
 } from "../steps/WorkflowStepRow";
 import { ParallelGroupPanel } from "../steps/ParallelGroupPanel";
+import { FinalPassDivider } from "../steps/FinalPassDivider";
+import { getStepAttempts } from "@hooks/useLatestStepOutput";
+import { getFinalPassDurationSeconds } from "@hooks/useFinalStepAttemptList";
+import { getStepKindIconClass } from "@utils/status";
 import {
   getSelectionCapabilities,
   isStepExecutionLocked,
@@ -922,6 +931,10 @@ const WorkflowStepsPanelInner: React.FC<{
   const getStepStatus = useStepStatus();
   const handleStepClick = useStepClickHandler(allowSelection);
   const getLatestOutput = useLatestStepOutput();
+  const finalPassDividerPositions = useFinalPassDividerPositions(
+    steps.length,
+    parallelGroups
+  );
 
   const { selectionTarget, deselect } = useEditorStore();
   const multiSelectionIndices = useEditorStore(
@@ -1999,7 +2012,30 @@ const WorkflowStepsPanelInner: React.FC<{
                 session 2 appended to the same history, or output capture failed). */}
             {(() => {
               const doneStepCount = currentStep;
-              return steps.slice(0, doneStepCount).map((step, sliceIdx) => {
+              const dividersAfter = (stepIndex: number) =>
+                finalPassDividerPositions
+                  .filter((position) => position.stepIndex === stepIndex)
+                  .map(({ loopIndex }) => (
+                    <FinalPassDivider
+                      key={`final-pass-${loopIndex}`}
+                      loopIndex={loopIndex}
+                      durationSeconds={getFinalPassDurationSeconds(
+                        !!finalStep && isSubWorkflowStep(finalStep),
+                        loopIndex,
+                        getStepAttempts({
+                          kind: FINAL_STEP_PHASES.FINAL_STEP,
+                          index: loopIndex,
+                        }),
+                        useUiStore.getState().childRunRows
+                      )}
+                      iconClass={getStepKindIconClass(
+                        finalStep ? getStepType(finalStep) : undefined
+                      )}
+                      stepColor={finalStepColor}
+                      onSelect={handleFinalPassSelect}
+                    />
+                  ));
+              return steps.slice(0, doneStepCount).flatMap((step, sliceIdx) => {
                 const index = sliceIdx;
                 // Any group anchored in the done range renders here as one
                 // container, including a group the boundary runs through (see
@@ -2008,7 +2044,11 @@ const WorkflowStepsPanelInner: React.FC<{
                 const group = parallelGroups.find(
                   (candidate) => candidate.startIndex === index
                 );
-                if (group) return renderParallelGroup(group);
+                if (group)
+                  return [
+                    renderParallelGroup(group),
+                    ...dividersAfter(group.endIndex),
+                  ];
                 if (
                   parallelGroups.some(
                     (candidate) =>
@@ -2016,7 +2056,7 @@ const WorkflowStepsPanelInner: React.FC<{
                       index <= candidate.endIndex
                   )
                 ) {
-                  return null;
+                  return [];
                 }
                 const slotNumber = index + 1;
                 const status = getStepStatus(step, index);
@@ -2041,7 +2081,7 @@ const WorkflowStepsPanelInner: React.FC<{
                   stepColorMode: globalSettings.stepColorMode,
                   settings: globalSettings.harnessColors,
                 });
-                return (
+                return [
                   <WorkflowStepRowFrame
                     key={`step-${index}-${step.name || ""}`}
                     index={index}
@@ -2094,8 +2134,9 @@ const WorkflowStepsPanelInner: React.FC<{
                       onSetStartPosition={handleSetStartPosition}
                       onOpenContextMenu={openContextMenu}
                     />
-                  </WorkflowStepRowFrame>
-                );
+                  </WorkflowStepRowFrame>,
+                  ...dividersAfter(index),
+                ];
               });
             })()}
 

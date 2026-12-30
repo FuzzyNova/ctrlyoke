@@ -373,6 +373,9 @@ step to see a line such as **Pass 3 · 3 passes** under its details.
   final step in the prompt editor, unless the workflow is read-only.
 - Click the line itself to scroll the output to the latest pass.
 
+When queue steps run after a pass, a slim divider marks where that pass belongs
+in the step list. Click it to jump to that pass in the output.
+
 A bar marks each pass whose output is on screen. A sub-workflow final step lists
 its passes, but not their attempts.
 

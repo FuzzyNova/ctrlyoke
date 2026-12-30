@@ -62,16 +62,38 @@ function getChildPass(
   isEarlierPass: boolean,
   stepStatus: StepStatus
 ): Pick<StepAttemptListRow, "durationSeconds" | "tokenLabel" | "status"> {
-  const durationMs = childRun && getChildRunDurationMs(childRun);
+  const durationSeconds = getFinalPassDurationSeconds(
+    true,
+    (childRun?.pass ?? 1) - 1,
+    undefined,
+    childRun ? [childRun] : []
+  );
   const earlierStatus =
     childRun?.executionState === EXECUTION_STATES.ERROR
       ? STEP_STATUS.FAILED
       : STEP_STATUS.COMPLETED;
   return {
-    durationSeconds: durationMs === undefined ? undefined : durationMs / 1000,
+    durationSeconds,
     tokenLabel: formatTokenCount(childRun?.tokenTotals?.total) || undefined,
     status: isEarlierPass ? earlierStatus : stepStatus,
   };
+}
+
+/** Shared by footer pass rows and main-list dividers. */
+export function getFinalPassDurationSeconds(
+  isWorkflow: boolean,
+  loopIndex: number,
+  attempts: TargetAttempts | undefined,
+  childRunRows: readonly ChildRunRowData[]
+): number | undefined {
+  if (!isWorkflow && attempts?.attempts.length) {
+    return sumAttempts(attempts.attempts).durationSeconds;
+  }
+  const child = isWorkflow
+    ? findLatestPassRun(childRunRows, loopIndex + 1)
+    : undefined;
+  const durationMs = child && getChildRunDurationMs(child);
+  return durationMs === undefined ? undefined : durationMs / 1000;
 }
 
 /**

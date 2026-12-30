@@ -6,6 +6,7 @@ import {
   getLatestFinalPassLoopIndex,
   getStepAttempts,
   useFinalStepPassLoopIndexes,
+  useFinalPassDividerPositions,
   useFinalStepLatestOutput,
   useFinalStepLatestPrompt,
   useLatestStepOutput,
@@ -20,6 +21,10 @@ import {
   OUTPUT_HISTORY_KINDS,
 } from "@/types/messages";
 import type { CliOutput } from "@/types/messages";
+import {
+  appendFinalPassAttempt,
+  appendStepAttempt,
+} from "../fixtures/stepAttempts";
 
 function makeOutput(overrides: Partial<CliOutput> = {}): CliOutput {
   return {
@@ -427,5 +432,21 @@ describe("useFinalStepPassLoopIndexes", () => {
     act(() => useWorkflowStore.setState({ liveOrderedEntries: [] }));
     expect(result.current).toEqual([1]);
     expect(renders).toBe(2);
+  });
+
+  it("does not re-render divider subscribers for streamed queue output", () => {
+    appendStepAttempt(0, 0, { elapsed: 1 });
+    appendFinalPassAttempt(0, 0);
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders++;
+      return useFinalPassDividerPositions(2, []);
+    });
+    expect(result.current).toEqual([{ loopIndex: 0, stepIndex: 0 }]);
+
+    act(() => appendStepAttempt(0, 0, { elapsed: 2 }));
+
+    expect(result.current).toEqual([{ loopIndex: 0, stepIndex: 0 }]);
+    expect(renders).toBe(1);
   });
 });

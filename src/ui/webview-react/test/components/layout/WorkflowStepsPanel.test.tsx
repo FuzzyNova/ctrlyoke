@@ -2315,6 +2315,40 @@ describe("WorkflowStepsPanel navigation in read-only workflows", () => {
   describe.each(READ_ONLY_STATES)(
     "attempt rows in $name",
     ({ apply, selectable }) => {
+      it("places a pass divider after its queue step and navigates on click", () => {
+        useWorkflowStore.setState({
+          liveOrderedEntries: [],
+          currentStep: 2,
+          parallelGroups: [],
+        });
+        appendStepAttempt(0, 0, { timestampMs: 1 });
+        appendFinalPassAttempt(0, 0, { timestampMs: 2 });
+        appendStepAttempt(1, 0, { timestampMs: 3 });
+        act(apply);
+        render(<WorkflowStepsPanel />);
+
+        const firstStep = screen.getByRole("button", { name: "Step 1" });
+        const divider = screen.getByRole("button", {
+          name: "Final Step Pass 1",
+        });
+        const secondStep = screen.getByRole("button", { name: "Step 2" });
+        expect(
+          firstStep.compareDocumentPosition(divider) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        expect(
+          divider.compareDocumentPosition(secondStep) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+
+        fireEvent.click(divider);
+        expect(navigation.scrollToTarget).toHaveBeenCalledWith(
+          { kind: FINAL_STEP_PHASES.FINAL_STEP, index: 0 },
+          expect.anything()
+        );
+        expect(useEditorStore.getState().isFinalStepMode()).toBe(selectable);
+      });
+
       it("scroll the output, and select only where allowed", () => {
         // Step 2 is running: a sortable row, which a finished step's is not.
         appendStepAttempt(1, 0);

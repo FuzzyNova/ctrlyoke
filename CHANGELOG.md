@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In a run owned by the CLI or another window, the step chip rail no longer selects steps, matching the expanded steps panel.
 - A step in the steps panel that was retried now keeps an attempts list after it finishes, in place of the "Retry N of M" line. Open it to see each attempt's time, tokens, and status, and click an attempt to scroll the output to it.
 - The expanded final step in the steps panel now lists its passes once there are two, with any retries under each pass, or the attempts of a single retried pass. Click a row to scroll the output to it.
+- The steps panel now shows a clickable divider after queue steps that ran before a final-step pass, so you can jump to that pass in the output.
 
 ### Fixed
 

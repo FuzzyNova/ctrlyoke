@@ -45,6 +45,103 @@ export interface TargetAttempts {
 /** Keyed by `getTargetKey(target)`. */
 export type StepAttemptIndex = ReadonlyMap<string, TargetAttempts>;
 
+export interface FinalPassDividerPosition {
+  loopIndex: number;
+  /** Queue step after which the divider is drawn. */
+  stepIndex: number;
+}
+
+/**
+ * Place each listed pass after the last queue step whose execution entry
+ * precedes that pass. Status notices do not prove that a step ran.
+ */
+function buildFinalPassDividerPositions(
+  entries: readonly OrderedHistoryEntry[],
+  loopIndexes: readonly number[],
+  stepCount: number,
+  parallelGroups: readonly { startIndex: number; endIndex: number }[] = []
+): readonly FinalPassDividerPosition[] {
+  if (stepCount <= 0) return [];
+  const positions: FinalPassDividerPosition[] = [];
+  for (const loopIndex of loopIndexes) {
+    const passPosition = entries.findIndex(
+      (entry) =>
+        (entry.kind === OUTPUT_HISTORY_KINDS.CLI ||
+          entry.kind === OUTPUT_HISTORY_KINDS.SUB_WORKFLOW) &&
+        entry.target.kind === FINAL_STEP_PHASES.FINAL_STEP &&
+        entry.target.loopIndex === loopIndex &&
+        (entry.kind === OUTPUT_HISTORY_KINDS.SUB_WORKFLOW ||
+          isPromptExecutionPhase(entry.phase))
+    );
+    if (passPosition < 0) continue;
+    let queueIndex = -1;
+    for (let i = 0; i < passPosition; i++) {
+      const entry = entries[i];
+      if (
+        (entry.kind === OUTPUT_HISTORY_KINDS.SUB_WORKFLOW ||
+          (entry.kind === OUTPUT_HISTORY_KINDS.CLI &&
+            isPromptExecutionPhase(entry.phase))) &&
+        entry.target.kind === FINAL_STEP_PHASES.QUEUE
+      ) {
+        queueIndex = Math.max(queueIndex, entry.target.stepIndex);
+      }
+    }
+    if (queueIndex < 0) continue;
+    let position = Math.min(queueIndex, stepCount - 1);
+    const group = parallelGroups.find(
+      ({ startIndex, endIndex }) =>
+        position >= startIndex && position <= endIndex
+    );
+    if (group) position = Math.min(group.endIndex, stepCount - 1);
+    if (position < stepCount - 1)
+      positions.push({ loopIndex, stepIndex: position });
+  }
+  return positions;
+}
+
+const dividerPositionCache = new WeakMap<
+  readonly OrderedHistoryEntry[],
+  Map<string, readonly FinalPassDividerPosition[]>
+>();
+let lastDividerPositions: readonly FinalPassDividerPosition[] = [];
+
+/** Cached once for each ordered-history write; unchanged positions keep identity. */
+export function getFinalPassDividerPositions(
+  entries: readonly OrderedHistoryEntry[],
+  loopIndexes: readonly number[],
+  stepCount: number,
+  parallelGroups: readonly { startIndex: number; endIndex: number }[] = []
+): readonly FinalPassDividerPosition[] {
+  const configKey = `${stepCount}|${loopIndexes.join(",")}|${parallelGroups
+    .map(({ startIndex, endIndex }) => `${startIndex}-${endIndex}`)
+    .join(",")}`;
+  let byConfig = dividerPositionCache.get(entries);
+  if (!byConfig) {
+    byConfig = new Map();
+    dividerPositionCache.set(entries, byConfig);
+  }
+  const cached = byConfig.get(configKey);
+  if (cached) return cached;
+  const built = buildFinalPassDividerPositions(
+    entries,
+    loopIndexes,
+    stepCount,
+    parallelGroups
+  );
+  const stable =
+    built.length === lastDividerPositions.length &&
+    built.every(
+      (position, i) =>
+        position.loopIndex === lastDividerPositions[i].loopIndex &&
+        position.stepIndex === lastDividerPositions[i].stepIndex
+    )
+      ? lastDividerPositions
+      : built;
+  byConfig.set(configKey, stable);
+  lastDividerPositions = stable;
+  return stable;
+}
+
 export interface StepOutputIndex {
   targets: StepAttemptIndex;
   /** `loopIndex` of every final-step pass that has output in the history. */

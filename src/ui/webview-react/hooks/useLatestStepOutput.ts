@@ -14,8 +14,10 @@ import type {
 import {
   getFinalPassLoopIndexesWithOutput,
   getFinalStepPassLoopIndexes,
+  getFinalPassDividerPositions,
   getStepOutputIndex,
   type TargetAttempts,
+  type FinalPassDividerPosition,
 } from "@utils/stepAttemptIndex";
 import {
   getTargetKey,
@@ -160,6 +162,31 @@ export function useFinalStepPassLoopIndexes(): readonly number[] {
         state.finalStepLoopCount
       )
     )
+  );
+}
+
+/** Pass dividers, derived once per history write and stable across output streams. */
+export function useFinalPassDividerPositions(
+  stepCount: number,
+  parallelGroups: readonly { startIndex: number; endIndex: number }[]
+): readonly FinalPassDividerPosition[] {
+  const isViewingHistory = useUiStore((state) => state.isViewingHistory);
+  const childRunRows = useUiStore((state) => state.childRunRows);
+  return useWorkflowStore(
+    useShallow((state) => {
+      const entries = selectDisplayedEntries(state, isViewingHistory);
+      const loopIndexes = getFinalStepPassLoopIndexes(
+        entries,
+        childRunRows,
+        state.finalStepLoopCount
+      );
+      return getFinalPassDividerPositions(
+        entries,
+        loopIndexes,
+        stepCount,
+        parallelGroups
+      );
+    })
   );
 }
 

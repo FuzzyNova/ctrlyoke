@@ -12,6 +12,7 @@ import {
   buildStepOutputIndex,
   getFinalPassListKey,
   getFinalStepPassLoopIndexes,
+  getFinalPassDividerPositions,
   getStepAttemptStatus,
   getStepOutputIndex,
   type StepAttempt,
@@ -133,6 +134,97 @@ describe("buildStepOutputIndex", () => {
 
     expect(after.targets.get(stepKey(0))).not.toBe(
       before.targets.get(stepKey(0))
+    );
+  });
+});
+
+describe("getFinalPassDividerPositions", () => {
+  const final = (loopIndex: number, kind: string = OUTPUT_HISTORY_KINDS.CLI) =>
+    kind === OUTPUT_HISTORY_KINDS.SUB_WORKFLOW
+      ? ({
+          kind,
+          target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex },
+          timestampMs: 1,
+          sequence: 1,
+        } as unknown as OrderedHistoryEntry)
+      : finalEntry(loopIndex);
+  const status = (stepIndex: number) =>
+    ({
+      kind: OUTPUT_HISTORY_KINDS.STATUS,
+      target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex },
+      timestampMs: 1,
+      sequence: 1,
+    }) as OrderedHistoryEntry;
+
+  it("places a pass after the latest executed queue step in a looping workflow", () => {
+    expect(
+      getFinalPassDividerPositions([cli(0, 0), cli(2, 0), final(1)], [1], 5)
+    ).toEqual([{ loopIndex: 1, stepIndex: 2 }]);
+  });
+
+  it("omits a pass with no queue steps after its position", () => {
+    expect(getFinalPassDividerPositions([cli(2, 0), final(1)], [1], 3)).toEqual(
+      []
+    );
+  });
+
+  it("places two passes at their own latest preceding queue steps", () => {
+    expect(
+      getFinalPassDividerPositions(
+        [cli(0, 0), final(0), cli(2, 0), final(1), cli(3, 0)],
+        [0, 1],
+        6
+      )
+    ).toEqual([
+      { loopIndex: 0, stepIndex: 0 },
+      { loopIndex: 1, stepIndex: 2 },
+    ]);
+  });
+
+  it("moves a position to the end of its parallel group", () => {
+    expect(
+      getFinalPassDividerPositions([cli(2, 0), final(1)], [1], 5, [
+        { startIndex: 1, endIndex: 3 },
+      ])
+    ).toEqual([{ loopIndex: 1, stepIndex: 3 }]);
+  });
+
+  it("ignores an earlier status entry for a later queue step", () => {
+    expect(
+      getFinalPassDividerPositions(
+        [cli(0, 0), status(4), final(1), cli(2, 0)],
+        [1],
+        5
+      )
+    ).toEqual([{ loopIndex: 1, stepIndex: 0 }]);
+  });
+
+  it("keeps the furthest preceding step after later passes and rewind output", () => {
+    expect(
+      getFinalPassDividerPositions(
+        [cli(1, 0), final(0), cli(4, 0), final(1), cli(2, 0)],
+        [0, 1],
+        6
+      )
+    ).toEqual([
+      { loopIndex: 0, stepIndex: 1 },
+      { loopIndex: 1, stepIndex: 4 },
+    ]);
+  });
+
+  it("positions a settled sub-workflow pass", () => {
+    expect(
+      getFinalPassDividerPositions(
+        [cli(0, 0), final(1, OUTPUT_HISTORY_KINDS.SUB_WORKFLOW)],
+        [1],
+        2
+      )
+    ).toEqual([{ loopIndex: 1, stepIndex: 0 }]);
+  });
+
+  it("clamps removed queue steps to the current list and omits an end position", () => {
+    expect(getFinalPassDividerPositions([cli(9, 0), final(1)], [1], 3)).toEqual(
+      []
     );
   });
 });
