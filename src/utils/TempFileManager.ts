@@ -14,6 +14,16 @@ import {
 } from "../types/DashboardConstants";
 import { hasErrnoCode } from "./ErrorUtils";
 import { sanitizeFileName } from "./SafePathSegment";
+import { formatBytes } from "./ByteFormat";
+
+/** The user-facing refusal for a file over an attachment size limit. */
+export function attachmentTooLargeMessage(
+  action: "attach" | "copy",
+  name: string,
+  maxBytes: number
+): string {
+  return `Cannot ${action} "${name}": the file is larger than the ${formatBytes(maxBytes)} limit.`;
+}
 
 /**
  * TempFileManager - Manages temporary prompt files in .ctrlyoke/temp/
@@ -189,7 +199,7 @@ export class TempFileManager {
       throw new Error(`Cannot attach empty file "${safeName}"`);
     if (data.length > MAX_PASTED_IMAGE_BYTES) {
       throw new Error(
-        `Cannot attach "${safeName}": file exceeds MAX_PASTED_IMAGE_BYTES (${MAX_PASTED_IMAGE_BYTES} bytes)`
+        attachmentTooLargeMessage("attach", safeName, MAX_PASTED_IMAGE_BYTES)
       );
     }
     const hash = crypto
@@ -224,9 +234,7 @@ export class TempFileManager {
       throw new Error(`Cannot copy empty file "${safeName}"`);
     const maxBytes = this.getMaxDroppedFileCopyBytes();
     if (stat.size > maxBytes) {
-      throw new Error(
-        `Cannot copy "${safeName}": file exceeds MAX_DROPPED_FILE_COPY_BYTES (${maxBytes} bytes)`
-      );
+      throw new Error(attachmentTooLargeMessage("copy", safeName, maxBytes));
     }
 
     const attachmentsDir = path.resolve(this.getAttachmentsDir());
@@ -242,9 +250,7 @@ export class TempFileManager {
         copiedBytes += chunk.length;
         if (copiedBytes > maxBytes) {
           callback(
-            new Error(
-              `Cannot copy "${safeName}": file exceeds MAX_DROPPED_FILE_COPY_BYTES (${maxBytes} bytes)`
-            )
+            new Error(attachmentTooLargeMessage("copy", safeName, maxBytes))
           );
           return;
         }
@@ -286,7 +292,10 @@ export class TempFileManager {
       await fs.promises.unlink(tempPath).catch(() => {});
       if (error instanceof Error && error.message.startsWith("Cannot copy"))
         throw error;
-      throw new Error(`Cannot copy attachment "${safeName}": ${String(error)}`);
+      Log.warn(`[TempFileManager] Failed to copy attachment: ${error}`);
+      throw new Error(
+        `Cannot copy attachment "${safeName}": the file could not be copied.`
+      );
     }
   }
 

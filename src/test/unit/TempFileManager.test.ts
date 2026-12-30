@@ -103,7 +103,7 @@ suite("TempFileManager", () => {
       await fs.promises.writeFile(source, Buffer.from("pdf bytes"));
       await assert.rejects(
         manager.copyAttachmentFile(source),
-        /design notes\.pdf.*MAX_DROPPED_FILE_COPY_BYTES/
+        /design notes\.pdf.*larger than the 8 B limit/
       );
       await fs.promises.writeFile(source, Buffer.from("pdf"));
       const copied = await manager.copyAttachmentFile(source);

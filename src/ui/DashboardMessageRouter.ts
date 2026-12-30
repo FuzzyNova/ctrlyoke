@@ -300,6 +300,8 @@ const OFF_QUEUE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   // they do not touch state that other serialized handlers depend on.
   MESSAGE_TYPES.CONVERT_PROMPT_TO_FILE,
   MESSAGE_TYPES.SAVE_PASTED_IMAGE,
+  MESSAGE_TYPES.SAVE_DROPPED_FILE,
+  MESSAGE_TYPES.RESOLVE_DROPPED_URI,
   MESSAGE_TYPES.SAVE_OUTPUT_SNAPSHOT,
   MESSAGE_TYPES.REQUEST_FILE_PREVIEW_URI,
   MESSAGE_TYPES.REQUEST_SECRET_REGISTRY,
@@ -2260,6 +2262,14 @@ export class DashboardMessageRouter {
 
     table.set(MESSAGE_TYPES.SAVE_PASTED_IMAGE, async (message, ctx) => {
       await this.promptEditorSupport.handleSavePastedImage(ctx, message);
+    });
+
+    table.set(MESSAGE_TYPES.SAVE_DROPPED_FILE, async (message, ctx) => {
+      await this.promptEditorSupport.handleSaveDroppedFile(ctx, message);
+    });
+
+    table.set(MESSAGE_TYPES.RESOLVE_DROPPED_URI, async (message, ctx) => {
+      await this.promptEditorSupport.handleResolveDroppedUri(ctx, message);
     });
 
     table.set(MESSAGE_TYPES.SAVE_OUTPUT_SNAPSHOT, async (message, ctx) => {

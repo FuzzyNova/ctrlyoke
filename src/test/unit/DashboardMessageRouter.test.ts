@@ -739,6 +739,17 @@ suite("DashboardMessageRouter — standalone editor file routing", () => {
         dataBase64: "AQ==",
       },
       {
+        type: MESSAGE_TYPES.SAVE_DROPPED_FILE,
+        seq: 5,
+        name: "notes.txt",
+        dataBase64: "AQ==",
+      },
+      {
+        type: MESSAGE_TYPES.RESOLVE_DROPPED_URI,
+        seq: 6,
+        uri: "https://example.com/notes.txt",
+      },
+      {
         type: MESSAGE_TYPES.SAVE_OUTPUT_SNAPSHOT,
         seq: 3,
         captureId: "missing",

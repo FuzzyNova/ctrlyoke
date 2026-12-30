@@ -2,7 +2,12 @@ import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
+import { pathToFileURL } from "url";
+import { TempFileManager } from "../../utils/TempFileManager";
+import { symlinkOrSkip } from "../helpers/symlinks";
+import { makeTempDir } from "../helpers/tempWorkspace";
 import {
+  droppedUriToPath,
   PromptEditorSupportService,
   type PromptEditorOrchestratorPort,
   type PromptEditorOutputHistoryPort,
@@ -1645,5 +1650,309 @@ suite("PromptEditorSupportService", () => {
       assert.match(preview, /joined execution result/);
       assert.strictEqual(service.readPath, written.statePath);
     });
+  });
+});
+
+suite("PromptEditorSupportService dropped files", () => {
+  let root: string;
+  let outside: string;
+
+  setup(() => {
+    root = makeTempDir("ctrlyoke-drop-root-");
+    outside = makeTempDir("ctrlyoke-drop-outside-");
+  });
+
+  teardown(() => {
+    removeTempDir(root);
+    removeTempDir(outside);
+  });
+
+  class SmallLimitTempFileManager extends TempFileManager {
+    protected override getMaxDroppedFileCopyBytes(): number {
+      return 8;
+    }
+  }
+
+  class SmallLimitService extends PromptEditorSupportService {
+    protected override getMaxUploadBytes(): number {
+      return 8;
+    }
+    protected override createTempFileManager(): TempFileManager {
+      return new SmallLimitTempFileManager(root);
+    }
+  }
+
+  interface Reply {
+    type: string;
+    seq?: number;
+    relativePath?: string;
+    isDirectory?: boolean;
+    error?: string;
+  }
+
+  interface Options {
+    namedRoots?: Array<{ name: string; fsPath: string }>;
+    agentRoots?: string[];
+    smallLimits?: boolean;
+  }
+
+  function makeService(options: Options): PromptEditorSupportService {
+    const Service = options.smallLimits
+      ? SmallLimitService
+      : PromptEditorSupportService;
+    const orchestrator = {
+      getAgentExternalRootsForClient: () => options.agentRoots ?? [],
+    } as unknown as PromptEditorOrchestratorPort;
+    return new Service(
+      () => root,
+      () => orchestrator,
+      () => undefined,
+      undefined,
+      undefined,
+      () => options.namedRoots ?? []
+    );
+  }
+
+  async function request(
+    run: (
+      ctx: ReturnType<typeof createDashboardClientContext>
+    ) => Promise<void>,
+    clientId: string
+  ): Promise<Reply> {
+    const replies: Reply[] = [];
+    await run(
+      createDashboardClientContext(clientId, (message) =>
+        replies.push(message as Reply)
+      )
+    );
+    assert.strictEqual(replies.length, 1);
+    return replies[0]!;
+  }
+
+  function resolveUri(
+    uri: string,
+    clientId: string = PANEL_CLIENT_ID,
+    options: Options = {}
+  ): Promise<Reply> {
+    return request(
+      (ctx) =>
+        makeService(options).handleResolveDroppedUri(ctx, { seq: 7, uri }),
+      clientId
+    );
+  }
+
+  function resolvePath(
+    filePath: string,
+    clientId?: string,
+    options?: Options
+  ): Promise<Reply> {
+    return resolveUri(pathToFileURL(filePath).href, clientId, options);
+  }
+
+  function save(
+    name: string,
+    contents: string,
+    options: Options = {}
+  ): Promise<Reply> {
+    return request(
+      (ctx) =>
+        makeService(options).handleSaveDroppedFile(ctx, {
+          seq: 3,
+          name,
+          dataBase64: Buffer.from(contents).toString("base64"),
+        }),
+      "browser:a"
+    );
+  }
+
+  async function write(filePath: string, contents = "data"): Promise<string> {
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.writeFile(filePath, contents);
+    return filePath;
+  }
+
+  async function attachmentCount(): Promise<number> {
+    const dir = path.join(root, ".ctrlyoke", "attachments");
+    return fs.readdir(dir).then(
+      (entries) => entries.length,
+      () => 0
+    );
+  }
+
+  const BROWSER = "browser:a";
+
+  test("converts file and vscode-remote URIs to local paths", () => {
+    const file = path.join(os.tmpdir(), "my notes #1 é.txt");
+    const url = pathToFileURL(file);
+    assert.ok(url.href.includes("%20") && url.href.includes("%23"));
+    assert.strictEqual(droppedUriToPath(url.href), file);
+    assert.strictEqual(
+      droppedUriToPath(`vscode-remote://ssh-remote%2Bbox${url.pathname}`),
+      file
+    );
+  });
+
+  test("converts the Windows drive form VS Code sends", function () {
+    if (process.platform !== "win32") this.skip();
+    assert.strictEqual(droppedUriToPath("file:///c%3A/dev/x"), "c:\\dev\\x");
+  });
+
+  test("refuses other schemes and malformed addresses", () => {
+    for (const uri of [
+      "https://example.com/a.txt",
+      "untitled:Untitled-1",
+      "not a uri",
+      "",
+      "file:///a%2Fb",
+      "file:///a%00b",
+      "file:///a#b",
+    ]) {
+      assert.throws(() => droppedUriToPath(uri), /^Error: Cannot attach/, uri);
+    }
+  });
+
+  test("resolves files and directories inside the workspace", async () => {
+    const file = await write(path.join(root, "src", "a b.ts"));
+    assert.deepStrictEqual(await resolvePath(file, BROWSER), {
+      type: MESSAGE_TYPES.DROPPED_URI_RESOLVED,
+      seq: 7,
+      relativePath: "src/a b.ts",
+      isDirectory: false,
+    });
+    const directory = await resolvePath(path.join(root, "src"));
+    assert.strictEqual(directory.relativePath, "src");
+    assert.strictEqual(directory.isDirectory, true);
+    assert.strictEqual(await attachmentCount(), 0);
+  });
+
+  test("prefixes multi-root paths, including a root folder itself", async () => {
+    const namedRoots = [
+      { name: "root1", fsPath: root },
+      { name: "root2", fsPath: outside },
+    ];
+    const file = await write(path.join(outside, "lib", "b.ts"));
+    const reply = await resolvePath(file, BROWSER, { namedRoots });
+    assert.strictEqual(reply.relativePath, "root2/lib/b.ts");
+    const rootReply = await resolvePath(outside, BROWSER, { namedRoots });
+    assert.strictEqual(rootReply.relativePath, "root2");
+    assert.strictEqual(rootReply.isDirectory, true);
+  });
+
+  test("refuses the single-root workspace folder", async () => {
+    const reply = await resolvePath(root);
+    assert.match(reply.error!, /not the workspace folder itself/);
+    assert.strictEqual(reply.relativePath, undefined);
+  });
+
+  test("reports a missing path without a raw error code", async () => {
+    for (const missing of [
+      path.join(root, "gone.txt"),
+      path.join(outside, "gone.txt"),
+    ]) {
+      const reply = await resolvePath(missing);
+      assert.strictEqual(
+        reply.error,
+        'Cannot attach "gone.txt": it does not exist.'
+      );
+    }
+  });
+
+  test("lets only the panel copy an outside file, once per content", async () => {
+    const file = await write(path.join(outside, "design.pdf"), "pdf");
+    const refused = await resolvePath(file, BROWSER);
+    const missing = await resolvePath(
+      path.join(outside, "nope", "design.pdf"),
+      BROWSER
+    );
+    assert.ok(refused.error);
+    assert.strictEqual(refused.error, missing.error);
+    assert.strictEqual(await attachmentCount(), 0);
+
+    const first = await resolvePath(file);
+    const second = await resolvePath(file);
+    assert.match(
+      first.relativePath!,
+      /^\.ctrlyoke\/attachments\/[0-9a-f]{12}\/design\.pdf$/
+    );
+    assert.strictEqual(first.isDirectory, false);
+    assert.strictEqual(second.relativePath, first.relativePath);
+    assert.strictEqual(await attachmentCount(), 1);
+  });
+
+  test("refuses an outside folder", async () => {
+    const reply = await resolvePath(outside);
+    assert.match(reply.error!, /folders outside the workspace/);
+    assert.ok(reply.error!.includes(path.basename(outside)));
+  });
+
+  test("limits the size of an outside copy", async () => {
+    const file = await write(path.join(outside, "big.bin"), "123456789");
+    const reply = await resolvePath(file, PANEL_CLIENT_ID, {
+      smallLimits: true,
+    });
+    assert.strictEqual(
+      reply.error,
+      'Cannot copy "big.bin": the file is larger than the 8 B limit.'
+    );
+    assert.strictEqual(await attachmentCount(), 0);
+  });
+
+  test("treats a link that leaves the workspace like an @ reference", async function () {
+    const target = await write(path.join(outside, "secret.txt"));
+    const link = path.join(root, "linked");
+    await symlinkOrSkip(this, outside, link, "dir");
+    const linkedFile = path.join(link, "secret.txt");
+
+    const refused = await resolvePath(linkedFile, BROWSER);
+    const missing = await resolvePath(path.join(link, "none.txt"), BROWSER);
+    assert.ok(refused.error);
+    assert.strictEqual(
+      missing.error,
+      refused.error!.replace("secret.txt", "none.txt")
+    );
+    assert.strictEqual(await attachmentCount(), 0);
+
+    const copied = await resolvePath(linkedFile);
+    assert.match(copied.relativePath!, /^\.ctrlyoke\/attachments\//);
+    assert.match((await resolvePath(link)).error!, /folders outside/);
+
+    // A folder agents may read is referenced in place, by any client.
+    const approved = await resolvePath(linkedFile, BROWSER, {
+      agentRoots: [path.dirname(target)],
+    });
+    assert.strictEqual(approved.relativePath, "linked/secret.txt");
+  });
+
+  test("saves a dropped file under a safe name, once per content", async () => {
+    const first = await save("../../x.txt", "hello");
+    assert.strictEqual(first.type, MESSAGE_TYPES.DROPPED_FILE_SAVED);
+    assert.strictEqual(first.seq, 3);
+    assert.match(
+      first.relativePath!,
+      /^\.ctrlyoke\/attachments\/[0-9a-f]{12}\/x\.txt$/
+    );
+    assert.strictEqual(
+      await fs.readFile(path.join(root, first.relativePath!), "utf8"),
+      "hello"
+    );
+    const second = await save("x.txt", "hello");
+    assert.strictEqual(second.relativePath, first.relativePath);
+    assert.strictEqual(await attachmentCount(), 1);
+  });
+
+  test("refuses empty, oversize, and unnamed uploads", async () => {
+    assert.strictEqual(
+      (await save("empty.txt", "")).error,
+      'Cannot attach "empty.txt": the file is empty.'
+    );
+    assert.strictEqual(
+      (await save("big.txt", "123456789", { smallLimits: true })).error,
+      'Cannot attach "big.txt": the file is larger than the 8 B limit.'
+    );
+    assert.strictEqual(
+      (await save("", "hello")).error,
+      "Missing dropped file name"
+    );
+    assert.strictEqual(await attachmentCount(), 0);
   });
 });

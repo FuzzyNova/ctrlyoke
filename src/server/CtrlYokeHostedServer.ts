@@ -182,7 +182,7 @@ import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 const THEME_VAR_KEY_PATTERN = /^--[A-Za-z0-9_-]+$/;
 const SIBLING_SERVER_PROBE_TIMEOUT_MS = 1000;
 const DEFAULT_JSON_BODY_LIMIT = "64kb";
-// SAVE_PASTED_IMAGE allows 15 MiB of decoded image data. Its base64 JSON
+// SAVE_PASTED_IMAGE and SAVE_DROPPED_FILE allow 15 MiB of decoded data. The base64 JSON
 // message is about 20 MiB; 24 MiB leaves room for the message envelope while
 // bounding inbound WebSocket buffering well below ws's 100 MiB default.
 const HOSTED_WEBSOCKET_MAX_PAYLOAD_BYTES = 24 * 1024 * 1024;

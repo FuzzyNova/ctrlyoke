@@ -995,6 +995,10 @@ export const MESSAGE_TYPES = {
   PROMPT_FILE_CREATED: "promptFileCreated", // Extension -> Webview: { seq, reference, resolvedPath } or { seq, error }
   SAVE_PASTED_IMAGE: "savePastedImage", // Webview -> Extension: save a pasted clipboard image to disk
   PASTED_IMAGE_SAVED: "pastedImageSaved", // Extension -> Webview: { seq, relativePath } or { seq, error }
+  SAVE_DROPPED_FILE: "saveDroppedFile", // Webview -> Extension: { seq, name, dataBase64 }
+  DROPPED_FILE_SAVED: "droppedFileSaved", // Extension -> Webview: { seq, relativePath } or { seq, error }
+  RESOLVE_DROPPED_URI: "resolveDroppedUri", // Webview -> Extension: { seq, uri }
+  DROPPED_URI_RESOLVED: "droppedUriResolved", // Extension -> Webview: { seq, relativePath, isDirectory } or { seq, error }
   SAVE_OUTPUT_SNAPSHOT: "saveOutputSnapshot", // Webview -> Extension: save a pending output capture to disk
   OUTPUT_SNAPSHOT_SAVED: "outputSnapshotSaved", // Extension -> Webview: { seq, relativePath } or { seq, error }
   REQUEST_FILE_PREVIEW_URI: "requestFilePreviewUri", // Webview -> Extension: resolve a workspace file path to a displayable webview URI
@@ -4157,6 +4161,8 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.OPEN_PROMPT_FILE]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.REQUEST_FILE_PREVIEW_URI]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.SAVE_PASTED_IMAGE]: IP.WORKSPACE_GLOBAL, // writes only the temp attachments directory
+  [MESSAGE_TYPES.SAVE_DROPPED_FILE]: IP.WORKSPACE_GLOBAL, // writes only the attachments directory
+  [MESSAGE_TYPES.RESOLVE_DROPPED_URI]: IP.WORKSPACE_GLOBAL, // reads a path; writes only the attachments directory
   [MESSAGE_TYPES.CREATE_END_CONDITION_SCRIPT]: IP.WORKSPACE_GLOBAL, // writes a sample script file only
   [MESSAGE_TYPES.OPEN_SETTINGS_FILE]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.OPEN_SKILL]: IP.WORKSPACE_GLOBAL,
@@ -8551,6 +8557,9 @@ export const WINDOW_LISTENER_REPLY_TYPES: ReadonlySet<MessageType> = new Set([
   MESSAGE_TYPES.COMPLETIONS_RESPONSE,
   MESSAGE_TYPES.CONTEXT_REFS_VALIDATION,
   MESSAGE_TYPES.PASTED_IMAGE_SAVED,
+  MESSAGE_TYPES.DROPPED_FILE_SAVED,
+  MESSAGE_TYPES.DROPPED_URI_RESOLVED,
+  MESSAGE_TYPES.OUTPUT_SNAPSHOT_SAVED,
   MESSAGE_TYPES.FILE_PREVIEW_URI_RESPONSE,
   MESSAGE_TYPES.EXTERNAL_FILE_ACCESS_RESULT,
   MESSAGE_TYPES.DASHBOARD_HOST_ACTION_RESULT,
