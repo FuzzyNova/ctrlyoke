@@ -5912,6 +5912,135 @@ suite("WorkflowOrchestrator addressed start position", () => {
     }
   });
 
+  test("editing a completed first step edits a new unstarted run and leaves the completed run untouched", async () => {
+    const workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-completed-edit-first-step-")
+    );
+    let history: OutputHistoryManager | undefined;
+    try {
+      const completedSteps = [
+        {
+          prompt: "completed prefix",
+          _runtime: { startedAt: 1, completedAt: 2 },
+        },
+        {
+          prompt: "completed suffix",
+          _runtime: { startedAt: 3, completedAt: 4 },
+        },
+      ];
+      const draftManager = new WorkingFileManager({
+        getWorkingFilePath: () => undefined,
+        getSteps: () => completedSteps,
+        getCurrentIndex: () => completedSteps.length,
+        getStatus: () => EXECUTION_STATES.COMPLETED,
+        getDefinitionRevision: () => 1,
+        setDefinitionRevision: () => undefined,
+        getWorkflowName: () => "Completed edit",
+        mergeDiskSteps: () => [],
+        emitStateChange: () => undefined,
+        getFinalStepRuntime: () => undefined,
+        updateWorkflowProperty: () => undefined,
+      });
+      const { workflowKey } = await draftManager.createWorkingFile(
+        "completed-edit-first",
+        completedSteps,
+        workspace,
+        "Completed edit"
+      );
+      const promoted = await draftManager.promoteToNewRun(
+        workspace,
+        workflowKey,
+        Date.now()
+      );
+      history = new OutputHistoryManager(workspace);
+      await history.initializeRunAt(
+        workflowKey,
+        promoted.runRef,
+        promoted.runDir,
+        promoted.runId,
+        Date.now()
+      );
+      const descriptorBefore =
+        await new WorkflowLineageRepository().readDescriptor(
+          workspace,
+          workflowKey
+        );
+      const completedHead = await fs.readFile(promoted.workingFilePath);
+
+      const orchestrator = createTestOrchestrator();
+      const internal = orchestrator as any;
+      internal.currentWorkspaceFolderPath = workspace;
+      internal.instances = new Map();
+      internal.retiredInstances = new Map();
+      internal.externalRunWatchCoordinator =
+        createEmptyExternalRunWatchCoordinator();
+      internal.viewAddressRegistry = new Map([
+        [
+          PANEL_CLIENT_ID,
+          {
+            workflowKey,
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+            runRef: promoted.runRef,
+          },
+        ],
+      ]);
+      internal.viewMessageSinks = new Map();
+      internal.lineageRepository = new WorkflowLineageRepository();
+
+      const written = await orchestrator.updateCompletedPromptInQueue(
+        {
+          address: {
+            workflowKey,
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+            runRef: promoted.runRef,
+          },
+          expectedDefinitionRevision: 1,
+          expectedDescriptorRevision: descriptorBefore.revision,
+        },
+        0,
+        "edited first step",
+        {},
+        undefined,
+        undefined,
+        PANEL_CLIENT_ID
+      );
+
+      assert.ok(written.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN);
+      assert.notStrictEqual(written.runRef, promoted.runRef);
+      assert.deepStrictEqual(
+        orchestrator.getViewAddress(PANEL_CLIENT_ID),
+        written,
+        "the editing client is moved to the new run"
+      );
+      assert.deepStrictEqual(
+        await fs.readFile(promoted.workingFilePath),
+        completedHead
+      );
+      const edited = JSON.parse(
+        await fs.readFile(
+          WorkflowPaths.runFilePath(workspace, workflowKey, written.runRef),
+          "utf8"
+        )
+      );
+      assert.deepStrictEqual(
+        edited.steps.map((step: { prompt: string }) => step.prompt),
+        ["edited first step", "completed suffix"]
+      );
+      assert.ok(
+        edited.steps.every(
+          (step: { _runtime?: { startedAt?: number } }) =>
+            step._runtime?.startedAt === undefined
+        )
+      );
+      assert.strictEqual(edited._runtime.currentIndex, 0);
+      assert.strictEqual(edited._runtime.executionState, EXECUTION_STATES.IDLE);
+      assert.strictEqual(edited._runtime.pendingRewind, undefined);
+    } finally {
+      await history?.flushPendingIndexRefresh();
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+
   test("a refused presets patch on a completed-step edit leaves the run unrewound", async () => {
     const workspace = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-completed-edit-patch-refused-")

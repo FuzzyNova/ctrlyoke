@@ -236,17 +236,17 @@ export class WorkflowStepHandlers {
     const presetsPatch = pickPresetsPatch(message);
 
     try {
-      // A nonzero completed-step edit is one logical action: establish the
-      // durable pre-edit rewind snapshot first, then write the changed suffix
-      // against the revisions that rewind produced. Posting UPDATE_PROMPT and
-      // SET_START_POSITION independently raced both operations with the same
-      // stale definitionRevision.
+      // A completed-step edit is one logical action: set the start position to
+      // the step first (a durable rewind, or a new run for the first step),
+      // then write the edit against the revisions that produced. Posting
+      // UPDATE_PROMPT and SET_START_POSITION independently raced both
+      // operations with the same stale definitionRevision.
+      let writtenAddress = mutation?.address;
       if (
         message.rewindCompletedStep === true &&
-        index > 0 &&
         mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
       ) {
-        await orchestrator.updateCompletedPromptInQueue(
+        writtenAddress = await orchestrator.updateCompletedPromptInQueue(
           mutation,
           index,
           text,
@@ -257,10 +257,6 @@ export class WorkflowStepHandlers {
           presetsPatch
         );
       } else {
-        // Step zero deliberately keeps full-rerun semantics: editing advances
-        // the selected run head, while the header's Re-run action allocates a
-        // fresh RunRef. Same-run pending continuations begin only after a
-        // preserved prefix.
         await this.mutationCoordinator.prepareDefinitionMutation(ctx, message);
         await orchestrator.updatePromptInQueue(
           mutation,
@@ -277,7 +273,7 @@ export class WorkflowStepHandlers {
       // Only a save that committed gets here, so a refused one records nothing.
       await orchestrator.recordInlineCopySource(
         ctx.clientId,
-        mutation?.address,
+        writtenAddress,
         { phase: FINAL_STEP_PHASES.QUEUE, index },
         parseInlineCopyProvenanceChange(message.inlineCopy)
       );
@@ -291,6 +287,11 @@ export class WorkflowStepHandlers {
       await this.mutationCoordinator.publishViewIdentity(ctx);
     } catch (error) {
       Log.error("[WorkflowStepHandlers] Failed to update prompt:", error);
+      await this.mutationCoordinator.reportActionFailure(
+        ctx,
+        "update prompt",
+        error
+      );
     }
   }
 

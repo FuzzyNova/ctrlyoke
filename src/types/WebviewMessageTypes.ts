@@ -3860,10 +3860,11 @@ export interface HeadlessApprovalResponseMessage {
  * inline definition for a step inside an inline projection, and the
  * containing workflow for an inline child's root `worktree` reference.
  *
- * Update an existing queue step. When a completed nonzero step is edited,
- * `rewindCompletedStep` asks the backend to begin the same durable pending
- * continuation as Set Start Position before applying the edit. The backend
- * coordinates both writes so the edit uses the rewind's advanced revisions.
+ * Update an existing queue step. When a completed step is edited,
+ * `rewindCompletedStep` asks the backend to do what Set Start Position does
+ * (a durable pending continuation, or a new unstarted run for the first step)
+ * before applying the edit. The backend coordinates both writes so the edit
+ * uses the resulting revisions.
  */
 export interface UpdatePromptMessage extends PresetsPatch {
   type: typeof MESSAGE_TYPES.UPDATE_PROMPT;

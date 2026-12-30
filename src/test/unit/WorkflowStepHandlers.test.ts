@@ -273,6 +273,72 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
     ]);
   });
 
+  test("a completed first-step edit takes the completed-step path and records against the run it wrote", async () => {
+    const source = {
+      workflowKey: "wf-1",
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: "run-1",
+    };
+    const seeded = { ...source, runRef: "run-2" };
+    const edits: unknown[][] = [];
+    const recorded: unknown[][] = [];
+    const handlers = new WorkflowStepHandlers(
+      () =>
+        makeOrchestrator({
+          updateCompletedPromptInQueue: async (...args: unknown[]) => {
+            edits.push(args);
+            return seeded;
+          },
+          recordInlineCopySource: async (...args: unknown[]) => {
+            recorded.push(args);
+          },
+        }),
+      {} as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+
+    await handlers.handleUpdatePrompt(makeCtx(), {
+      index: 0,
+      text: "edited",
+      properties: {},
+      rewindCompletedStep: true,
+      mutation: {
+        address: source,
+        expectedDefinitionRevision: 1,
+        expectedDescriptorRevision: 1,
+      },
+    } as any);
+
+    assert.strictEqual(edits.length, 1);
+    assert.strictEqual(edits[0][1], 0);
+    assert.deepStrictEqual(recorded[0][1], seeded);
+  });
+
+  test("a refused prompt update is reported to the client", async () => {
+    const emitted: any[] = [];
+    const coordinator = new RecordingMutationCoordinator();
+    const handlers = new WorkflowStepHandlers(
+      () =>
+        makeOrchestrator({
+          updatePromptInQueue: async () => {
+            throw new Error("Cannot replace a step that has already run");
+          },
+        }),
+      {} as DashboardSettingsSync,
+      coordinator
+    );
+
+    await handlers.handleUpdatePrompt(
+      makeCtx((message) => emitted.push(message)),
+      { index: 0, text: "edited", properties: {} } as any
+    );
+
+    assert.strictEqual(emitted.length, 1);
+    assert.strictEqual(emitted[0].type, MESSAGE_TYPES.WORKFLOW_ACTION_FAILED);
+    assert.match(emitted[0].error, /already run/);
+    assert.ok(coordinator.calls.includes("publishViewIdentity"));
+  });
+
   suite("inline copy source (I6)", () => {
     const SOURCE = {
       kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,

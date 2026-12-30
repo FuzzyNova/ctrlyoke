@@ -145,6 +145,10 @@ the run's captured file state for the re-run steps is overwritten. Use
 **Restart** if you want to keep the earlier run intact.
 :::
 
+Doing either on the _first_ step creates a new run instead, because there are no
+earlier steps to keep. The new run includes your edit and doesn't start until
+you click its run button. The finished run stays in history unchanged.
+
 Setting the start position to a _later_ pending step skips the steps before it
 instead.
 

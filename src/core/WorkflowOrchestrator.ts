@@ -7790,11 +7790,16 @@ export class WorkflowOrchestrator
   }
 
   /**
-   * Edit a completed nonzero step as one backend-coordinated continuation
-   * action. The durable rewind snapshot is created before the prompt changes,
-   * so Discard Continuation restores the exact completed definition. The edit
-   * then targets the revision pair produced by the rewind instead of racing a
-   * separately posted SET_START_POSITION with the client's stale pair.
+   * Edit a completed step as one backend-coordinated "set start position, then
+   * edit" action. The durable rewind snapshot is created before the prompt
+   * changes, so Discard Continuation restores the exact completed definition.
+   * The edit then targets the revision pair produced by the rewind instead of
+   * racing a separately posted SET_START_POSITION with the client's stale pair.
+   *
+   * The first step has no prefix to continue from, so, like Set Start Position,
+   * its edit lands in a new unstarted run and the completed run is untouched.
+   *
+   * @returns The address of the run that holds the edit.
    */
   async updateCompletedPromptInQueue(
     mutation: WorkflowDefinitionMutation,
@@ -7806,16 +7811,11 @@ export class WorkflowOrchestrator
     clientId: string = this.PANEL_CLIENT_ID,
     /** See {@link updatePromptInQueue}. */
     presetsPatch?: PresetsPatch
-  ): Promise<void> {
+  ): Promise<WorkflowViewAddress> {
     this.assertTargetsShownJoinedChildRun(clientId, mutation);
     assertNotInlineMutation(mutation, "updateCompletedPromptInQueue");
-    if (
-      mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
-      index <= 0
-    ) {
-      throw new Error(
-        "A same-run completed-step continuation requires a nonzero run step"
-      );
+    if (mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+      throw new Error("A completed-step edit requires a run address");
     }
     const runAddress = mutation.address;
     // Checked before the rewind is made durable: a refused save is a no-op.
@@ -7829,7 +7829,40 @@ export class WorkflowOrchestrator
       { invalidateViews: false }
     );
     if (rewind.kind !== WORKTREE_EDIT_KINDS.REWIND) {
-      throw new Error("Completed-step edit did not create a pending rewind");
+      const seededAddress = WorkflowOrchestrator.runViewAddress({
+        workflowKey: runAddress.workflowKey,
+        runRef: rewind.runRef,
+      });
+      try {
+        const written = await WorkingFileManager.updateStepAtRun(
+          this.requireWorkspaceRoot(),
+          seededAddress.workflowKey,
+          seededAddress.runRef,
+          index,
+          buildPromptStepChange(text, properties, promptName, clearProperties),
+          rewind.definitionRevision,
+          this.lineageRepository,
+          presetsPatch
+        );
+        await this.recordDefinitionWrite(
+          seededAddress,
+          clientId,
+          written.definitionRevision,
+          rewind.definitionRevision
+        );
+      } finally {
+        // The new run exists even if the edit failed, so show it either way.
+        await this.runLifecycleService.switchClientToRunAddress(
+          seededAddress,
+          clientId
+        );
+        // Other viewers of the source refresh their run lists.
+        await this.invalidateRunViews(
+          runAddress.workflowKey,
+          runAddress.runRef
+        );
+      }
+      return seededAddress;
     }
 
     let newDefinitionRevision: number | undefined;
@@ -7886,6 +7919,7 @@ export class WorkflowOrchestrator
       runAddress.runRef
     );
     await this.invalidateRunViews(runAddress.workflowKey, runAddress.runRef);
+    return runAddress;
   }
 
   /**
