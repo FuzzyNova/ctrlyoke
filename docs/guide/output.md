@@ -63,6 +63,11 @@ As you scroll the output, the steps panel scrolls too, to keep the step you are
 reading in view. If you scroll the panel until that step is out of sight, the
 panel stays where you put it, and follows again once the step is visible.
 
+While a run is live, a pane at the bottom follows new output, and scrolling up
+stops that until you return to the bottom. When you add a step to a finished
+run, the output scrolls to the new step if you are at or near the bottom.
+Otherwise it stays where you scrolled it.
+
 ## The toolbar
 
 | Control                                       | What it does                                                                                                                                                                                                                                                                                      |

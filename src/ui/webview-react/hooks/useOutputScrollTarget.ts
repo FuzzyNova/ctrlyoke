@@ -13,7 +13,11 @@ import {
   getTargetKey,
   type OutputMessageTarget,
 } from "@utils/outputProjection";
-import { resolveDeferredScrollTargetApplyDelayMs } from "@utils/outputAutoscroll";
+import {
+  getAutoscrollReleaseThresholdPx,
+  getDistanceFromBottomPx,
+  resolveDeferredScrollTargetApplyDelayMs,
+} from "@utils/outputAutoscroll";
 import { clamp } from "@utils/number";
 import {
   childOutputKeyPrefix,
@@ -94,6 +98,11 @@ interface UseOutputScrollTargetInput {
     target: OutputScrollTarget
   ) => void;
   workflowScrollTargetId: string;
+  /**
+   * Whether the displayed output can grow. When it starts to (a step appended
+   * to a completed run, a resume), a pane at or near the bottom follows it again.
+   */
+  isOutputLive?: boolean;
   bottomThresholdPx: number;
   commitMaxRetries: number;
   layoutApplyTrigger: string;
@@ -189,6 +198,7 @@ export function useOutputScrollTarget({
   scrollTargetRef,
   setOutputScrollTarget,
   workflowScrollTargetId,
+  isOutputLive = false,
   bottomThresholdPx,
   commitMaxRetries,
   layoutApplyTrigger,
@@ -221,6 +231,37 @@ export function useOutputScrollTarget({
   const previousRowsRef = useRef<readonly OutputScrollRow[]>(
     rows ?? EMPTY_OUTPUT_SCROLL_ROWS
   );
+
+  // A step click, minimap click or section toggle anchors a row and disarms
+  // autoscroll. When that leaves the pane at the bottom without moving it, no
+  // scroll event follows to re-arm the latch, so output appended later would
+  // land out of sight. Decide again when the displayed run goes live, from what
+  // is on screen. A finished run also releases the pin on any small scroll up
+  // (see `nextAutoscrollArmed`), so "at the bottom" here is the distance a live
+  // run would have tolerated, not the tighter re-arm band. This has to be read
+  // during render: the DOM still holds the previous commit here, while a layout
+  // effect would already see the new rows.
+  const committedLiveViewRef = useRef({
+    isOutputLive,
+    restoreTrigger,
+    workflowScrollTargetId,
+  });
+  const committedLiveView = committedLiveViewRef.current;
+  const didDisplayedRunGoLive =
+    isOutputLive &&
+    !committedLiveView.isOutputLive &&
+    // Switching to a view that is already live restores its own saved target.
+    committedLiveView.restoreTrigger === restoreTrigger &&
+    committedLiveView.workflowScrollTargetId === workflowScrollTargetId;
+  const paneBeforeCommit = outputRef.current;
+  const shouldFollowNewOutput =
+    didDisplayedRunGoLive &&
+    previousRowsRef.current.length > 0 &&
+    paneBeforeCommit !== null &&
+    // A collapsed pane has no geometry to judge.
+    paneBeforeCommit.clientHeight > 0 &&
+    getDistanceFromBottomPx(paneBeforeCommit) <=
+      getAutoscrollReleaseThresholdPx(paneBeforeCommit.clientHeight);
 
   const setCurrentScrollTarget = useCallback(
     (target: OutputScrollTarget, reason: string) => {
@@ -711,6 +752,27 @@ export function useOutputScrollTarget({
 
     setCurrentScrollTarget(preservedTarget, "hidden-output-placeholder");
   }, [preserveTargetForRenderedRows, scrollTargetRef, setCurrentScrollTarget]);
+
+  // Registered before the anchor-lock layout effect, so the lock scrolls to the
+  // bottom in the same commit.
+  useLayoutEffect(() => {
+    committedLiveViewRef.current = {
+      isOutputLive,
+      restoreTrigger,
+      workflowScrollTargetId,
+    };
+    if (shouldFollowNewOutput && pendingNavigationRef.current === null) {
+      setCurrentScrollTarget(defaultTarget, "output-went-live-near-bottom");
+    }
+  }, [
+    defaultTarget,
+    isOutputLive,
+    pendingNavigationRef,
+    restoreTrigger,
+    setCurrentScrollTarget,
+    shouldFollowNewOutput,
+    workflowScrollTargetId,
+  ]);
 
   const scheduleScrollTargetCommit = useCallback(
     (reason: string) => {

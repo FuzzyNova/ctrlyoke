@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useOutputScrollTarget } from "@hooks/useOutputScrollTarget";
 import type { OutputScrollTarget } from "@store/uiStore";
@@ -1229,6 +1230,179 @@ describe("useOutputScrollTarget", () => {
       });
 
       expect(settleScrollMotion).toHaveBeenCalled();
+    });
+  });
+
+  // Clicking the last step, or toggling its output, anchors a row and disarms
+  // autoscroll without moving a pane that already rests at the bottom.
+  describe("when the displayed run goes live", () => {
+    const rowTarget: OutputScrollTarget = {
+      kind: "row",
+      rowKey: "row-1",
+      viewportOffsetPx: 0,
+    };
+    const makeRows = (...keys: string[]) =>
+      keys.map((key, index) => ({
+        key,
+        rowKind: OUTPUT_ROW_KINDS.CLI_HEADER,
+        target: { kind: "queue" as const, index },
+      }));
+
+    function renderCompletedRun({
+      initialScrollTop,
+      clientHeight = 200,
+    }: {
+      initialScrollTop: number;
+      clientHeight?: number;
+    }) {
+      const scrollElement = document.createElement("div");
+      let scrollTop = initialScrollTop;
+      // The mocked DOM grows when React commits the new rows, as the real one
+      // does: anything reading it after the commit sees the grown height.
+      const rowElement = document.createElement("div");
+      rowElement.dataset.rowKey = "row-1";
+      rowElement.getBoundingClientRect = () =>
+        ({ top: initialScrollTop - scrollTop }) as DOMRect;
+      scrollElement.append(rowElement);
+      let scrollHeight = 1000;
+      Object.defineProperties(scrollElement, {
+        clientHeight: { configurable: true, value: clientHeight },
+        scrollHeight: { configurable: true, get: () => scrollHeight },
+        scrollTop: {
+          configurable: true,
+          get: () => scrollTop,
+          set: (value: number) => {
+            scrollTop = value;
+          },
+        },
+      });
+      const autoscrollEnabledRef = { current: false };
+      const scrollTargetRef = { current: rowTarget };
+      const refs = {
+        applyScrollTargetRef: {
+          current: () => ({ resolved: false, appliedDelta: 0 }),
+        },
+        commitScrollTargetFromViewportRef: { current: () => undefined },
+        isProgrammaticScrollRef: { current: false },
+        lastProgrammaticScrollTopRef: { current: null },
+        lastScrollEventAtRef: { current: null },
+        lastScrollTopRef: { current: null },
+        lastUserScrollInputAtRef: { current: null },
+        outputOverscanRef: { current: 6 },
+        outputRef: { current: scrollElement },
+        pendingNavigationRef: { current: null },
+      };
+      const defaultTarget: OutputScrollTarget = { kind: "bottom" };
+      const setOutputScrollTarget = vi.fn();
+      const hook = renderHook(
+        ({
+          isOutputLive,
+          rows,
+          view,
+        }: {
+          isOutputLive: boolean;
+          rows: ReturnType<typeof makeRows>;
+          view: string;
+        }) => {
+          useLayoutEffect(() => {
+            scrollHeight = rows.length * 1000;
+          }, [rows]);
+          return useOutputScrollTarget({
+            ...refs,
+            autoscrollEnabledRef,
+            bottomThresholdPx: 40,
+            commitMaxRetries: 2,
+            defaultTarget,
+            isOutputLive,
+            layoutApplyTrigger: `${rows.length}`,
+            restoreTrigger: view,
+            rowLayout: {
+              rowStartsByKey: new Map([["row-1", initialScrollTop]]),
+              totalSize: rows.length * 1000,
+            },
+            rows,
+            rowsRef: { current: rows },
+            rowVirtualizer: { measurementsCache: [] },
+            savedOutputScrollTarget: rowTarget,
+            scrollTargetRef,
+            setOutputScrollTarget,
+            userScrollInputGraceMs: 200,
+            workflowScrollTargetId: "workflow",
+          });
+        },
+        {
+          initialProps: {
+            isOutputLive: false,
+            rows: makeRows("row-1"),
+            view: "run-1",
+          },
+        }
+      );
+      return {
+        ...hook,
+        autoscrollEnabledRef,
+        getScrollTop: () => scrollTop,
+        scrollTargetRef,
+      };
+    }
+
+    // 100px up is outside the 40px re-arm band, where a small scroll in a
+    // finished run releases the pin, but within what a live run tolerates.
+    it.each([
+      ["at", 800],
+      ["just above", 700],
+    ])("follows the appended step from %s the bottom", (_label, top) => {
+      const pane = renderCompletedRun({ initialScrollTop: top });
+      expect(pane.autoscrollEnabledRef.current).toBe(false);
+
+      pane.rerender({
+        isOutputLive: true,
+        rows: makeRows("row-1", "row-2"),
+        view: "run-1",
+      });
+
+      expect(pane.autoscrollEnabledRef.current).toBe(true);
+      expect(pane.scrollTargetRef.current).toEqual({ kind: "bottom" });
+      expect(pane.getScrollTop()).toBe(1800);
+    });
+
+    it.each([
+      ["the pane is scrolled away from the bottom", { initialScrollTop: 600 }],
+      ["the pane is collapsed", { initialScrollTop: 1000, clientHeight: 0 }],
+    ])("keeps the scroll position when %s", (_label, geometry) => {
+      const pane = renderCompletedRun(geometry);
+
+      pane.rerender({
+        isOutputLive: true,
+        rows: makeRows("row-1", "row-2"),
+        view: "run-1",
+      });
+
+      expect(pane.autoscrollEnabledRef.current).toBe(false);
+      expect(pane.scrollTargetRef.current).toEqual(rowTarget);
+      expect(pane.getScrollTop()).toBe(geometry.initialScrollTop);
+    });
+
+    it("keeps the saved target when switching to a view that is already live", () => {
+      const pane = renderCompletedRun({ initialScrollTop: 800 });
+
+      pane.rerender({
+        isOutputLive: true,
+        rows: makeRows("row-1", "row-2"),
+        view: "run-2",
+      });
+
+      expect(pane.autoscrollEnabledRef.current).toBe(false);
+      expect(pane.scrollTargetRef.current).toEqual(rowTarget);
+    });
+
+    it("does not re-arm while the run stays live", () => {
+      const pane = renderCompletedRun({ initialScrollTop: 600 });
+      const live = { isOutputLive: true, view: "run-1" };
+      pane.rerender({ ...live, rows: makeRows("row-1") });
+      pane.rerender({ ...live, rows: makeRows("row-1", "row-2") });
+
+      expect(pane.autoscrollEnabledRef.current).toBe(false);
     });
   });
 });

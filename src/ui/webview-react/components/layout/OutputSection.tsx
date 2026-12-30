@@ -968,6 +968,7 @@ const OutputSectionInner: React.FC = () => {
     commitMaxRetries: OUTPUT_SCROLL_TARGET_COMMIT_MAX_RETRIES,
     commitScrollTargetFromViewportRef,
     defaultTarget: DEFAULT_OUTPUT_SCROLL_TARGET,
+    isOutputLive,
     isProgrammaticScrollRef: isProgrammaticScroll,
     lastProgrammaticScrollTopRef,
     lastScrollEventAtRef,
