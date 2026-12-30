@@ -1,7 +1,10 @@
 import type { ChildRunPath } from "../../types/SubWorkflowTypes";
 import { formatChildRunSelector } from "../../utils/ChildRunAddress";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
-import type { OutputExecutionTarget } from "../../types/OutputHistoryTypes";
+import type {
+  OutputAttemptRef,
+  OutputExecutionTarget,
+} from "../../types/OutputHistoryTypes";
 import {
   TIMELINE_EVENT_TYPES,
   type HistorySearchDocument,
@@ -142,7 +145,7 @@ export class HistoryRunDocumentBuilder {
 
   private getAttemptIdentity(
     event: WorkflowTimelineEvent
-  ): { runIndex: number; attemptIndex: number } | undefined {
+  ): OutputAttemptRef | undefined {
     switch (event.eventType) {
       case TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED:
       case TIMELINE_EVENT_TYPES.CLI_OUTPUT_EVENTS_APPENDED:
@@ -164,7 +167,7 @@ export class HistoryRunDocumentBuilder {
   private buildDocument(
     context: HistoryRunDocumentBuilderContext,
     target: OutputExecutionTarget,
-    attemptIdentity: { runIndex: number; attemptIndex: number } | undefined,
+    attemptIdentity: OutputAttemptRef | undefined,
     sequence: number,
     timestampMs: number,
     candidate: MatchCandidate,
@@ -197,7 +200,7 @@ export class HistoryRunDocumentBuilder {
       startedAt: manifest.startedAt,
       executionState: manifest.executionState,
       target,
-      ...(attemptIdentity ?? {}),
+      ...attemptIdentity,
       sequence,
       timestampMs,
       eventKind: candidate.eventKind,

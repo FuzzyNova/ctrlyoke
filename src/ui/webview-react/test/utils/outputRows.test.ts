@@ -785,12 +785,12 @@ describe("outputRows", () => {
             elapsed: 0,
             isStreaming: false,
             scriptVerdict: {
-              compareSource: "exitCode",
-              operator: "eq",
+              compareSource: "exitCode" as const,
+              operator: "eq" as const,
               actual: "0",
               exitCode: 0,
-              outcome: "passed",
-              action: "continue",
+              outcome: "passed" as const,
+              action: "continue" as const,
               durationMs: 0,
             },
           },
@@ -830,9 +830,7 @@ describe("outputRows", () => {
       defaultDiffCollapsed: false,
     }).rows;
 
-    expect(
-      rows.some((row) => row.key.endsWith(":summary"))
-    ).toBe(false);
+    expect(rows.some((row) => row.key.endsWith(":summary"))).toBe(false);
     expect(
       rows
         .filter(

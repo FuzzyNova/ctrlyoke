@@ -3907,10 +3907,10 @@ export const STEP_PRESET_MUTATION_LABELS = {
 export type StepPresetMutationLabel =
   (typeof STEP_PRESET_MUTATION_LABELS)[keyof typeof STEP_PRESET_MUTATION_LABELS];
 
-/** Wording of the inline-projection dashboard controls and banners. */
 /** Why edits are off while the whole step list is read-only. */
 export const STEP_LIST_READ_ONLY_LABEL = "Read-only workflow";
 
+/** Wording of the inline-projection dashboard controls and banners. */
 export const INLINE_PROJECTION_UI_TEXT = {
   /** Shown when the host refused a message because a projection is open (`INLINE_PROJECTION_ACTION_REFUSED`). */
   ACTION_REFUSED:

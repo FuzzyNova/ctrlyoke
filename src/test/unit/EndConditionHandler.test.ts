@@ -1344,16 +1344,15 @@ suite("EndConditionHandler", () => {
 
 suite("EndConditionHandler status message attempts", () => {
   for (const runIndex of [0, 2]) {
-    for (const kind of ["failure", "pass"] as const) {
-      test(`${kind} retries name the attempt they start, run ${runIndex}`, async () => {
+    for (const isPass of [false, true]) {
+      test(`${isPass ? "pass" : "failure"} retries name the attempt they start, run ${runIndex}`, async () => {
         const platform = new MockPlatform();
         const runtime = new WorkflowStateMachine();
         const queue = new PromptQueue(runtime);
-        const prompt =
-          kind === "pass"
-            ? createPrompt(1, "retry")
-            : createPrompt(1, "continue", { onFail: "retry" });
-        const initial = kind === "pass" ? successResult() : validationFailure();
+        const prompt = isPass
+          ? createPrompt(1, "retry")
+          : createPrompt(1, "continue", { onFail: "retry" });
+        const initial = isPass ? successResult() : validationFailure();
         const history = new HistoryManagerDouble();
         const attempts: Array<string> = [];
         const reporter = createReporter(undefined, history);
@@ -1392,7 +1391,7 @@ suite("EndConditionHandler status message attempts", () => {
 
         assert.deepStrictEqual(
           attempts,
-          kind === "pass"
+          isPass
             ? [`Re-running ${runIndex}:4`]
             : // The final failure is about the retry that failed.
               [`Retrying ${runIndex}:4`, `End ${runIndex}:4`]
