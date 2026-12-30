@@ -1,0 +1,205 @@
+/**
+ * The attempts of each step's latest run, and the final-step passes, derived
+ * from the output history. Pure: the hooks in `hooks/useLatestStepOutput.ts`
+ * pick the displayed history.
+ */
+import {
+  cliEntryIdentityKey,
+  getCliEntryIdentity,
+} from "@root/utils/OutputAttemptIdentity";
+import type {
+  OrderedCliHistoryEntry,
+  OrderedHistoryEntry,
+  OutputAttemptRef,
+} from "@root/types/OutputHistoryTypes";
+import {
+  FINAL_STEP_PHASES,
+  OUTPUT_HISTORY_KINDS,
+  STEP_ATTEMPT_RETRIED_STATUS,
+  STEP_STATUS,
+  isPromptExecutionPhase,
+  type StepStatus,
+} from "@root/types/DashboardConstants";
+import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
+import type { CliOutput } from "../types/messages";
+import {
+  getTargetKey,
+  toOutputMessageTarget,
+  type OutputMessageTarget,
+} from "./outputProjection";
+
+export interface StepAttempt extends OutputAttemptRef {
+  /** Newest snapshot; duration and tokens derive from it. */
+  cliOutput: CliOutput;
+}
+
+export interface TargetAttempts {
+  target: OutputMessageTarget;
+  latestRunIndex: number;
+  /** Attempts of the latest run only, in chronological order. */
+  attempts: readonly StepAttempt[];
+}
+
+/** Keyed by `getTargetKey(target)`. */
+export type StepAttemptIndex = ReadonlyMap<string, TargetAttempts>;
+
+export interface StepOutputIndex {
+  targets: StepAttemptIndex;
+  /** `loopIndex` of every final-step pass that has output in the history. */
+  finalPassLoopIndexes: ReadonlySet<number>;
+}
+
+function hasSameAttempts(a: TargetAttempts, b: TargetAttempts): boolean {
+  return (
+    a.latestRunIndex === b.latestRunIndex &&
+    a.attempts.length === b.attempts.length &&
+    a.attempts.every(
+      (attempt, i) =>
+        attempt.attemptIndex === b.attempts[i].attemptIndex &&
+        attempt.cliOutput === b.attempts[i].cliOutput
+    )
+  );
+}
+
+/**
+ * @param previous An earlier result. A target whose attempts are unchanged
+ * keeps its object, so its subscribers do not re-render. Equality covers
+ * everything a `TargetAttempts` holds, so this stays correct when `previous`
+ * came from another run.
+ */
+export function buildStepOutputIndex(
+  entries: readonly OrderedHistoryEntry[],
+  previous?: StepAttemptIndex
+): StepOutputIndex {
+  // A stored timeline holds two entries per attempt (streaming shell, then the
+  // result). A Map keeps the first one's position and takes the newest payload.
+  const byIdentity = new Map<string, OrderedCliHistoryEntry>();
+  const finalPassLoopIndexes = new Set<number>();
+  for (const entry of entries) {
+    const isAttempt =
+      entry.kind === OUTPUT_HISTORY_KINDS.CLI &&
+      isPromptExecutionPhase(entry.phase);
+    if (isAttempt) {
+      byIdentity.set(
+        cliEntryIdentityKey(getCliEntryIdentity(entry)),
+        entry as OrderedCliHistoryEntry
+      );
+    }
+    if (
+      (isAttempt || entry.kind === OUTPUT_HISTORY_KINDS.SUB_WORKFLOW) &&
+      entry.target.kind === FINAL_STEP_PHASES.FINAL_STEP
+    ) {
+      finalPassLoopIndexes.add(entry.target.loopIndex);
+    }
+  }
+
+  const collected = new Map<
+    string,
+    TargetAttempts & { attempts: StepAttempt[] }
+  >();
+  for (const entry of byIdentity.values()) {
+    const { runIndex, attemptIndex } = getCliEntryIdentity(entry);
+    const target = toOutputMessageTarget(entry.target);
+    const key = getTargetKey(target);
+    let item = collected.get(key);
+    if (!item || runIndex > item.latestRunIndex) {
+      item = { target, latestRunIndex: runIndex, attempts: [] };
+      collected.set(key, item);
+    }
+    if (runIndex === item.latestRunIndex) {
+      item.attempts.push({
+        runIndex,
+        attemptIndex,
+        cliOutput: entry.cliOutput,
+      });
+    }
+  }
+
+  const targets = new Map<string, TargetAttempts>();
+  for (const [key, item] of collected) {
+    const before = previous?.get(key);
+    targets.set(key, before && hasSameAttempts(before, item) ? before : item);
+  }
+  return { targets, finalPassLoopIndexes };
+}
+
+const cache = new WeakMap<readonly OrderedHistoryEntry[], StepOutputIndex>();
+let lastBuilt: StepOutputIndex | undefined;
+
+/**
+ * `buildStepOutputIndex`, cached by the entries array, so every selector
+ * shares one pass per store write.
+ */
+export function getStepOutputIndex(
+  entries: readonly OrderedHistoryEntry[]
+): StepOutputIndex {
+  let index = cache.get(entries);
+  if (!index) {
+    index = buildStepOutputIndex(entries, lastBuilt?.targets);
+    cache.set(entries, index);
+    lastBuilt = index;
+  }
+  return index;
+}
+
+/**
+ * `loopIndex` of every final-step pass with output, ascending: those in the
+ * history, plus running children, which have no settlement entry yet.
+ */
+export function getFinalPassLoopIndexesWithOutput(
+  entries: readonly OrderedHistoryEntry[],
+  childRunRows: readonly ChildRunRowData[]
+): number[] {
+  const passes = new Set(getStepOutputIndex(entries).finalPassLoopIndexes);
+  for (const row of childRunRows) {
+    // A row's `pass` is 1-based.
+    if (row.pass !== undefined) passes.add(row.pass - 1);
+  }
+  return [...passes].sort((a, b) => a - b);
+}
+
+/**
+ * The passes to list. `loopCount` (0-based, the current pass) bounds them,
+ * because a rewind resets it while older passes stay in the history.
+ */
+export function getFinalStepPassLoopIndexes(
+  entries: readonly OrderedHistoryEntry[],
+  childRunRows: readonly ChildRunRowData[],
+  loopCount: number
+): number[] {
+  return getFinalPassLoopIndexesWithOutput(entries, childRunRows).filter(
+    (loopIndex) => loopIndex <= loopCount
+  );
+}
+
+export type StepAttemptDisplayStatus =
+  StepStatus | typeof STEP_ATTEMPT_RETRIED_STATUS;
+
+function recordedFailure({ errorMessage, exitCode }: CliOutput): boolean {
+  return Boolean(errorMessage) || (exitCode !== undefined && exitCode !== 0);
+}
+
+/**
+ * The status to show for one attempt. The webview gets no per-attempt outcome,
+ * so it is derived from the attempt's place in the target and its output.
+ */
+export function getStepAttemptStatus(
+  { target, attempts }: TargetAttempts,
+  attempt: StepAttempt,
+  options: {
+    /** The step's own status; the final step's for a pass. */
+    stepStatus: StepStatus;
+    /** For a final-step target: the newest pass. */
+    latestPassLoopIndex?: number;
+  }
+): StepAttemptDisplayStatus {
+  const isLastOfTarget =
+    attempts[attempts.length - 1]?.attemptIndex === attempt.attemptIndex;
+  const isEarlierPass =
+    target.kind === FINAL_STEP_PHASES.FINAL_STEP &&
+    options.latestPassLoopIndex !== undefined &&
+    target.index < options.latestPassLoopIndex;
+  if (isLastOfTarget && !isEarlierPass) return options.stepStatus;
+  if (recordedFailure(attempt.cliOutput)) return STEP_STATUS.FAILED;
+  return isLastOfTarget ? STEP_STATUS.COMPLETED : STEP_ATTEMPT_RETRIED_STATUS;
+}

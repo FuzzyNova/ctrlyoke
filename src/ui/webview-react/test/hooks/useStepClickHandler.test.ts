@@ -4,7 +4,9 @@ import { useStepClickHandler } from "@hooks/useStepClickHandler";
 import { useEditorStore } from "@store/editorStore";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
-import { FINAL_STEP_PHASES } from "@/types/messages";
+import { FINAL_STEP_PHASES, OUTPUT_HISTORY_KINDS } from "@/types/messages";
+import { STEP_TYPES } from "@root/types/DashboardConstants";
+import { stubOutputNavigation } from "../fixtures/readOnlyStates";
 import {
   setActiveOutputNavigationController,
   type OutputNavigationController,
@@ -166,4 +168,87 @@ describe("useStepClickHandler", () => {
       expect(useEditorStore.getState().multiSelection).toBeNull();
     }
   );
+
+  describe("a step that was run again", () => {
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, index: 1 };
+    const options = { behavior: "smooth", align: "start" };
+    let navigation: ReturnType<typeof stubOutputNavigation>;
+    let scrollToAttempt: ReturnType<
+      typeof vi.fn<OutputNavigationController["scrollToAttempt"]>
+    >;
+
+    const appendRun = (runIndex: number) =>
+      useWorkflowStore.getState().appendLiveEntry({
+        kind: OUTPUT_HISTORY_KINDS.CLI,
+        target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 },
+        runIndex,
+        attemptIndex: 0,
+        cliOutput: { elapsed: 1, isStreaming: false, runIndex },
+        timestampMs: runIndex + 1,
+        sequence: runIndex + 1,
+      });
+
+    beforeEach(() => {
+      navigation = stubOutputNavigation();
+      scrollToAttempt = vi.fn<OutputNavigationController["scrollToAttempt"]>();
+      setActiveOutputNavigationController({
+        scrollToRowIndex: vi.fn(),
+        scrollToTarget: navigation.scrollToTarget,
+        scrollToAttempt,
+        getTargetScrollFraction: () => 0.25,
+      });
+    });
+
+    afterEach(() => navigation.restore());
+
+    it.each([true, false])(
+      "goes to the latest run (selection allowed: %s)",
+      (allowSelection) => {
+        appendRun(0);
+        appendRun(1);
+        const { result } = renderHook(() =>
+          useStepClickHandler(allowSelection)
+        );
+
+        act(() => result.current(1));
+
+        expect(scrollToAttempt).toHaveBeenCalledWith(
+          target,
+          { runIndex: 1, attemptIndex: 0 },
+          options
+        );
+        expect(navigation.scrollToTarget).not.toHaveBeenCalled();
+        expect(useEditorStore.getState().selectionTarget).toEqual(
+          allowSelection ? target : expect.not.objectContaining(target)
+        );
+      }
+    );
+
+    it("goes to the step's anchor without a re-run", () => {
+      appendRun(0);
+      const { result } = renderHook(() => useStepClickHandler());
+
+      act(() => result.current(1));
+
+      expect(navigation.scrollToTarget).toHaveBeenCalledWith(target, options);
+      expect(scrollToAttempt).not.toHaveBeenCalled();
+    });
+
+    it("goes to the step's anchor for a workflow step", () => {
+      useWorkflowStore.getState().loadWorkflow({
+        fileName: "test.prompt.md",
+        steps: [
+          { prompt: "Step 1" },
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.yaml" } as never,
+        ],
+      });
+      appendRun(1);
+      const { result } = renderHook(() => useStepClickHandler());
+
+      act(() => result.current(1));
+
+      expect(navigation.scrollToTarget).toHaveBeenCalledWith(target, options);
+      expect(scrollToAttempt).not.toHaveBeenCalled();
+    });
+  });
 });

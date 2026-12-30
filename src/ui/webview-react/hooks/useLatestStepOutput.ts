@@ -11,6 +11,28 @@ import type {
   OrderedCliHistoryEntry,
   OrderedHistoryEntry,
 } from "@root/types/OutputHistoryTypes";
+import {
+  getFinalPassLoopIndexesWithOutput,
+  getFinalStepPassLoopIndexes,
+  getStepOutputIndex,
+  type TargetAttempts,
+} from "@utils/stepAttemptIndex";
+import {
+  getTargetKey,
+  type OutputMessageTarget,
+} from "@utils/outputProjection";
+
+type WorkflowState = ReturnType<typeof useWorkflowStore.getState>;
+
+/** The history on screen: live, or the historical run being viewed. */
+function selectDisplayedEntries(
+  state: WorkflowState,
+  isViewingHistory: boolean
+): readonly OrderedHistoryEntry[] {
+  return isViewingHistory && state.historyOutputs
+    ? state.historyOutputs.orderedEntries
+    : state.liveOrderedEntries;
+}
 
 function findLatestFinalPromptEntry(
   entries: readonly OrderedHistoryEntry[]
@@ -30,11 +52,7 @@ function findLatestFinalPromptEntry(
 function useLatestFinalPromptEntry(): OrderedCliHistoryEntry | undefined {
   const isViewingHistory = useUiStore((state) => state.isViewingHistory);
   return useWorkflowStore((state) =>
-    findLatestFinalPromptEntry(
-      isViewingHistory && state.historyOutputs
-        ? state.historyOutputs.orderedEntries
-        : state.liveOrderedEntries
-    )
+    findLatestFinalPromptEntry(selectDisplayedEntries(state, isViewingHistory))
   );
 }
 
@@ -45,10 +63,7 @@ export function useLatestQueuePromptEntries(): readonly (
   const isViewingHistory = useUiStore((state) => state.isViewingHistory);
   return useWorkflowStore(
     useShallow((state) => {
-      const entries =
-        isViewingHistory && state.historyOutputs
-          ? state.historyOutputs.orderedEntries
-          : state.liveOrderedEntries;
+      const entries = selectDisplayedEntries(state, isViewingHistory);
       const latest: (OrderedCliHistoryEntry | undefined)[] = [];
       for (const entry of entries) {
         if (
@@ -98,31 +113,54 @@ export function useFinalStepLatestPrompt(): string | undefined {
  */
 export function getLatestFinalPassLoopIndex(): number | undefined {
   const { isViewingHistory, childRunRows } = useUiStore.getState();
-  const state = useWorkflowStore.getState();
-  const entries =
-    isViewingHistory && state.historyOutputs
-      ? state.historyOutputs.orderedEntries
-      : state.liveOrderedEntries;
-  let latest: number | undefined;
-  const consider = (loopIndex: number) => {
-    if (latest === undefined || loopIndex > latest) latest = loopIndex;
-  };
-  for (const entry of entries) {
-    if (
-      entry.kind === OUTPUT_HISTORY_KINDS.SUB_WORKFLOW ||
-      (entry.kind === OUTPUT_HISTORY_KINDS.CLI &&
-        isPromptExecutionPhase(entry.phase))
-    ) {
-      if (entry.target.kind === FINAL_STEP_PHASES.FINAL_STEP) {
-        consider(entry.target.loopIndex);
-      }
-    }
-  }
-  // A running child has no settlement entry yet; its row's `pass` is 1-based.
-  for (const row of childRunRows) {
-    if (row.pass !== undefined) consider(row.pass - 1);
-  }
-  return latest;
+  const entries = selectDisplayedEntries(
+    useWorkflowStore.getState(),
+    isViewingHistory
+  );
+  const passes = getFinalPassLoopIndexesWithOutput(entries, childRunRows);
+  return passes[passes.length - 1];
+}
+
+/**
+ * A target's latest-run attempts, or undefined before it has any. Re-renders
+ * only when that target's attempts change.
+ */
+export function useStepAttempts(
+  target: OutputMessageTarget
+): TargetAttempts | undefined {
+  const isViewingHistory = useUiStore((state) => state.isViewingHistory);
+  const key = getTargetKey(target);
+  return useWorkflowStore((state) =>
+    getStepOutputIndex(
+      selectDisplayedEntries(state, isViewingHistory)
+    ).targets.get(key)
+  );
+}
+
+/** `useStepAttempts` for event time: reads the stores without subscribing. */
+export function getStepAttempts(
+  target: OutputMessageTarget
+): TargetAttempts | undefined {
+  const entries = selectDisplayedEntries(
+    useWorkflowStore.getState(),
+    useUiStore.getState().isViewingHistory
+  );
+  return getStepOutputIndex(entries).targets.get(getTargetKey(target));
+}
+
+/** `loopIndex` of every final-step pass to list, ascending. */
+export function useFinalStepPassLoopIndexes(): readonly number[] {
+  const isViewingHistory = useUiStore((state) => state.isViewingHistory);
+  const childRunRows = useUiStore((state) => state.childRunRows);
+  return useWorkflowStore(
+    useShallow((state) =>
+      getFinalStepPassLoopIndexes(
+        selectDisplayedEntries(state, isViewingHistory),
+        childRunRows,
+        state.finalStepLoopCount
+      )
+    )
+  );
 }
 
 /**

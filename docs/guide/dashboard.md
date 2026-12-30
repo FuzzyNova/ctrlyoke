@@ -316,7 +316,7 @@ remove, or reorder steps and ctrlyoke refused the call, a warning appears
 above the final step's status row right away.
 
 - Click a step to open it in the prompt editor. The output scrolls to that
-  step's output.
+  step's output, from its latest run if the step was run again.
 - Click the final step to do the same. The output scrolls to its latest pass
   that has output. A pass is one run of the final step.
 - Drag a pending step by its handle to reorder it.

@@ -1,13 +1,16 @@
 import { getStepOutputText } from "../../../../utils/StepOutputText";
 import { StepOutputTextMode } from "../../../../types/DashboardConstants";
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   getLatestFinalPassLoopIndex,
+  getStepAttempts,
+  useFinalStepPassLoopIndexes,
   useFinalStepLatestOutput,
   useFinalStepLatestPrompt,
   useLatestStepOutput,
   useLatestStepPrompt,
+  useStepAttempts,
 } from "@hooks/useLatestStepOutput";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
@@ -341,5 +344,88 @@ describe("getLatestFinalPassLoopIndex", () => {
     useUiStore.setState({ isViewingHistory: true });
 
     expect(getLatestFinalPassLoopIndex()).toBe(1);
+  });
+});
+
+describe("useStepAttempts", () => {
+  const target = (index: number) => ({
+    kind: FINAL_STEP_PHASES.QUEUE,
+    index,
+  });
+  const entry = (stepIndex: number, attemptIndex: number) => ({
+    kind: OUTPUT_HISTORY_KINDS.CLI,
+    target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex },
+    attemptIndex,
+    cliOutput: makeOutput({ attemptIndex }),
+    timestampMs: attemptIndex + 1,
+    sequence: stepIndex * 10 + attemptIndex,
+  });
+  const append = (stepIndex: number, attemptIndex: number) =>
+    useWorkflowStore.getState().appendLiveEntry(entry(stepIndex, attemptIndex));
+
+  it("reads live entries, then historical ones while history is viewed", () => {
+    append(0, 0);
+    const { result } = renderHook(() => useStepAttempts(target(0)));
+    expect(result.current?.attempts).toHaveLength(1);
+
+    act(() => {
+      useWorkflowStore.setState({
+        historyOutputs: {
+          orderedEntries: [entry(0, 0), entry(0, 1)],
+        } as never,
+      });
+      useUiStore.setState({ isViewingHistory: true });
+    });
+
+    expect(result.current?.attempts).toHaveLength(2);
+    expect(getStepAttempts(target(0))).toBe(result.current);
+  });
+
+  it("does not re-render for another step's output", () => {
+    append(2, 0);
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders++;
+      return useStepAttempts(target(2));
+    });
+    const first = result.current;
+
+    act(() => append(6, 0));
+    act(() => append(6, 1));
+
+    expect(renders).toBe(1);
+    expect(result.current).toBe(first);
+
+    act(() => append(2, 1));
+    expect(renders).toBe(2);
+    expect(result.current?.attempts).toHaveLength(2);
+  });
+});
+
+describe("useFinalStepPassLoopIndexes", () => {
+  it("lists the passes with output up to the loop count", () => {
+    useUiStore.setState({ childRunRows: [{ pass: 2 }] as never });
+    for (const loopIndex of [0, 3]) {
+      useWorkflowStore.getState().appendLiveEntry({
+        kind: OUTPUT_HISTORY_KINDS.CLI,
+        target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex },
+        attemptIndex: 0,
+        cliOutput: makeOutput(),
+        timestampMs: loopIndex + 1,
+        sequence: loopIndex + 1,
+      });
+    }
+    useWorkflowStore.setState({ finalStepLoopCount: 1 });
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders++;
+      return useFinalStepPassLoopIndexes();
+    });
+
+    expect(result.current).toEqual([0, 1]);
+
+    act(() => useWorkflowStore.setState({ liveOrderedEntries: [] }));
+    expect(result.current).toEqual([1]);
+    expect(renders).toBe(2);
   });
 });

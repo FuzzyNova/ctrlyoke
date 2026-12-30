@@ -8558,6 +8558,12 @@ export const WINDOW_LISTENER_REPLY_TYPES: ReadonlySet<MessageType> = new Set([
 export type ExecutionState =
   (typeof EXECUTION_STATES)[keyof typeof EXECUTION_STATES];
 export type StepStatus = (typeof STEP_STATUS)[keyof typeof STEP_STATUS];
+
+/**
+ * Display status of a superseded step attempt that recorded no failure. Not a
+ * step status: an unmet end condition retries a turn that finished normally.
+ */
+export const STEP_ATTEMPT_RETRIED_STATUS = "retried";
 export type FinalStepPhase =
   (typeof FINAL_STEP_PHASES)[keyof typeof FINAL_STEP_PHASES];
 export type HarnessId = (typeof HARNESS_IDS)[keyof typeof HARNESS_IDS];
