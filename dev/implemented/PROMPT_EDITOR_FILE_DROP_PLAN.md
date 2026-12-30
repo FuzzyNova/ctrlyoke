@@ -1,8 +1,8 @@
 # Prompt Editor File Drop Plan
 
-**Status:** In progress; see [Progress](#progress). Spike done on macOS (2026-12-09); see
-[Spike results](#spike-results-2026-12-09). Remote-SSH/WSL and Windows are
-still untested.
+**Status:** Complete (2026-12-30); see [Progress](#progress). Spike done on macOS
+(2026-12-09); see [Spike results](#spike-results-2026-12-09). Remote-SSH/WSL and
+Windows are still untested by hand.
 
 ## Goal
 
@@ -250,10 +250,13 @@ live; only the webview uses it.
   at once, without a placeholder or a host message, and ignores a payload whose
   entries are not each exactly one reference (`findAtomicReferences`): another
   page can set this type too.
-- **File links in the Output pane:** chips, plain links and file-operation
-  headers that name a file, directory, line range or symbol. Output often holds
-  absolute paths and `path:line`; make a path relative to the workspace with
-  `toWorkspaceRelative`, and drag `path:line` as a reference to the file.
+- **File links in the Output pane:** chips, plain links, file-operation
+  headers, links in command text and image thumbnails that name a file,
+  directory, line range or symbol. Output often holds absolute paths and
+  `path:line`; make a path relative to the workspace with
+  `toWorkspaceRelative`, also inside a `#selection:` or `#sym:` reference, and
+  drag `path:line` as a reference to the file. A `~/` path has no reference form
+  and is not draggable.
   Other references (git, prior context, skills, MCP, secrets) are not draggable.
 - **Reference chips in the prompt editor:** dragging one moves it, within one
   editor. Our drop handler runs before CodeMirror's, so it must do the move
@@ -314,10 +317,19 @@ requirement in VS Code. Add an **Added** entry under `## [Unreleased]`.
     mid-word, onto a chip, an empty file, an outside `file:` URI, a web link and a
     drop outside the editor.
 
+- **Round 2: dragging inside the dashboard** (reviewed 2026-12-30).
+  - Movable chips and the shared drag code: `a6281bd1d`.
+  - Output links and explorer rows, with docs: `2bef7a69c`.
+  - Review fixes: `fc7e5ffb2`.
+  - Checked in the hosted dashboard with real mouse drags in Chromium: moving a
+    chip, one undo, copying with Alt, moving with all text selected, dropping a
+    chip on itself, and an explorer row dropped in the viewer's file editor.
+    Output links share that code but were only checked by unit tests.
+- **Final check** of the whole spec against the code: no gaps left.
+
 ### Next
 
-1. **Round 2: drag sources inside the dashboard** (Step 4) with its docs.
-2. **Final check** of the whole spec against the code.
+Nothing. Step 3 stays deferred.
 
 ### Decisions
 
@@ -331,11 +343,10 @@ requirement in VS Code. Add an **Added** entry under `## [Unreleased]`.
   file editor keeps CodeMirror's default (it inserts the file's contents), and
   so do script editors.
 - Step 3 is deferred, as the spec recommended, and does not block completion.
-
 - Dragged dashboard references carry their own MIME type in `fileDrag.ts`, not
   `DashboardConstants.ts`, and are off on touchscreens.
 
 **Needs Nathan (does not block the work):** Remote-SSH, WSL and Windows Explorer
 drops, and real Explorer and Finder drops on the finished VS Code panel, can only
-be checked by hand. The code follows the documented URI forms and
-is covered by unit tests.
+be checked by hand. The code follows the documented URI forms and is covered by
+unit tests.
