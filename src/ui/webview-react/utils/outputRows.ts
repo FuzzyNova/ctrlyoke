@@ -348,6 +348,8 @@ export interface SubWorkflowHeaderRow extends OutputRowBase<
   stepName: string;
   /** More than one attempt of this step has a row, so each names its attempt. */
   showAttempt: boolean;
+  attemptKey?: string;
+  presentAttemptKeys?: readonly string[];
   /** See `CliHeaderRow.narrowLayout`. */
   narrowLayout?: boolean;
 }
@@ -496,6 +498,8 @@ export interface CliHeaderRow extends OutputRowBase<
   stepName?: string;
   attemptIndex: number;
   runIndex: number;
+  attemptKey?: string;
+  presentAttemptKeys?: readonly string[];
   sequence?: number;
   promptUndo?: OutputRowPromptUndoMeta;
   /**
@@ -3754,6 +3758,12 @@ export function buildOutputRows(
         // A lone row of a later attempt (earlier ones omitted or gone) still
         // names its attempt, or it reads as the step's first run.
         showAttempt: group.rows.length > 1 || child.child.attempt !== 1,
+        attemptKey:
+          group.rows.length > 1 ? childOutputKey(targetKey, child) : undefined,
+        presentAttemptKeys:
+          group.rows.length > 1
+            ? group.rows.map((attempt) => childOutputKey(targetKey, attempt))
+            : undefined,
         narrowLayout: !showParamsLabel,
         groupStart: true,
         estimateSize: 0,
@@ -4240,6 +4250,14 @@ export function buildOutputRows(
         stepName,
         attemptIndex,
         runIndex,
+        attemptKey:
+          (attemptsByTarget.get(targetKey)?.length ?? 0) > 1
+            ? attemptKey
+            : undefined,
+        presentAttemptKeys:
+          (attemptsByTarget.get(targetKey)?.length ?? 0) > 1
+            ? (attemptsByTarget.get(targetKey) ?? []).map(({ key }) => key)
+            : undefined,
         sequence: message.sequence,
         promptUndo,
         narrowLayout: !showParamsLabel,

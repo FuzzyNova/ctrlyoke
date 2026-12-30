@@ -22,6 +22,11 @@ let outputWidth = 1200;
 let resizeObserverCallback: (() => void) | null = null;
 let outputFindIsOpen = false;
 let outputRows: Array<Record<string, unknown>> = [{ key: "row-1" }];
+let outputAttemptsByTarget = new Map<
+  string,
+  Array<{ key: string; label: string; latestTimestampMs: number }>
+>();
+let minimapSteps: Array<{ key: string; label: string; hidden: boolean }> = [];
 const facetsEnabledCalls: boolean[] = [];
 // The external request each render handed to useOutputFind.
 const findRequests: unknown[] = [];
@@ -79,7 +84,7 @@ vi.mock("@hooks/useOutputExport", () => ({
 
 vi.mock("@hooks/useOutputMinimapModel", () => ({
   useOutputMinimapModel: () => ({
-    minimapSteps: [],
+    minimapSteps,
     stepScrollFractions: new Map(),
   }),
 }));
@@ -98,7 +103,7 @@ vi.mock("@hooks/useOutputNavigation", () => ({
 vi.mock("@hooks/useOutputRowsModel", () => ({
   useOutputRowsModel: () => ({
     allMessages: [],
-    attemptsByTarget: new Map(),
+    attemptsByTarget: outputAttemptsByTarget,
     contentRowCount: 4,
     visibleContentRowCount: 3,
     rows: outputRows,
@@ -352,6 +357,7 @@ vi.mock("@components/output/OutputFilterDrawer", () => ({
     onAnimationEnd,
     onClose,
     onScrollToSubagent,
+    steps,
   }: {
     contentRowCount: number;
     visibleContentRowCount: number;
@@ -359,6 +365,11 @@ vi.mock("@components/output/OutputFilterDrawer", () => ({
     onAnimationEnd?: React.AnimationEventHandler<HTMLElement>;
     onClose: () => void;
     onScrollToSubagent: (groupKey: string) => void;
+    steps: Array<{
+      key: string;
+      label: string;
+      attempts?: Array<{ key: string; label: string; hidden: boolean }>;
+    }>;
   }) => (
     <div
       data-testid="output-filter-drawer"
@@ -366,6 +377,14 @@ vi.mock("@components/output/OutputFilterDrawer", () => ({
       onAnimationEnd={onAnimationEnd}
     >
       {visibleContentRowCount} of {contentRowCount}
+      <div data-testid="filter-drawer-steps">
+        {steps
+          .map(
+            (step) =>
+              `${step.label}: ${step.attempts?.map((attempt) => attempt.label).join(", ") ?? "single"}`
+          )
+          .join(";")}
+      </div>
       <button type="button" onClick={onClose}>
         Close drawer
       </button>
@@ -511,6 +530,8 @@ describe("OutputSection", () => {
     outputWidth = 1200;
     outputFindIsOpen = false;
     outputRows = [{ key: "row-1" }];
+    outputAttemptsByTarget = new Map();
+    minimapSteps = [];
     facetsEnabledCalls.length = 0;
     findRequests.length = 0;
     outputIsVirtualized = false;
@@ -651,6 +672,29 @@ describe("OutputSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close drawer" }));
     finishFilterDrawerExit();
     expect(screen.queryByTestId("output-filter-drawer")).toBeNull();
+  });
+
+  it("passes step attempts to the drawer in output order", () => {
+    minimapSteps = [{ key: "queue:0", label: "Step 1", hidden: false }];
+    outputAttemptsByTarget = new Map([
+      [
+        "queue:0",
+        [
+          {
+            key: "attempt:initial",
+            label: "Initial Attempt",
+            latestTimestampMs: 1,
+          },
+          { key: "attempt:retry1", label: "Retry 1", latestTimestampMs: 2 },
+          { key: "attempt:retry2", label: "Retry 2", latestTimestampMs: 3 },
+        ],
+      ],
+    ]);
+    render(<OutputSection />);
+    fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+    expect(screen.getByTestId("filter-drawer-steps")).toHaveTextContent(
+      "Step 1: Initial Attempt, Retry 1, Retry 2"
+    );
   });
 
   it("keeps the drawer through its exit and cancels the exit on reopen", () => {

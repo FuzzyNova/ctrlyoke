@@ -535,8 +535,8 @@ export function hasActiveOutputFilters(entry: OutputFilterEntry): boolean {
 }
 
 /**
- * How many filter dimensions are active, for the header badge: steps
- * and attempts, subagent scope, hidden subagents, hidden child outputs, and the kind
+ * How many filter dimensions are active: hidden steps or attempts, subagent
+ * scope, hidden subagents, hidden child outputs, and the kind
  * setting (`hiddenKindCount`, passed in because it is not per address) as one
  * each. Expanded stubs are not a filter and never count.
  */

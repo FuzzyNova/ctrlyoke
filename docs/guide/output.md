@@ -116,7 +116,9 @@ Hide the output of steps you don't need, so the rest is easier to read. A hidden
 step stays in the steps panel with its status and progress; only its output is
 hidden.
 
-- Click the eye icon on a step's output header (**Hide output for this step**).
+- Click the eye icon on a step's output header (**Hide output for this step**). If
+  the step has several attempts, the eye hides only that attempt (**Hide this
+  attempt**).
 - Right-click a step in the steps panel and choose **Hide output** or **Show
   only this step's output**.
 - Use **Hide** in a minimap marker's popup, or `Alt+Click` the marker to show
@@ -125,7 +127,9 @@ hidden.
 The **Filter** button in the toolbar then shows a badge. To bring the output
 back, use **Show** on the hidden step's line, in a marker popup or in the step
 menu, or open **Filter** and click **Clear all**. The **Steps** list in the
-[filter drawer](#filtering-output) hides and shows steps the same way.
+[filter drawer](#filtering-output) hides and shows steps the same way. A hidden
+step keeps one hidden row for each attempt. Click **Show** on a row to bring
+back just that attempt.
 
 ## Filtering output {#filtering-output}
 
@@ -150,7 +154,10 @@ The drawer has these sections:
 - **Sub-workflows**: shown when the run has [sub-workflow](/workflows/sub-workflow-steps)
   steps. Clear a checkbox to hide that attempt's live or latest output. The
   checkbox beside the heading hides or shows all of them.
-- **Steps**: the same step checkboxes as [Hiding steps](#hiding-steps).
+- **Steps**: the same step checkboxes as [Hiding steps](#hiding-steps). Steps
+  with several attempts have nested checkboxes for each attempt, in output
+  order. A mixed step checkbox means some attempts are visible. Click it to
+  show all attempts. The footer counts hidden steps and attempts separately.
 
 The footer shows **Showing N of M events** and **Clear all**, which turns off
 every filter.

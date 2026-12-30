@@ -107,6 +107,8 @@ export const SubWorkflowHeaderRowView: React.FC<
   return (
     <StepHeaderLayout
       target={row.target}
+      attemptKey={row.showAttempt ? row.attemptKey : undefined}
+      presentAttemptKeys={row.showAttempt ? row.presentAttemptKeys : undefined}
       narrowLayout={row.narrowLayout}
       icon={STEP_KIND_ICONS[STEP_TYPES.WORKFLOW]}
       label={row.stepLabel}

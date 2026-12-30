@@ -30,6 +30,8 @@ export interface OutputFilterDrawerStep {
   key: string;
   label: string;
   hidden: boolean;
+  stepHidden?: boolean;
+  attempts?: readonly { key: string; label: string; hidden: boolean }[];
 }
 
 export interface OutputFilterDrawerProps {
@@ -175,11 +177,13 @@ function CheckRow({
 }
 
 function GroupCheckbox({
+  id,
   label,
   checkedCount,
   total,
   onChange,
 }: {
+  id?: string;
   label: string;
   checkedCount: number;
   total: number;
@@ -193,6 +197,7 @@ function GroupCheckbox({
   }, [checkedCount, total]);
   return (
     <input
+      id={id}
       ref={ref}
       type="checkbox"
       checked={checkedCount === total}
@@ -226,6 +231,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
   const toggleHiddenOutputTarget = useUiStore(
     (s) => s.toggleHiddenOutputTarget
   );
+  const setOutputAttemptHidden = useUiStore((s) => s.setOutputAttemptHidden);
   const setSubagentScope = useUiStore((s) => s.setSubagentScope);
   const toggleHiddenSubagent = useUiStore((s) => s.toggleHiddenSubagent);
   const soloSubagent = useUiStore((s) => s.soloSubagent);
@@ -307,6 +313,24 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
   ).length;
 
   const hiddenStepCount = steps.filter((step) => step.hidden).length;
+  const hiddenAttemptCount = steps.reduce(
+    (count, step) =>
+      count +
+      (step.hidden
+        ? 0
+        : (step.attempts ?? []).filter((attempt) => attempt.hidden).length),
+    0
+  );
+  const hiddenSummary = [
+    hiddenStepCount > 0
+      ? `${hiddenStepCount} ${hiddenStepCount === 1 ? "step" : "steps"}`
+      : undefined,
+    hiddenAttemptCount > 0
+      ? `${hiddenAttemptCount} ${hiddenAttemptCount === 1 ? "attempt" : "attempts"}`
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join(" and ");
   const hasActiveFilter =
     countActiveOutputFilterDimensions(entry, hiddenEventKinds.length) > 0;
 
@@ -614,24 +638,86 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
               </h3>
               {steps.map((step) => {
                 const id = `output-filter-step-${step.key}`;
+                const attempts = step.attempts ?? [];
+                const visibleAttempts = attempts.filter(
+                  (attempt) => !attempt.hidden
+                ).length;
                 return (
-                  <div key={step.key} className={ROW_CLASS}>
-                    <input
-                      id={id}
-                      type="checkbox"
-                      checked={!step.hidden}
-                      onChange={() =>
-                        toggleHiddenOutputTarget(addressKey, step.key)
-                      }
-                      aria-label={`Show ${step.label}`}
-                    />
-                    <label
-                      htmlFor={id}
-                      className="min-w-0 flex-1 truncate pointer-coarse:py-2"
-                    >
-                      {step.label}
-                    </label>
-                  </div>
+                  <React.Fragment key={step.key}>
+                    <div className={ROW_CLASS}>
+                      {attempts.length > 1 ? (
+                        <GroupCheckbox
+                          id={id}
+                          label={`Show ${step.label}`}
+                          checkedCount={step.hidden ? 0 : visibleAttempts}
+                          total={attempts.length}
+                          onChange={() => {
+                            if (step.stepHidden) {
+                              toggleHiddenOutputTarget(addressKey, step.key);
+                            } else if (visibleAttempts === attempts.length) {
+                              toggleHiddenOutputTarget(addressKey, step.key);
+                            } else {
+                              attempts.forEach((attempt) =>
+                                setOutputAttemptHidden(
+                                  addressKey,
+                                  step.key,
+                                  attempt.key,
+                                  attempts.map(({ key }) => key),
+                                  false
+                                )
+                              );
+                            }
+                          }}
+                        />
+                      ) : (
+                        <input
+                          id={id}
+                          type="checkbox"
+                          checked={!step.hidden}
+                          onChange={() =>
+                            toggleHiddenOutputTarget(addressKey, step.key)
+                          }
+                          aria-label={`Show ${step.label}`}
+                        />
+                      )}
+                      <label
+                        htmlFor={id}
+                        className="min-w-0 flex-1 truncate pointer-coarse:py-2"
+                      >
+                        {step.label}
+                      </label>
+                    </div>
+                    {attempts.length > 1 &&
+                      attempts.map((attempt) => (
+                        <div
+                          key={attempt.key}
+                          className={ROW_CLASS}
+                          style={{ paddingLeft: "12px" }}
+                        >
+                          <input
+                            id={`output-filter-attempt-${attempt.key}`}
+                            type="checkbox"
+                            checked={!step.hidden && !attempt.hidden}
+                            onChange={() =>
+                              setOutputAttemptHidden(
+                                addressKey,
+                                step.key,
+                                attempt.key,
+                                attempts.map(({ key }) => key),
+                                !attempt.hidden
+                              )
+                            }
+                            aria-label={`Show ${attempt.label} for ${step.label}`}
+                          />
+                          <label
+                            htmlFor={`output-filter-attempt-${attempt.key}`}
+                            className="min-w-0 flex-1 truncate pointer-coarse:py-2"
+                          >
+                            {attempt.label}
+                          </label>
+                        </div>
+                      ))}
+                  </React.Fragment>
                 );
               })}
             </section>
@@ -641,9 +727,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
         <div className="flex shrink-0 items-center justify-between gap-2 border-t border-panel-border px-3 py-2 text-xs text-description-fg">
           <span>
             Showing {visibleContentRowCount} of {contentRowCount} events
-            {hiddenStepCount > 0
-              ? ` · ${hiddenStepCount} ${hiddenStepCount === 1 ? "step" : "steps"} hidden`
-              : ""}
+            {hiddenSummary ? ` · ${hiddenSummary} hidden` : ""}
           </span>
           <button
             type="button"

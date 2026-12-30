@@ -1638,10 +1638,22 @@ const OutputSectionInner: React.FC = () => {
   // dimension too.
   const { hiddenEventKinds, clearAll: clearAllOutputFilters } =
     useOutputEventKindFilter();
-  const activeFilterCount = countActiveOutputFilterDimensions(
-    getOutputFilterEntry(outputFilters, outputFilterAddressKey),
+  const outputFilterEntry = getOutputFilterEntry(
+    outputFilters,
+    outputFilterAddressKey
+  );
+  const activeFilterDimensions = countActiveOutputFilterDimensions(
+    outputFilterEntry,
     hiddenEventKinds.length
   );
+  const activeFilterCount =
+    activeFilterDimensions -
+    Number(
+      outputFilterEntry.hiddenTargetKeys.length > 0 ||
+        outputFilterEntry.hiddenAttemptKeys.length > 0
+    ) +
+    outputFilterEntry.hiddenTargetKeys.length +
+    outputFilterEntry.hiddenAttemptKeys.length;
   const handleClearOutputFilters = useCallback(() => {
     clearAllOutputFilters(outputFilterAddressKey);
   }, [clearAllOutputFilters, outputFilterAddressKey]);
@@ -1676,12 +1688,26 @@ const OutputSectionInner: React.FC = () => {
   }, []);
   const filterDrawerSteps = useMemo(
     () =>
-      minimapSteps.map((step) => ({
-        key: step.key,
-        label: step.label,
-        hidden: step.hidden,
-      })),
-    [minimapSteps]
+      minimapSteps.map((step) => {
+        const attempts = attemptsByTarget.get(step.key) ?? [];
+        const filterAttempts = attempts.map((attempt) => ({
+          key: attempt.key,
+          label: attempt.label,
+          hidden:
+            hiddenOutputEntry?.hiddenAttemptKeys.includes(attempt.key) ?? false,
+        }));
+        return {
+          key: step.key,
+          label: step.label,
+          hidden:
+            step.hidden ||
+            (filterAttempts.length > 1 &&
+              filterAttempts.every((attempt) => attempt.hidden)),
+          stepHidden: step.hidden,
+          attempts: filterAttempts,
+        };
+      }),
+    [attemptsByTarget, hiddenOutputEntry?.hiddenAttemptKeys, minimapSteps]
   );
   // A subagent's spawn card is the row whose `spawnGroups` names its group.
   const scrollToSubagentCard = useCallback(

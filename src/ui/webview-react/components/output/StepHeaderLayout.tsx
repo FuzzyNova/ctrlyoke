@@ -73,6 +73,9 @@ const StepHeaderSeparator: React.FC = () => (
 export interface StepHeaderLayoutProps {
   /** The step whose output the eye button hides. */
   target: OutputMessageTarget;
+  /** Set for an attempt header when its step has multiple attempts. */
+  attemptKey?: string;
+  presentAttemptKeys?: readonly string[];
   /** The output section's narrow tier: no harness/model label. */
   narrowLayout?: boolean;
   /** Codicon naming the step kind (prompt, script, condition, workflow). */
@@ -101,6 +104,8 @@ export interface StepHeaderLayoutProps {
 /** One step header line: identity on the left, actions on the right. */
 export const StepHeaderLayout: React.FC<StepHeaderLayoutProps> = ({
   target,
+  attemptKey,
+  presentAttemptKeys,
   narrowLayout,
   icon,
   label,
@@ -123,13 +128,36 @@ export const StepHeaderLayout: React.FC<StepHeaderLayoutProps> = ({
   const toggleHiddenOutputTarget = useUiStore(
     (state) => state.toggleHiddenOutputTarget
   );
+  const setOutputAttemptHidden = useUiStore(
+    (state) => state.setOutputAttemptHidden
+  );
   const workflowKey = displayedViewAddress
     ? workflowViewAddressKey(displayedViewAddress)
     : SHELL_WORKFLOW_ID;
   const targetKey = getTargetKey(target);
   const handleHide = useCallback(() => {
-    toggleHiddenOutputTarget(workflowKey, targetKey);
-  }, [targetKey, toggleHiddenOutputTarget, workflowKey]);
+    if (attemptKey && presentAttemptKeys) {
+      setOutputAttemptHidden(
+        workflowKey,
+        targetKey,
+        attemptKey,
+        presentAttemptKeys,
+        true
+      );
+    } else {
+      toggleHiddenOutputTarget(workflowKey, targetKey);
+    }
+  }, [
+    attemptKey,
+    presentAttemptKeys,
+    setOutputAttemptHidden,
+    targetKey,
+    toggleHiddenOutputTarget,
+    workflowKey,
+  ]);
+  const hideLabel = attemptKey
+    ? "Hide this attempt"
+    : "Hide output for this step";
 
   const harnessModelLabel = [harnessShortName, modelLabel]
     .filter(Boolean)
@@ -238,8 +266,8 @@ export const StepHeaderLayout: React.FC<StepHeaderLayoutProps> = ({
             type="button"
             onClick={handleHide}
             style={{ touchAction: "manipulation" }}
-            title="Hide output for this step"
-            aria-label="Hide output for this step"
+            title={hideLabel}
+            aria-label={hideLabel}
             className="inline-flex min-w-0 max-w-full items-center gap-1 text-description-fg hover:text-foreground transition-colors"
           >
             <Icon name="eye-closed" className="shrink-0" />

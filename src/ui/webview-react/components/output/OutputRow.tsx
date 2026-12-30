@@ -1521,6 +1521,8 @@ const CliHeaderRowView: React.FC<{
       : STEP_HEADING_STATES.FINISHED;
   const shared = {
     target: row.target,
+    attemptKey: row.attemptKey,
+    presentAttemptKeys: row.presentAttemptKeys,
     narrowLayout: row.narrowLayout,
     executionBadge,
     isLive: output.isStreaming && isExecutionActive,

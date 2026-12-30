@@ -163,6 +163,99 @@ describe("OutputFilterDrawer", () => {
     });
   });
 
+  describe("step attempts", () => {
+    const steps: OutputFilterDrawerProps["steps"] = [
+      {
+        key: "queue:0",
+        label: "Step 1",
+        hidden: false,
+        attempts: [
+          {
+            key: "queue:0:run0:attempt0",
+            label: "Initial Attempt",
+            hidden: true,
+          },
+          { key: "queue:0:run0:attempt1", label: "Retry 1", hidden: false },
+          { key: "queue:0:run0:attempt2", label: "Retry 2", hidden: false },
+        ],
+      },
+      { key: "queue:1", label: "Step 2", hidden: false },
+    ];
+
+    it("nests attempt checkboxes, exposes mixed state, and shows all on a mixed step click", () => {
+      renderDrawer({ steps });
+      const step = screen.getByRole("checkbox", { name: "Show Step 1" });
+      expect(step).toBePartiallyChecked();
+      expect(
+        screen.getByRole("checkbox", {
+          name: "Show Initial Attempt for Step 1",
+        })
+      ).not.toBeChecked();
+      expect(
+        screen.getByRole("checkbox", { name: "Show Retry 1 for Step 1" })
+      ).toBeChecked();
+      expect(
+        screen.getByRole("checkbox", { name: "Show Step 2" })
+      ).toBeChecked();
+      fireEvent.click(step);
+      expect(entry().hiddenAttemptKeys).toEqual([]);
+    });
+
+    it("hides and shows each attempt independently and keeps a one-attempt step unchanged", () => {
+      renderDrawer({ steps });
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Show Retry 1 for Step 1" })
+      );
+      expect(entry().hiddenAttemptKeys).toContain("queue:0:run0:attempt1");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Show Step 2" }));
+      expect(entry().hiddenTargetKeys).toEqual(["queue:1"]);
+      expect(
+        screen.queryByRole("checkbox", { name: "Show Retry 1 for Step 2" })
+      ).toBeNull();
+    });
+
+    it("shows the hidden step's checkbox cleared when all attempts are hidden", () => {
+      const allHidden = steps.map((step) => ({
+        ...step,
+        attempts: step.attempts?.map((attempt) => ({
+          ...attempt,
+          hidden: true,
+        })),
+        hidden: step.key === "queue:0",
+        stepHidden: false,
+      }));
+      renderDrawer({ steps: allHidden });
+      expect(
+        screen.getByRole("checkbox", { name: "Show Step 1" })
+      ).not.toBeChecked();
+    });
+
+    it("counts hidden steps and attempts in the footer", () => {
+      useUiStore.getState().setOutputAttemptHidden(
+        ADDRESS,
+        "queue:0",
+        "queue:0:run0:attempt0",
+        steps[0].attempts!.map(({ key }) => key),
+        true
+      );
+      renderDrawer({
+        steps: [
+          {
+            ...steps[0],
+            attempts: steps[0].attempts!.map((attempt) => ({
+              ...attempt,
+              hidden: attempt.key.endsWith("attempt0"),
+            })),
+          },
+          { ...steps[1], hidden: true, stepHidden: true },
+        ],
+      });
+      expect(screen.getByText(/Showing 12 of 20 events/)).toHaveTextContent(
+        "Showing 12 of 20 events · 1 step and 1 attempt hidden"
+      );
+    });
+  });
+
   describe("event types", () => {
     it("shows facet counts and dims kinds with none", () => {
       renderDrawer();

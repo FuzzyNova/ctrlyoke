@@ -1281,6 +1281,69 @@ describe("OutputRow auto-expand on hidden active match", () => {
     expect(container).toHaveTextContent(label);
   });
 
+  it("hides one attempt from its header and keeps a one-attempt header step-level", () => {
+    const attempts = ["queue:0:run0:attempt0", "queue:0:run0:attempt1"];
+    const multiAttemptRow: OutputRenderRow = {
+      key: "header-attempt",
+      target: TARGET,
+      estimateSize: 44,
+      rowKind: OUTPUT_ROW_KINDS.CLI_HEADER,
+      output: { cliCommand: "npm test", elapsed: 0, isStreaming: false },
+      stepIndex: 0,
+      isFinalStep: false,
+      stepLabel: "Step 1",
+      attemptIndex: 1,
+      runIndex: 0,
+      attemptKey: attempts[1],
+      presentAttemptKeys: attempts,
+    };
+    const { rerender } = render(
+      <OutputRow row={multiAttemptRow} isExecutionActive={false} />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Hide this attempt" }));
+    expect(
+      useUiStore.getState().outputFilters._shell?.hiddenAttemptKeys
+    ).toEqual([attempts[1]]);
+
+    const singleAttemptRow = {
+      ...multiAttemptRow,
+      attemptKey: undefined,
+      presentAttemptKeys: undefined,
+    };
+    rerender(<OutputRow row={singleAttemptRow} isExecutionActive={false} />);
+    expect(
+      screen.getByRole("button", { name: "Hide output for this step" })
+    ).toBeInTheDocument();
+  });
+
+  it("uses the attempt eye action for a condition script header", () => {
+    const attempts = ["queue:0:run0:attempt0", "queue:0:run0:attempt1"];
+    const row: OutputRenderRow = {
+      key: "condition-attempt",
+      target: TARGET,
+      estimateSize: 44,
+      rowKind: OUTPUT_ROW_KINDS.CLI_HEADER,
+      output: {
+        cliCommand: "node condition.js",
+        elapsed: 0,
+        isStreaming: false,
+        source: SCRIPT_OUTPUT_SOURCES.END_CONDITION,
+      },
+      stepIndex: 0,
+      isFinalStep: false,
+      stepLabel: "Step 1",
+      attemptIndex: 1,
+      runIndex: 0,
+      attemptKey: attempts[1],
+      presentAttemptKeys: attempts,
+    };
+    render(<OutputRow row={row} isExecutionActive={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Hide this attempt" }));
+    expect(
+      useUiStore.getState().outputFilters._shell?.hiddenAttemptKeys
+    ).toEqual([attempts[1]]);
+  });
+
   it("keeps harness and model on one line, truncating the model", () => {
     const row: OutputRenderRow = {
       key: "header-harness-model",
