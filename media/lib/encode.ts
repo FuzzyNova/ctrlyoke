@@ -316,7 +316,7 @@ function writeWebpFrame(
  * Palette size for the walkthrough stills that ship in the VSIX. 256 was the
  * first choice (2026-10-16); the December retake's denser frames pushed the
  * walkthrough over its ~3 MB budget, and 128 shows no visible difference on
- * them (dev/backlog/SCREENSHOTS_AND_MEDIA_PLAN.md #13, "Budget").
+ * them (dev/implemented/SCREENSHOTS_AND_MEDIA_PLAN.md #13, "Budget").
  */
 const QUANTIZE_COLORS = 128;
 

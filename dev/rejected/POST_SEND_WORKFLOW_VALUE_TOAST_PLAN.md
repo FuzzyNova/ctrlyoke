@@ -1,6 +1,7 @@
 # Post-Send "Workflow Value" Toast Plan
 
-**Status:** Optional, not started. Split from §4 of
+**Status:** Rejected (2026-12-29). The edit pencil it would point to has shipped, and there
+is no sign that users miss it. Split from §4 of
 `dev/implemented/INHERIT_ROW_EDIT_WORKFLOW_VALUE_PLAN.md`, which shipped the "Prompt …" popup
 headings, the Inherit-row **Edit workflow value** pencil, and the workflow harness icon on the
 Workflow Properties entry points. Read that spec first.

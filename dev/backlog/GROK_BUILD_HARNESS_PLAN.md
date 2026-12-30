@@ -4,7 +4,7 @@
 **Status:** Backlog. Researched and spiked against grok 2.0.25 on macOS; no ctrlyoke code written.
 **Effort:** Large, mostly because a harness touches so many files. The spike removed the main
 technical risk.
-**Related:** [`EDITOR_SUPPORT_PLAN.md`](EDITOR_SUPPORT_PLAN.md) (running our extension in the editor
+**Related:** [`EDITOR_SUPPORT_PLAN.md`](../implemented/EDITOR_SUPPORT_PLAN.md) (running our extension in the editor
 that used to be Cursor), [`CLINE_INTEGRATION_PLAN.md`](CLINE_INTEGRATION_PLAN.md) (the previous
 harness checklist, corrected in [Appendix A](#appendix-a-corrections-to-the-cline-checklist)),
 `dev/research/HARNESS_SDK_AND_ACP_MODES.md`.

@@ -43,7 +43,11 @@ Where it appears: the workflow dropdown's context menu and the header's file men
 - Should a file change be detected and offered (a "file changed on disk" notice on the draft),
   or only on request? Start with on request.
 - CLI: `ctrlyoke` has no draft editing today, so no CLI command at first.
-- Does the descriptor's `originalFile` follow a rename via Save As? (It should; verify.)
+- Should `originalFile` follow Save As? It doesn't today (checked in the code 2026-12-29):
+  `handleSaveWorkflow` writes the copy and leaves the descriptor alone, matching the documented
+  "Save writes a copy". So after saving to a new path, Sync with file would still read the file
+  the workflow was loaded from. Decide whether that is right, or whether Save As should re-point
+  the workflow, before building this.
 
 ## Tests and docs
 

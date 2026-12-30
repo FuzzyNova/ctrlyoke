@@ -1,7 +1,7 @@
 # Phone session: shooting script
 
 One sitting with the iPhone 13 covers every phone shot still open in
-`dev/backlog/SCREENSHOTS_AND_MEDIA_PLAN.md`: #7's prompt editor, #10's iPhone stills and
+`dev/backlog/SCREENSHOTS_AND_MEDIA_FOLLOWUPS.md`: #7's prompt editor, #10's iPhone stills and
 edit-and-commit clip, D14's terminal control bar and its layout editor, and a retake of the
 landing page's "Code from your phone" clip. It takes four screen recordings plus one desktop
 recording. After that, `npm run media -- phone` turns each raw recording into framed stills,

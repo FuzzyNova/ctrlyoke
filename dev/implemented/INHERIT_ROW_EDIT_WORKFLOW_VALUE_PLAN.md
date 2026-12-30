@@ -1,7 +1,7 @@
 # Inherit Row "Edit Workflow Value" Plan
 
 **Status:** Implemented (§1–§3). §4 (post-send toast) was deferred to
-`dev/backlog/POST_SEND_WORKFLOW_VALUE_TOAST_PLAN.md`.
+`dev/rejected/POST_SEND_WORKFLOW_VALUE_TOAST_PLAN.md`.
 
 Replaces the rejected Prompt/Workflow scope in
 `dev/rejected/QUICK_PICKER_IMPROVEMENTS_PLAN.md` (built in `597a50f99`, reverted in
@@ -206,7 +206,7 @@ step values on purpose are not nagged. Ship it separately from steps 1–3, if a
 ### Next
 
 - Nothing for this spec. §4 (post-send toast) moved to
-  `dev/backlog/POST_SEND_WORKFLOW_VALUE_TOAST_PLAN.md`, to build separately if at all.
+  `dev/rejected/POST_SEND_WORKFLOW_VALUE_TOAST_PLAN.md`, to build separately if at all.
 
 ### Decisions
 

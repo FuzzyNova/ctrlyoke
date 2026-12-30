@@ -49,7 +49,7 @@ const WINDOW = { width: 1200, height: 750 };
 /**
  * The walkthrough's 20 stills and GIF download with every install, so they
  * ship at 1.5×, scaled down from the 2× capture: at 2× they total over 4 MB
- * against a ~3 MB budget (dev/backlog/SCREENSHOTS_AND_MEDIA_PLAN.md #13,
+ * against a ~3 MB budget (dev/implemented/SCREENSHOTS_AND_MEDIA_PLAN.md #13,
  * "Budget"). The GIF is already 1×.
  */
 const SHIPPED_SCALE = 1.5;

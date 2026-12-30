@@ -13,7 +13,7 @@ merged code.
 against the markdown highlighting and prompt diagnostics plans.
 
 **Priority:** P1. The built-in editor is the "real IDE on your phone" pitch
-([`SCREENSHOTS_AND_MEDIA_PLAN.md`](../backlog/SCREENSHOTS_AND_MEDIA_PLAN.md) #10), and a workflow file is
+([`SCREENSHOTS_AND_MEDIA_PLAN.md`](SCREENSHOTS_AND_MEDIA_PLAN.md) #10), and a workflow file is
 the file a ctrlyoke user is most likely to open in it. Today that file gets less help than it
 gets anywhere else in the product.
 

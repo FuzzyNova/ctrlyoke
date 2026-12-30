@@ -1,13 +1,14 @@
 # Editor Support: Cursor, Zed, JetBrains and Others
 
 **Created:** 2026-12-22
-**Status:** Phases 1 and 2 are done and shipped in 0.15.0, which is on Open VSX. Phase 3 (JetBrains) is
-gated on demand.
+**Status:** Implemented: phases 1 and 2 shipped in 0.15.0, and the v0.15.1 release published
+to Open VSX through trusted publishing. Phase 3 (JetBrains) and the small leftovers are in
+[`EDITOR_SUPPORT_FOLLOWUPS.md`](../backlog/EDITOR_SUPPORT_FOLLOWUPS.md).
 **Effort:** Phases 1–2 were Small. A JetBrains plugin is Large.
-**Related:** [`BACKGROUND_WORKSPACE_HOST_PLAN.md`](BACKGROUND_WORKSPACE_HOST_PLAN.md) (the
+**Related:** [`BACKGROUND_WORKSPACE_HOST_PLAN.md`](../backlog/BACKGROUND_WORKSPACE_HOST_PLAN.md) (the
 per-project host every editor should attach to),
-[`VISUAL_STUDIO_EXTENSION_PLAN.md`](VISUAL_STUDIO_EXTENSION_PLAN.md) (the native-shell design),
-[`GROK_BUILD_HARNESS_PLAN.md`](GROK_BUILD_HARNESS_PLAN.md) (the former Cursor CLI as a harness).
+[`VISUAL_STUDIO_EXTENSION_PLAN.md`](../backlog/VISUAL_STUDIO_EXTENSION_PLAN.md) (the native-shell design),
+[`GROK_BUILD_HARNESS_PLAN.md`](../backlog/GROK_BUILD_HARNESS_PLAN.md) (the former Cursor CLI as a harness).
 
 > **2026-12-24:** Cursor is now Grok Build
 > ([announced 2026-11-30](https://grok.com/news/cursor-is-now-grok-build)). "Cursor" below means that

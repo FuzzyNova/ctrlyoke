@@ -1,8 +1,8 @@
 # Editable Settings for Running Sub-Workflows Plan
 
-**Status:** Ready to implement (2026-12-18). Design decided with Nathan; code audit done (§3).
-
-Last reviewed against code: 2026-12-18 (pass 9). All work done except the open MCP decision.
+**Status:** Implemented (checked against the code 2026-12-29). The open MCP decision is
+closed as keep: `edit_step` with `index: "workflow"` shipped in v0.14.0, so removing it
+would be a breaking change.
 
 **Goal:** a started sub-workflow's settings (harness, model, tools, MCP servers, vars, conditions…)
 can be edited while it runs, exactly like a top-level run's. A step that has not executed yet picks

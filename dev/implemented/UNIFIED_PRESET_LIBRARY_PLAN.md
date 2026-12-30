@@ -729,7 +729,7 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
 
 **Complete (2026-12-08).** All three plans are implemented; the round 10
 whole-spec audit's gaps were closed in round 11. The screenshot recapture
-stays with `dev/backlog/SCREENSHOTS_AND_MEDIA_PLAN.md`. All three plans
+stays with `dev/implemented/SCREENSHOTS_AND_MEDIA_PLAN.md`. All three plans
 moved to `dev/implemented/`.
 
 ### Next
@@ -784,7 +784,7 @@ Nothing.
   re-captured here): `images/screenshots/context-tab-800x1600.png`, embedded
   in `docs/workflows/properties-panel.md` with an "outdated" caption, and
   any capture showing the drawer tab rail.
-  `dev/backlog/SCREENSHOTS_AND_MEDIA_PLAN.md` still lists a "Context" tab.
+  `dev/implemented/SCREENSHOTS_AND_MEDIA_PLAN.md` still lists a "Context" tab.
 - The round 5 review found more raw run-file readers than
   `STEP_PRESET_REFERENCES_PLAN.md`'s boundary table lists (it names only
   the two `_runtime`-only reads in `mcp-server.ts`).

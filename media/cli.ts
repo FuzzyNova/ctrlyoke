@@ -1,6 +1,6 @@
 /**
  * Media capture entry point: `npm run media -- <command>` from the repo root.
- * See media/README.md and dev/backlog/MEDIA_CAPTURE_AUTOMATION_PLAN.md.
+ * See media/README.md and dev/implemented/MEDIA_CAPTURE_AUTOMATION_PLAN.md.
  */
 import { existsSync } from "node:fs";
 import path from "node:path";

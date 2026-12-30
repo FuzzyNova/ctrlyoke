@@ -5,7 +5,7 @@
 [Complete v2.5 draft](LICENSE_2.5_DRAFT.md) ·
 [Current v2.4 terms](https://ctrlyoke.dev/terms/2.4/) ·
 [Previous approval memo](../implemented/LICENSE_2.4_LAWYER_REVIEW.md) ·
-[Headless server product plan](../backlog/HEADLESS_SERVER_FIRST_RUN_PLAN.md)
+[Headless server product plan](HEADLESS_SERVER_FIRST_RUN_PLAN.md)
 
 Counsel review round 1 on 12-12-2026 added answers. Fuzzy Nova's round 2 changes, listed in [Changes since round 1](#changes-since-round-1), respond to those answers.
 

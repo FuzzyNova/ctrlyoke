@@ -1,6 +1,9 @@
 # Media Capture Automation Plan
 
-## Status (2026-10-26)
+## Status (2026-12-29)
+
+Implemented: phases 1-6. Phase 7 (the phone session) is tracked in
+[`SCREENSHOTS_AND_MEDIA_FOLLOWUPS.md`](../backlog/SCREENSHOTS_AND_MEDIA_FOLLOWUPS.md). The notes below date from 2026-10-29.
 
 **Shipped (phases 1-5):** `media/` (own `package.json`, `cli.ts`, `lib/`, `shots/`,
 `compositions/`, `fixtures/`) with `npm run media -- <shot>`; the `media` mode of
@@ -219,7 +222,7 @@ scaled), and no harness is started.
 - **Portability:** fixtures need to move between machines and live in `media/fixtures/runs/`. That
   is the run bundle from [`RUN_EXPORT_PLAN.md`](RUN_EXPORT_PLAN.md): replay should consume that
   bundle format rather than invent a second one, and reuse the materializer it shares with
-  [`HARNESS_SESSION_IMPORT_PLAN.md`](HARNESS_SESSION_IMPORT_PLAN.md). The bundle's redaction pass
+  [`HARNESS_SESSION_IMPORT_PLAN.md`](../backlog/HARNESS_SESSION_IMPORT_PLAN.md). The bundle's redaction pass
   also covers anything personal in a fixture.
 - **Seam:** replay should feed events in through the same path a live run publishes through (the
   run-view publisher that the dashboard already subscribes to), so the dashboard can't tell the

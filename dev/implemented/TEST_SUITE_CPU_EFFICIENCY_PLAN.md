@@ -1,6 +1,9 @@
 # Test Suite CPU Efficiency Plan
 
-**Status:** Partial. Below-normal priority (d7cb672bf), Vitest `isolate: false`
+**Status:** Implemented (2026-12-29): the main wins landed. See
+[`TEST_SUITE_CPU_EFFICIENCY_FOLLOWUPS.md`](../backlog/TEST_SUITE_CPU_EFFICIENCY_FOLLOWUPS.md). The history below predates that.
+
+**Status (earlier):** Partial. Below-normal priority (d7cb672bf), Vitest `isolate: false`
 (783fb03ed) and the per-operation `WorktreeManager` location memo (261431b48)
 have landed. Sections 2 and 3 and the remaining items in sections 1 and 4 are
 still open.

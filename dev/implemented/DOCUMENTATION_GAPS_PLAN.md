@@ -24,9 +24,9 @@ Every text item is done. The last four landed 2026-10-28:
 **Screenshots moved out.** The uncaptured shots (D9 walkthrough half, D10, D14, D17, D19, D20,
 D28's machine list) need a live dev host, a phone or a key-activated license. They are now
 tracked as item 8 of "Remaining" in
-[`SCREENSHOTS_AND_MEDIA_PLAN.md`](../backlog/SCREENSHOTS_AND_MEDIA_PLAN.md), which owns capture;
+[`SCREENSHOTS_AND_MEDIA_PLAN.md`](SCREENSHOTS_AND_MEDIA_PLAN.md), which owns capture;
 the D-row prep notes in §5.2 below still apply. Import and a dashboard export of runs belong to
-[`RUN_EXPORT_PLAN.md`](../backlog/RUN_EXPORT_PLAN.md).
+[`RUN_EXPORT_PLAN.md`](RUN_EXPORT_PLAN.md).
 
 ## Status (2026-10-26)
 
@@ -164,7 +164,7 @@ with `0.2.0`, the GitHub source links in `compatibility.md` (§3.4) and the READ
 
 - [`../active/DOCUMENTATION_STRATEGY_PLAN.md`](../active/DOCUMENTATION_STRATEGY_PLAN.md) set up
   the VitePress site structure. This plan is the content backlog for that site.
-- [`SCREENSHOTS_AND_MEDIA_PLAN.md`](../backlog/SCREENSHOTS_AND_MEDIA_PLAN.md) owns capture setup (theme,
+- [`SCREENSHOTS_AND_MEDIA_PLAN.md`](SCREENSHOTS_AND_MEDIA_PLAN.md) owns capture setup (theme,
   demo project, dimensions, redaction) and shots **#1–#12**. This plan reuses those numbers and
   adds shots **D1–D28** (§5) for doc pages that shot list does not cover. The capture rules
   there apply to every shot here.

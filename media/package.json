@@ -3,7 +3,7 @@
   "type": "module",
   "version": "0.0.1",
   "private": true,
-  "description": "Rerunnable capture scripts for ctrlyoke's screenshots and videos. See dev/backlog/MEDIA_CAPTURE_AUTOMATION_PLAN.md.",
+  "description": "Rerunnable capture scripts for ctrlyoke's screenshots and videos. See dev/implemented/MEDIA_CAPTURE_AUTOMATION_PLAN.md.",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test compositions/edit.test.ts"

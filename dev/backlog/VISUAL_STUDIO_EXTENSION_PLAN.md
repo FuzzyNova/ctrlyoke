@@ -9,7 +9,7 @@ RPC.
 > **one background host per project** that VS Code and other editors share, so runs outlive the
 > IDE and several editors can show the same runs. This replaces the per-instance sidecar, its
 > stdio JSON-RPC channel, the ready line and the `--parent-pid` watchdog. Priority against other
-> editors is in [`EDITOR_SUPPORT_PLAN.md`](EDITOR_SUPPORT_PLAN.md).
+> editors is in [`EDITOR_SUPPORT_PLAN.md`](../implemented/EDITOR_SUPPORT_PLAN.md).
 
 > **2026-10-10 audit:** Updated "What ctrlyoke Already Has", Phase 0 and Phase 4 to match
 > the current code:
@@ -34,7 +34,7 @@ RPC.
 - [`BACKGROUND_WORKSPACE_HOST_PLAN.md`](BACKGROUND_WORKSPACE_HOST_PLAN.md): the shared
   per-project host this extension attaches to. It owns the host lock, lifecycle, version
   handshake and reverse RPC.
-- [`EDITOR_SUPPORT_PLAN.md`](EDITOR_SUPPORT_PLAN.md): which editors to support, and in what
+- [`EDITOR_SUPPORT_PLAN.md`](../implemented/EDITOR_SUPPORT_PLAN.md): which editors to support, and in what
   order.
 - [`STANDALONE_SERVER_PLAN.md`](../implemented/STANDALONE_SERVER_PLAN.md): the server composition
   the background host is built from.

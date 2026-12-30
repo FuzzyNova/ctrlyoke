@@ -2,8 +2,9 @@
 
 Rerunnable capture scripts for the screenshots and videos in `images/screenshots/`, and the
 pipeline that frames iPhone screen recordings (see "Phone recordings"). The design is in
-`dev/backlog/MEDIA_CAPTURE_AUTOMATION_PLAN.md`. The shot list is
-`dev/backlog/SCREENSHOTS_AND_MEDIA_PLAN.md`.
+`dev/implemented/MEDIA_CAPTURE_AUTOMATION_PLAN.md`. Open shots are in
+`dev/backlog/SCREENSHOTS_AND_MEDIA_FOLLOWUPS.md`; per-shot prep notes are in
+`dev/implemented/SCREENSHOTS_AND_MEDIA_PLAN.md`.
 
 ## Use
 

@@ -1,9 +1,7 @@
 # Headless `ctrlyoke server` first run: trial and activation gate
 
-**Status:** phases 1–2 (CLI trial and startup messaging) implemented on
-2026-12-12. Phase 3 (LICENSE 2.5) adopted on 2026-12-12. Phase 4 (gate mode,
-TLS in gate mode, extension host) implemented on 2026-12-12; ship it no earlier
-than the first release that carries LICENSE 2.5 (0.12.0).
+**Status:** Implemented. All five phases shipped by 0.12.0 (checked against the code
+2026-12-29). The remaining test gap is in [`HEADLESS_SERVER_FIRST_RUN_FOLLOWUPS.md`](../backlog/HEADLESS_SERVER_FIRST_RUN_FOLLOWUPS.md).
 
 **Implementation notes (phase 4).** The gate page is the normal bundle booted
 without the standalone shim: `buildHtml` injects `window.__ctrlyokeLicenseGate`
@@ -386,9 +384,9 @@ Dashboard Access. That is a Pro Tier capability, and §4(c) forbids using it
 without Pro or an active trial. So a user whose trial has ended would breach
 the License by opening the activation page the software offers them. The
 licensor could argue implied permission, but the contradiction should not ship.
-LICENSE 2.5 fixes this. The draft is at `dev/active/LICENSE_2.5_DRAFT.md`, and
+LICENSE 2.5 fixes this. The draft is at `dev/implemented/LICENSE_2.5_DRAFT.md`, and
 the counsel memo with the proposed wording and open questions is at
-`dev/active/LICENSE_2.5_LAWYER_REVIEW.md`. In summary:
+`dev/implemented/LICENSE_2.5_LAWYER_REVIEW.md`. In summary:
 
 1. **C1**: defines a "License Activation Page", excludes it from the Hosted
    Dashboard (and so from Remote Dashboard Access), and lists it in the Free

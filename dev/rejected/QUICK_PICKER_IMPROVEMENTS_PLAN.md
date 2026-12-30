@@ -185,7 +185,7 @@ everywhere; a sub-workflow does not keep a target of its own. Two things differ:
   same inherited layer `WorkflowPropertiesPanel` uses, not a second resolver.
 - **A started sub-workflow.** Opening a sub-workflow step that has already started shows its run
   (an `INLINE_FRAME_MODES.RUN` frame). Its settings are editable
-  (`dev/backlog/EDITABLE_RUNNING_SUB_WORKFLOW_SETTINGS_PLAN.md`), so the `Workflow` target writes
+  (`dev/implemented/EDITABLE_RUNNING_SUB_WORKFLOW_SETTINGS_PLAN.md`), so the `Workflow` target writes
   them like any other run-mode settings edit, and pending steps use the new values. Only the keys
   that lock once a sub-workflow starts are refused: `worktree`, its name, and a file
   sub-workflow's `trustedExternalRoots`. Nothing is disabled in a run-mode frame for the other

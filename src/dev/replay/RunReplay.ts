@@ -6,7 +6,7 @@ import { createReplayOverride } from "./ReplayIntegration";
 import { RunReplaySession } from "./RunReplaySession";
 
 /**
- * Run replay (dev/backlog/MEDIA_CAPTURE_AUTOMATION_PLAN.md §5): a dev build
+ * Run replay (dev/implemented/MEDIA_CAPTURE_AUTOMATION_PLAN.md §5): a dev build
  * started with `CTRLYOKE_DEV_REPLAY` naming a run bundle writes that run's
  * workflow into the workspace, and every run started in this window then
  * replays the recording instead of starting harnesses or scripts. The engine,

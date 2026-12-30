@@ -10,7 +10,7 @@ against the ctrlyoke file support and prompt diagnostics plans.
 
 **Priority:** P2. This is readability polish on the product's most-used surface. It is also
 visible in every prompt-editor capture in
-[`SCREENSHOTS_AND_MEDIA_PLAN.md`](../backlog/SCREENSHOTS_AND_MEDIA_PLAN.md) (#9's completion clip, #13a).
+[`SCREENSHOTS_AND_MEDIA_PLAN.md`](SCREENSHOTS_AND_MEDIA_PLAN.md) (#9's completion clip, #13a).
 
 **Related plans:**
 

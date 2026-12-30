@@ -1,8 +1,12 @@
 # Marketing & Docs Media Plan — Screenshots and GIFs
 
-## Status (2026-12-16)
+## Status (2026-12-29)
 
-Partial. Everything release-blocking shipped with 0.2.0 (README/Marketplace media, the VS Code
+Implemented. What is still open moved to
+[`SCREENSHOTS_AND_MEDIA_FOLLOWUPS.md`](../backlog/SCREENSHOTS_AND_MEDIA_FOLLOWUPS.md); the "Remaining" list below is the
+2026-12-16 record.
+
+Partial as of 2026-12-16. Everything release-blocking shipped with 0.2.0 (README/Marketplace media, the VS Code
 walkthrough, the mobile-setup docs); what is left is post-launch polish. Scripted retakes live in
 `media/` ([`MEDIA_CAPTURE_AUTOMATION_PLAN.md`](MEDIA_CAPTURE_AUTOMATION_PLAN.md) is the "how";
 this doc stays the shot list). All assets are in `images/screenshots/`. Every shipped asset outside
@@ -57,7 +61,7 @@ is done.
    `docs/workflows/yaml-format.md`. (#8 was deleted 2026-12-16; #15's 2× search still replaced
    the 1× one in `docs/guide/history.md` the same day.)
 8. **Docs shots handed over from
-   [`DOCUMENTATION_GAPS_PLAN.md`](../implemented/DOCUMENTATION_GAPS_PLAN.md) (2026-10-28).**
+   [`DOCUMENTATION_GAPS_PLAN.md`](DOCUMENTATION_GAPS_PLAN.md) (2026-10-28).**
    That plan is closed; its §5.2 table has each shot's prep notes. Pages with a `<!-- SHOT -->`
    marker get the image in place of the marker; the others need a new image line.
    - D9's walkthrough half: see item 6.
@@ -84,7 +88,7 @@ output's CLI command row prints `/Users/<name>/…/media/.work/demo-app`, while 
 `c:/dev/…`. The Mac fixes below stay in the code and are no-ops on Windows.
 
 **Hero (#6), retaken on Windows and written to `images/screenshots/` (2026-12-15).** It is now
-one 49 s clip in two halves, as [`MARKETING_IMPROVEMENTS.md`](MARKETING_IMPROVEMENTS.md) item 1
+one 49 s clip in two halves, as [`MARKETING_IMPROVEMENTS.md`](../backlog/MARKETING_IMPROVEMENTS.md) item 1
 asked:
 
 1. A conversation with Claude Code (Sonnet, headless) on demo-app. The take selects `notes.ts`
