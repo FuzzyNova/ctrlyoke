@@ -113,6 +113,7 @@ describe("final step in-output-view marker", () => {
         isReadOnly
         isDisabled={false}
         onSelect={vi.fn()}
+        onSelectPass={vi.fn()}
         onToggleExpanded={vi.fn()}
         onToggleEnabled={vi.fn()}
       />

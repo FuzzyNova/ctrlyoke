@@ -164,6 +164,26 @@ export function useFinalStepPassLoopIndexes(): readonly number[] {
 }
 
 /**
+ * The attempts of each given final-step pass, in the same order. Re-renders only
+ * when one of those passes' attempts change.
+ */
+export function useFinalStepPassAttempts(
+  loopIndexes: readonly number[]
+): readonly (TargetAttempts | undefined)[] {
+  const isViewingHistory = useUiStore((state) => state.isViewingHistory);
+  return useWorkflowStore(
+    useShallow((state) => {
+      const { targets } = getStepOutputIndex(
+        selectDisplayedEntries(state, isViewingHistory)
+      );
+      return loopIndexes.map((index) =>
+        targets.get(getTargetKey({ kind: FINAL_STEP_PHASES.FINAL_STEP, index }))
+      );
+    })
+  );
+}
+
+/**
  * Returns a `getLatestOutput(index)` helper that retrieves the most recent
  * CLI output entry for a queue step. History-aware: when the user is viewing
  * a historical run, entries are sourced from `historyOutputs` instead of

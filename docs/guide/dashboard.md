@@ -318,7 +318,8 @@ above the final step's status row right away.
 - Click a step to open it in the prompt editor. The output scrolls to that
   step's output, from its latest run if the step was run again.
 - Click the final step to do the same. The output scrolls to its latest pass
-  that has output. A pass is one run of the final step.
+  that has output. A pass is one run of the final step. To go to an earlier
+  pass, use the [list of passes](#final-step-passes).
 - Drag a pending step by its handle to reorder it.
 - `Ctrl+Click` (`Cmd+Click` on macOS) adds a step to a selection, and
   `Shift+Click` selects a range, so you can enable, disable, move or delete
@@ -356,7 +357,24 @@ While the step is running, the line shows the retry limit and a timer, such as
 A circular arrow marks an attempt that was retried without recording an error.
 For example, its end condition did not pass. If you run the step again, the
 list shows only the attempts of the latest run. A sub-workflow step has no
-list. Use [**Runs**](#runs-of-this-step) instead.
+list. Use [**Runs**](#runs-of-this-step) instead. A final step that was tried
+more than once in its only pass has the same list.
+
+### Final step passes {#final-step-passes}
+
+The final step runs again each time the queue finishes after new steps were
+added. Each of these runs is a pass. Once there are two passes, expand the final
+step to see a line such as **Pass 3 · 3 passes** under its details.
+
+- Click the arrow to list every pass, with its time, token count, and status.
+  A pass that was retried lists its attempts under it. Its time and tokens are
+  the totals for those attempts.
+- Click a pass or an attempt to scroll the output to it. This also opens the
+  final step in the prompt editor, unless the workflow is read-only.
+- Click the line itself to scroll the output to the latest pass.
+
+A bar marks each pass whose output is on screen. A sub-workflow final step lists
+its passes, but not their attempts.
 
 ### Context window bar {#context-window}
 

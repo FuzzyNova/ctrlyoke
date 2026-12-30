@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FinalStepFooter } from "@components/steps/FinalStepFooter";
 import { FINAL_STEP_PHASES, MESSAGE_TYPES } from "@/types/messages";
 import {
@@ -8,6 +8,16 @@ import {
 } from "@root/types/DashboardConstants";
 import type { CliOutput, WorkflowStep } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
+import { useWorkflowStore } from "@store/workflowStore";
+import {
+  OUTPUT_HISTORY_KINDS,
+  STEP_KEY_FORMAT,
+  STEP_STATUS,
+  STEP_TYPES,
+} from "@root/types/DashboardConstants";
+import { getTargetKey } from "@utils/outputProjection";
+import { stubOutputNavigation } from "../../fixtures/readOnlyStates";
+import { appendFinalPassAttempt } from "../../fixtures/stepAttempts";
 import { createMessageHandlers } from "@messaging/inboundMessageRouter";
 import type {
   RunRef,
@@ -26,6 +36,7 @@ function buildProps() {
     isReadOnly: true,
     isDisabled: false,
     onSelect: vi.fn(),
+    onSelectPass: vi.fn(),
     onToggleExpanded: vi.fn(),
     onToggleEnabled: vi.fn(),
   };
@@ -322,5 +333,323 @@ describe("FinalStepFooter", () => {
     }
 
     expect(props.onSelect).toHaveBeenCalledTimes(6);
+  });
+});
+
+describe("FinalStepFooter passes list", () => {
+  let navigation: ReturnType<typeof stubOutputNavigation>;
+  const tokens = (total: number) => ({
+    tokens: {
+      total,
+      prompt: total,
+      completion: 0,
+      contextWindow: 0,
+      contextWindowSize: 0,
+    },
+  });
+
+  function renderList(
+    props: Partial<React.ComponentProps<typeof FinalStepFooter>> = {}
+  ) {
+    const all = { ...buildProps(), isExpanded: true, loopCount: 0, ...props };
+    useWorkflowStore.setState({ finalStepLoopCount: all.loopCount });
+    render(<FinalStepFooter {...all} />);
+    return all;
+  }
+
+  const chevron = () =>
+    screen.queryByRole("button", { name: /(passes|attempts) of final step/ });
+  const header = () =>
+    screen.getByRole("button", { name: /scroll output of final step/ });
+  const open = () => fireEvent.click(chevron()!);
+  const rows = () => within(screen.getByRole("list")).getAllByRole("button");
+  const statusOf = (row: HTMLElement) =>
+    within(row).getByRole("img").getAttribute("aria-label");
+
+  beforeEach(() => {
+    useWorkflowStore.setState({
+      liveOrderedEntries: [],
+      historyOutputs: null,
+      finalStepLoopCount: 0,
+    });
+    useUiStore.setState({
+      expandedAttemptListKeys: new Set(),
+      isViewingHistory: false,
+      childRunRows: [],
+      outputInViewTargetKeys: [],
+    });
+    navigation = stubOutputNavigation();
+  });
+
+  afterEach(() => {
+    navigation.restore();
+    useWorkflowStore.getState().resetWorkflow();
+    useUiStore.setState({ isViewingHistory: false, childRunRows: [] });
+  });
+
+  it("shows nothing for one clean pass", () => {
+    appendFinalPassAttempt(0, 0);
+    renderList({ status: STEP_STATUS.COMPLETED });
+
+    expect(chevron()).toBeNull();
+    expect(screen.queryByTitle("Latest attempt duration")).toBeNull();
+  });
+
+  it("lists the attempts of a single retried pass", () => {
+    appendFinalPassAttempt(0, 0);
+    appendFinalPassAttempt(0, 1);
+    const props = renderList({
+      status: STEP_STATUS.COMPLETED,
+      latestOutput: { elapsed: 31, isStreaming: false },
+    });
+
+    expect(header()).toHaveTextContent("Retry 1·2 attempts");
+    expect(screen.getByTitle("Latest attempt duration")).toBeInTheDocument();
+    open();
+    expect(rows().map(statusOf)).toEqual(["Retried", STEP_STATUS.COMPLETED]);
+    fireEvent.click(rows()[0]);
+    expect(props.onSelectPass).toHaveBeenCalledWith(0, {
+      runIndex: 0,
+      attemptIndex: 0,
+    });
+    fireEvent.click(header());
+    expect(navigation.scrollToAttempt).toHaveBeenCalledWith(
+      { kind: FINAL_STEP_PHASES.FINAL_STEP, index: 0 },
+      { runIndex: 0, attemptIndex: 1 },
+      expect.anything()
+    );
+  });
+
+  it("hides a single pass's attempts once a rewind made the step pending", () => {
+    appendFinalPassAttempt(0, 0);
+    appendFinalPassAttempt(0, 1);
+    renderList({ status: STEP_STATUS.PENDING });
+
+    expect(chevron()).toBeNull();
+  });
+
+  it("lists passes, with a retried pass's attempts under it", () => {
+    appendFinalPassAttempt(0, 0, { elapsed: 62, ...tokens(1000) });
+    appendFinalPassAttempt(1, 0, { elapsed: 60, ...tokens(2000) });
+    appendFinalPassAttempt(1, 1, { elapsed: 30, ...tokens(3000) });
+    appendFinalPassAttempt(2, 0, { elapsed: 5 });
+    appendFinalPassAttempt(2, 1, { elapsed: 6, ...tokens(100) });
+    const props = renderList({ status: STEP_STATUS.COMPLETED, loopCount: 2 });
+
+    expect(header()).toHaveTextContent("Pass 3 · Retry 1·3 passes");
+    expect(statusOf(header())).toBe(STEP_STATUS.COMPLETED);
+    open();
+    expect(rows().map((row) => row.textContent)).toEqual([
+      "Pass 11:021k",
+      "Pass 21:305k",
+      "Pass 2, Initial Attempt1:002k",
+      "Pass 2, Retry 10:30.03k",
+      // One attempt has no token total, so the pass has none.
+      "Pass 30:11.0",
+      "Pass 3, Initial Attempt0:05.0",
+      "Pass 3, Retry 10:06.0100",
+    ]);
+
+    fireEvent.click(rows()[1]);
+    expect(props.onSelectPass).toHaveBeenLastCalledWith(1);
+    fireEvent.click(rows()[6]);
+    expect(props.onSelectPass).toHaveBeenLastCalledWith(2, {
+      runIndex: 0,
+      attemptIndex: 1,
+    });
+    fireEvent.click(header());
+    expect(navigation.scrollToTarget).toHaveBeenCalledWith(
+      { kind: FINAL_STEP_PHASES.FINAL_STEP, index: 2 },
+      expect.anything()
+    );
+    expect(props.onSelect).not.toHaveBeenCalled();
+  });
+
+  it("names no attempt in the header when the latest pass did not retry", () => {
+    appendFinalPassAttempt(0, 0);
+    appendFinalPassAttempt(1, 0);
+    renderList({ status: STEP_STATUS.COMPLETED, loopCount: 1 });
+
+    expect(header()).toHaveTextContent(/^Pass 2·2 passes$/);
+    open();
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("shows the previous pass as completed while the next queue runs", () => {
+    appendFinalPassAttempt(0, 0);
+    appendFinalPassAttempt(1, 0);
+    renderList({ status: STEP_STATUS.RUNNING, loopCount: 2 });
+
+    expect(statusOf(header())).toBe(STEP_STATUS.COMPLETED);
+    open();
+    expect(rows().map(statusOf)).toEqual([
+      STEP_STATUS.COMPLETED,
+      STEP_STATUS.COMPLETED,
+    ]);
+  });
+
+  it("times the running pass, without its partial duration", () => {
+    appendFinalPassAttempt(0, 0);
+    appendFinalPassAttempt(1, 0, { isStreaming: true, elapsed: 0 });
+    renderList({ status: STEP_STATUS.RUNNING, loopCount: 1 });
+
+    expect(header()).toHaveTextContent("Pass 2·");
+    expect(header()).not.toHaveTextContent("passes");
+    open();
+    expect(rows()[1]).toHaveTextContent(/^Pass 2$/);
+    expect(statusOf(rows()[1])).toBe(STEP_STATUS.RUNNING);
+  });
+
+  it("does not list passes above the loop count after a rewind", () => {
+    appendFinalPassAttempt(0, 0);
+    appendFinalPassAttempt(1, 0);
+    appendFinalPassAttempt(2, 0);
+    renderList({ status: STEP_STATUS.COMPLETED, loopCount: 1 });
+    open();
+
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("shows only while the footer is expanded", () => {
+    appendFinalPassAttempt(0, 0);
+    appendFinalPassAttempt(1, 0);
+    renderList({ loopCount: 1, isExpanded: false });
+    expect(chevron()).toBeNull();
+  });
+
+  it("is a sibling of the details and the bar, sharing their styling", () => {
+    appendFinalPassAttempt(0, 0);
+    appendFinalPassAttempt(1, 0);
+    renderList({ loopCount: 1, isSelected: true });
+    const list = screen.getByTestId("final-step-attempts");
+
+    for (const half of screen.getAllByRole("button", { name: "Final step" })) {
+      expect(half).not.toContainElement(list);
+      expect(half).toHaveClass("bg-list-active-bg");
+    }
+    expect(list).toHaveClass("bg-list-active-bg", "border-b");
+  });
+
+  it("marks the pass in view", () => {
+    appendFinalPassAttempt(0, 0);
+    appendFinalPassAttempt(1, 0);
+    renderList({ loopCount: 1 });
+    open();
+    act(() =>
+      useUiStore.setState({
+        outputInViewTargetKeys: [
+          getTargetKey({ kind: FINAL_STEP_PHASES.FINAL_STEP, index: 0 }),
+        ],
+      })
+    );
+
+    expect(rows()[0]).toHaveAttribute("data-in-output-view", "true");
+    expect(rows()[1]).not.toHaveAttribute("data-in-output-view");
+  });
+
+  it("opens the final step's menu on right-click and long press", () => {
+    vi.useFakeTimers();
+    appendFinalPassAttempt(0, 0);
+    appendFinalPassAttempt(1, 0);
+    const onContextMenu = vi.fn();
+    renderList({ loopCount: 1, onContextMenu });
+
+    fireEvent.contextMenu(header(), { clientX: 3, clientY: 4 });
+    expect(onContextMenu).toHaveBeenLastCalledWith(3, 4);
+    fireEvent.touchStart(chevron()!, {
+      touches: [{ clientX: 5, clientY: 6 }],
+    });
+    act(() => vi.advanceTimersByTime(600));
+    fireEvent.touchEnd(chevron()!);
+    fireEvent.click(chevron()!);
+
+    expect(onContextMenu).toHaveBeenCalledTimes(2);
+    expect(chevron()).toHaveAttribute("aria-expanded", "false");
+    vi.useRealTimers();
+  });
+
+  it("lists the passes of the history being viewed", () => {
+    appendFinalPassAttempt(0, 0);
+    appendFinalPassAttempt(1, 0);
+    const orderedEntries = useWorkflowStore.getState().liveOrderedEntries;
+    useWorkflowStore.setState({
+      liveOrderedEntries: [],
+      historyOutputs: { orderedEntries } as never,
+    });
+    useUiStore.setState({ isViewingHistory: true });
+    renderList({ status: STEP_STATUS.COMPLETED, loopCount: 1 });
+    open();
+
+    expect(rows()).toHaveLength(2);
+  });
+
+  describe("of a workflow final step", () => {
+    const finalStep = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: "workflows/verify.ctrlyoke.yaml",
+    } as never;
+    const childRun = (pass: number, extra: object = {}) => ({
+      stepId: STEP_KEY_FORMAT.FINAL_STEP,
+      pass,
+      child: { segment: STEP_KEY_FORMAT.FINAL_STEP, attempt: 1 },
+      executionState: "completed",
+      stepsRun: 1,
+      stepCount: 1,
+      name: "verify",
+      descendantCount: 0,
+      attemptsTruncated: false,
+      ...extra,
+    });
+    const settle = (loopIndex: number) =>
+      useWorkflowStore.getState().appendLiveEntry({
+        kind: OUTPUT_HISTORY_KINDS.SUB_WORKFLOW,
+        target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex },
+        subWorkflowOutput: {
+          child: { segment: STEP_KEY_FORMAT.FINAL_STEP, attempt: 1 },
+          outcome: { status: "completed" },
+        },
+        timestampMs: loopIndex + 1,
+        sequence: loopIndex + 1,
+      } as never);
+
+    it("shows no list for a single pass", () => {
+      settle(0);
+      renderList({ finalStep, status: STEP_STATUS.COMPLETED });
+
+      expect(chevron()).toBeNull();
+    });
+
+    it("takes each pass's details from its latest child run", () => {
+      settle(0);
+      settle(1);
+      useUiStore.setState({
+        childRunRows: [
+          childRun(1, { activeExecutionMs: 1000 }),
+          childRun(1, {
+            activeExecutionMs: 62_000,
+            tokenTotals: { total: 4000 },
+            executionState: "error",
+          }),
+          childRun(2, { startedAt: 1000, completedAt: 91_000 }),
+        ] as never,
+      });
+      const props = renderList({
+        finalStep,
+        status: STEP_STATUS.COMPLETED,
+        loopCount: 1,
+      });
+      open();
+
+      expect(rows().map((row) => row.textContent)).toEqual([
+        "Pass 11:024k",
+        "Pass 21:30",
+      ]);
+      expect(rows().map(statusOf)).toEqual([
+        STEP_STATUS.FAILED,
+        STEP_STATUS.COMPLETED,
+      ]);
+      fireEvent.click(rows()[0]);
+      expect(props.onSelectPass).toHaveBeenCalledWith(0);
+    });
   });
 });

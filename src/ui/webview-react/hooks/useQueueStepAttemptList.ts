@@ -4,33 +4,17 @@ import {
   STEP_STATUS,
   type StepStatus,
 } from "@root/types/DashboardConstants";
-import type { OutputAttemptRef } from "@root/types/OutputHistoryTypes";
 import { formatRetryDenominator } from "@root/utils/LimitUtils";
-import {
-  formatTokenCount,
-  resolveTokenTotal,
-} from "@root/utils/TokenFormatting";
-import { resolveDisplayedAttemptTokens } from "@root/utils/TokenUsage";
 import { useEditorStore } from "@store/editorStore";
 import { useUiStore } from "@store/uiStore";
 import type { RetryState, WorkflowStep } from "@store/workflowStore";
 import { getTargetKey } from "@utils/outputProjection";
 import { formatAttemptLabel } from "@utils/outputUtils";
-import {
-  getAttemptListKey,
-  getStepAttemptStatus,
-  type StepAttempt,
-} from "@utils/stepAttemptIndex";
+import { getAttemptListKey } from "@utils/stepAttemptIndex";
+import { toAttemptListRow, toAttemptRef } from "@utils/stepAttemptRows";
 import type { StepAttemptListProps } from "../components/steps/StepAttemptList";
 import { useStepAttempts } from "./useLatestStepOutput";
 import { navigateOutputTo } from "./useStepClickHandler";
-
-function toAttemptRef({
-  runIndex,
-  attemptIndex,
-}: StepAttempt): OutputAttemptRef {
-  return { runIndex, attemptIndex };
-}
 
 /**
  * The attempts list of one queue step, or undefined when the step shows none.
@@ -97,23 +81,12 @@ export function useQueueStepAttemptList({
         : undefined,
       countLabel: isRunning ? undefined : `${attempts.length} attempts`,
     },
-    rows: attempts.map((attempt) => {
-      const tokens = resolveDisplayedAttemptTokens(attempt.cliOutput);
-      return {
-        key: String(attempt.attemptIndex),
-        label: formatAttemptLabel(attempt.attemptIndex, true),
-        // A streaming attempt has no duration yet.
-        durationSeconds: attempt.cliOutput.elapsed || undefined,
-        tokenLabel:
-          formatTokenCount(
-            resolveTokenTotal(tokens?.total, tokens?.prompt, tokens?.completion)
-          ) || undefined,
-        status: getStepAttemptStatus(targetAttempts!, attempt, {
-          stepStatus: status,
-          hasUnindexedRetry,
-        }),
-      };
-    }),
+    rows: attempts.map((attempt) =>
+      toAttemptListRow(targetAttempts!, attempt, {
+        stepStatus: status,
+        hasUnindexedRetry,
+      })
+    ),
     onSelectHeader: () =>
       navigateOutputTo(target, latest && toAttemptRef(latest)),
     onSelectRow: (key) => {

@@ -245,6 +245,7 @@ describe("final step wrapper badge", () => {
         isReadOnly={false}
         isDisabled={false}
         onSelect={() => {}}
+        onSelectPass={vi.fn()}
         onToggleExpanded={() => {}}
         onToggleEnabled={() => {}}
       />
@@ -275,6 +276,7 @@ describe("final step wrapper badge", () => {
           isReadOnly={false}
           isDisabled={false}
           onSelect={onSelect}
+          onSelectPass={vi.fn()}
           onToggleExpanded={() => {}}
           onToggleEnabled={() => {}}
         />

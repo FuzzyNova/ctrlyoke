@@ -10,6 +10,7 @@ import { formatClockDuration } from "@utils/time";
 import { Icon } from "../shared/Icon";
 import { VirtualizedList } from "../shared/VirtualizedList";
 import { RunDuration } from "../workflow/RunDuration";
+import { IN_OUTPUT_VIEW_TITLE, InOutputViewBar } from "./InOutputView";
 import { StatusIcon } from "./StatusIcon";
 
 /** Longer lists render only the rows in view. */
@@ -25,6 +26,12 @@ export interface StepAttemptListRow {
   durationSeconds?: number;
   tokenLabel?: string;
   status: StepAttemptDisplayStatus;
+  /** Drawn under the row above it. */
+  isIndented?: boolean;
+  /** What an indented row belongs to, for its accessible name. */
+  context?: string;
+  /** Marks the row while this output target is in the output pane's view. */
+  inViewTargetKey?: string;
 }
 
 export interface StepAttemptListHeader {
@@ -66,6 +73,43 @@ const AttemptStatusIcon: React.FC<{ status: StepAttemptDisplayStatus }> = ({
   ) : (
     <StatusIcon status={status} className="shrink-0" animate />
   );
+
+const AttemptRowButton: React.FC<{
+  row: StepAttemptListRow;
+  onSelect: (key: string) => void;
+}> = ({ row, onSelect }) => {
+  // A boolean, so scrolling the output re-renders only a row that changes.
+  const isInView = useUiStore(
+    (state) =>
+      row.inViewTargetKey !== undefined &&
+      state.outputInViewTargetKeys.includes(row.inViewTargetKey)
+  );
+  return (
+    <button
+      type="button"
+      className="relative flex h-(--cy-step-attempt-row-height) w-full items-center gap-1.5 px-1.5 text-left hover:bg-list-hover-bg"
+      data-in-output-view={isInView ? "true" : undefined}
+      title={isInView ? IN_OUTPUT_VIEW_TITLE : undefined}
+      onClick={() => onSelect(row.key)}
+    >
+      {isInView && <InOutputViewBar className="left-0 w-[3px]" />}
+      {row.isIndented && (
+        <span className="w-[26px] shrink-0 pointer-coarse:w-8" aria-hidden />
+      )}
+      {row.context && <span className="sr-only">{row.context}, </span>}
+      <span className="min-w-0 flex-1 truncate">{row.label}</span>
+      {row.durationSeconds !== undefined && (
+        <span className="shrink-0 opacity-75">
+          {formatClockDuration(row.durationSeconds * 1000)}
+        </span>
+      )}
+      {row.tokenLabel && (
+        <span className="shrink-0 opacity-75">{row.tokenLabel}</span>
+      )}
+      <AttemptStatusIcon status={row.status} />
+    </button>
+  );
+};
 
 /**
  * A closed one-line summary of the latest row, which opens into every row.
@@ -174,24 +218,7 @@ export const StepAttemptList: React.FC<StepAttemptListProps> = ({
                 aria-posinset={index + 1}
                 aria-setsize={rows.length}
               >
-                <button
-                  type="button"
-                  className="flex h-(--cy-step-attempt-row-height) w-full items-center gap-1.5 px-1.5 text-left hover:bg-list-hover-bg"
-                  onClick={() => onSelectRow(row.key)}
-                >
-                  <span className="min-w-0 flex-1 truncate">{row.label}</span>
-                  {row.durationSeconds !== undefined && (
-                    <span className="shrink-0 opacity-75">
-                      {formatClockDuration(row.durationSeconds * 1000)}
-                    </span>
-                  )}
-                  {row.tokenLabel && (
-                    <span className="shrink-0 opacity-75">
-                      {row.tokenLabel}
-                    </span>
-                  )}
-                  <AttemptStatusIcon status={row.status} />
-                </button>
+                <AttemptRowButton row={row} onSelect={onSelectRow} />
               </div>
             )}
           />

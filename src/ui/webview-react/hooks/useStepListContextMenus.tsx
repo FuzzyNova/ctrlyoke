@@ -11,6 +11,7 @@ import {
   STEP_STATUS,
 } from "@/types/messages";
 import { isPromptStep } from "@root/types/CtrlYokeTypes";
+import type { OutputAttemptRef } from "@root/types/OutputHistoryTypes";
 import { settingsConditionLibrary } from "@root/types/SettingsDefaultConditions";
 import { buildWorkflowStepEnabledState } from "@utils/stepEnabledToggle";
 import { getExternalReadOnlyLabel } from "@utils/externalRunner";
@@ -219,14 +220,7 @@ export function useStepListContextMenus({
     executionState,
   });
 
-  const handleFinalStepSelect = useCallback(() => {
-    const loopIndex = finalStep ? getLatestFinalPassLoopIndex() : undefined;
-    if (loopIndex !== undefined) {
-      navigateOutputTo({
-        kind: FINAL_STEP_PHASES.FINAL_STEP,
-        index: loopIndex,
-      });
-    }
+  const selectFinalStepForEditor = useCallback(() => {
     if (!allowSelection) return;
     if (finalStep) {
       selectFinalStep(finalStep);
@@ -241,6 +235,28 @@ export function useStepListContextMenus({
     setFinalStepFooterExpanded,
     selectPrompt,
   ]);
+
+  /** A click on one pass, or on one attempt of it. */
+  const handleFinalPassSelect = useCallback(
+    (loopIndex: number, attempt?: OutputAttemptRef) => {
+      selectFinalStepForEditor();
+      navigateOutputTo(
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, index: loopIndex },
+        attempt
+      );
+    },
+    [selectFinalStepForEditor]
+  );
+
+  /** A click on the final step itself: its newest pass with output. */
+  const handleFinalStepSelect = useCallback(() => {
+    const loopIndex = finalStep ? getLatestFinalPassLoopIndex() : undefined;
+    if (loopIndex === undefined) {
+      selectFinalStepForEditor();
+    } else {
+      handleFinalPassSelect(loopIndex);
+    }
+  }, [finalStep, selectFinalStepForEditor, handleFinalPassSelect]);
 
   const handleToggleFinalStepEnabled = useCallback(() => {
     if (isExternallyManaged || isLineageReadOnly || !finalStep) return;
@@ -297,6 +313,7 @@ export function useStepListContextMenus({
       ),
     },
     handleFinalStepSelect,
+    handleFinalPassSelect,
     handleToggleFinalStepEnabled,
     finalStepIsReadOnly,
     finalStepLatestOutput,

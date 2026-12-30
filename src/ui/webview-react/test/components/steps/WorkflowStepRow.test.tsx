@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Profiler } from "react";
 import {
   WorkflowStepRow,
+  WorkflowStepRowFrame,
   type StepHarnessModel,
   type WorkflowStepRowProps,
 } from "@components/steps/WorkflowStepRow";
@@ -650,6 +651,31 @@ describe("WorkflowStepRow attempts list", () => {
     rerender(row({ dimmed: true, hideBorderBottom: true }));
     expect(list()).not.toHaveClass("border-b");
     expect(list()).toHaveClass("opacity-80");
+  });
+
+  it("highlights the step and its list together on hover", () => {
+    appendStepAttempt(0, 0);
+    appendStepAttempt(0, 1);
+    const { container } = render(
+      <WorkflowStepRowFrame
+        index={0}
+        slotNumber={1}
+        status={STEP_STATUS.COMPLETED}
+        stepColor={undefined}
+        isCurrent={false}
+      >
+        {row()}
+      </WorkflowStepRowFrame>
+    );
+
+    const group = container.querySelector(".group\\/step-row");
+    for (const half of [
+      screen.getByRole("button", { name: "Step 1" }),
+      screen.getByTestId("step-attempts"),
+    ]) {
+      expect(group).toContainElement(half);
+      expect(half).toHaveClass("group-hover/step-row:bg-list-hover-bg");
+    }
   });
 
   it("keeps the open state per view address and per run", () => {

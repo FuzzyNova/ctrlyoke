@@ -184,8 +184,18 @@ export function getAttemptListKey(
   targetKey: string,
   latestRunIndex: number
 ): string {
-  const view = address ? workflowViewAddressKey(address) : "";
-  return `${view}|${targetKey}:run${latestRunIndex}`;
+  return `${getAttemptListViewKey(address)}|${targetKey}:run${latestRunIndex}`;
+}
+
+/** The same for the final step's list of passes. */
+export function getFinalPassListKey(
+  address: WorkflowViewAddress | null
+): string {
+  return `${getAttemptListViewKey(address)}|final-passes`;
+}
+
+function getAttemptListViewKey(address: WorkflowViewAddress | null): string {
+  return address ? workflowViewAddressKey(address) : "";
 }
 
 export type StepAttemptDisplayStatus =

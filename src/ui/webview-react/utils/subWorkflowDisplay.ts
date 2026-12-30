@@ -342,15 +342,23 @@ export interface ChildRunStats {
   cost?: string;
 }
 
+/** How long a child run has executed, when known. */
+export function getChildRunDurationMs(
+  data: ChildRunRowData
+): number | undefined {
+  return (
+    data.activeExecutionMs ??
+    (data.startedAt !== undefined && data.completedAt !== undefined
+      ? data.completedAt - data.startedAt
+      : undefined)
+  );
+}
+
 export function getChildRunStats(
   data: ChildRunRowData,
   options: { showCostEstimates?: boolean } = {}
 ): ChildRunStats {
-  const durationMs =
-    data.activeExecutionMs ??
-    (data.startedAt !== undefined && data.completedAt !== undefined
-      ? data.completedAt - data.startedAt
-      : undefined);
+  const durationMs = getChildRunDurationMs(data);
   const totals = data.tokenTotals;
   return {
     steps: formatChildRunStepsLabel(data.stepsRun, data.stepCount),

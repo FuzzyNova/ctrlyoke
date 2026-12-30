@@ -50,6 +50,7 @@ function renderFooter(finalStep: WorkflowStep) {
       isReadOnly={false}
       isDisabled={false}
       onSelect={vi.fn()}
+      onSelectPass={vi.fn()}
       onToggleExpanded={vi.fn()}
       onToggleEnabled={vi.fn()}
     />
@@ -214,6 +215,7 @@ function renderFooterElement(finalStep: WorkflowStep) {
       isReadOnly={false}
       isDisabled={false}
       onSelect={vi.fn()}
+      onSelectPass={vi.fn()}
       onToggleExpanded={vi.fn()}
       onToggleEnabled={vi.fn()}
     />

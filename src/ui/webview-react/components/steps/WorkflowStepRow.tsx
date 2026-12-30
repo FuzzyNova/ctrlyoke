@@ -419,7 +419,11 @@ export function WorkflowStepRowFrame({
         {isInOutputView && <InOutputViewBar className="left-0 w-[3px]" />}
       </div>
       {isCurrent && !hideExecutingHighlight && <ExecutingStepHighlight />}
-      <div ref={bodyRef} style={bodyStyle} className="relative flex-1 min-w-0">
+      <div
+        ref={bodyRef}
+        style={bodyStyle}
+        className="group/step-row relative flex-1 min-w-0"
+      >
         {children}
       </div>
     </div>

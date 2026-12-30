@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Profiler } from "react";
 import {
   StepAttemptList,
   type StepAttemptListProps,
@@ -164,5 +165,51 @@ describe("StepAttemptList", () => {
     const mounted = screen.getAllByRole("listitem").length;
     expect(mounted < count).toBe(windowed);
     expect(mounted).toBeGreaterThan(0);
+  });
+
+  it("indents a row under another and names what it belongs to", () => {
+    render(
+      <StepAttemptList
+        {...listProps({
+          rows: [row(0), row(1, { isIndented: true, context: "Row 0" })],
+        })}
+      />
+    );
+    fireEvent.click(chevron());
+
+    const [parent, child] = screen.getAllByRole("listitem");
+    expect(parent.querySelector("[aria-hidden].w-\\[26px\\]")).toBeNull();
+    expect(child.querySelector("[aria-hidden].w-\\[26px\\]")).not.toBeNull();
+    expect(within(child).getByRole("button")).toHaveAccessibleName(
+      /^Row 0, ?Row 1/
+    );
+  });
+
+  it("marks a row only while its target is in view", () => {
+    useUiStore.setState({ outputInViewTargetKeys: [] });
+    const renders = vi.fn();
+    render(
+      <Profiler id="list" onRender={renders}>
+        <StepAttemptList
+          {...listProps({
+            rows: [row(0, { inViewTargetKey: "a" }), row(1)],
+          })}
+        />
+      </Profiler>
+    );
+    fireEvent.click(chevron());
+    const [first, second] = within(screen.getByRole("list")).getAllByRole(
+      "button"
+    );
+    expect(first).not.toHaveAttribute("data-in-output-view");
+
+    act(() => useUiStore.setState({ outputInViewTargetKeys: ["a"] }));
+    expect(first).toHaveAttribute("data-in-output-view", "true");
+    expect(second).not.toHaveAttribute("data-in-output-view");
+
+    renders.mockClear();
+    act(() => useUiStore.setState({ outputInViewTargetKeys: ["a", "b"] }));
+    expect(renders).not.toHaveBeenCalled();
+    useUiStore.setState({ outputInViewTargetKeys: [] });
   });
 });

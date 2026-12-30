@@ -64,6 +64,10 @@ import {
   InOutputViewBar,
   useFinalStepPassesInOutputView,
 } from "./InOutputView";
+import type { OutputAttemptRef } from "@root/types/OutputHistoryTypes";
+import { useFinalStepAttemptList } from "@hooks/useFinalStepAttemptList";
+import { useRowContextMenu } from "@hooks/useRowContextMenu";
+import { StepAttemptList } from "./StepAttemptList";
 
 function getStepDisplayText(
   step: WorkflowStep,
@@ -106,6 +110,8 @@ interface FinalStepFooterProps {
   isReadOnly: boolean;
   isDisabled: boolean;
   onSelect: () => void;
+  /** A click on a row of the passes (or attempts) list. */
+  onSelectPass: (loopIndex: number, attempt?: OutputAttemptRef) => void;
   onToggleExpanded: () => void;
   onToggleEnabled: () => void;
   /** Harness ID for the icon shown before the harness label */
@@ -143,6 +149,7 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
   isNarrow = false,
   isDisabled,
   onSelect,
+  onSelectPass,
   onToggleExpanded,
   onToggleEnabled,
   harnessId,
@@ -176,6 +183,15 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
     ? (status ?? "pending")
     : "pending";
   const longPressHandlers = useLongPress(onContextMenu);
+  const attemptList = useFinalStepAttemptList({
+    finalStep,
+    status: effectiveStatus,
+    loopCount,
+    isSelected,
+    onSelectPass,
+  });
+  const attemptListMenu = useRowContextMenu(onContextMenu);
+  const dimmedClass = isDisabled && !isSelected ? "opacity-85" : "";
   const contextWindow = resolveEffectiveContextWindow({
     isCurrent: isWorkflowRunningForFinalStep(status, phase),
     liveContextWindow,
@@ -227,7 +243,7 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
       )}
       {hasFinalStep && isExpanded && finalStep && (
         <div
-          className={`px-3 py-2 border-b border-panel-border ${rowStateClass} cursor-pointer ${isDisabled && !isSelected ? "opacity-85" : ""}`}
+          className={`px-3 py-2 ${attemptList ? "" : "border-b border-panel-border"} ${rowStateClass} cursor-pointer ${dimmedClass}`}
           role="button"
           tabIndex={0}
           aria-label="Final step"
@@ -309,6 +325,7 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
                     : undefined
                 }
                 isSelected={isSelected}
+                hasAttemptList={attemptList !== undefined}
                 overrides={isPromptStep(finalStep) ? overrides : undefined}
               />
               {isSubWorkflowStep(finalStep) && (
@@ -341,6 +358,23 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
               harnessId={harnessId}
             />
           </div>
+        </div>
+      )}
+
+      {/* A sibling of the details and the bar, which are `role="button"`s
+          and so must not contain other buttons. */}
+      {isExpanded && attemptList && (
+        <div
+          className={`border-b border-panel-border px-3 pb-1.5 ${rowStateClass} ${dimmedClass}`}
+          data-testid="final-step-attempts"
+          {...attemptListMenu.handlers}
+          onClickCapture={(event) => {
+            if (attemptListMenu.consumeLongPressClick()) {
+              event.stopPropagation();
+            }
+          }}
+        >
+          <StepAttemptList {...attemptList} />
         </div>
       )}
 

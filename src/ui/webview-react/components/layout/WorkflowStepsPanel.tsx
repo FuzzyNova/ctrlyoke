@@ -909,6 +909,7 @@ const WorkflowStepsPanelInner: React.FC<{
       pasteToEndMenuPortal,
     },
     handleFinalStepSelect,
+    handleFinalPassSelect,
     handleToggleFinalStepEnabled,
     finalStepIsReadOnly,
     finalStepLatestOutput,
@@ -2249,6 +2250,7 @@ const WorkflowStepsPanelInner: React.FC<{
         isNarrow={isHeaderNarrow}
         isDisabled={finalStep?.enabled === false}
         onSelect={handleFinalStepSelect}
+        onSelectPass={handleFinalPassSelect}
         onToggleExpanded={toggleFinalStepFooterExpanded}
         onToggleEnabled={handleToggleFinalStepEnabled}
         onContextMenu={openFinalStepContextMenu}

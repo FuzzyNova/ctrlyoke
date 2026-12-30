@@ -10,12 +10,14 @@ import {
 import type { CliOutput } from "@/types/messages";
 import {
   buildStepOutputIndex,
+  getFinalPassListKey,
   getFinalStepPassLoopIndexes,
   getStepAttemptStatus,
   getStepOutputIndex,
   type StepAttempt,
   type TargetAttempts,
 } from "@utils/stepAttemptIndex";
+import { runViewAddress } from "../fixtures/viewAddresses";
 
 const output = (extra: Partial<CliOutput> = {}): CliOutput => ({
   elapsed: 1,
@@ -220,5 +222,14 @@ describe("getStepAttemptStatus", () => {
         latestPassLoopIndex: 1,
       })
     ).toBe(expected);
+  });
+});
+
+describe("getFinalPassListKey", () => {
+  it("keeps each view address's pass list apart", () => {
+    expect(getFinalPassListKey(null)).toBe("|final-passes");
+    expect(getFinalPassListKey(runViewAddress("wf", "run-1"))).not.toBe(
+      getFinalPassListKey(runViewAddress("wf", "run-2"))
+    );
   });
 });

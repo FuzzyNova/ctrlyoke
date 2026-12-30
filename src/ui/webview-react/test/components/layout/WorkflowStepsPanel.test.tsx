@@ -51,7 +51,10 @@ import {
   READ_ONLY_STATES,
   stubOutputNavigation,
 } from "../../fixtures/readOnlyStates";
-import { appendStepAttempt } from "../../fixtures/stepAttempts";
+import {
+  appendFinalPassAttempt,
+  appendStepAttempt,
+} from "../../fixtures/stepAttempts";
 
 function resetStores() {
   useWorkflowStore.getState().resetWorkflow();
@@ -2341,6 +2344,41 @@ describe("WorkflowStepsPanel navigation in read-only workflows", () => {
           useEditorStore.getState().selectionTarget.kind ===
             FINAL_STEP_PHASES.QUEUE
         ).toBe(selectable);
+      });
+    }
+  );
+
+  describe.each(READ_ONLY_STATES)(
+    "pass rows in $name",
+    ({ apply, selectable }) => {
+      it("scroll the output, and select only where allowed", () => {
+        appendFinalPassAttempt(1, 0);
+        appendFinalPassAttempt(1, 1);
+        useUiStore.setState({
+          expandedAttemptListKeys: new Set(),
+          finalStepFooterExpanded: true,
+        });
+        act(apply);
+        render(<WorkflowStepsPanel />);
+        fireEvent.click(
+          screen.getByRole("button", { name: "Show passes of final step" })
+        );
+        const list = screen.getByRole("list", { name: "passes of final step" });
+
+        fireEvent.click(within(list).getByRole("button", { name: /^Pass 1/ }));
+        expect(navigation.scrollToTarget).toHaveBeenLastCalledWith(
+          { kind: FINAL_STEP_PHASES.FINAL_STEP, index: 0 },
+          expect.anything()
+        );
+        fireEvent.click(
+          within(list).getByRole("button", { name: /^Pass 2, ?Retry 1/ })
+        );
+        expect(navigation.scrollToAttempt).toHaveBeenCalledWith(
+          { kind: FINAL_STEP_PHASES.FINAL_STEP, index: 1 },
+          { runIndex: 0, attemptIndex: 1 },
+          expect.anything()
+        );
+        expect(useEditorStore.getState().isFinalStepMode()).toBe(selectable);
       });
     }
   );

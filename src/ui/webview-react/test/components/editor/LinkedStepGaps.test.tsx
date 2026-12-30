@@ -116,6 +116,7 @@ describe("linked step gaps", () => {
       isReadOnly: false,
       isDisabled: false,
       onSelect: vi.fn(),
+      onSelectPass: vi.fn(),
       onToggleExpanded: vi.fn(),
       onToggleEnabled: vi.fn(),
     });
