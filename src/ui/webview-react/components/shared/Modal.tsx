@@ -147,7 +147,7 @@ export const Modal: React.FC<ModalProps> = ({
         {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events,jsx-a11y/no-noninteractive-element-interactions -- stopPropagation only, no action triggered */}
         <div
           ref={modalRef}
-          className={`relative w-full ${sizeClasses[size]} ${isFullScreen ? "flex flex-col" : fullWidthOnNarrow ? "sm:mx-4 sm:rounded-lg" : "mx-4 rounded-lg"} bg-editor-bg shadow-xl ${isFullScreen ? "border-0" : "border border-panel-border"} pointer-events-auto`}
+          className={`relative w-full ${sizeClasses[size]} ${isFullScreen ? "flex flex-col pt-status-bar-overlap" : fullWidthOnNarrow ? "sm:mx-4 sm:rounded-lg" : "mx-4 rounded-lg"} bg-editor-bg shadow-xl ${isFullScreen ? "border-0" : "border border-panel-border"} pointer-events-auto`}
           onClick={(e) => e.stopPropagation()}
           tabIndex={-1}
           role="dialog"

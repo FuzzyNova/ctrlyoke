@@ -103,7 +103,7 @@ import { isIosDevice } from "@utils/platform";
 // closes and nothing fixed covers the top edge any more; it only re-evaluates
 // when a fixed element there appears again. Keeping the mobile root itself
 // fixed means one always does. See
-// dev/bugs/backlog/ios26-liquid-glass-pwa-top-edge-glitches.md.
+// dev/bugs/implemented/ios26-liquid-glass-pwa-top-edge-glitches.md.
 const MOBILE_ROOT_POSITION_CLASS = isIosDevice()
   ? "fixed inset-0"
   : "h-dvh relative";
@@ -626,7 +626,7 @@ function App() {
   if (isMobile) {
     return (
       <div
-        className={`${MOBILE_ROOT_POSITION_CLASS} w-full flex flex-col bg-editor-bg text-foreground border-l border-r`}
+        className={`${MOBILE_ROOT_POSITION_CLASS} pt-status-bar-overlap w-full flex flex-col bg-editor-bg text-foreground border-l border-r`}
         style={iosVisualViewportRootStyle}
       >
         {/* Focus mode hides the chrome in place rather than lifting the
@@ -922,7 +922,7 @@ function App() {
   // ============================================================================
 
   return (
-    <div className="h-dvh w-full flex flex-col bg-editor-bg text-foreground relative">
+    <div className="h-dvh pt-status-bar-overlap w-full flex flex-col bg-editor-bg text-foreground relative">
       <Header />
       <HarnessPreflightPanel />
 
@@ -992,7 +992,7 @@ function App() {
             <div
               className={`flex flex-col ${
                 focusModeOpen
-                  ? "fixed inset-0 z-focus-mode bg-editor-bg"
+                  ? "fixed inset-0 pt-status-bar-overlap z-focus-mode bg-editor-bg"
                   : "h-full"
               }`}
             >

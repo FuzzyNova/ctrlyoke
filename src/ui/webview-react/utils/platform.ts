@@ -33,6 +33,15 @@ export function isIosDevice(): boolean {
   );
 }
 
+/** True when the dashboard runs as an installed app (added to the home screen)
+ * rather than in a browser tab. `navigator.standalone` is iOS-only. */
+export function isInstalledWebApp(): boolean {
+  return (
+    (window.navigator as Navigator & { standalone?: boolean }).standalone ===
+      true || window.matchMedia("(display-mode: standalone)").matches
+  );
+}
+
 const MAC_MODIFIER_LABELS: Readonly<Record<string, string>> = {
   Ctrl: "Cmd",
   Alt: "Option",

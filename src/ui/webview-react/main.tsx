@@ -10,6 +10,7 @@ import { useSettingsStore } from "@store/settingsStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { usePromptHistoryStore } from "@store/promptHistoryStore";
 import { installPerformanceProfiler } from "@utils/performanceProfiler";
+import { installStatusBarOverlap } from "@utils/statusBarOverlap";
 import "./styles/globals.css";
 import { getErrorMessage } from "@root/utils/ErrorUtils";
 import {
@@ -24,6 +25,7 @@ const licenseGate = readLicenseGateBootstrap();
 if (licenseGate) installLicenseGateTransport(licenseGate);
 window.__ctrlyokeReactMounted = true;
 installPerformanceProfiler();
+installStatusBarOverlap();
 // Diagnostic: logs writes to these frequently-over-subscribed stores and
 // escalates to WARN on a burst (see storeWriteWatch.ts). Caught a real
 // production incident — an unthrottled external-run broadcast spamming

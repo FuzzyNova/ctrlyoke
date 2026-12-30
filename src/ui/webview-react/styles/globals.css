@@ -847,6 +847,10 @@
      Falls back to 0px on desktop and older devices. */
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --safe-area-top: env(safe-area-inset-top, 0px);
+
+  /* Set by utils/statusBarOverlap.ts while iOS has the installed app's page
+     under the status bar; 0px whenever the page starts below it. */
+  --status-bar-overlap: 0px;
 }
 
 /* ============================================================================
@@ -2539,6 +2543,13 @@ button .cy-lucide-icon {
     width: 6px;
     height: 6px;
   }
+}
+
+/* Clears the iOS status bar while the page is underneath it. Put it on every root
+   that fills the viewport from the top edge, on the element that paints the
+   background, so nothing shows through the strip. */
+@utility pt-status-bar-overlap {
+  padding-top: var(--status-bar-overlap);
 }
 
 /* iOS safe area bottom spacer — expands to env(safe-area-inset-bottom), 0px elsewhere.

@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In the workspace viewer's Markdown preview, a relative link such as `../plans/PLAN.md` now opens the file relative to the previewed file's folder. Before, it was looked up from the workspace root and usually showed "File not found".
 - Clicking a step that was run again now scrolls the output to its latest run instead of its first.
 - Opening a history search result now lands on the attempt it came from, such as a retry or a re-run, instead of the first match in the step.
+- On an iPhone, the installed dashboard app no longer hides its header under the status bar after you reopen it. Before, the header could stay there, blurred and hard to tap, until you force-quit the app.
 
 ## [0.15.1] - 2026-12-27
 

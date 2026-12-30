@@ -152,7 +152,7 @@ export const AppViewDrawer: React.FC<AppViewDrawerProps> = ({
       aria-hidden={!open}
       tabIndex={-1}
       {...{ [SELECT_ALL_SCOPE_ATTRIBUTE]: SELECT_ALL_SCOPES.CONTENTS }}
-      className={`${overFocusMode ? "fixed inset-0 z-modal" : "absolute inset-0 z-drawer"} flex flex-col bg-editor-bg border-t border-panel-border outline-hidden
+      className={`${overFocusMode ? "fixed inset-0 pt-status-bar-overlap z-modal" : "absolute inset-0 z-drawer"} flex flex-col bg-editor-bg border-t border-panel-border outline-hidden
         transition-transform duration-200 ease-out
         ${isSlidIn ? "translate-y-0" : "-translate-y-full pointer-events-none"}`}
       onTransitionEnd={(event) => {
