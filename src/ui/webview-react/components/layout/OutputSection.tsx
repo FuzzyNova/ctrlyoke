@@ -36,6 +36,7 @@ import {
   type PendingNavigationState,
 } from "@hooks/useOutputNavigation";
 import { useOutputRowsModel } from "@hooks/useOutputRowsModel";
+import { getAttemptKeysWithHiddenActivity } from "@utils/outputAttemptKeys";
 import { useOutputScrollSeek } from "@hooks/useOutputScrollSeek";
 import { useRunViewPageFetcher } from "@hooks/useRunViewPageFetcher";
 import { useRunViewPageEviction } from "@hooks/useRunViewPageEviction";
@@ -623,6 +624,7 @@ const OutputSectionInner: React.FC = () => {
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
     anchorRowIndexByAttempt,
+    attemptsByTarget,
     contentRowCount,
     visibleContentRowCount,
     anyDiffCollapsed,
@@ -1549,14 +1551,19 @@ const OutputSectionInner: React.FC = () => {
   // The minimap model already resolves "hidden but still producing output" per
   // step; the placeholder row shows the same signal, so derive it from there
   // rather than recomputing the newest-entry scan a second time.
-  const hiddenActivityTargetKeys = useMemo(
+  // Rows of single attempts compare their own attempt's output.
+  const hiddenActivityKeys = useMemo(
     () =>
-      new Set(
-        minimapSteps
+      new Set([
+        ...minimapSteps
           .filter((step) => step.hasHiddenActivity)
-          .map((step) => step.key)
-      ),
-    [minimapSteps]
+          .map((step) => step.key),
+        ...getAttemptKeysWithHiddenActivity(
+          attemptsByTarget,
+          hiddenOutputEntry?.hiddenAtMs ?? EMPTY_HIDDEN_AT_MS
+        ),
+      ]),
+    [attemptsByTarget, hiddenOutputEntry?.hiddenAtMs, minimapSteps]
   );
   const toggleExpandedHiddenRun = useUiStore((s) => s.toggleExpandedHiddenRun);
   const toggleHiddenChildOutput = useUiStore((s) => s.toggleHiddenChildOutput);
@@ -2122,7 +2129,7 @@ const OutputSectionInner: React.FC = () => {
               onDiffCollapsedChange={handleDiffCollapsedChange}
               onDiffGapExpand={handleDiffGapExpandWithScrollPin}
               onFileUndo={handleFileUndo}
-              hiddenActivityTargetKeys={hiddenActivityTargetKeys}
+              hiddenActivityKeys={hiddenActivityKeys}
               onMinimapStepClick={handleMinimapStepClick}
               onMinimapStepToggle={handleMinimapStepToggle}
               onMinimapStepSolo={handleMinimapStepSolo}

@@ -49,6 +49,46 @@ function renderRowTargetHook(
   );
 }
 
+function renderScrollTarget(
+  rows: NonNullable<Parameters<typeof useOutputScrollTarget>[0]["rows"]>,
+  rowsRef: { current: readonly { key: string }[] },
+  scrollTargetRef: { current: OutputScrollTarget }
+) {
+  const element = document.createElement("div");
+  return useOutputScrollTarget({
+    applyScrollTargetRef: {
+      current: () => ({ resolved: false, appliedDelta: 0 }),
+    },
+    autoscrollEnabledRef: { current: false },
+    bottomThresholdPx: 40,
+    commitMaxRetries: 2,
+    commitScrollTargetFromViewportRef: { current: () => undefined },
+    defaultTarget: { kind: "bottom" },
+    isProgrammaticScrollRef: { current: false },
+    lastProgrammaticScrollTopRef: { current: null },
+    lastScrollEventAtRef: { current: null },
+    lastScrollTopRef: { current: null },
+    lastUserScrollInputAtRef: { current: null },
+    layoutApplyTrigger: "initial",
+    outputOverscanRef: { current: 6 },
+    outputRef: { current: element },
+    pendingNavigationRef: { current: null },
+    restoreTrigger: "initial",
+    rowLayout: {
+      rowStartsByKey: new Map(rows.map((row, index) => [row.key, index * 100])),
+      totalSize: 1200,
+    },
+    rowVirtualizer: { measurementsCache: [] },
+    rows,
+    rowsRef,
+    savedOutputScrollTarget: scrollTargetRef.current,
+    scrollTargetRef,
+    setOutputScrollTarget: () => undefined,
+    userScrollInputGraceMs: 200,
+    workflowScrollTargetId: "workflow",
+  });
+}
+
 describe("useOutputScrollTarget", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -601,6 +641,73 @@ describe("useOutputScrollTarget", () => {
 
     rerender({ rows: newRows, target: { kind: "bottom" } });
     expect(scrollTargetRef.current).toEqual({ kind: "bottom" });
+  });
+
+  it("moves a hidden attempt's anchor to that attempt's row, not another's", () => {
+    const target = { kind: "queue" as const, index: 0 };
+    type Row = {
+      key: string;
+      rowKind: OutputRowKind;
+      target: typeof target;
+      runIndex?: number;
+      attemptIndex?: number;
+      attemptKey?: string;
+      attemptLabel?: string;
+    };
+    const hiddenRow = (attempt: number): Row => ({
+      key: `queue:0:run0:attempt${attempt}:hidden`,
+      rowKind: OUTPUT_ROW_KINDS.STEP_HIDDEN,
+      target,
+      attemptKey: `queue:0:run0:attempt${attempt}`,
+      attemptLabel: `Attempt ${attempt}`,
+    });
+    const content = (attempt: number): Row => ({
+      key: `queue:0:run0:attempt${attempt}:response`,
+      rowKind: OUTPUT_ROW_KINDS.PLAIN_RESPONSE,
+      target,
+      runIndex: 0,
+      attemptIndex: attempt,
+    });
+    const status: Row = {
+      key: "queue:0:status:7",
+      rowKind: OUTPUT_ROW_KINDS.STATUS,
+      target,
+      runIndex: 0,
+      attemptIndex: 1,
+    };
+    const anchor: Row = {
+      key: "queue:0:anchor",
+      rowKind: OUTPUT_ROW_KINDS.STEP_ANCHOR,
+      target,
+    };
+    const visible = [anchor, hiddenRow(0), content(1), status];
+    const hidden = [anchor, hiddenRow(0), hiddenRow(1)];
+    const newAnchorFor = (rowKey: string, before: Row[], after: Row[]) => {
+      const scrollTargetRef: { current: OutputScrollTarget } = {
+        current: { kind: "row", rowKey, viewportOffsetPx: 80 },
+      };
+      const rowsRef = { current: before };
+      const { rerender } = renderHook(
+        ({ rows }: { rows: Row[] }) => {
+          rowsRef.current = rows;
+          return renderScrollTarget(rows, rowsRef, scrollTargetRef);
+        },
+        { initialProps: { rows: before } }
+      );
+      rerender({ rows: after });
+      return scrollTargetRef.current;
+    };
+
+    for (const rowKey of [content(1).key, status.key]) {
+      expect(newAnchorFor(rowKey, visible, hidden)).toMatchObject({
+        rowKey: hiddenRow(1).key,
+      });
+    }
+    // An attempt whose own row left for another reason does not move to a
+    // different attempt's hidden row.
+    expect(
+      newAnchorFor(content(1).key, visible, [anchor, hiddenRow(0)])
+    ).not.toMatchObject({ rowKey: hiddenRow(0).key });
   });
 
   it("re-anchors a row inside a filtered run to the stub that now holds it", () => {

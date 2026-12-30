@@ -98,6 +98,7 @@ vi.mock("@hooks/useOutputNavigation", () => ({
 vi.mock("@hooks/useOutputRowsModel", () => ({
   useOutputRowsModel: () => ({
     allMessages: [],
+    attemptsByTarget: new Map(),
     contentRowCount: 4,
     visibleContentRowCount: 3,
     rows: outputRows,

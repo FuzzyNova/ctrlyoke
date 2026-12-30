@@ -15,7 +15,11 @@ import {
 } from "@utils/outputProjection";
 import { resolveDeferredScrollTargetApplyDelayMs } from "@utils/outputAutoscroll";
 import { clamp } from "@utils/number";
-import { filteredRunRowKey } from "@utils/outputRows";
+import {
+  childOutputKeyPrefix,
+  filteredRunRowKey,
+  getAttemptRowKeyBase,
+} from "@utils/outputRows";
 import {
   isProfilingEnabled,
   logProfilerEvent,
@@ -112,6 +116,53 @@ interface OutputScrollRow {
   key: string;
   rowKind: OutputRowKind;
   target: OutputMessageTarget;
+  runIndex?: number;
+  attemptIndex?: number;
+  /** A hidden row's attempt, and its label when the step has several. */
+  attemptKey?: string;
+  attemptLabel?: string;
+}
+
+/**
+ * The hidden row that now stands for a removed anchor row: the one of the
+ * anchor's attempt, else the single row of a step hidden as a whole. A hidden
+ * row of another attempt is never a stand-in for an anchor that names its own.
+ */
+function findHiddenPlaceholder(
+  rows: readonly OutputScrollRow[],
+  anchor: OutputScrollRow
+): OutputScrollRow | undefined {
+  const targetKey = getTargetKey(anchor.target);
+  const hiddenRows = rows.filter(
+    (row) =>
+      row.rowKind === OUTPUT_ROW_KINDS.STEP_HIDDEN &&
+      getTargetKey(row.target) === targetKey
+  );
+  if (hiddenRows.length === 0) return undefined;
+
+  const namedKey =
+    anchor.attemptKey ??
+    (anchor.runIndex === undefined || anchor.attemptIndex === undefined
+      ? undefined
+      : getAttemptRowKeyBase(
+          targetKey,
+          anchor.runIndex,
+          anchor.attemptIndex,
+          undefined
+        ));
+  // Row keys start with their attempt's key, a child attempt's rows included.
+  const ofAnchor = hiddenRows.find(
+    ({ attemptKey }) =>
+      attemptKey !== undefined &&
+      (attemptKey === namedKey ||
+        anchor.key === attemptKey ||
+        anchor.key.startsWith(`${attemptKey}:`))
+  );
+  if (ofAnchor) return ofAnchor;
+  const namesAttempt =
+    namedKey !== undefined ||
+    anchor.key.startsWith(childOutputKeyPrefix(targetKey));
+  return hiddenRows.find((row) => !namesAttempt || !row.attemptLabel);
 }
 
 const EMPTY_OUTPUT_SCROLL_ROWS: readonly OutputScrollRow[] = [];
@@ -619,12 +670,7 @@ export function useOutputScrollTarget({
         return target;
       }
 
-      const targetKey = getTargetKey(previousAnchor.target);
-      const placeholder = rows.find(
-        (row) =>
-          row.rowKind === OUTPUT_ROW_KINDS.STEP_HIDDEN &&
-          getTargetKey(row.target) === targetKey
-      );
+      const placeholder = findHiddenPlaceholder(rows, previousAnchor);
       if (placeholder) return { ...target, rowKey: placeholder.key };
 
       // A kind or subagent filter replaced the anchor with a stub keyed by the

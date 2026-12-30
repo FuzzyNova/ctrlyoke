@@ -75,7 +75,7 @@ function buildProps(
     onDiffGapExpand: vi.fn(),
     onFileUndo: vi.fn(),
     onMinimapStepClick: vi.fn(),
-    hiddenActivityTargetKeys: new Set(),
+    hiddenActivityKeys: new Set(),
     onMinimapStepToggle: vi.fn(),
     onMinimapStepSolo: vi.fn(),
     onOutputProfilerRender: vi.fn(),
