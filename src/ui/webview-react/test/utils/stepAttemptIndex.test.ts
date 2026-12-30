@@ -162,6 +162,15 @@ describe("getFinalPassDividerPositions", () => {
     ).toEqual([{ loopIndex: 1, stepIndex: 2 }]);
   });
 
+  it("places a pass that ran before every queue step at the top", () => {
+    expect(
+      getFinalPassDividerPositions([final(0), cli(0, 0), final(1)], [0, 1], 2)
+    ).toEqual([
+      { loopIndex: 0, stepIndex: -1 },
+      { loopIndex: 1, stepIndex: 0 },
+    ]);
+  });
+
   it("omits a pass with no queue steps after its position", () => {
     expect(getFinalPassDividerPositions([cli(2, 0), final(1)], [1], 3)).toEqual(
       []

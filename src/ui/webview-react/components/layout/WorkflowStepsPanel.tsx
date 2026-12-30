@@ -2037,81 +2037,61 @@ const WorkflowStepsPanelInner: React.FC<{
                       onSelect={handleFinalPassSelect}
                     />
                   ));
-              return steps.slice(0, doneStepCount).flatMap((step, sliceIdx) => {
-                const index = sliceIdx;
-                // Any group anchored in the done range renders here as one
-                // container, including a group the boundary runs through (see
-                // `straddlingParallelGroup`) — its still-pending members are
-                // drawn inside it rather than as loose rows further down.
-                const group = parallelGroups.find(
-                  (candidate) => candidate.startIndex === index
-                );
-                if (group)
-                  return [
-                    renderParallelGroup(group),
-                    ...dividersAfter(group.endIndex),
-                  ];
-                if (
-                  parallelGroups.some(
-                    (candidate) =>
-                      index > candidate.startIndex &&
-                      index <= candidate.endIndex
-                  )
-                ) {
-                  return [];
-                }
-                const slotNumber = index + 1;
-                const status = getStepStatus(step, index);
-                const retryState = retryStates[index];
-                const latestOutput = getLatestOutput(index);
-                const isSelected = selectedStepIndices.has(index);
-                const isExecutionTargetLocked =
-                  isStepExecutionLocked(
-                    step,
-                    index,
-                    currentStep,
-                    executionState
-                  ) ||
-                  (executionOwnsCurrentStep(executionState, finalStepPhase) &&
-                    index === currentStep);
-                // No group context to resolve: every grouped step, settled or
-                // not, is rendered by `ParallelGroupPanel` above.
-                const stepColor = resolveStepColor({
-                  step,
-                  harnessId: getStepHarnessModel(step, status).harnessId,
-                  stepIndex: index,
-                  stepColorMode: globalSettings.stepColorMode,
-                  settings: globalSettings.harnessColors,
-                });
-                return [
-                  <WorkflowStepRowFrame
-                    key={`step-${index}-${step.name || ""}`}
-                    index={index}
-                    slotNumber={slotNumber}
-                    status={status}
-                    stepColor={stepColor}
-                    isCurrent={isStepExecuting(
-                      executionState,
+              const doneRows = steps
+                .slice(0, doneStepCount)
+                .flatMap((step, sliceIdx) => {
+                  const index = sliceIdx;
+                  // Any group anchored in the done range renders here as one
+                  // container, including a group the boundary runs through (see
+                  // `straddlingParallelGroup`) — its still-pending members are
+                  // drawn inside it rather than as loose rows further down.
+                  const group = parallelGroups.find(
+                    (candidate) => candidate.startIndex === index
+                  );
+                  if (group)
+                    return [
+                      renderParallelGroup(group),
+                      ...dividersAfter(group.endIndex),
+                    ];
+                  if (
+                    parallelGroups.some(
+                      (candidate) =>
+                        index > candidate.startIndex &&
+                        index <= candidate.endIndex
+                    )
+                  ) {
+                    return [];
+                  }
+                  const slotNumber = index + 1;
+                  const status = getStepStatus(step, index);
+                  const retryState = retryStates[index];
+                  const latestOutput = getLatestOutput(index);
+                  const isSelected = selectedStepIndices.has(index);
+                  const isExecutionTargetLocked =
+                    isStepExecutionLocked(
+                      step,
                       index,
                       currentStep,
-                      activeStepIndices,
-                      finalStepPhase
-                    )}
-                  >
-                    <WorkflowStepRow
-                      step={step}
-                      stepColorMode={globalSettings.stepColorMode}
-                      harnessColorSettings={globalSettings.harnessColors}
+                      executionState
+                    ) ||
+                    (executionOwnsCurrentStep(executionState, finalStepPhase) &&
+                      index === currentStep);
+                  // No group context to resolve: every grouped step, settled or
+                  // not, is rendered by `ParallelGroupPanel` above.
+                  const stepColor = resolveStepColor({
+                    step,
+                    harnessId: getStepHarnessModel(step, status).harnessId,
+                    stepIndex: index,
+                    stepColorMode: globalSettings.stepColorMode,
+                    settings: globalSettings.harnessColors,
+                  });
+                  return [
+                    <WorkflowStepRowFrame
+                      key={`step-${index}-${step.name || ""}`}
                       index={index}
                       slotNumber={slotNumber}
-                      currentStep={currentStep}
-                      executionState={executionState}
-                      parallelGroups={parallelGroups}
-                      allSteps={steps}
                       status={status}
-                      retryState={retryState}
-                      latestOutput={latestOutput}
-                      liveContextWindow={liveContextWindow?.[index]}
+                      stepColor={stepColor}
                       isCurrent={isStepExecuting(
                         executionState,
                         index,
@@ -2119,27 +2099,51 @@ const WorkflowStepsPanelInner: React.FC<{
                         activeStepIndices,
                         finalStepPhase
                       )}
-                      isSelected={isSelected}
-                      allowSelection={allowSelection}
-                      canSetStartPosition={canChangeStartPosition}
-                      startPositionDirection="rewind"
-                      setPositionTarget={index}
-                      isExecutionTargetLocked={isExecutionTargetLocked}
-                      hideBorderBottom={
-                        sliceIdx === doneStepCount - 1 &&
-                        doneStepCount < steps.length
-                      }
-                      dimmed
-                      getStepHarnessModel={getStepHarnessModel}
-                      getStepOverrides={getStepOverrides}
-                      onStepClick={handleStepClick}
-                      onSetStartPosition={handleSetStartPosition}
-                      onOpenContextMenu={openContextMenu}
-                    />
-                  </WorkflowStepRowFrame>,
-                  ...dividersAfter(index),
-                ];
-              });
+                    >
+                      <WorkflowStepRow
+                        step={step}
+                        stepColorMode={globalSettings.stepColorMode}
+                        harnessColorSettings={globalSettings.harnessColors}
+                        index={index}
+                        slotNumber={slotNumber}
+                        currentStep={currentStep}
+                        executionState={executionState}
+                        parallelGroups={parallelGroups}
+                        allSteps={steps}
+                        status={status}
+                        retryState={retryState}
+                        latestOutput={latestOutput}
+                        liveContextWindow={liveContextWindow?.[index]}
+                        isCurrent={isStepExecuting(
+                          executionState,
+                          index,
+                          currentStep,
+                          activeStepIndices,
+                          finalStepPhase
+                        )}
+                        isSelected={isSelected}
+                        allowSelection={allowSelection}
+                        canSetStartPosition={canChangeStartPosition}
+                        startPositionDirection="rewind"
+                        setPositionTarget={index}
+                        isExecutionTargetLocked={isExecutionTargetLocked}
+                        hideBorderBottom={
+                          sliceIdx === doneStepCount - 1 &&
+                          doneStepCount < steps.length
+                        }
+                        dimmed
+                        getStepHarnessModel={getStepHarnessModel}
+                        getStepOverrides={getStepOverrides}
+                        onStepClick={handleStepClick}
+                        onSetStartPosition={handleSetStartPosition}
+                        onOpenContextMenu={openContextMenu}
+                      />
+                    </WorkflowStepRowFrame>,
+                    ...dividersAfter(index),
+                  ];
+                });
+              // A pass that ran before every step, such as one that queued them.
+              return [...dividersAfter(-1), ...doneRows];
             })()}
 
             {/* Sortable pending steps (currentStep..end) — includes current step */}

@@ -47,7 +47,7 @@ export type StepAttemptIndex = ReadonlyMap<string, TargetAttempts>;
 
 export interface FinalPassDividerPosition {
   loopIndex: number;
-  /** Queue step after which the divider is drawn. */
+  /** Queue step after which the divider is drawn; -1 is the top of the list. */
   stepIndex: number;
 }
 
@@ -86,7 +86,6 @@ function buildFinalPassDividerPositions(
         queueIndex = Math.max(queueIndex, entry.target.stepIndex);
       }
     }
-    if (queueIndex < 0) continue;
     let position = Math.min(queueIndex, stepCount - 1);
     const group = parallelGroups.find(
       ({ startIndex, endIndex }) =>
