@@ -5248,5 +5248,43 @@ describe("outputRows", () => {
       ]);
       expect(wholeStep.rows).toHaveLength(3);
     });
+
+    it("hides a re-run workflow step's scripts with the child of that run", () => {
+      // Child attempts keep counting across re-runs; the parent's restart at 0.
+      const childRunRows = [1, 2].map((attempt): ChildRunRowData => ({
+        attemptsTruncated: false,
+        child: { segment: "lane", attempt },
+        stepId: "lane",
+        name: "Lane workflow",
+        executionState: EXECUTION_STATES.COMPLETED,
+        stepsRun: 1,
+        stepCount: 1,
+        descendantCount: 0,
+        startedAt: attempt * 100,
+      }));
+      const workflow = {
+        childRunRows,
+        steps: [
+          { name: "lane", _runtime: { stepId: "lane" } },
+        ] as unknown as WorkflowStep[],
+      };
+      const rerun = (timestamp: number, phase: OutputMessage["phase"]) =>
+        cli(0, 0, timestamp, { runIndex: 1, phase });
+      const checks = [
+        rerun(190, EXECUTION_PHASES.PRE_CONDITION),
+        rerun(290, EXECUTION_PHASES.END_CONDITION),
+      ];
+      const [child1, child2] = build(checks, workflow).attemptsByTarget.get(
+        "queue:0"
+      )!;
+      const scriptHeaders = (hiddenKey: string) =>
+        build(checks, {
+          ...workflow,
+          hiddenAttemptKeys: new Set([hiddenKey]),
+        }).rows.filter((row) => row.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER);
+
+      expect(scriptHeaders(child1.key)).toHaveLength(2);
+      expect(scriptHeaders(child2.key)).toHaveLength(0);
+    });
   });
 });

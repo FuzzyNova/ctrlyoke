@@ -104,6 +104,16 @@ describe("buildStepOutputIndex", () => {
     expect(found?.attempts[0]).toMatchObject({ runIndex: 1, attemptIndex: 0 });
   });
 
+  it("drops the previous run's attempts once a re-run's script starts", () => {
+    const found = attemptsOf([
+      cli(0, 0),
+      cli(0, 1),
+      cli(0, 0, { runIndex: 1, phase: EXECUTION_PHASES.PRE_CONDITION }),
+    ]);
+
+    expect(found).toMatchObject({ latestRunIndex: 1, attempts: [] });
+  });
+
   it("reads the run index from the output when the entry has none", () => {
     expect(
       attemptsOf([cli(0, 0, { cliOutput: output({ runIndex: 2 }) })])
@@ -196,6 +206,21 @@ describe("getFinalPassDividerPositions", () => {
         { startIndex: 1, endIndex: 3 },
       ])
     ).toEqual([{ loopIndex: 1, stepIndex: 3 }]);
+  });
+
+  it("counts a step that only ran its pre-condition", () => {
+    expect(
+      getFinalPassDividerPositions(
+        [
+          cli(0, 0),
+          cli(1, 0, { phase: EXECUTION_PHASES.PRE_CONDITION }),
+          final(0),
+          cli(2, 0),
+        ],
+        [0],
+        3
+      )
+    ).toEqual([{ loopIndex: 0, stepIndex: 1 }]);
   });
 
   it("ignores an earlier status entry for a later queue step", () => {

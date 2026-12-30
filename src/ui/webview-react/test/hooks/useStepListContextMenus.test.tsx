@@ -80,6 +80,22 @@ describe("useStepListContextMenus final step clicks", () => {
     }
   );
 
+  it("only selects a final step that has no output yet", () => {
+    useWorkflowStore.getState().resetWorkflow();
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "test.prompt.md",
+      steps: [{ prompt: "One" }],
+      finalStep: { prompt: "Final" },
+    });
+    const { result } = renderHook(() => useStepListContextMenus());
+
+    act(() => result.current.handleFinalStepSelect());
+
+    expect(navigation.scrollToTarget).not.toHaveBeenCalled();
+    expect(navigation.scrollToAttempt).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().isFinalStepMode()).toBe(true);
+  });
+
   it("scrolls the final step itself to its newest pass", () => {
     const { result } = renderHook(() => useStepListContextMenus());
 

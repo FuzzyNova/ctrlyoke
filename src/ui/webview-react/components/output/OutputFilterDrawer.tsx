@@ -229,9 +229,6 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
   const entry = useUiStore((s) =>
     getOutputFilterEntry(s.outputFilters, addressKey)
   );
-  const toggleHiddenOutputTarget = useUiStore(
-    (s) => s.toggleHiddenOutputTarget
-  );
   const setOutputTargetsHidden = useUiStore((s) => s.setOutputTargetsHidden);
   const setOutputAttemptHidden = useUiStore((s) => s.setOutputAttemptHidden);
   const setSubagentScope = useUiStore((s) => s.setSubagentScope);
@@ -667,7 +664,11 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                           type="checkbox"
                           checked={!step.hidden}
                           onChange={() =>
-                            toggleHiddenOutputTarget(addressKey, step.key)
+                            setOutputTargetsHidden(
+                              addressKey,
+                              [step.key],
+                              !step.hidden
+                            )
                           }
                           aria-label={`Show ${step.label}`}
                         />

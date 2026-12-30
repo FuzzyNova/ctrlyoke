@@ -38,7 +38,10 @@ export interface StepAttempt extends OutputAttemptRef {
 export interface TargetAttempts {
   target: OutputMessageTarget;
   latestRunIndex: number;
-  /** Attempts of the latest run only, in chronological order. */
+  /**
+   * Attempts of the latest run only, in chronological order. Empty while a
+   * re-run has only run its worktree setup or condition scripts.
+   */
   attempts: readonly StepAttempt[];
 }
 
@@ -79,8 +82,7 @@ function buildFinalPassDividerPositions(
       const entry = entries[i];
       if (
         (entry.kind === OUTPUT_HISTORY_KINDS.SUB_WORKFLOW ||
-          (entry.kind === OUTPUT_HISTORY_KINDS.CLI &&
-            isPromptExecutionPhase(entry.phase))) &&
+          entry.kind === OUTPUT_HISTORY_KINDS.CLI) &&
         entry.target.kind === FINAL_STEP_PHASES.QUEUE
       ) {
         queueIndex = Math.max(queueIndex, entry.target.stepIndex);
@@ -173,6 +175,11 @@ export function buildStepOutputIndex(
   // result). A Map keeps the first one's position and takes the newest payload.
   const byIdentity = new Map<string, OrderedCliHistoryEntry>();
   const finalPassLoopIndexes = new Set<number>();
+  /** The newest re-run each target has script output for. */
+  const scriptReruns = new Map<
+    string,
+    { target: OutputMessageTarget; runIndex: number }
+  >();
   for (const entry of entries) {
     const isAttempt =
       entry.kind === OUTPUT_HISTORY_KINDS.CLI &&
@@ -182,6 +189,13 @@ export function buildStepOutputIndex(
         cliEntryIdentityKey(getCliEntryIdentity(entry)),
         entry as OrderedCliHistoryEntry
       );
+    } else if (entry.kind === OUTPUT_HISTORY_KINDS.CLI) {
+      const { runIndex } = getCliEntryIdentity(entry);
+      const target = toOutputMessageTarget(entry.target);
+      const key = getTargetKey(target);
+      if (runIndex > (scriptReruns.get(key)?.runIndex ?? 0)) {
+        scriptReruns.set(key, { target, runIndex });
+      }
     }
     if (
       (isAttempt || entry.kind === OUTPUT_HISTORY_KINDS.SUB_WORKFLOW) &&
@@ -210,6 +224,13 @@ export function buildStepOutputIndex(
         attemptIndex,
         cliOutput: entry.cliOutput,
       });
+    }
+  }
+
+  // A script of a later run means that the attempts collected are superseded.
+  for (const [key, { target, runIndex }] of scriptReruns) {
+    if (runIndex > (collected.get(key)?.latestRunIndex ?? 0)) {
+      collected.set(key, { target, latestRunIndex: runIndex, attempts: [] });
     }
   }
 

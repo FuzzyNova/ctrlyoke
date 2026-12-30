@@ -29,6 +29,7 @@ import {
   READ_ONLY_STATES,
   stubOutputNavigation,
 } from "../../fixtures/readOnlyStates";
+import { appendFinalPassAttempt } from "../../fixtures/stepAttempts";
 
 function resetStores() {
   useWorkflowStore.getState().resetWorkflow();
@@ -436,7 +437,9 @@ describe("StepChipRail navigation in read-only workflows", () => {
     useWorkflowStore.getState().loadWorkflow({
       fileName: "test.prompt.md",
       steps: [{ prompt: "One" }, { prompt: "Two" }],
+      finalStep: { prompt: "Final" },
     });
+    appendFinalPassAttempt(0, 0);
     navigation = stubOutputNavigation();
   });
 
@@ -484,6 +487,23 @@ describe("StepChipRail navigation in read-only workflows", () => {
           name: "Delete",
         })
       ).toBeDisabled();
+    }
+  );
+
+  it.each(READ_ONLY_STATES)(
+    "scrolls to the final step in $name and selects only where allowed",
+    ({ apply, selectable }) => {
+      act(apply);
+      render(<StepChipRail onExpand={vi.fn()} />);
+      useEditorStore.getState().enterNewPromptMode();
+
+      fireEvent.click(screen.getByRole("button", { name: "Final step" }));
+
+      expect(navigation.scrollToTarget).toHaveBeenCalledWith(
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, index: 0 },
+        expect.anything()
+      );
+      expect(useEditorStore.getState().isFinalStepMode()).toBe(selectable);
     }
   );
 });

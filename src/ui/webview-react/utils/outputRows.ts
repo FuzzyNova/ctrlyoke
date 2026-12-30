@@ -3174,10 +3174,7 @@ function indexOutputAttempts(
     if (!group) return getMessageAttemptKey(message);
     // A status without an attempt is about the step, never attempt 0.
     if (!isCli && message.attemptIndex === undefined) return undefined;
-    // A condition script checks a child attempt; those count from 1.
-    const child = group.rows.find(
-      (row) => row.child.attempt === (message.attemptIndex ?? 0) + 1
-    );
+    const child = findCheckedChildRow(group.rows, message);
     return child && childOutputKey(targetKey, child);
   };
 
@@ -3206,6 +3203,32 @@ function indexOutputAttempts(
   }
 
   return { attemptsByTarget, attemptKeyOf };
+}
+
+/**
+ * The child attempt that a workflow step's script or status is about. Child
+ * attempts count from 1 across every run of the step, but the parent's attempt
+ * index restarts with each re-run, so a re-run's child is found by time: a
+ * pre-condition or worktree setup runs before its child, the rest after it
+ * started.
+ */
+function findCheckedChildRow(
+  rows: readonly ChildRunRowData[],
+  message: OutputMessage
+): ChildRunRowData | undefined {
+  if (getMessageRunIndex(message) === 0) {
+    return rows.find(
+      (row) => row.child.attempt === (message.attemptIndex ?? 0) + 1
+    );
+  }
+  const runsBeforeChild =
+    message.phase === EXECUTION_PHASES.PRE_CONDITION ||
+    message.phase === EXECUTION_PHASES.WORKTREE_SETUP;
+  return runsBeforeChild
+    ? rows.find((row) => (row.startedAt ?? 0) >= message.timestamp)
+    : rows
+        .filter((row) => (row.startedAt ?? Infinity) <= message.timestamp)
+        .pop();
 }
 
 function getMessageRunIndex(message: OutputMessage): number {

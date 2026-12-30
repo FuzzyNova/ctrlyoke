@@ -1737,7 +1737,7 @@ const OutputSectionInner: React.FC = () => {
           label: step.label,
           hidden:
             step.hidden ||
-            (filterAttempts.length > 1 &&
+            (filterAttempts.length > 0 &&
               filterAttempts.every((attempt) => attempt.hidden)),
           attempts: filterAttempts,
         };

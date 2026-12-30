@@ -370,6 +370,7 @@ vi.mock("@components/output/OutputFilterDrawer", () => ({
     steps: Array<{
       key: string;
       label: string;
+      hidden: boolean;
       attempts?: Array<{ key: string; label: string; hidden: boolean }>;
     }>;
   }) => (
@@ -379,7 +380,13 @@ vi.mock("@components/output/OutputFilterDrawer", () => ({
       onAnimationEnd={onAnimationEnd}
     >
       {visibleContentRowCount} of {contentRowCount}
-      <div data-testid="filter-drawer-steps">
+      <div
+        data-testid="filter-drawer-steps"
+        data-hidden-steps={steps
+          .filter((step) => step.hidden)
+          .map((step) => step.key)
+          .join(",")}
+      >
         {steps
           .map(
             (step) =>
@@ -717,6 +724,32 @@ describe("OutputSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
     expect(screen.getByTestId("filter-drawer-steps")).toHaveTextContent(
       "Step 1: Initial Attempt (hidden), Retry 1 (hidden)"
+    );
+  });
+
+  it("marks a step as hidden when its only attempt left is hidden", () => {
+    minimapSteps = [{ key: "queue:0", label: "Step 1", hidden: false }];
+    outputAttemptsByTarget = new Map([
+      [
+        "queue:0",
+        [{ key: "attempt:0", label: "Initial Attempt", latestTimestampMs: 1 }],
+      ],
+    ]);
+    // Hidden beside a second attempt that a rewind has since removed.
+    useUiStore
+      .getState()
+      .setOutputAttemptHidden(
+        SHELL_WORKFLOW_ID,
+        "queue:0",
+        "attempt:0",
+        ["attempt:0", "attempt:1"],
+        true
+      );
+    render(<OutputSection />);
+    fireEvent.click(screen.getByRole("button", { name: /^Filter output/ }));
+    expect(screen.getByTestId("filter-drawer-steps")).toHaveAttribute(
+      "data-hidden-steps",
+      "queue:0"
     );
   });
 

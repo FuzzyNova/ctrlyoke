@@ -221,6 +221,27 @@ describe("OutputFilterDrawer", () => {
       ).toBeNull();
     });
 
+    it("shows a step whose only attempt left is hidden with one click", () => {
+      const [initial, retry] = steps[0].attempts!;
+      useUiStore
+        .getState()
+        .setOutputAttemptHidden(
+          ADDRESS,
+          "queue:0",
+          initial.key,
+          [initial.key, retry.key],
+          true
+        );
+      renderDrawer({
+        steps: [{ ...steps[0], hidden: true, attempts: [initial] }],
+      });
+      const step = screen.getByRole("checkbox", { name: "Show Step 1" });
+      expect(step).not.toBeChecked();
+      fireEvent.click(step);
+      expect(entry().hiddenAttemptKeys).toEqual([]);
+      expect(entry().hiddenTargetKeys).toEqual([]);
+    });
+
     it("shows one attempt of a step that is hidden as a whole", () => {
       useUiStore.getState().toggleHiddenOutputTarget(ADDRESS, "queue:0");
       renderDrawer({
