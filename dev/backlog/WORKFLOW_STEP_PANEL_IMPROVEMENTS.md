@@ -1,7 +1,7 @@
 # Workflow Step Panel Improvements Plan
 
 **Status:** In progress, see [Progress](#progress). Planned 2026-11-09. Checked against the code at
-`58daff216` and updated on 2026-12-29.
+`58daff216` and updated on 2026-12-30.
 
 Nathan settled every [decision](#decisions): the first six on 2026-11-09, the rest on 2026-12-29.
 There are no open questions.
@@ -50,11 +50,13 @@ and (7) gives it the attempt of each status message and search result.
 
 ## Problems today
 
+P3, P4 and P7 were fixed in round 1. Their rows describe the code before that.
+
 | #   | Problem                                                                                                                                                                                                                                                                                                                                          | Where                                                                                           |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
 | P1  | `Retry N of M` is live state only. The host sends `(0, 0)` when a retried step completes, so a completed step does not show that it retried. The final step never shows retries: `WorkflowInstance.onAttemptTransition` reports queue steps only.                                                                                                | `StepDetailRows.tsx`, `WorkflowInstance.reportQueueAttemptTransition`                           |
 | P2  | Clicking a step scrolls to the target's anchor row, its first output. There is no way to land on "Retry 2".                                                                                                                                                                                                                                      | `useStepClickHandler.ts`, `useOutputNavigation.ts` `scrollToTarget`                             |
-| P3  | The output pane's attempt collapsing is broken. Attempts with activity never collapse, but a condition script that printed nothing is swallowed by a stray "N attempts" stub. Filed as [collapsed-attempt-group-hides-silent-condition-rows](../bugs/backlog/collapsed-attempt-group-hides-silent-condition-rows.md).                            | `outputRows.ts` `getCollapsibleAttemptGroupKeys` and `buildOutputRows`, `useOutputRowsModel.ts` |
+| P3  | The output pane's attempt collapsing is broken. Attempts with activity never collapse, but a condition script that printed nothing is swallowed by a stray "N attempts" stub. Filed as [collapsed-attempt-group-hides-silent-condition-rows](../bugs/implemented/collapsed-attempt-group-hides-silent-condition-rows.md).                        | `outputRows.ts` `getCollapsibleAttemptGroupKeys` and `buildOutputRows`, `useOutputRowsModel.ts` |
 | P4  | Clicking the Final Step row or chip only selects it. It never navigates the output.                                                                                                                                                                                                                                                              | `useStepListContextMenus.tsx` `handleFinalStepSelect`                                           |
 | P5  | There is no way to jump to "pass 2". The output already addresses each pass as its own target (`{ kind: FINAL_STEP, index: loopIndex }`), so only the UI is missing.                                                                                                                                                                             | `outputProjection.ts` `toOutputMessageTarget`                                                   |
 | P6  | Every step row is mounted, each with its own subscriptions (settings, in-view state, linked preset, sub-workflow card, test-run badge). Mount and resize cost scale with step count.                                                                                                                                                             | `WorkflowStepsPanel.tsx`, `WorkflowStepRow.tsx`                                                 |
@@ -118,7 +120,8 @@ that:
 - Cache the built index in a `WeakMap` keyed by the ordered-entries array, so any number of row
   selectors share one pass per store write.
 - When rebuilding, reuse the previous `TargetAttempts` object for a target whose attempts are
-  unchanged. `preserveReferences` (`@utils/structuralSharing`) does this.
+  unchanged: the same indices and the same `cliOutput` references. Compare those directly.
+  `preserveReferences` would walk every event of a streaming attempt on each store write.
 - Each row subscribes to its own target: `useStepAttempts(target)`. Output for step 7 must not
   re-render step 3. Add a render-count test for it.
 
@@ -345,8 +348,10 @@ Changes:
   | Select All, Select to Here, `Ctrl+A`                                | Require `allowSelection`                                                                              |
   | Drag and the **Fail Fast** checkbox                                 | Already covered for lineages by `canReorder`. Add `!isExternallyManaged`, which it does not check now |
 
-  Set Start Position, the Delete and paste keys, and the final step's toggle and menu already check
-  `isLineageReadOnly`.
+  The Delete and paste keys and the final step's toggle already checked `isLineageReadOnly`. Round 1
+  also guarded what this table missed: Set Start Position in externally owned runs, **Add to
+  Selection**, the linked preset chip, **Edit Preset…**, and **Save as Preset…**. The guard is
+  `useIsStepListBlocked`.
 
 - `FinalStepFooter`: `isSelectionReadOnly` gates only the select half. The bar and details always look
   clickable.
@@ -695,12 +700,13 @@ hiding the initial attempt would also hide every status message of its retries.
   `target` as on CLI events.
 - **Send it live**: add the same optional fields to `updateStatusMessage`, `StatusMessageMessage` and
   `OrderedStatusHistoryEntry`. `OutputCaptureBuffer` keeps them for its replay, or they are lost on
-  reconnect. Every sink that forwards the call has to pass them on: `WorkflowTaggedSink`,
+  reconnect. It buffers only final-step statuses; a queue step's replay from the timeline. Every sink that forwards the call has to pass them on: `WorkflowTaggedSink`,
   `DashboardBroadcastHub`, `PostMessageDashboardSink`, `CtrlYokeWebviewProvider` and `CtrlYokeHostedServer`.
 - **De-duplicate without them**: `workflowStore.ts` has three status checks. `hasLiveStatus` and
   `overlayLiveHistoryEntries` do not compare attempts. `reconcileActivityEntries` does, because
   `statusActivityContentKey` is built from `cliEntryIdentityKey`. Drop the attempt from that key, so an entry
-  with an attempt still matches a copy without one. When the two copies differ, keep the attempt.
+  with an attempt still matches a copy without one, and keep the attempt. Two copies that name
+  different attempts are two messages, and both stay.
 - **Which attempt**: the one the message is about.
 
   | Message                                                                                                   | Attempt                               |
@@ -709,6 +715,10 @@ hiding the initial attempt would also hide every status message of its retries.
   | `EndConditionHandler`'s "Retrying Prompt N" and "Re-running Prompt N"                                     | The one it starts, `nextAttemptIndex` |
   | "Stopped by user", harness warnings, condition script problems, and other messages from a running attempt | The running attempt                   |
   | Ignored definition change, compatibility and missing asset or secret warnings at startup, run limits      | None: they are about the run          |
+
+  A missing secret found while a step dispatches belongs to that attempt. The usage-limit
+  "pausing until" message is about the run. A step skipped by its pre-condition names the attempt that
+  ran the pre-condition, and a disabled step names none.
 
   Take the index from the attempt, never from the "N/M" in the text. Pass retries count separately.
 
@@ -738,7 +748,9 @@ hiding the initial attempt would also hide every status message of its retries.
 - `findCollapsedRunHoldingMatch` and its "already rendered" check in `OutputSection` use the attempt too.
   Otherwise a visible match in another attempt keeps the right stub closed.
 - A paged run view searches unloaded pages through `useRunViewRemoteFind`. It has to follow the same order
-  of preference, or a long run still lands on the wrong attempt.
+  of preference, or a long run still lands on the wrong attempt. Its candidates arrive after find has
+  opened and chosen a match among the loaded rows, so the preference must stay pending until they arrive.
+  It then moves to a better match, unless the user has navigated or changed the query meanwhile.
 - **Hidden attempts** (built with Part 6): show only the result's attempt. If the whole step was hidden, its
   other attempts stay hidden. `inboundMessageRouter` un-hides before any rows exist, so it cannot know the
   step's other attempts. Move this to `OutputSection`, beside the stub expansion, where
@@ -885,28 +897,36 @@ this section, and queues the next round.
 
 ### Done
 
-Nothing has landed yet. The first pass (2026-12-29) checked phases 1, 2 and 9 against the code and
-corrected Part 7: the third status de-duplication check, the second place that fills in attempt 0, and the
-sinks that forward a status message.
+**Round 1**, reviewed 2026-12-30:
+
+- Phase 9, backend: attempt on status messages (`d5a262f3d`), then on search documents, results and
+  `ctrlyoke history search --json` (`2d51c7f77`).
+- Phase 1: navigation in every read-only workflow, final-step navigation, and the edit guards
+  (`ecbbee594`).
+- Phase 2: attempt collapsing removed from the output pane, and its bug closed (`dab097bdd`).
+- Review fixes: a type error and a repeated literal in the new tests, and small cleanups.
 
 ### Next
 
 A forecast, re-planned every pass.
 
-1. **Round 1**: phase 9's backend (attempt on status messages, then on the search index and results),
-   phase 1 (navigate/select split, read-only guards, final-step navigation), and phase 2 (remove attempt
-   collapsing).
-2. **Round 2**: phase 3 (attempt index, `anchorRowIndexByAttempt`, `scrollToAttempt`), and the rest of
-   phase 9 (opening a result at its attempt, loaded and paged). Both build on phase 2's row changes.
-3. **Round 3**: phase 4 (`StepAttemptList` for queue steps, then passes) and phase 5 (pass dividers).
-4. **Round 4**: phase 8 (hide individual attempts): state and rows, then the drawer, then everything else
+1. **Round 2**: round 1's loose ends (tests for the remaining status report sites, "Click to edit"
+   tooltips in read-only workflows), phase 3 (`anchorRowIndexByAttempt` and `scrollToAttempt`, then the
+   attempt index and latest-run landing), the rest of phase 9 (opening a result at its attempt, loaded
+   and paged), and phase 4's accordion for queue steps.
+2. **Round 3**: the rest of phase 4 (pass rows in the footer) and phase 5 (pass dividers).
+3. **Round 4**: phase 8 (hide individual attempts): state and rows, then the drawer, then everything else
    that reads `hiddenTargetKeys`.
-5. **Round 5**: phase 6 (profile, record the numbers in Part 4, then fix or virtualize), then phase 7 (the
+4. **Round 5**: phase 6 (profile, record the numbers in Part 4, then fix or virtualize), then phase 7 (the
    panel follows the output).
-6. **Final check**: the whole spec against the code.
+5. **Final check**: the whole spec against the code.
 
 ### Decisions
 
-- **Phase 9 is split.** Its backend lands in round 1. Opening a result waits for round 2, because it and
+- **Phase 9 is split.** Its backend landed in round 1. Opening a result waited for round 2, because it and
   phase 2 both change `outputFind.ts` and `OutputSection.tsx`.
+- **Phase 4 is split.** Queue steps come first, so the footer's pass list builds on a reviewed
+  `StepAttemptList`.
+- **Save as Preset…** stays available in externally owned runs, because it can save to the user's own
+  library.
 - No open questions for Nathan.
