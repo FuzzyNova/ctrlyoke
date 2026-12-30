@@ -118,4 +118,46 @@ describe("useStepClickHandler", () => {
     expect(scrollToTarget).not.toHaveBeenCalled();
     expect(useEditorStore.getState().multiSelection?.indices).toEqual([1, 2]);
   });
+
+  it("navigates without selecting where selection is not allowed", () => {
+    const scrollToTarget = vi.fn();
+    setActiveOutputNavigationController({
+      scrollToRowIndex: vi.fn(),
+      scrollToTarget,
+      getTargetScrollFraction: vi.fn(() => 0.25),
+    });
+    const { result } = renderHook(() => useStepClickHandler(false));
+
+    act(() => result.current(1));
+
+    expect(scrollToTarget).toHaveBeenCalledWith(
+      { kind: FINAL_STEP_PHASES.QUEUE, index: 1 },
+      { behavior: "smooth", align: "start" }
+    );
+    expect(useEditorStore.getState().selectionTarget.kind).not.toBe(
+      FINAL_STEP_PHASES.QUEUE
+    );
+  });
+
+  it.each([
+    { range: true, toggle: false },
+    { range: false, toggle: true },
+    { range: true, toggle: true },
+  ])(
+    "ignores a modifier click where selection is not allowed (%o)",
+    (modifiers) => {
+      const scrollToTarget = vi.fn();
+      setActiveOutputNavigationController({
+        scrollToRowIndex: vi.fn(),
+        scrollToTarget,
+        getTargetScrollFraction: vi.fn(() => 0.25),
+      });
+      const { result } = renderHook(() => useStepClickHandler(false));
+
+      act(() => result.current(1, modifiers));
+
+      expect(scrollToTarget).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().multiSelection).toBeNull();
+    }
+  );
 });

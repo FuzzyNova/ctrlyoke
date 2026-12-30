@@ -8,6 +8,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MESSAGE_TYPES,
+  STEP_LIST_READ_ONLY_LABEL,
   STEP_STATUS,
   SUB_WORKFLOW_DASHBOARD_LABELS,
 } from "@root/types/DashboardConstants";
@@ -109,5 +110,22 @@ describe("useSubWorkflowStepMenuItems", () => {
       "s1"
     );
     expect(item(entries, LABELS.deleteChildRun).disabled).toBe(true);
+  });
+
+  it("disables delete, but not open, in a read-only workflow", () => {
+    useUiStore.setState({ viewedLineageIsSystemGenerated: true });
+    const { result } = renderHook(() => useSubWorkflowStepMenuItems());
+    const entries = result.current.buildSubWorkflowMenuItems(
+      workflowStep({ startedAt: 1, completedAt: 2, childRun: { attempt: 1 } }),
+      STEP_STATUS.COMPLETED,
+      "s1"
+    );
+
+    expect(item(entries, LABELS.openRunMenu).disabled).toBe(false);
+    expect(item(entries, LABELS.deleteChildRun)).toMatchObject({
+      disabled: true,
+      disabledTitle: STEP_LIST_READ_ONLY_LABEL,
+    });
+    useUiStore.setState({ viewedLineageIsSystemGenerated: false });
   });
 });

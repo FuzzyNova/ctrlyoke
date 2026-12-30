@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ctrlyoke history search --json` results now include the zero-based `runIndex`
   and `attemptIndex` when a match belongs to an attempt. Each project's search
   index is rebuilt once so existing runs gain these fields.
+- Clicking a step in a read-only workflow now scrolls the output to it. This
+  covers runs owned by the CLI or another window, deleted workflows, the commit
+  message workflow, and inline workflows whose step has started. The last three
+  step lists can now be scrolled too.
+- Clicking the Final Step row or chip now scrolls the output to its latest pass
+  with output.
+- In a run owned by the CLI or another window, the step chip rail no longer
+  selects steps, matching the expanded steps panel.
 
 ### Fixed
 

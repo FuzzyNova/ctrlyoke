@@ -42,6 +42,7 @@ import {
 import { useSteerTargets } from "@hooks/useSteerTargets";
 import { useSubWorkflowStepMenuItems } from "@hooks/useSubWorkflowStepMenuItems";
 import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
+import { useIsStepListBlocked } from "@hooks/useIsStepListBlocked";
 import {
   findSteerTargetForStep,
   getSteerDraftDisabledReason,
@@ -88,6 +89,8 @@ const EMPTY_ORDERED_ENTRIES: readonly OrderedHistoryEntry[] = [];
 interface UseStepContextMenuOptions {
   isExternallyManaged: boolean;
   externalReadOnlyLabel?: string;
+  /** False where steps cannot be selected; the selection entries disable. */
+  allowSelection?: boolean;
   canChangeStartPosition: boolean;
   canPasteStep: boolean;
   executionState: ExecutionState;
@@ -148,6 +151,7 @@ function buildAdjacentSwapOrder(
 export function useStepContextMenu({
   isExternallyManaged,
   externalReadOnlyLabel,
+  allowSelection = true,
   canChangeStartPosition,
   canPasteStep,
   executionState,
@@ -165,6 +169,7 @@ export function useStepContextMenu({
   const activeWorkflowId = useUiStore((s) => s.activeWorkflowId);
   const steerTargets = useSteerTargets(activeWorkflowId);
   const isInlineProjection = useIsViewingInlineProjection();
+  const isStepListBlocked = useIsStepListBlocked();
   const outputFilters = useUiStore((s) => s.outputFilters);
   const toggleHiddenOutputTarget = useUiStore(
     (s) => s.toggleHiddenOutputTarget
@@ -381,11 +386,15 @@ export function useStepContextMenu({
           ? `${bulkDisabledReason}. Remove completed or running steps from the selection to enable this action.`
           : bulkDisabledReason
         : undefined;
+      const selectionDisabled = {
+        disabled: !allowSelection,
+        disabledTitle: allowSelection ? undefined : externalReadOnlyLabel,
+      };
       const selectionMenuItems = [
         {
           label: "Select All",
           icon: "codicon-check-all",
-          disabled: false,
+          ...selectionDisabled,
           onClick: () => useEditorStore.getState().selectAllSteps(),
         },
         ...(hasQueueSelection &&
@@ -394,7 +403,7 @@ export function useStepContextMenu({
               {
                 label: "Select to Here",
                 icon: "codicon-selection",
-                disabled: false,
+                ...selectionDisabled,
                 onClick: () =>
                   useEditorStore
                     .getState()
@@ -407,7 +416,7 @@ export function useStepContextMenu({
               {
                 label: "Add to Selection",
                 icon: "codicon-add",
-                disabled: false,
+                ...selectionDisabled,
                 onClick: () =>
                   useEditorStore.getState().toggleMultiSelection(deleteIndex),
               },
@@ -634,7 +643,9 @@ export function useStepContextMenu({
             onAddStep,
             presetMenu,
           }),
-          ...(hasMultiSelection || !getEditableLinkedPreset(step)
+          ...(hasMultiSelection ||
+          isExternallyManaged ||
+          !getEditableLinkedPreset(step)
             ? []
             : [
                 {
@@ -650,7 +661,10 @@ export function useStepContextMenu({
                 {
                   label: "Save as Preset…",
                   icon: "codicon-save-as",
-                  disabled: false,
+                  disabled: isStepListBlocked,
+                  disabledTitle: isStepListBlocked
+                    ? externalReadOnlyLabel
+                    : undefined,
                   onClick: () =>
                     useSaveStepPresetStore.getState().open(step, deleteIndex),
                 },
@@ -668,9 +682,11 @@ export function useStepContextMenu({
                       ? "codicon-debug-reverse-continue"
                       : "codicon-debug-step-over",
                   disabled: !canChangeStartPosition || isCurrentStep,
-                  disabledTitle: isCurrentStep
-                    ? "Already the current start position"
-                    : "Cannot change start position while workflow is running",
+                  disabledTitle: isExternallyManaged
+                    ? externalReadOnlyLabel
+                    : isCurrentStep
+                      ? "Already the current start position"
+                      : "Cannot change start position while workflow is running",
                   onClick: () => handleSetStartPosition(setPositionTarget),
                 },
                 ...(pendingRewind?.fromStepIndex === deleteIndex
@@ -806,6 +822,8 @@ export function useStepContextMenu({
       });
     },
     [
+      allowSelection,
+      isStepListBlocked,
       canChangeStartPosition,
       canPasteStep,
       currentStep,

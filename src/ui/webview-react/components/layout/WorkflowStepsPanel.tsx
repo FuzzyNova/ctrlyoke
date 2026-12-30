@@ -36,10 +36,7 @@ import {
 import { getHarnessDisplayName } from "../../types/messages";
 import { formatParallelStepsLabel } from "@root/utils/FinalStepLabels";
 import type { HarnessId } from "../../types/messages";
-import {
-  type StepOverrideChip,
-  type StepClickModifiers,
-} from "../steps/WorkflowStepItem";
+import { type StepOverrideChip } from "../steps/WorkflowStepItem";
 import { FinalStepFooter } from "../steps/FinalStepFooter";
 import { StepCounter } from "../steps/StepCounter";
 import { StepChipRail } from "../steps/StepChipRail";
@@ -892,6 +889,7 @@ const WorkflowStepsPanelInner: React.FC<{
     isExternallyManaged,
     isLineageReadOnly,
     isStepListBlocked,
+    allowSelection,
     isPaused,
     canChangeStartPosition,
     canPasteStep,
@@ -921,7 +919,7 @@ const WorkflowStepsPanelInner: React.FC<{
   } = useStepListContextMenus({ onRequestClose });
 
   const getStepStatus = useStepStatus();
-  const stepClickHandler = useStepClickHandler();
+  const handleStepClick = useStepClickHandler(allowSelection);
   const getLatestOutput = useLatestStepOutput();
 
   const { selectionTarget, deselect } = useEditorStore();
@@ -1042,15 +1040,6 @@ const WorkflowStepsPanelInner: React.FC<{
     [globalSettings, workflowProperties]
   );
 
-  // Handle clicking a step to edit it (disabled in CLI watch mode)
-  const handleStepClick = useCallback(
-    (index: number, modifiers: StepClickModifiers) => {
-      if (isExternallyManaged) return;
-      stepClickHandler(index, modifiers);
-    },
-    [isExternallyManaged, stepClickHandler]
-  );
-
   const sensors = useSortableDndSensors();
   const reorderableStepCount = executionOwnsCurrentStep(
     executionState,
@@ -1068,6 +1057,7 @@ const WorkflowStepsPanelInner: React.FC<{
     [currentStep, parallelGroups]
   );
   const canReorder =
+    !isExternallyManaged &&
     !isLineageReadOnly &&
     executionState !== EXECUTION_STATES.CANCELLING &&
     reorderableStepCount > 1 &&
@@ -1404,12 +1394,6 @@ const WorkflowStepsPanelInner: React.FC<{
       })
       .catch(() => {});
   }, [canPasteStep, isExternallyManaged, isLineageReadOnly, selectionTarget]);
-
-  // A running final step remains selectable so its prompt can be reviewed and
-  // edited locally. The editor footer prevents updating or deleting it until
-  // execution finishes; only CLI-managed / read-only lineages block editor
-  // selection outright.
-  const finalStepSelectionIsReadOnly = isExternallyManaged || isStepListBlocked;
 
   // Compute resolved harness/model for the final step using the same
   // three-tier logic as regular steps, so defaults are shown correctly.
@@ -1872,7 +1856,7 @@ const WorkflowStepsPanelInner: React.FC<{
 
       {/* Step list */}
       <div
-        className={`flex-1 overflow-y-auto min-h-0${isStepListBlocked ? " pointer-events-none opacity-60 select-none" : ""}`}
+        className={`flex-1 overflow-y-auto min-h-0${isStepListBlocked ? " opacity-60 select-none" : ""}`}
         role="listbox"
         tabIndex={0}
         {...{ [SELECT_ALL_SCOPE_ATTRIBUTE]: SELECT_ALL_SCOPES.HANDLED }}
@@ -1920,7 +1904,7 @@ const WorkflowStepsPanelInner: React.FC<{
             !isEditableClipboardTarget(e.target)
           ) {
             e.preventDefault();
-            useEditorStore.getState().selectAllSteps();
+            if (allowSelection) useEditorStore.getState().selectAllSteps();
             return;
           }
 
@@ -2258,7 +2242,6 @@ const WorkflowStepsPanelInner: React.FC<{
         isExpanded={finalStepFooterExpanded}
         isSelected={selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP}
         isReadOnly={finalStepIsReadOnly}
-        isSelectionReadOnly={finalStepSelectionIsReadOnly}
         isNarrow={isHeaderNarrow}
         isDisabled={finalStep?.enabled === false}
         onSelect={handleFinalStepSelect}

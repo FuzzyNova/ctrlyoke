@@ -4,6 +4,7 @@ import {
   formatStepChildRunsButton,
   joinStepChildRunLabel,
   KEYBOARD_KEYS,
+  STEP_LIST_READ_ONLY_LABEL,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   type ExecutionState,
 } from "@root/types/DashboardConstants";
@@ -11,6 +12,7 @@ import type { StepChildRunEntry } from "@root/types/WebviewMessageTypes";
 import { formatFinalPassLabel } from "@root/utils/FinalStepLabels";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { useClickOutside } from "@hooks/useClickOutside";
+import { useIsStepListBlocked } from "@hooks/useIsStepListBlocked";
 import { useDropdownPortalPosition } from "@hooks/useDropdownPortalPosition";
 import { constrainPopupToViewport } from "@utils/dropdownUtils";
 import { enabledMenuItems, moveMenuFocus } from "@utils/menuKeyboardNavigation";
@@ -68,6 +70,7 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
   // menu asked last, and only that menu may show its entries and count.
   const [requestId, setRequestId] = React.useState<string | null>(null);
   const identity = JSON.stringify([menu.parent, menu.stepKey]);
+  const isStepListBlocked = useIsStepListBlocked();
   const buttonRef = React.useRef<HTMLButtonElement>(null);
   const popupRef = React.useRef<HTMLDivElement>(null);
   const anchoredPos = useDropdownPortalPosition(buttonRef, open, "50vh");
@@ -216,8 +219,12 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
           role="menuitem"
           className="shrink-0 rounded-sm border-0 bg-transparent px-1 text-description-fg hover:text-error-fg disabled:opacity-40"
           aria-label={`${LABELS.runsDelete} ${entryName}`}
-          title={LABELS.runsDeleteTitle}
-          disabled={isActive(entry.executionState)}
+          title={
+            isStepListBlocked
+              ? STEP_LIST_READ_ONLY_LABEL
+              : LABELS.runsDeleteTitle
+          }
+          disabled={isStepListBlocked || isActive(entry.executionState)}
           onClick={() => setPendingDelete(entry)}
         >
           <Icon name="trash" />

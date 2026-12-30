@@ -101,8 +101,6 @@ interface FinalStepFooterProps {
   isExecuting?: boolean;
   isExpanded: boolean;
   isSelected: boolean;
-  /** Whether selecting this final step in the editor is unavailable. */
-  isSelectionReadOnly?: boolean;
   /** Whether the footer is narrow enough for compact status labels. */
   isNarrow?: boolean;
   isReadOnly: boolean;
@@ -142,7 +140,6 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
   isExpanded,
   isSelected,
   isReadOnly,
-  isSelectionReadOnly = isReadOnly,
   isNarrow = false,
   isDisabled,
   onSelect,
@@ -230,15 +227,11 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
       )}
       {hasFinalStep && isExpanded && finalStep && (
         <div
-          className={`px-3 py-2 border-b border-panel-border ${rowStateClass} ${isSelectionReadOnly ? "" : "cursor-pointer"} ${isDisabled && !isSelected ? "opacity-85" : ""}`}
+          className={`px-3 py-2 border-b border-panel-border ${rowStateClass} cursor-pointer ${isDisabled && !isSelected ? "opacity-85" : ""}`}
           role="button"
           tabIndex={0}
           aria-label="Final step"
-          onClick={() => {
-            if (!isSelectionReadOnly) {
-              onSelect();
-            }
-          }}
+          onClick={onSelect}
           onKeyDown={(e) => {
             if (
               subWorkflowCard.openTarget &&
@@ -249,10 +242,7 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
               openSubWorkflowTarget(getVsCodeApi(), subWorkflowCard.openTarget);
               return;
             }
-            if (
-              (e.key === KEYBOARD_KEYS.ENTER || e.key === " ") &&
-              !isSelectionReadOnly
-            ) {
+            if (e.key === KEYBOARD_KEYS.ENTER || e.key === " ") {
               e.preventDefault();
               onSelect();
             }
@@ -357,21 +347,14 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
       <div
         // Never wider than the panel: an overflowing row would give the
         // whole steps panel a horizontal scrollbar.
-        className={`h-[39px] min-w-0 overflow-hidden px-2 flex items-center gap-2 ${rowStateClass} ${isSelectionReadOnly ? "opacity-75" : "cursor-pointer"}`}
+        className={`h-[39px] min-w-0 overflow-hidden px-2 flex items-center gap-2 ${rowStateClass} cursor-pointer`}
         role="button"
         tabIndex={0}
         title={finalStepTooltip}
         aria-label="Final step"
-        onClick={() => {
-          if (!isSelectionReadOnly) {
-            onSelect();
-          }
-        }}
+        onClick={onSelect}
         onKeyDown={(e) => {
-          if (
-            (e.key === KEYBOARD_KEYS.ENTER || e.key === " ") &&
-            !isSelectionReadOnly
-          ) {
+          if (e.key === KEYBOARD_KEYS.ENTER || e.key === " ") {
             e.preventDefault();
             onSelect();
           }

@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import type { InlinePathSegment } from "@root/types/CtrlYokeTypes";
 import {
+  STEP_LIST_READ_ONLY_LABEL,
   STEP_STATUS,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   SUB_WORKFLOW_OPEN_TARGET_KINDS,
@@ -9,6 +10,7 @@ import {
 import type { ChildRunAddress } from "@root/types/SubWorkflowTypes";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { useUiStore } from "@store/uiStore";
+import { useIsStepListBlocked } from "@hooks/useIsStepListBlocked";
 import type { WorkflowStep } from "@store/workflowStore";
 import { requestDeleteChildRun } from "@utils/stepChildRuns";
 import {
@@ -34,6 +36,7 @@ export function useSubWorkflowStepMenuItems() {
     address: ChildRunAddress;
     label: string;
   } | null>(null);
+  const isStepListBlocked = useIsStepListBlocked();
 
   const buildSubWorkflowMenuItems = useCallback(
     (
@@ -64,9 +67,11 @@ export function useSubWorkflowStepMenuItems() {
         entries.push({
           label: LABELS.deleteChildRun,
           icon: "codicon-trash",
-          disabled: active,
+          disabled: active || isStepListBlocked,
           title: LABELS.runsDeleteTitle,
-          disabledTitle: LABELS.deleteChildRunActiveTitle,
+          disabledTitle: isStepListBlocked
+            ? STEP_LIST_READ_ONLY_LABEL
+            : LABELS.deleteChildRunActiveTitle,
           onClick: () =>
             setPendingDelete({
               address: target.address,
@@ -76,7 +81,7 @@ export function useSubWorkflowStepMenuItems() {
       }
       return [...entries, { type: "divider" }];
     },
-    []
+    [isStepListBlocked]
   );
 
   const childRunDeleteModal = (

@@ -305,4 +305,22 @@ describe("FinalStepFooter", () => {
     });
     expect(screen.queryByTestId("final-step-warnings")).not.toBeInTheDocument();
   });
+
+  it("selects from the bar and the details of a read-only final step", () => {
+    const props = buildProps();
+    render(<FinalStepFooter {...props} isExpanded />);
+    const [details, bar] = screen.getAllByRole("button", {
+      name: "Final step",
+    });
+
+    for (const target of [details, bar]) {
+      expect(target.className).toContain("cursor-pointer");
+      expect(target.className).not.toContain("opacity-75");
+      fireEvent.click(target);
+      fireEvent.keyDown(target, { key: "Enter" });
+      fireEvent.keyDown(target, { key: " " });
+    }
+
+    expect(props.onSelect).toHaveBeenCalledTimes(6);
+  });
 });

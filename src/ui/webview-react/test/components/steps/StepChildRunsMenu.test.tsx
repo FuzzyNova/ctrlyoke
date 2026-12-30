@@ -116,6 +116,18 @@ describe("StepChildRunsMenu", () => {
     ).toBeInTheDocument();
   });
 
+  it("disables delete, but not open, in a read-only workflow", () => {
+    useUiStore.setState({ viewedLineageIsSystemGenerated: true });
+    answer(open());
+
+    for (const button of screen.getAllByRole("menuitem", {
+      name: new RegExp(`^${LABELS.runsDelete} `),
+    })) {
+      expect(button).toBeDisabled();
+    }
+    expect(screen.getByRole("menuitem", { name: /^Attempt 1/ })).toBeEnabled();
+  });
+
   it("on a draft lists only other runs and omits the This run section", () => {
     answer(
       open({ workflowKey: "wf", kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT }),

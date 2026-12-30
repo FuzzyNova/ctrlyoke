@@ -15,12 +15,18 @@ import { settingsConditionLibrary } from "@root/types/SettingsDefaultConditions"
 import { buildWorkflowStepEnabledState } from "@utils/stepEnabledToggle";
 import { getExternalReadOnlyLabel } from "@utils/externalRunner";
 import { sendMessage } from "@messaging/sendMessage";
-import { INLINE_PROJECTION_UI_TEXT } from "@root/types/DashboardConstants";
+import {
+  INLINE_PROJECTION_UI_TEXT,
+  STEP_LIST_READ_ONLY_LABEL,
+} from "@root/types/DashboardConstants";
 import { SETTINGS_CATALOG } from "../components/settings/settingsCatalog";
 import { isWorkflowRunning } from "../utils/status";
 import { useActiveWorkflowExternalOwner } from "./useActiveWorkflowExternalOwner";
 import { useFinalStepContextMenu } from "./useFinalStepContextMenu";
-import { useFinalStepLatestOutput } from "./useLatestStepOutput";
+import {
+  getLatestFinalPassLoopIndex,
+  useFinalStepLatestOutput,
+} from "./useLatestStepOutput";
 import { useIsSystemGeneratedWorkflow } from "./useIsSystemGeneratedWorkflow";
 import {
   useIsEditableRunModeFrame,
@@ -28,6 +34,8 @@ import {
   useIsViewingRunModeFrame,
 } from "./useIsViewingInlineProjection";
 import { useIsViewingDeletedWorkflow } from "./useIsViewingDeletedWorkflow";
+import { useIsStepListBlocked } from "./useIsStepListBlocked";
+import { navigateOutputTo } from "./useStepClickHandler";
 import { useAddStep } from "./useAddStep";
 import { useAddStepPreset } from "./useAddStepPreset";
 import { useAddFavoriteWorkflow } from "./useAddFavoriteWorkflow";
@@ -94,22 +102,28 @@ export function useStepListContextMenus({
   // that a rewind ("start from here") stays refused inside a child (Q4).
   const isRunModeFrame = useIsViewingRunModeFrame();
   const isEditableRunModeFrame = useIsEditableRunModeFrame();
-  const isStepListBlocked =
-    isViewingDeletedWorkflow ||
-    isSystemGeneratedWorkflow ||
-    (isInlineProjectionReadOnly && !isRunModeFrame);
-  // The context menus treat a run-mode frame like an externally managed run:
-  // every edit entry is disabled, with a reason.
+  const isStepListBlocked = useIsStepListBlocked();
+  // Whether a click may select (for the editor). Navigating the output is
+  // never gated. Not `isLineageReadOnly`: a read-only child run's steps stay
+  // selectable.
+  const allowSelection = !isExternallyManaged && !isStepListBlocked;
+  // The context menus treat a run-mode frame and a blocked list like an
+  // externally managed run: every edit entry is disabled, with a reason.
   const menusReadOnly =
-    isExternallyManaged || (isRunModeFrame && !isEditableRunModeFrame);
+    isExternallyManaged ||
+    isStepListBlocked ||
+    (isRunModeFrame && !isEditableRunModeFrame);
   const menusReadOnlyLabel =
     isRunModeFrame && !isEditableRunModeFrame
       ? INLINE_PROJECTION_UI_TEXT.RUN_MODE_READ_ONLY_LABEL
-      : externalReadOnlyLabel;
+      : isStepListBlocked
+        ? STEP_LIST_READ_ONLY_LABEL
+        : externalReadOnlyLabel;
 
   const isRunning = isWorkflowRunning(executionState);
   const isPaused = executionState === EXECUTION_STATES.PAUSED;
   const canChangeStartPosition =
+    !isExternallyManaged &&
     !isRunning &&
     executionState !== EXECUTION_STATES.CANCELLING &&
     !isLineageReadOnly &&
@@ -174,6 +188,7 @@ export function useStepListContextMenus({
   const stepContextMenu = useStepContextMenu({
     isExternallyManaged: menusReadOnly,
     externalReadOnlyLabel: menusReadOnlyLabel,
+    allowSelection,
     canChangeStartPosition,
     canPasteStep,
     executionState,
@@ -205,7 +220,14 @@ export function useStepListContextMenus({
   });
 
   const handleFinalStepSelect = useCallback(() => {
-    if (isExternallyManaged || isStepListBlocked) return;
+    const loopIndex = finalStep ? getLatestFinalPassLoopIndex() : undefined;
+    if (loopIndex !== undefined) {
+      navigateOutputTo({
+        kind: FINAL_STEP_PHASES.FINAL_STEP,
+        index: loopIndex,
+      });
+    }
+    if (!allowSelection) return;
     if (finalStep) {
       selectFinalStep(finalStep);
     } else {
@@ -213,8 +235,7 @@ export function useStepListContextMenus({
       selectPrompt({ kind: FINAL_STEP_PHASES.FINAL_STEP }, { prompt: "" });
     }
   }, [
-    isExternallyManaged,
-    isStepListBlocked,
+    allowSelection,
     finalStep,
     selectFinalStep,
     setFinalStepFooterExpanded,
@@ -255,6 +276,7 @@ export function useStepListContextMenus({
     isSystemGeneratedWorkflow,
     isLineageReadOnly,
     isStepListBlocked,
+    allowSelection,
     isRunning,
     isPaused,
     canChangeStartPosition,

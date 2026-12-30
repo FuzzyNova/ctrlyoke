@@ -35,13 +35,22 @@ import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { FINAL_STEP_PHASES, MESSAGE_TYPES } from "@/types/messages";
-import { EXECUTION_STATES, STEP_STATUS } from "@/types/messages";
+import {
+  EXECUTION_STATES,
+  OUTPUT_HISTORY_KINDS,
+  STEP_STATUS,
+} from "@/types/messages";
 import {
   HARNESS_CHART_COLORS,
   HARNESS_IDS,
   STEP_COLOR_MODES,
+  STEP_LIST_READ_ONLY_LABEL,
 } from "@root/types/DashboardConstants";
 import { getUniqueStepColor, resolveStepColor } from "@utils/stepColor";
+import {
+  READ_ONLY_STATES,
+  stubOutputNavigation,
+} from "../../fixtures/readOnlyStates";
 
 function resetStores() {
   useWorkflowStore.getState().resetWorkflow();
@@ -2252,6 +2261,176 @@ describe("WorkflowStepsPanel Add step menu", () => {
         afterIndex: 1,
         step: { type: "workflow", workflow: { steps: [] } },
       })
+    );
+  });
+});
+
+describe("WorkflowStepsPanel navigation in read-only workflows", () => {
+  const postMessage = vi.fn();
+  let navigation: ReturnType<typeof stubOutputNavigation>;
+
+  beforeEach(() => {
+    resetStores();
+    postMessage.mockReset();
+    Object.defineProperty(window, "vscodeApi", {
+      configurable: true,
+      value: { postMessage, getState: vi.fn(() => null), setState: vi.fn() },
+    });
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "test.prompt.md",
+      steps: [{ prompt: "One" }, { prompt: "Two" }],
+      parallelGroups: [{ id: "g", startIndex: 0, endIndex: 1, failFast: true }],
+      finalStep: { prompt: "Final" },
+    });
+    useWorkflowStore.getState().appendLiveEntry({
+      kind: OUTPUT_HISTORY_KINDS.CLI,
+      target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+      attemptIndex: 0,
+      cliOutput: {
+        structured: { events: [], metadata: {} },
+        elapsed: 1,
+        timestampMs: 1,
+        attemptIndex: 0,
+        isStreaming: false,
+      },
+      timestampMs: 1,
+      sequence: 1,
+    });
+    // The next pass's queue is running: it has no output yet.
+    useWorkflowStore.setState({ finalStepLoopCount: 1 });
+    navigation = stubOutputNavigation();
+  });
+
+  afterEach(() => {
+    cleanup();
+    navigation.restore();
+  });
+
+  const editMenuLabels = ["Delete", "Disable", "Move Down", "Paste Step"];
+
+  describe.each(READ_ONLY_STATES)("$name", ({ apply, selectable }) => {
+    beforeEach(() => act(apply));
+
+    it("navigates from a step, and selects only where allowed", () => {
+      render(<WorkflowStepsPanel />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Step 2" }));
+
+      expect(navigation.scrollToTarget).toHaveBeenCalledWith(
+        { kind: FINAL_STEP_PHASES.QUEUE, index: 1 },
+        expect.anything()
+      );
+      expect(
+        useEditorStore.getState().selectionTarget.kind ===
+          FINAL_STEP_PHASES.QUEUE
+      ).toBe(selectable);
+    });
+
+    it("navigates from the final step to the newest pass with output", () => {
+      render(<WorkflowStepsPanel />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Final step" }));
+
+      expect(navigation.scrollToTarget).toHaveBeenCalledWith(
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, index: 0 },
+        expect.anything()
+      );
+      expect(useEditorStore.getState().isFinalStepMode()).toBe(selectable);
+    });
+
+    it("offers no edit", () => {
+      render(<WorkflowStepsPanel />);
+      const list = screen.getByRole("listbox");
+
+      expect(list.className).not.toContain("pointer-events-none");
+      expect(screen.getByRole("checkbox")).toBeDisabled();
+      expect(
+        screen.queryByRole("button", { name: /Drag to reorder/ })
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /as start position/ })
+      ).toBeNull();
+
+      fireEvent.contextMenu(screen.getByRole("button", { name: "Step 1" }));
+      const menu = screen.getByRole("menu");
+      for (const label of editMenuLabels) {
+        const item = within(menu).queryByRole("menuitem", { name: label });
+        if (item) expect(item).toBeDisabled();
+      }
+      expect(
+        within(menu).getByRole("menuitem", { name: "Copy Step" })
+      ).toBeEnabled();
+      expect(
+        within(menu).getByRole("menuitem", { name: "Delete" })
+      ).toBeDisabled();
+      const selectAll = within(menu).getByRole("menuitem", {
+        name: "Select All",
+      });
+      expect(selectAll.hasAttribute("disabled")).toBe(!selectable);
+
+      fireEvent.keyDown(list, { key: "a", ctrlKey: true });
+      expect(useEditorStore.getState().multiSelection !== null).toBe(
+        selectable
+      );
+      fireEvent.keyDown(list, { key: "Delete" });
+      for (const type of [
+        MESSAGE_TYPES.DELETE_PROMPT,
+        MESSAGE_TYPES.REORDER_PROMPTS,
+      ]) {
+        expect(postMessage).not.toHaveBeenCalledWith(
+          expect.objectContaining({ type })
+        );
+      }
+    });
+
+    it("does nothing on a modifier click where selection is not allowed", () => {
+      render(<WorkflowStepsPanel />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Step 2" }), {
+        shiftKey: true,
+      });
+
+      expect(navigation.scrollToTarget).toHaveBeenCalledTimes(
+        selectable ? 1 : 0
+      );
+      expect(
+        useEditorStore.getState().selectionTarget.kind === "newPrompt" &&
+          useEditorStore.getState().multiSelection === null
+      ).toBe(!selectable);
+    });
+  });
+
+  it("labels the blank-area menu and disables adding to a read-only workflow", () => {
+    useUiStore.setState({ viewedLineageIsSystemGenerated: true });
+    render(<WorkflowStepsPanel />);
+
+    fireEvent.contextMenu(screen.getByRole("listbox"));
+
+    const paste = within(screen.getByRole("menu")).getByRole("menuitem", {
+      name: "Paste Step",
+    });
+    expect(paste).toBeDisabled();
+    expect(paste).toHaveAttribute("title", STEP_LIST_READ_ONLY_LABEL);
+    expect(screen.getByRole("button", { name: "Add step" })).toBeDisabled();
+  });
+
+  it("disables the empty state's Add a step in a read-only workflow", () => {
+    useWorkflowStore.getState().resetWorkflow();
+    useUiStore.setState({ viewedLineageIsSystemGenerated: true });
+    render(<WorkflowStepsPanel />);
+
+    expect(screen.getByRole("button", { name: "Add a step" })).toBeDisabled();
+  });
+
+  it("navigates and still selects while an older run is viewed", () => {
+    useUiStore.setState({ isViewingHistory: true });
+    render(<WorkflowStepsPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Step 2" }));
+
+    expect(navigation.scrollToTarget).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().selectionTarget.kind).toBe(
+      FINAL_STEP_PHASES.QUEUE
     );
   });
 });

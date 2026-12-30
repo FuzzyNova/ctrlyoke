@@ -89,6 +89,43 @@ export function useFinalStepLatestPrompt(): string | undefined {
 }
 
 /**
+ * The `loopIndex` of the newest final-step pass that has output, or undefined
+ * when no pass has any. Not `finalStepLoopCount`: while the next pass's queue
+ * runs, that pass has no output yet.
+ *
+ * Reads the stores when called (at click time), so no component re-renders for
+ * streamed output.
+ */
+export function getLatestFinalPassLoopIndex(): number | undefined {
+  const { isViewingHistory, childRunRows } = useUiStore.getState();
+  const state = useWorkflowStore.getState();
+  const entries =
+    isViewingHistory && state.historyOutputs
+      ? state.historyOutputs.orderedEntries
+      : state.liveOrderedEntries;
+  let latest: number | undefined;
+  const consider = (loopIndex: number) => {
+    if (latest === undefined || loopIndex > latest) latest = loopIndex;
+  };
+  for (const entry of entries) {
+    if (
+      entry.kind === OUTPUT_HISTORY_KINDS.SUB_WORKFLOW ||
+      (entry.kind === OUTPUT_HISTORY_KINDS.CLI &&
+        isPromptExecutionPhase(entry.phase))
+    ) {
+      if (entry.target.kind === FINAL_STEP_PHASES.FINAL_STEP) {
+        consider(entry.target.loopIndex);
+      }
+    }
+  }
+  // A running child has no settlement entry yet; its row's `pass` is 1-based.
+  for (const row of childRunRows) {
+    if (row.pass !== undefined) consider(row.pass - 1);
+  }
+  return latest;
+}
+
+/**
  * Returns a `getLatestOutput(index)` helper that retrieves the most recent
  * CLI output entry for a queue step. History-aware: when the user is viewing
  * a historical run, entries are sourced from `historyOutputs` instead of

@@ -37,7 +37,11 @@ import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
 import { useFinalStepLatestPrompt } from "@hooks/useLatestStepOutput";
 import { getEditableLinkedPreset } from "./useLinkedPreset";
 import { useSubWorkflowStepMenuItems } from "@hooks/useSubWorkflowStepMenuItems";
-import { STEP_KEY_FORMAT } from "@root/types/DashboardConstants";
+import {
+  STEP_KEY_FORMAT,
+  STEP_LIST_READ_ONLY_LABEL,
+} from "@root/types/DashboardConstants";
+import { useIsStepListBlocked } from "@hooks/useIsStepListBlocked";
 
 const SHELL_WORKFLOW_ID = "_shell";
 const EMPTY_TARGET_KEYS: readonly string[] = [];
@@ -95,6 +99,7 @@ export function useFinalStepContextMenu({
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const { buildSubWorkflowMenuItems, childRunDeleteModal } =
     useSubWorkflowStepMenuItems();
+  const isStepListBlocked = useIsStepListBlocked();
 
   const openFinalStepContextMenu = useCallback(
     (x: number, y: number) => {
@@ -200,7 +205,10 @@ export function useFinalStepContextMenu({
             : []),
           ...filterItems,
           ...(filterItems.length > 0 ? [{ type: "divider" as const }] : []),
-          ...(finalStep && getEditableLinkedPreset(finalStep)
+          ...(finalStep &&
+          !isStepListBlocked &&
+          !isExternallyManaged &&
+          getEditableLinkedPreset(finalStep)
             ? [
                 {
                   label: "Edit Preset…",
@@ -215,7 +223,10 @@ export function useFinalStepContextMenu({
                 {
                   label: "Save as Preset…",
                   icon: "codicon-save-as",
-                  disabled: false,
+                  disabled: isStepListBlocked,
+                  disabledTitle: isStepListBlocked
+                    ? STEP_LIST_READ_ONLY_LABEL
+                    : undefined,
                   onClick: () =>
                     useSaveStepPresetStore.getState().open(finalStep),
                 },
@@ -227,7 +238,9 @@ export function useFinalStepContextMenu({
             disabled: !hasFinalStep || isReadOnly,
             disabledTitle: !hasFinalStep
               ? "No final step configured"
-              : "Cannot change while final step is running",
+              : isStepListBlocked
+                ? STEP_LIST_READ_ONLY_LABEL
+                : "Cannot change while final step is running",
             onClick: onToggleEnabled,
           },
         ],
@@ -254,6 +267,7 @@ export function useFinalStepContextMenu({
       steerTargets,
       isExternallyManaged,
       isViewingHistory,
+      isStepListBlocked,
       buildSubWorkflowMenuItems,
     ]
   );
