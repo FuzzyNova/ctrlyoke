@@ -9,6 +9,7 @@ import {
   type ViewUpdate,
 } from "@codemirror/view";
 import {
+  ATTACHING_FILE_PLACEHOLDER,
   BOOLEAN_STRING_VALUES,
   CAPTURING_OUTPUT_PLACEHOLDER,
   MESSAGE_TYPES,
@@ -16,12 +17,16 @@ import {
   PENDING_ATTACHMENT_TIMEOUT_MS,
   USER_FEEDBACK_SEVERITY,
 } from "@root/types/DashboardConstants";
-import { buildFileReference } from "@root/utils/ContextReferenceBuilder";
+import {
+  buildDirectoryReference,
+  buildFileReference,
+} from "@root/utils/ContextReferenceBuilder";
+import { isFileDragEvent } from "@utils/fileDrag";
 import { notifyUser } from "@utils/notifyUser";
 
 /**
  * Files the extension host is still saving for a prompt (a pasted image, an
- * output snapshot). Each one stands in the text as a placeholder carrying its
+ * output snapshot, a dropped file). Each one stands in the text as a placeholder carrying its
  * own ID, e.g. `[Pasting image… 0412345678]`, which editors draw as a chip.
  *
  * The ID is what ties a reply to its place in the text. A reply is applied to
@@ -33,7 +38,7 @@ import { notifyUser } from "@utils/notifyUser";
 
 interface PendingAttachmentKind {
   placeholder: string;
-  replyType: string;
+  replyTypes: readonly string[];
   icon: string;
   savingLabel: string;
   savedLabel: string;
@@ -46,7 +51,7 @@ interface PendingAttachmentKind {
 
 const IMAGE_KIND: PendingAttachmentKind = {
   placeholder: PASTING_IMAGE_PLACEHOLDER,
-  replyType: MESSAGE_TYPES.PASTED_IMAGE_SAVED,
+  replyTypes: [MESSAGE_TYPES.PASTED_IMAGE_SAVED],
   icon: "file-media",
   savingLabel: "Pasting image…",
   savedLabel: "Image saved",
@@ -61,7 +66,7 @@ const IMAGE_KIND: PendingAttachmentKind = {
 
 const OUTPUT_KIND: PendingAttachmentKind = {
   placeholder: CAPTURING_OUTPUT_PLACEHOLDER,
-  replyType: MESSAGE_TYPES.OUTPUT_SNAPSHOT_SAVED,
+  replyTypes: [MESSAGE_TYPES.OUTPUT_SNAPSHOT_SAVED],
   icon: "output",
   savingLabel: "Capturing output…",
   savedLabel: "Output saved",
@@ -74,7 +79,25 @@ const OUTPUT_KIND: PendingAttachmentKind = {
     "Output is still being saved. Wait for it to finish, or delete it from the prompt.",
 };
 
-const KINDS = [IMAGE_KIND, OUTPUT_KIND];
+const FILE_KIND: PendingAttachmentKind = {
+  placeholder: ATTACHING_FILE_PLACEHOLDER,
+  replyTypes: [
+    MESSAGE_TYPES.DROPPED_FILE_SAVED,
+    MESSAGE_TYPES.DROPPED_URI_RESOLVED,
+  ],
+  icon: "file",
+  savingLabel: "Attaching file…",
+  savedLabel: "File attached",
+  interruptedLabel: "File not attached",
+  interruptedTitle:
+    "This file was not attached. Delete this and drop the file again.",
+  failedMessage: "Failed to attach the dropped file",
+  timedOutMessage: "The dropped file could not be attached. Drop it again.",
+  stillSavingMessage:
+    "A file is still being attached. Wait for it to finish, or delete it from the prompt.",
+};
+
+const KINDS = [IMAGE_KIND, OUTPUT_KIND, FILE_KIND];
 
 const ATTACHMENT_STATES = {
   SAVING: "saving",
@@ -103,7 +126,7 @@ const ID_LENGTH = 10;
 
 const attachments = new Map<string, PendingAttachment>();
 const settledListeners = new Set<() => void>();
-// One sequence space for both kinds, so a reply only ever matches one request.
+// One sequence space for every kind, so a reply only ever matches one request.
 let lastSeq = 0;
 let listeningForReplies = false;
 
@@ -172,19 +195,24 @@ function handleReply(event: MessageEvent): void {
     type?: string;
     seq?: number;
     relativePath?: string;
+    isDirectory?: boolean;
     error?: string;
   } | null;
-  if (!KINDS.some((kind) => kind.replyType === message?.type)) return;
+  const type = message?.type;
+  if (!type || !KINDS.some((kind) => kind.replyTypes.includes(type))) return;
   for (const attachment of attachments.values()) {
     if (
-      attachment.seq !== message?.seq ||
-      attachment.kind.replyType !== message.type
+      attachment.seq !== message.seq ||
+      !attachment.kind.replyTypes.includes(type)
     ) {
       continue;
     }
     if (message.relativePath) {
       // Trailing space terminates the @ref token so the user can keep typing.
-      settle(attachment, `${buildFileReference(message.relativePath)} `);
+      const buildReference = message.isDirectory
+        ? buildDirectoryReference
+        : buildFileReference;
+      settle(attachment, `${buildReference(message.relativePath)} `);
     } else {
       fail(attachment, message.error || attachment.kind.failedMessage);
     }
@@ -244,6 +272,19 @@ export function beginImageAttachment(
   send: (seq: number, onError: (message: string) => void) => void
 ): string {
   return beginAttachment(IMAGE_KIND, (seq, onError) => {
+    const post = () => send(seq, onError);
+    return { send: post, resend: post };
+  });
+}
+
+/**
+ * Starts attaching a dropped file or URI and returns the placeholder to insert.
+ * Like an image save, `send` is harmless to repeat after a reconnect.
+ */
+export function beginFileAttachment(
+  send: (seq: number, onError: (message: string) => void) => void
+): string {
+  return beginAttachment(FILE_KIND, (seq, onError) => {
     const post = () => send(seq, onError);
     return { send: post, resend: post };
   });
@@ -310,6 +351,10 @@ class PendingAttachmentWidget extends WidgetType {
   // Equal widgets keep their DOM, so typing never restarts the animation.
   eq(other: PendingAttachmentWidget): boolean {
     return other.placeholder === this.placeholder && other.state === this.state;
+  }
+
+  ignoreEvent(event: Event): boolean {
+    return !isFileDragEvent(event);
   }
 
   toDOM(): HTMLElement {

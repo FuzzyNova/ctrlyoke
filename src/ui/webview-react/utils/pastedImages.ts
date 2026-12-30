@@ -11,6 +11,7 @@ import {
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { beginImageAttachment } from "@utils/pendingAttachments";
 import { notifyUser } from "@utils/notifyUser";
+import { readBlobAsBase64 } from "@utils/readBlobAsBase64";
 
 /** One image taken from the clipboard, with the MIME type it was offered as. */
 export interface ClipboardImage {
@@ -79,28 +80,23 @@ function postPastedImage(
   image: ClipboardImage,
   onError: (message: string) => void
 ): void {
-  const reader = new FileReader();
-  reader.onload = () => {
-    const result = typeof reader.result === "string" ? reader.result : "";
-    const base64 = result.slice(result.indexOf(",") + 1);
-    if (!base64) {
-      onError(READ_FAILED_MESSAGE);
-      return;
-    }
-    // Approximate decoded size before shipping a large payload via postMessage.
-    if (Math.floor((base64.length * 3) / 4) > MAX_PASTED_IMAGE_BYTES) {
-      onError(TOO_LARGE_MESSAGE);
-      return;
-    }
-    getVsCodeApi().postMessage({
-      type: MESSAGE_TYPES.SAVE_PASTED_IMAGE,
-      seq,
-      dataBase64: base64,
-      mimeType: image.mimeType,
-    });
-  };
-  reader.onerror = () => onError(READ_FAILED_MESSAGE);
-  reader.readAsDataURL(image.blob);
+  readBlobAsBase64(
+    image.blob,
+    (base64) => {
+      // Approximate decoded size before shipping a large payload via postMessage.
+      if (Math.floor((base64.length * 3) / 4) > MAX_PASTED_IMAGE_BYTES) {
+        onError(TOO_LARGE_MESSAGE);
+        return;
+      }
+      getVsCodeApi().postMessage({
+        type: MESSAGE_TYPES.SAVE_PASTED_IMAGE,
+        seq,
+        dataBase64: base64,
+        mimeType: image.mimeType,
+      });
+    },
+    () => onError(READ_FAILED_MESSAGE)
+  );
 }
 
 /**

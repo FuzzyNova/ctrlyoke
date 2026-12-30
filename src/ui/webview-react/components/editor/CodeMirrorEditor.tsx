@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import {
   EditorView,
+  dropCursor,
   placeholder,
   keymap,
   ViewPlugin,
@@ -146,6 +147,8 @@ import {
   beginOutputAttachment,
   createPendingAttachmentExtension,
 } from "@utils/pendingAttachments";
+import { createFileDropHandlers } from "@utils/droppedFiles";
+import { isFileDragEvent } from "@utils/fileDrag";
 import { createPromptCompletionClient } from "@utils/promptCompletion/createPromptCompletionClient";
 import { toCodeMirrorPromptDiagnostic } from "@utils/promptDiagnosticCodeMirror";
 import { promptTokenCompletionExtension } from "@utils/promptCompletion/promptTokenCompletionExtension";
@@ -381,6 +384,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
   const placeholderText = props.placeholder || EDITOR_PLACEHOLDER_TEXT.DEFAULT;
   const placeholderCompartmentRef = useRef(new Compartment());
   const lineWrappingCompartmentRef = useRef(new Compartment());
+  const dropCursorCompartmentRef = useRef(new Compartment());
 
   const editorRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -481,6 +485,12 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
       viewRef.current.contentDOM.contentEditable = readOnly
         ? BOOLEAN_STRING_VALUES.FALSE
         : BOOLEAN_STRING_VALUES.TRUE;
+      // No drop cursor where a drop inserts nothing.
+      viewRef.current.dispatch({
+        effects: dropCursorCompartmentRef.current.reconfigure(
+          readOnly || viewRef.current.state.readOnly ? [] : dropCursor()
+        ),
+      });
     }
     if (!readOnly) applySettledAttachments();
   }, [readOnly]);
@@ -748,6 +758,9 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
               createPromptMarkdownExtension(),
               createMarkdownEditingExtension(),
               createWebLinkExtension(),
+              dropCursorCompartmentRef.current.of(
+                readOnlyRef.current ? [] : dropCursor()
+              ),
             ]
           : []),
         createFindKeyHandlerExtension(),
@@ -904,6 +917,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
             ? {
                 paste: (event, view) =>
                   handleImagePaste(event as ClipboardEvent, view),
+                ...createFileDropHandlers(() => readOnlyRef.current),
               }
             : {}),
         }),
@@ -1245,7 +1259,10 @@ class AtomicReferenceWidget extends WidgetType {
     // in particular, keep mousedown ignored so its built-in handler cannot
     // create a MouseSelection at an indeterminate position inside a replace
     // widget (the source of the stuck-cursor behavior).
-    return !ATOMIC_REFERENCE_LINK_EVENTS.has(event.type);
+    // File drags also get through, so a drop onto a chip reaches our handler.
+    return (
+      !ATOMIC_REFERENCE_LINK_EVENTS.has(event.type) && !isFileDragEvent(event)
+    );
   }
 
   toDOM(): HTMLElement {

@@ -5331,10 +5331,13 @@ export function workspaceMediaInfoForPath(
 /** Placeholder inserted at the cursor while a pasted image saves asynchronously. */
 export const PASTING_IMAGE_PLACEHOLDER = "[Pasting image…]";
 
+/** Placeholder inserted at the drop point while a dropped file is attached. */
+export const ATTACHING_FILE_PLACEHOLDER = "[Attaching file…]";
+
 /** Placeholder inserted at the cursor while an output snapshot saves asynchronously. */
 export const CAPTURING_OUTPUT_PLACEHOLDER = "[Capturing output…]";
 
-/** Connected time before an unanswered SAVE_PASTED_IMAGE or SAVE_OUTPUT_SNAPSHOT is given up. */
+/** Connected time before an unanswered attachment request is given up. */
 export const PENDING_ATTACHMENT_TIMEOUT_MS = 5 * 60_000;
 
 /** Milliseconds before an unanswered prompt-file conversion reports that it is still pending. */

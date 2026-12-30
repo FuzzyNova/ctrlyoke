@@ -46,6 +46,7 @@ import { writeClipboardText } from "@utils/clipboard";
 import { EDITOR_PLACEHOLDER_TEXT } from "@root/types/DashboardConstants";
 import { useSettingsStore } from "@store/settingsStore";
 import { act } from "react";
+import { dispatchDrag, FakeDataTransfer } from "../../fixtures/fileDrag";
 
 describe("CodeMirrorEditor bulk placeholders", () => {
   it.each([
@@ -1409,6 +1410,111 @@ describe("CodeMirrorEditor pasted images", () => {
     ).toBe("saved");
     await act(async () => rerender({ value: pending }));
     expect(view.state.doc.toString()).toBe("@a.png ");
+  });
+});
+
+describe("CodeMirrorEditor file drops", () => {
+  const post = vi.mocked(window.vscodeApi!.postMessage);
+  const uriDrag = () =>
+    new FakeDataTransfer({
+      data: { "application/vnd.code.uri-list": "file:///w/a" },
+    });
+  const resolveRequests = () =>
+    post.mock.calls.filter(
+      ([message]) =>
+        (message as { type?: string }).type ===
+        MESSAGE_TYPES.RESOLVE_DROPPED_URI
+    );
+
+  function setup(value: string, props: { readOnly?: boolean } = {}) {
+    post.mockClear();
+    const common = { value, onChange: vi.fn(), affUri: "", dicUri: "" };
+    const { container, rerender } = render(
+      <CodeMirrorEditor {...common} {...props} />
+    );
+    const view = EditorView.findFromDOM(
+      container.querySelector(".cm-editor") as HTMLElement
+    )!;
+    vi.spyOn(view, "posAtCoords").mockReturnValue(value.length);
+    return {
+      container,
+      view,
+      rerender: (next: { readOnly: boolean }) =>
+        rerender(<CodeMirrorEditor {...common} {...next} />),
+    };
+  }
+
+  it("accepts a file drag and shows where it will land", () => {
+    const { container, view } = setup("see ");
+    const transfer = uriDrag();
+    expect(
+      dispatchDrag(view.contentDOM, "dragover", transfer).defaultPrevented
+    ).toBe(true);
+    expect(transfer.dropEffect).toBe("copy");
+    expect(container.querySelector(".cm-dropCursor")).not.toBeNull();
+
+    dispatchDrag(view.contentDOM, "drop", uriDrag());
+    expect(container.querySelector(".cm-dropCursor")).toBeNull();
+    expect(container.querySelector(".pending-attachment-chip")).not.toBeNull();
+  });
+
+  it("accepts a file dropped onto a chip", () => {
+    const { view, container } = setup("[Attaching file… 0123456789]");
+    const chip = container.querySelector(".pending-attachment-chip")!;
+    expect(dispatchDrag(chip, "drop", uriDrag()).defaultPrevented).toBe(true);
+    expect(view.state.doc.toString().match(/Attaching file/g)).toHaveLength(2);
+  });
+
+  it.each([
+    ["created read-only", true],
+    ["locked after creation", false],
+  ])("inserts nothing in an editor %s", (_name, initially) => {
+    const { container, view, rerender } = setup("keep", {
+      readOnly: initially,
+    });
+    if (!initially) rerender({ readOnly: true });
+    const drags: Record<string, string>[] = [
+      { "application/vnd.code.uri-list": "file:///w/a" },
+      { "text/plain": "text" },
+    ];
+    for (const data of drags) {
+      const transfer = new FakeDataTransfer({ data });
+      transfer.dropEffect = "copy";
+      expect(
+        dispatchDrag(view.contentDOM, "dragover", transfer).defaultPrevented
+      ).toBe(true);
+      expect(transfer.dropEffect).toBe("none");
+      expect(
+        dispatchDrag(view.contentDOM, "drop", transfer).defaultPrevented
+      ).toBe(true);
+    }
+    expect(container.querySelector(".cm-dropCursor")).toBeNull();
+    expect(view.state.doc.toString()).toBe("keep");
+    expect(resolveRequests()).toHaveLength(0);
+  });
+
+  it("leaves a plain-text drop to CodeMirror", () => {
+    const { view } = setup("a ");
+    const transfer = new FakeDataTransfer({ data: { Text: "dropped" } });
+    dispatchDrag(view.contentDOM, "drop", transfer);
+    expect(view.state.doc.toString()).toBe("a dropped");
+    expect(resolveRequests()).toHaveLength(0);
+  });
+
+  it("takes no file drops in a script editor", () => {
+    const { container } = render(
+      <CodeMirrorEditor
+        value=""
+        onChange={vi.fn()}
+        affUri=""
+        dicUri=""
+        mode={CODE_MIRROR_EDITOR_MODES.END_CONDITION}
+      />
+    );
+    const content = container.querySelector(".cm-content")!;
+    expect(dispatchDrag(content, "dragover", uriDrag()).defaultPrevented).toBe(
+      false
+    );
   });
 });
 

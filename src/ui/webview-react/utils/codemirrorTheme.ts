@@ -158,6 +158,10 @@ export function createThemeExtension(
       ".cm-cursor": {
         borderLeftColor: "var(--vscode-editorCursor-foreground)",
       },
+      // Where a dragged file will land; CodeMirror draws it black.
+      ".cm-dropCursor": {
+        borderLeft: "2px solid var(--vscode-editorCursor-foreground)",
+      },
       ".cm-selectionBackground": {
         backgroundColor: `${selectionBackgroundColor} !important`,
       },
