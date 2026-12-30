@@ -234,6 +234,10 @@ export function useOutputRowsModel({
     () => new Set(filterEntry.hiddenTargetKeys),
     [filterEntry.hiddenTargetKeys]
   );
+  const hiddenAttemptKeys = useMemo(
+    () => new Set(filterEntry.hiddenAttemptKeys),
+    [filterEntry.hiddenAttemptKeys]
+  );
   const hiddenEventKinds = useMemo(
     () => new Set(hiddenEventKindList),
     [hiddenEventKindList]
@@ -326,6 +330,7 @@ export function useOutputRowsModel({
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
     anchorRowIndexByAttempt,
+    attemptsByTarget,
     presentChildOutputKeys,
     contentRowCount,
     visibleContentRowCount,
@@ -342,6 +347,7 @@ export function useOutputRowsModel({
           collapsedToolOutputLineCount,
           wordWrap,
           hiddenTargets: hiddenTargetKeys.size,
+          hiddenAttempts: hiddenAttemptKeys.size,
           hiddenEventKinds: hiddenEventKinds.size,
         },
         () => {
@@ -372,6 +378,7 @@ export function useOutputRowsModel({
             scriptVerdictExpansionState,
             scriptOutputExpansionState,
             hiddenTargetKeys,
+            hiddenAttemptKeys,
             hiddenChildOutputKeys,
             hiddenEventKinds,
             subagentScope,
@@ -430,6 +437,7 @@ export function useOutputRowsModel({
       scriptVerdictExpansionState,
       scriptOutputExpansionState,
       hiddenTargetKeys,
+      hiddenAttemptKeys,
       hiddenChildOutputKeys,
       hiddenEventKinds,
       subagentScope,
@@ -523,7 +531,12 @@ export function useOutputRowsModel({
         hiddenOutputAddressKey,
         presentTargetKeys,
         presentSubagentKeys,
-        presentChildOutputKeys
+        presentChildOutputKeys,
+        new Set(
+          [...attemptsByTarget.values()].flatMap((attempts) =>
+            attempts.map(({ key }) => key)
+          )
+        )
       );
 
     const diffKeys = new Set(
@@ -642,6 +655,7 @@ export function useOutputRowsModel({
       return changed ? next : previous;
     });
   }, [
+    attemptsByTarget,
     diffsCollapsed,
     hiddenOutputAddressKey,
     outputFilters,
@@ -847,6 +861,7 @@ export function useOutputRowsModel({
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
     anchorRowIndexByAttempt,
+    attemptsByTarget,
     contentRowCount,
     visibleContentRowCount,
     anyDiffCollapsed,

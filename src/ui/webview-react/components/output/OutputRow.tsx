@@ -333,17 +333,38 @@ const StepHiddenRowView: React.FC<{
   const toggleHiddenOutputTarget = useUiStore(
     (state) => state.toggleHiddenOutputTarget
   );
+  const setOutputAttemptHidden = useUiStore(
+    (state) => state.setOutputAttemptHidden
+  );
   const workflowKey = displayedViewAddress
     ? workflowViewAddressKey(displayedViewAddress)
     : SHELL_WORKFLOW_ID;
   const targetKey = getTargetKey(row.target);
-  const stepDescription = [row.stepLabel, row.stepName]
+  const { attemptKey, presentAttemptKeys } = row;
+  const description = [row.stepLabel, row.stepName, row.attemptLabel]
     .filter(Boolean)
     .join(" · ");
-  const showLabel = `Show output for ${stepDescription}`;
+  const showLabel = `Show output for ${description}`;
   const handleShow = useCallback(() => {
-    toggleHiddenOutputTarget(workflowKey, targetKey);
-  }, [targetKey, toggleHiddenOutputTarget, workflowKey]);
+    if (attemptKey) {
+      setOutputAttemptHidden(
+        workflowKey,
+        targetKey,
+        attemptKey,
+        presentAttemptKeys ?? [],
+        false
+      );
+    } else {
+      toggleHiddenOutputTarget(workflowKey, targetKey);
+    }
+  }, [
+    attemptKey,
+    presentAttemptKeys,
+    setOutputAttemptHidden,
+    targetKey,
+    toggleHiddenOutputTarget,
+    workflowKey,
+  ]);
 
   return (
     <div className="flex min-h-10 items-center gap-2 border-y border-panel-border bg-sidebar-bg px-3 py-2 text-description-fg">
@@ -353,7 +374,7 @@ const StepHiddenRowView: React.FC<{
         aria-label={showLabel}
         onClick={handleShow}
       >
-        <span className="min-w-0 truncate">{stepDescription} · hidden</span>
+        <span className="min-w-0 truncate">{description} · hidden</span>
         <span
           data-hidden-output-activity
           className={

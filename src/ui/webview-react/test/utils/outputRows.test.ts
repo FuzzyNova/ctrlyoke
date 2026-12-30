@@ -12,6 +12,8 @@ import {
   mapOrderedHistoryEntriesToMessages,
   type OutputMessage,
 } from "@utils/outputProjection";
+import { buildPagedRunHistory } from "@root/utils/RunViewPagedHistory";
+import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import { CLI_EVENT_TYPES, OPERATION_STATUS } from "@/types/cliEvents";
 import {
   OUTPUT_ROW_GROUP_END_PADDING,
@@ -45,6 +47,7 @@ import {
   STEP_STATUS,
   STEP_TYPES,
   SUBAGENT_SPAWN_STATES,
+  EXECUTION_STATES,
   type OutputRowKind,
 } from "@root/types/DashboardConstants";
 import type { HeadlessApprovalRequestMessage } from "@root/types/WebviewMessageTypes";
@@ -1130,8 +1133,9 @@ describe("outputRows", () => {
     expect(hiddenRows.map((row) => row.rowKind)).toEqual([
       OUTPUT_ROW_KINDS.STEP_ANCHOR,
       OUTPUT_ROW_KINDS.STEP_HIDDEN,
+      // One for each of the step's two attempts.
+      OUTPUT_ROW_KINDS.STEP_HIDDEN,
     ]);
-    expect(hiddenRows).toHaveLength(2);
     expect(hiddenRows[1]).toMatchObject({
       rowKind: OUTPUT_ROW_KINDS.STEP_HIDDEN,
       stepLabel: "Step 2",
@@ -4788,6 +4792,314 @@ describe("outputRows", () => {
 
       expect(wide).toBeGreaterThan(0);
       expect(narrow).toBeGreaterThan(wide);
+    });
+  });
+
+  describe("hiding attempts", () => {
+    const STEPS = [{ name: "First" }, { name: "Second" }] as WorkflowStep[];
+    const HIDDEN = OUTPUT_ROW_KINDS.STEP_HIDDEN;
+    const keyOf = (stepIndex: number, attempt: number, run = 0) =>
+      `queue:${stepIndex}:run${run}:attempt${attempt}`;
+
+    const cli = (
+      stepIndex: number,
+      attemptIndex: number,
+      timestamp: number,
+      extra: Partial<OutputMessage> = {}
+    ): OutputMessage => ({
+      type: OUTPUT_MESSAGE_TYPES.CLI,
+      target: { kind: FINAL_STEP_PHASES.QUEUE, index: stepIndex },
+      timestamp,
+      attemptIndex,
+      runIndex: 0,
+      data: {
+        structured: {
+          events: [
+            { type: CLI_EVENT_TYPES.TEXT, data: { text: `at ${timestamp}` } },
+          ],
+          metadata: {},
+        },
+        elapsed: 1,
+        isStreaming: false,
+      },
+      ...extra,
+    });
+    const status = (
+      stepIndex: number,
+      timestamp: number,
+      attemptIndex?: number
+    ): OutputMessage => ({
+      type: OUTPUT_MESSAGE_TYPES.STATUS,
+      target: { kind: FINAL_STEP_PHASES.QUEUE, index: stepIndex },
+      timestamp,
+      ...(attemptIndex === undefined ? {} : { attemptIndex }),
+      data: {
+        message: `status ${timestamp}`,
+        severity: STATUS_MESSAGE_SEVERITY.INFO,
+        timestamp: "",
+        timestampMs: timestamp,
+      },
+    });
+    const threeAttempts = [cli(0, 0, 1), cli(0, 1, 2), cli(0, 2, 3)];
+
+    const build = (
+      allMessages: readonly OutputMessage[],
+      overrides: Partial<Parameters<typeof buildOutputRows>[0]> = {}
+    ) =>
+      buildOutputRows({
+        allMessages,
+        steps: STEPS,
+        finalStep: null,
+        streamingChunks: {},
+        finalStepStreamingChunks: {},
+        isExecutionActive: false,
+        showChangeActions: false,
+        isViewingHistory: false,
+        historyOutputs: null,
+        workspaceSnapshots: {},
+        finalStepWorkspaceSnapshots: {},
+        undoRecords: {},
+        diffCollapseState: new Map(),
+        diffExpansionState: new Map(),
+        toolCallExpansionState: new Map(),
+        defaultDiffCollapsed: false,
+        ...overrides,
+      });
+    const hiddenRows = (result: ReturnType<typeof build>) =>
+      result.rows.flatMap((row) => (row.rowKind === HIDDEN ? [row] : []));
+    const keys = (result: ReturnType<typeof build>) =>
+      result.rows.map((row) => row.key);
+
+    it("lists every attempt of every run with its label", () => {
+      const result = build(
+        [cli(0, 0, 1), cli(0, 1, 2), cli(0, 0, 3, { runIndex: 1 })],
+        { hiddenAttemptKeys: new Set([keyOf(0, 1)]) }
+      );
+      expect(result.attemptsByTarget.get("queue:0")).toMatchObject([
+        { key: keyOf(0, 0), label: "Initial Attempt" },
+        { key: keyOf(0, 1), label: "Retry 1" },
+        { key: keyOf(0, 0, 1), label: "Re-run 1 · Initial Attempt" },
+      ]);
+    });
+
+    it("replaces one attempt with a row and keeps the other row keys", () => {
+      const visible = build(threeAttempts);
+      const result = build(threeAttempts, {
+        hiddenAttemptKeys: new Set([keyOf(0, 1)]),
+      });
+      const [hidden] = hiddenRows(result);
+      expect(hidden).toMatchObject({
+        key: `${keyOf(0, 1)}:hidden`,
+        attemptKey: keyOf(0, 1),
+        attemptLabel: "Retry 1",
+        attemptIndex: 1,
+        presentAttemptKeys: [keyOf(0, 0), keyOf(0, 1), keyOf(0, 2)],
+      });
+      expect(keys(result).filter((key) => key !== hidden.key)).toEqual(
+        keys(visible).filter((key) => !key.startsWith(`${keyOf(0, 1)}:`))
+      );
+      expect(
+        result.rows[result.anchorRowIndexByAttempt.get(keyOf(0, 1))!]
+      ).toBe(hidden);
+    });
+
+    it("gives a hidden step one row per attempt, a new retry included", () => {
+      const result = build(threeAttempts, {
+        hiddenTargetKeys: new Set(["queue:0"]),
+      });
+      expect(result.rows.map((row) => row.rowKind)).toEqual([
+        OUTPUT_ROW_KINDS.STEP_ANCHOR,
+        HIDDEN,
+        HIDDEN,
+        HIDDEN,
+      ]);
+      expect(hiddenRows(result).map((row) => row.attemptLabel)).toEqual([
+        "Initial Attempt",
+        "Retry 1",
+        "Retry 2",
+      ]);
+      expect(
+        hiddenRows(
+          build([...threeAttempts, cli(0, 3, 4)], {
+            hiddenTargetKeys: new Set(["queue:0"]),
+          })
+        )
+      ).toHaveLength(4);
+    });
+
+    it("keeps the step's single row for a step with one attempt", () => {
+      const result = build([cli(0, 0, 1)], {
+        hiddenTargetKeys: new Set(["queue:0"]),
+      });
+      const [hidden] = hiddenRows(result);
+      expect(hidden.key).toBe("queue:0:hidden");
+      expect(hidden.attemptLabel).toBeUndefined();
+      expect(result.anchorRowIndexByAttempt.get(keyOf(0, 0))).toBe(1);
+    });
+
+    it("hides an attempt's condition scripts with it", () => {
+      const pre = cli(0, 1, 2, { phase: EXECUTION_PHASES.PRE_CONDITION });
+      const result = build([cli(0, 0, 1), pre, cli(0, 1, 3)], {
+        hiddenAttemptKeys: new Set([keyOf(0, 1)]),
+      });
+      expect(hiddenRows(result)).toHaveLength(1);
+      expect(
+        result.rows.some((row) =>
+          row.key.startsWith(`${keyOf(0, 1)}:${EXECUTION_PHASES.PRE_CONDITION}`)
+        )
+      ).toBe(false);
+    });
+
+    it("lets a status follow only the attempt it names", () => {
+      const messages = [
+        cli(0, 0, 1),
+        status(0, 2),
+        status(0, 3, 1),
+        cli(0, 1, 4),
+      ];
+      const statuses = (result: ReturnType<typeof build>) =>
+        result.rows.flatMap((row) =>
+          row.rowKind === OUTPUT_ROW_KINDS.STATUS ? [row.status.message] : []
+        );
+
+      expect(
+        statuses(build(messages, { hiddenAttemptKeys: new Set([keyOf(0, 0)]) }))
+      ).toEqual(["status 2", "status 3"]);
+      expect(
+        statuses(build(messages, { hiddenAttemptKeys: new Set([keyOf(0, 1)]) }))
+      ).toEqual(["status 2"]);
+      expect(
+        statuses(build(messages, { hiddenTargetKeys: new Set(["queue:0"]) }))
+      ).toEqual([]);
+    });
+
+    it("keeps approval rows of a hidden step", () => {
+      const result = build(threeAttempts, {
+        hiddenTargetKeys: new Set(["queue:0"]),
+        pendingHeadlessApprovals: [
+          { stepIndex: 0, approvalId: "a" } as HeadlessApprovalRequestMessage,
+        ],
+      });
+      expect(result.rows[1].rowKind).toBe(OUTPUT_ROW_KINDS.HEADLESS_APPROVAL);
+      expect(hiddenRows(result)).toHaveLength(3);
+    });
+
+    it("places each row where its attempt ran among parallel steps", () => {
+      const slice = (stepIndex: number, attempt: number, order: number) =>
+        cli(stepIndex, attempt, order, {
+          isActivity: true,
+          activityKind: OUTPUT_ACTIVITY_KINDS.STRUCTURED,
+          activityKey: `${stepIndex}-${order}`,
+          activityEvents: [
+            { type: CLI_EVENT_TYPES.TEXT, data: { text: `${order}` } },
+          ],
+        });
+      const result = build(
+        [slice(0, 0, 1), slice(1, 0, 2), slice(0, 0, 3), slice(0, 1, 4)],
+        {
+          parallelGroups: [
+            { id: "g", startIndex: 0, endIndex: 1, failFast: false },
+          ],
+          hiddenAttemptKeys: new Set([keyOf(0, 0)]),
+        }
+      );
+      // The later slice of the hidden attempt adds nothing.
+      expect(
+        result.rows.map((row) => [row.rowKind, row.target.index]).slice(1, 4)
+      ).toEqual([
+        [OUTPUT_ROW_KINDS.STEP_ANCHOR, 0],
+        [HIDDEN, 0],
+        [OUTPUT_ROW_KINDS.STEP_ANCHOR, 1],
+      ]);
+      expect(hiddenRows(result)).toHaveLength(1);
+      const header = result.rows[0];
+      expect(
+        header.rowKind === OUTPUT_ROW_KINDS.PARALLEL_GROUP_HEADER &&
+          header.isAllVisible
+      ).toBe(false);
+    });
+
+    it("lists a paged run's attempts without any page loaded", () => {
+      const events = [
+        { type: CLI_EVENT_TYPES.TEXT, data: { text: "x" } },
+        {
+          type: CLI_EVENT_TYPES.BASH_COMMAND,
+          data: {
+            command: "ls",
+            output: "line\n".repeat(500),
+            status: OPERATION_STATUS.COMPLETED,
+          },
+        },
+      ];
+      const activityEntries = [0, 1].map((attemptIndex) => ({
+        timestampMs: attemptIndex,
+        sequence: attemptIndex,
+        target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const,
+        runIndex: 0,
+        attemptIndex,
+        kind: OUTPUT_ACTIVITY_KINDS.STRUCTURED,
+        events,
+      }));
+      const { history } = buildPagedRunHistory(
+        { orderedEntries: [], activityEntries } as never,
+        { pageBudgetBytes: 256, nextSequence: 1 }
+      );
+      const result = build(
+        mapOrderedHistoryEntriesToMessages([], history.activityEntries)
+      );
+      expect(
+        result.attemptsByTarget.get("queue:0")?.map(({ key }) => key)
+      ).toEqual([keyOf(0, 0), keyOf(0, 1)]);
+    });
+
+    it("replaces a workflow step's child attempt with its own row", () => {
+      const childRunRows = [1, 2].map((attempt): ChildRunRowData => ({
+        attemptsTruncated: false,
+        child: { segment: "lane", attempt },
+        stepId: "lane",
+        name: "Lane workflow",
+        executionState: EXECUTION_STATES.COMPLETED,
+        stepsRun: 1,
+        stepCount: 1,
+        descendantCount: 0,
+        startedAt: attempt,
+      }));
+      const workflow = {
+        childRunRows,
+        steps: [
+          { name: "lane", _runtime: { stepId: "lane" } },
+        ] as unknown as WorkflowStep[],
+      };
+      // Condition scripts count attempts from 0, child attempts from 1.
+      const check = cli(0, 1, 3, { phase: EXECUTION_PHASES.END_CONDITION });
+      const visible = build([check], workflow);
+      const [child1, child2] = visible.attemptsByTarget.get("queue:0")!;
+      expect([child1.label, child2.label]).toEqual(["Attempt 1", "Attempt 2"]);
+      expect(child1.key.startsWith("queue:0:child:")).toBe(true);
+
+      const hidden = build([check], {
+        ...workflow,
+        hiddenAttemptKeys: new Set([child2.key]),
+      });
+      expect(hiddenRows(hidden)).toMatchObject([
+        { attemptKey: child2.key, attemptLabel: "Attempt 2" },
+      ]);
+      expect(keys(hidden)).not.toContain(child2.key);
+      expect(keys(hidden)).toContain(child1.key);
+      expect(
+        hidden.rows.some((row) => row.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER)
+      ).toBe(false);
+      expect(hidden.presentChildOutputKeys).toContain(child2.key);
+
+      const wholeStep = build([check], {
+        ...workflow,
+        hiddenTargetKeys: new Set(["queue:0"]),
+      });
+      expect(hiddenRows(wholeStep).map((row) => row.attemptKey)).toEqual([
+        child1.key,
+        child2.key,
+      ]);
+      expect(wholeStep.rows).toHaveLength(3);
     });
   });
 });

@@ -37,6 +37,7 @@ import {
   STEP_STATUS,
   STEP_TYPES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
+  formatChildRunAttemptLabel,
   type HarnessId,
   type OutputFilteredRunReason,
   type OutputRowKind,
@@ -98,7 +99,11 @@ import {
   isScriptOutput,
 } from "./outputRenderUtils";
 import { buildUndoRecordKey } from "./undoRecordKey";
-import { getStepAssistantTextForCopy } from "./outputUtils";
+import {
+  formatExecutionBadge,
+  getStepAssistantTextForCopy,
+} from "./outputUtils";
+import { isAttemptKeyOfTarget } from "./outputAttemptKeys";
 import type { DiffGapExpansionState } from "./outputRenderUtils";
 import { getFileWriteContentBytes, getLayoutEvent } from "./runViewStubLayout";
 import {
@@ -396,6 +401,33 @@ export interface StepHiddenRow extends OutputRowBase<
   target: OutputMessageTarget;
   stepLabel: string;
   stepName?: string;
+  /**
+   * The attempt the row stands for. Absent only on the row of a hidden step
+   * with no attempt yet.
+   */
+  attemptKey?: string;
+  /** Set when the step has several attempts, so the row has to name its own. */
+  attemptLabel?: string;
+  /** All of the step's attempts, which showing one of them needs. */
+  presentAttemptKeys?: readonly string[];
+}
+
+/**
+ * One attempt of a step: a CLI attempt of any run and phase, or a workflow
+ * step's child attempt.
+ */
+export interface OutputAttempt {
+  /** What `hiddenAttemptKeys` and `anchorRowIndexByAttempt` are keyed by. */
+  key: string;
+  /** "Retry 1", "Re-run 1 · Initial Attempt", or a child's "Attempt 2". */
+  label: string;
+  /** Absent for a child attempt, which numbers itself (`childAttempt`). */
+  runIndex?: number;
+  attemptIndex?: number;
+  /** 1-based. */
+  childAttempt?: number;
+  /** When the attempt last produced output. */
+  latestTimestampMs: number;
 }
 
 /** The subagent a stub stands for, or whose rows it holds. */
@@ -687,8 +719,13 @@ export interface BuildOutputRowsInput {
   scriptVerdictExpansionState?: ReadonlyMap<string, boolean>;
   /** Keyed by `ScriptOutputRow.tailToggle.key`, not by row key. */
   scriptOutputExpansionState?: ReadonlyMap<string, boolean>;
-  /** Steps whose content is replaced by one StepHiddenRow. */
+  /**
+   * Steps whose content is replaced by StepHiddenRows, one for each attempt
+   * (a single one for a step with at most one).
+   */
   hiddenTargetKeys?: ReadonlySet<string>;
+  /** Attempts (`OutputAttempt.key`) replaced by their own StepHiddenRow. */
+  hiddenAttemptKeys?: ReadonlySet<string>;
   hiddenChildOutputKeys?: ReadonlySet<string>;
   /**
    * The output filters (`ui.outputHiddenEventKinds` and the view address's
@@ -820,9 +857,14 @@ export interface BuildOutputRowsResult {
   anchorRowIndexByTarget: Map<string, number>;
   anchorRowIndexByAttempt: Map<string, number>;
   /**
+   * Every attempt of each step (by target key), hidden or not, in output
+   * order.
+   */
+  attemptsByTarget: ReadonlyMap<string, readonly OutputAttempt[]>;
+  /**
    * Content rows built (events, responses, prompts, commands, script output,
    * statuses and errors; not stubs, framing rows or a child's latest output),
-   * and how many of them render. Rows of a hidden step are never built.
+   * and how many of them render. Rows of a hidden step or attempt are never built.
    */
   contentRowCount: number;
   visibleContentRowCount: number;
@@ -2895,6 +2937,9 @@ function buildParallelGroupHeaderRow(
   const hiddenCount = members.filter((member) =>
     input.hiddenTargetKeys?.has(member.targetKey)
   ).length;
+  const hiddenAttemptKeys = [...(input.hiddenAttemptKeys ?? [])];
+  const hasHiddenAttempt = (targetKey: string) =>
+    hiddenAttemptKeys.some((key) => isAttemptKeyOfTarget(key, targetKey));
   const row: ParallelGroupHeaderRow = {
     key: `parallel-group:${group.id}`,
     rowKind: OUTPUT_ROW_KINDS.PARALLEL_GROUP_HEADER,
@@ -2910,7 +2955,8 @@ function buildParallelGroupHeaderRow(
       // `soloOutputTargets` writes when the chip is pressed.
       isSoloed:
         hiddenCount === members.length - 1 &&
-        input.hiddenTargetKeys?.has(member.targetKey) !== true,
+        input.hiddenTargetKeys?.has(member.targetKey) !== true &&
+        !hasHiddenAttempt(member.targetKey),
     })),
     running: memberIndices.filter(isRunning).length,
     complete: memberIndices.filter(
@@ -2921,7 +2967,9 @@ function buildParallelGroupHeaderRow(
         statusOf(stepIndex) === STEP_STATUS.FAILED ||
         statusOf(stepIndex) === STEP_STATUS.CANCELLED
     ).length,
-    isAllVisible: hiddenCount === 0,
+    isAllVisible:
+      hiddenCount === 0 &&
+      !members.some((member) => hasHiddenAttempt(member.targetKey)),
     // Replaced by the published-copy pass at the end of `buildOutputRows`,
     // which is also where the group-undo affordance has landed by then.
     estimateSize: 0,
@@ -3033,6 +3081,117 @@ function buildChildOutputRows(
     : [];
 }
 
+interface OutputAttemptIndex {
+  attemptsByTarget: ReadonlyMap<string, readonly OutputAttempt[]>;
+  /** The attempt a message belongs to; undefined when it names none. */
+  attemptKeyOf(message: OutputMessage): string | undefined;
+}
+
+/**
+ * The attempts of each step in `messages`. A step with child rows has its
+ * child attempts; any other has the attempts its CLI messages name. A paged run
+ * view stubs event bodies only, so the list does not depend on the pages
+ * loaded.
+ */
+function indexOutputAttempts(
+  messages: readonly OutputMessage[],
+  childRowGroups: ReadonlyMap<string, ChildRunRowGroup>
+): OutputAttemptIndex {
+  const attemptsByTarget = new Map<string, OutputAttempt[]>();
+  const attemptsByKey = new Map<string, OutputAttempt>();
+  const addAttempt = (targetKey: string, attempt: OutputAttempt) => {
+    const attempts = attemptsByTarget.get(targetKey);
+    if (attempts) attempts.push(attempt);
+    else attemptsByTarget.set(targetKey, [attempt]);
+    attemptsByKey.set(attempt.key, attempt);
+  };
+
+  for (const [targetKey, group] of childRowGroups) {
+    for (const child of group.rows) {
+      addAttempt(targetKey, {
+        key: childOutputKey(targetKey, child),
+        label: formatChildRunAttemptLabel(child.child.attempt),
+        childAttempt: child.child.attempt,
+        latestTimestampMs: Math.max(
+          child.startedAt ?? 0,
+          child.completedAt ?? 0,
+          ...(child.latestOutput?.orderedEntries ?? []).map(
+            (entry) => entry.timestampMs
+          ),
+          ...(child.latestOutput?.activityEntries ?? []).map(
+            (entry) => entry.timestampMs
+          )
+        ),
+      });
+    }
+  }
+
+  const attemptKeyOf = (message: OutputMessage): string | undefined => {
+    const targetKey = getTargetKey(message.target);
+    const isCli = message.type === OUTPUT_MESSAGE_TYPES.CLI;
+    const group = childRowGroups.get(targetKey);
+    if (group && message.isSubWorkflowSettlement) {
+      const settled =
+        message.subWorkflowOutput &&
+        settlementChildKey(message.subWorkflowOutput);
+      const child = group.rows.find(
+        (row) => formatChildRunSelector([row.child]) === settled
+      );
+      return child && childOutputKey(targetKey, child);
+    }
+    // A status without an attempt is about the step, never attempt 0.
+    if (!isCli && message.attemptIndex === undefined) return undefined;
+    const attemptIndex = message.attemptIndex ?? 0;
+    if (group) {
+      // A condition script checks a child attempt; those count from 1.
+      const child = group.rows.find(
+        (row) => row.child.attempt === attemptIndex + 1
+      );
+      return child && childOutputKey(targetKey, child);
+    }
+    return getAttemptRowKeyBase(
+      targetKey,
+      getMessageRunIndex(message),
+      attemptIndex,
+      undefined
+    );
+  };
+
+  for (const message of messages) {
+    if (message.type !== OUTPUT_MESSAGE_TYPES.CLI) continue;
+    const targetKey = getTargetKey(message.target);
+    if (childRowGroups.has(targetKey)) continue;
+    const key = attemptKeyOf(message)!;
+    if (attemptsByKey.has(key)) continue;
+    const runIndex = getMessageRunIndex(message);
+    const attemptIndex = message.attemptIndex ?? 0;
+    addAttempt(targetKey, {
+      key,
+      label: formatExecutionBadge(runIndex, attemptIndex, true),
+      runIndex,
+      attemptIndex,
+      latestTimestampMs: message.timestamp,
+    });
+  }
+  for (const message of messages) {
+    const key = attemptKeyOf(message);
+    const attempt = key === undefined ? undefined : attemptsByKey.get(key);
+    if (attempt && message.timestamp > attempt.latestTimestampMs) {
+      attempt.latestTimestampMs = message.timestamp;
+    }
+  }
+
+  return { attemptsByTarget, attemptKeyOf };
+}
+
+function getMessageRunIndex(message: OutputMessage): number {
+  const output =
+    message.type === OUTPUT_MESSAGE_TYPES.CLI
+      ? ((message.aggregate ?? message.data) as CliOutputType)
+      : undefined;
+  return message.runIndex ?? output?.runIndex ?? 0;
+}
+
 /** The structured events a message contributes (activity slice or aggregate). */
 export function messageEvents(message: OutputMessage): readonly CliEvent[] {
   return message.isActivity
@@ -3049,7 +3208,12 @@ export function childOutputKey(
   targetKey: string,
   child: Pick<ChildRunRowData, "child">
 ): string {
-  return `${targetKey}:child:${formatChildRunSelector([child.child])}`;
+  return `${childOutputKeyPrefix(targetKey)}${formatChildRunSelector([child.child])}`;
+}
+
+/** What the keys of a step's child attempts (and their rows) start with. */
+export function childOutputKeyPrefix(targetKey: string): string {
+  return `${targetKey}:child:`;
 }
 
 /** One subagent in a row's parent chain, innermost first. */
@@ -3514,6 +3678,51 @@ export function buildOutputRows(
     input.outputContentWidth == null ||
     input.outputContentWidth === 0 ||
     input.outputContentWidth >= OUTPUT_SECTION_HEADER_NARROW_THRESHOLD;
+  const { attemptsByTarget, attemptKeyOf } = indexOutputAttempts(
+    allMessages,
+    childRowGroups
+  );
+  // A hidden step with at most one attempt is a single row in the place of its
+  // section; with several, each attempt keeps a row where it ran.
+  const isHiddenAsOneRow = (targetKey: string): boolean =>
+    input.hiddenTargetKeys?.has(targetKey) === true &&
+    (attemptsByTarget.get(targetKey)?.length ?? 0) <= 1;
+  const isAttemptHidden = (targetKey: string, attemptKey: string): boolean =>
+    input.hiddenTargetKeys?.has(targetKey) === true ||
+    input.hiddenAttemptKeys?.has(attemptKey) === true;
+  const emittedHiddenAttemptKeys = new Set<string>();
+  const pushStepHiddenRow = (
+    target: OutputMessageTarget,
+    targetKey: string,
+    attempt: OutputAttempt | undefined
+  ) => {
+    const attempts = attemptsByTarget.get(targetKey) ?? [];
+    const { stepLabel, stepName } = getStepTargetIdentity(input, target);
+    if (attempt) {
+      emittedHiddenAttemptKeys.add(attempt.key);
+      anchorRowIndexByAttempt.set(attempt.key, rows.length);
+    }
+    rows.push({
+      // The one row of a hidden step keeps the step's key.
+      key: isHiddenAsOneRow(targetKey)
+        ? `${targetKey}:hidden`
+        : `${attempt?.key}:hidden`,
+      rowKind: OUTPUT_ROW_KINDS.STEP_HIDDEN,
+      target,
+      stepLabel,
+      stepName,
+      attemptKey: attempt?.key,
+      attemptLabel: attempts.length > 1 ? attempt?.label : undefined,
+      presentAttemptKeys: attempts.map(({ key }) => key),
+      ...(attempt?.runIndex === undefined
+        ? {}
+        : {
+            runIndex: attempt.runIndex,
+            attemptIndex: attempt.attemptIndex,
+          }),
+      estimateSize: 0,
+    });
+  };
   const presentChildOutputKeys = new Set<string>();
   const appendChildRunRows = (
     target: OutputMessageTarget,
@@ -3525,6 +3734,14 @@ export function buildOutputRows(
     for (const child of group.rows) {
       const childKey = childOutputKey(targetKey, child);
       presentChildOutputKeys.add(childKey);
+      if (isAttemptHidden(targetKey, childKey)) {
+        pushStepHiddenRow(
+          target,
+          targetKey,
+          attemptsByTarget.get(targetKey)?.find(({ key }) => key === childKey)
+        );
+        continue;
+      }
       // Each attempt opens its own header, as a prompt step's retries do, and
       // the two rows frame one block like a CLI attempt's rows.
       rows.push({
@@ -3813,20 +4030,20 @@ export function buildOutputRows(
         target,
         estimateSize: 1,
       });
-      if (input.hiddenTargetKeys?.has(targetKey)) {
+      if (isHiddenAsOneRow(targetKey)) {
         appendHeadlessApprovalRows(target, targetKey);
-        const { stepLabel, stepName } = getStepTargetIdentity(input, target);
-        rows.push({
-          key: `${targetKey}:hidden`,
-          rowKind: OUTPUT_ROW_KINDS.STEP_HIDDEN,
+        pushStepHiddenRow(
           target,
-          stepLabel,
-          stepName,
-          estimateSize: 0,
-        });
+          targetKey,
+          attemptsByTarget.get(targetKey)?.[0]
+        );
         continue;
       }
-      if (target.kind === FINAL_STEP_PHASES.FINAL_STEP) {
+      // A hidden step's rows name it, so it needs no label of its own.
+      if (
+        target.kind === FINAL_STEP_PHASES.FINAL_STEP &&
+        !input.hiddenTargetKeys?.has(targetKey)
+      ) {
         rows.push({
           key: `${targetKey}:final-step-label`,
           rowKind: OUTPUT_ROW_KINDS.FINAL_STEP_LABEL,
@@ -3839,8 +4056,28 @@ export function buildOutputRows(
       appendChildRunRows(target, targetKey);
     }
 
-    if (input.hiddenTargetKeys?.has(targetKey)) continue;
+    if (isHiddenAsOneRow(targetKey)) continue;
     if (message.isChildRunPlaceholder) continue;
+
+    const attemptKeyOfMessage = attemptKeyOf(message);
+    const attempt =
+      attemptKeyOfMessage === undefined
+        ? undefined
+        : attemptsByTarget
+            .get(targetKey)
+            ?.find(({ key }) => key === attemptKeyOfMessage);
+    if (attempt && isAttemptHidden(targetKey, attempt.key)) {
+      // One row at the attempt's first message; its later slices add nothing.
+      if (!emittedHiddenAttemptKeys.has(attempt.key)) {
+        pushStepHiddenRow(target, targetKey, attempt);
+        // The row interrupts whatever another step was writing.
+        previousActivityTargetKey = targetKey;
+        previousRowTargetKey = targetKey;
+      }
+      continue;
+    }
+    // What names no listed attempt is about the step, and hides with it.
+    if (input.hiddenTargetKeys?.has(targetKey)) continue;
 
     if (message.type === OUTPUT_MESSAGE_TYPES.STATUS) {
       if (
@@ -4463,6 +4700,7 @@ export function buildOutputRows(
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
     anchorRowIndexByAttempt,
+    attemptsByTarget,
     contentRowCount: filtered.contentRowCount,
     visibleContentRowCount: filtered.visibleContentRowCount,
   };

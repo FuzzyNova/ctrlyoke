@@ -107,6 +107,7 @@ import {
   type DateRangeFilter,
 } from "@utils/dateRangeFilter";
 import { isMultiFilterActive } from "@utils/filterLabels";
+import { isAttemptKeyOfTarget } from "@utils/outputAttemptKeys";
 
 let runViewRequestSequence = 0;
 let toastSequence = 0;
@@ -482,7 +483,14 @@ export type OutputScrollTarget =
   | { kind: typeof OUTPUT_SCROLL_TARGET_KINDS.BOTTOM };
 
 export interface OutputFilterEntry {
+  /** Steps hidden as a whole, attempts that do not exist yet included. */
   hiddenTargetKeys: readonly string[];
+  /**
+   * Single hidden attempts. A step has its key in one of these two lists,
+   * never both.
+   */
+  hiddenAttemptKeys: readonly string[];
+  /** When each key of the two lists above was hidden. */
   hiddenAtMs: Readonly<Record<string, number>>;
   subagentScope: OutputSubagentScope;
   hiddenSubagentKeys: readonly string[];
@@ -492,6 +500,7 @@ export interface OutputFilterEntry {
 
 const EMPTY_OUTPUT_FILTER: OutputFilterEntry = {
   hiddenTargetKeys: [],
+  hiddenAttemptKeys: [],
   hiddenAtMs: {},
   subagentScope: OUTPUT_SUBAGENT_SCOPES.ALL,
   hiddenSubagentKeys: [],
@@ -506,13 +515,19 @@ export function getOutputFilterEntry(
   return filters[address] ?? EMPTY_OUTPUT_FILTER;
 }
 
+function hasHiddenSteps(entry: OutputFilterEntry): boolean {
+  return (
+    entry.hiddenTargetKeys.length > 0 || entry.hiddenAttemptKeys.length > 0
+  );
+}
+
 /**
  * Whether any per-address dimension filters rows (the header badge and pill).
  * Expanded stubs only reveal rows, so they do not count.
  */
 export function hasActiveOutputFilters(entry: OutputFilterEntry): boolean {
   return (
-    entry.hiddenTargetKeys.length > 0 ||
+    hasHiddenSteps(entry) ||
     entry.subagentScope !== OUTPUT_SUBAGENT_SCOPES.ALL ||
     entry.hiddenSubagentKeys.length > 0 ||
     entry.hiddenChildOutputKeys.length > 0
@@ -520,8 +535,8 @@ export function hasActiveOutputFilters(entry: OutputFilterEntry): boolean {
 }
 
 /**
- * How many filter dimensions are active, for the header badge: steps,
- * subagent scope, hidden subagents, hidden child outputs, and the kind
+ * How many filter dimensions are active, for the header badge: steps
+ * and attempts, subagent scope, hidden subagents, hidden child outputs, and the kind
  * setting (`hiddenKindCount`, passed in because it is not per address) as one
  * each. Expanded stubs are not a filter and never count.
  */
@@ -530,7 +545,7 @@ export function countActiveOutputFilterDimensions(
   hiddenKindCount = 0
 ): number {
   return [
-    entry.hiddenTargetKeys.length > 0,
+    hasHiddenSteps(entry),
     entry.subagentScope !== OUTPUT_SUBAGENT_SCOPES.ALL,
     entry.hiddenSubagentKeys.length > 0,
     entry.hiddenChildOutputKeys.length > 0,
@@ -545,10 +560,15 @@ function withOutputFilter(
 ): Pick<UiState, "outputFilters" | "outputFilterVersion"> {
   const current = getOutputFilterEntry(state.outputFilters, address);
   const entry = { ...current, ...patch };
-  if (patch.hiddenTargetKeys) {
+  if (patch.hiddenTargetKeys || patch.hiddenAttemptKeys) {
     const now = Date.now();
+    // A patch may seed the time of a key it adds (`patch.hiddenAtMs`).
+    const knownTimes = { ...current.hiddenAtMs, ...patch.hiddenAtMs };
     entry.hiddenAtMs = Object.fromEntries(
-      patch.hiddenTargetKeys.map((key) => [key, current.hiddenAtMs[key] ?? now])
+      [...entry.hiddenTargetKeys, ...entry.hiddenAttemptKeys].map((key) => [
+        key,
+        knownTimes[key] ?? now,
+      ])
     );
   }
   return {
@@ -559,6 +579,26 @@ function withOutputFilter(
         ? { [address]: entry }
         : {},
     outputFilterVersion: state.outputFilterVersion + 1,
+  };
+}
+
+/**
+ * The patch for a step-level hide, show or solo: the new step keys, with the
+ * single attempts of every step in `affectedTargetKeys` forgotten.
+ */
+function stepFilterPatch(
+  entry: OutputFilterEntry,
+  hiddenTargetKeys: readonly string[],
+  affectedTargetKeys: readonly string[]
+): Partial<OutputFilterEntry> {
+  return {
+    hiddenTargetKeys,
+    hiddenAttemptKeys: entry.hiddenAttemptKeys.filter(
+      (attemptKey) =>
+        !affectedTargetKeys.some((targetKey) =>
+          isAttemptKeyOfTarget(attemptKey, targetKey)
+        )
+    ),
   };
 }
 
@@ -1296,12 +1336,25 @@ interface UiActions {
     soloTargetKeys: readonly string[],
     allPresentTargetKeys: readonly string[]
   ) => void;
+  /**
+   * Hide or show one attempt of a step. `presentAttemptKeys` are all of the
+   * step's attempts in the output: hiding the last visible one hides the step,
+   * and showing one attempt of a hidden step leaves the others hidden.
+   */
+  setOutputAttemptHidden: (
+    address: string,
+    targetKey: string,
+    attemptKey: string,
+    presentAttemptKeys: readonly string[],
+    hidden: boolean
+  ) => void;
   clearHiddenOutputTargets: (workflowKey: string) => void;
   pruneHiddenOutputTargets: (
     workflowKey: string,
     presentTargetKeys: ReadonlySet<string>,
     presentSubagentKeys?: ReadonlySet<string>,
-    presentChildOutputKeys?: ReadonlySet<string>
+    presentChildOutputKeys?: ReadonlySet<string>,
+    presentAttemptKeys?: ReadonlySet<string>
   ) => void;
   setSubagentScope: (address: string, scope: OutputSubagentScope) => void;
   toggleHiddenSubagent: (address: string, key: string) => void;
@@ -2087,47 +2140,116 @@ export const useUiStore = create<UiState & UiActions>()(
 
       toggleHiddenOutputTarget: (workflowKey, targetKey) =>
         set((state) => {
-          const currentKeys =
-            state.outputFilters[workflowKey]?.hiddenTargetKeys ?? [];
-          const nextKeys = currentKeys.includes(targetKey)
-            ? currentKeys.filter((key) => key !== targetKey)
-            : [...currentKeys, targetKey];
-          return withOutputFilter(state, workflowKey, {
-            hiddenTargetKeys: nextKeys,
-          });
+          const entry = getOutputFilterEntry(state.outputFilters, workflowKey);
+          const keys = entry.hiddenTargetKeys;
+          return withOutputFilter(
+            state,
+            workflowKey,
+            stepFilterPatch(
+              entry,
+              updateFilterKeys(keys, [targetKey], !keys.includes(targetKey)),
+              [targetKey]
+            )
+          );
         }),
 
       setOutputTargetsHidden: (workflowKey, targetKeys, hidden) =>
         set((state) => {
-          const currentKeys =
-            state.outputFilters[workflowKey]?.hiddenTargetKeys ?? [];
-          const nextKeys = hidden
-            ? [...new Set([...currentKeys, ...targetKeys])]
-            : currentKeys.filter((key) => !targetKeys.includes(key));
-          return withOutputFilter(state, workflowKey, {
-            hiddenTargetKeys: nextKeys,
-          });
+          const entry = getOutputFilterEntry(state.outputFilters, workflowKey);
+          return withOutputFilter(
+            state,
+            workflowKey,
+            stepFilterPatch(
+              entry,
+              updateFilterKeys(entry.hiddenTargetKeys, targetKeys, hidden),
+              targetKeys
+            )
+          );
+        }),
+
+      setOutputAttemptHidden: (
+        address,
+        targetKey,
+        attemptKey,
+        presentAttemptKeys,
+        hidden
+      ) =>
+        set((state) => {
+          const entry = getOutputFilterEntry(state.outputFilters, address);
+          const isStepHidden = entry.hiddenTargetKeys.includes(targetKey);
+          if (isStepHidden) {
+            if (hidden) return state;
+            // The other attempts stay hidden, since the time the step was.
+            const others = presentAttemptKeys.filter(
+              (key) => key !== attemptKey
+            );
+            const stepHiddenAt = entry.hiddenAtMs[targetKey];
+            return withOutputFilter(state, address, {
+              hiddenTargetKeys: updateFilterKeys(
+                entry.hiddenTargetKeys,
+                [targetKey],
+                false
+              ),
+              hiddenAttemptKeys: updateFilterKeys(
+                entry.hiddenAttemptKeys,
+                others,
+                true
+              ),
+              hiddenAtMs: Object.fromEntries(
+                others.map((key) => [key, stepHiddenAt])
+              ),
+            });
+          }
+          const attemptKeys = updateFilterKeys(
+            entry.hiddenAttemptKeys,
+            [attemptKey],
+            hidden
+          );
+          // With no attempt left visible the whole step is hidden, so later
+          // attempts start hidden too.
+          const hidesStep =
+            hidden &&
+            presentAttemptKeys.every((key) => attemptKeys.includes(key));
+          return withOutputFilter(
+            state,
+            address,
+            hidesStep
+              ? stepFilterPatch(
+                  { ...entry, hiddenAttemptKeys: attemptKeys },
+                  [...entry.hiddenTargetKeys, targetKey],
+                  [targetKey]
+                )
+              : { hiddenAttemptKeys: attemptKeys }
+          );
         }),
 
       soloOutputTargets: (workflowKey, soloTargetKeys, allPresentTargetKeys) =>
         set((state) => {
-          const currentKeys =
-            state.outputFilters[workflowKey]?.hiddenTargetKeys ?? [];
+          const entry = getOutputFilterEntry(state.outputFilters, workflowKey);
+          const currentKeys = entry.hiddenTargetKeys;
           const nextKeys = [...new Set(allPresentTargetKeys)].filter(
             (key) => !soloTargetKeys.includes(key)
           );
+          const affectedKeys = [...allPresentTargetKeys, ...soloTargetKeys];
+          const patch = stepFilterPatch(entry, nextKeys, affectedKeys);
           const isAlreadySoloed =
             currentKeys.length === nextKeys.length &&
-            nextKeys.every((key) => currentKeys.includes(key));
+            nextKeys.every((key) => currentKeys.includes(key)) &&
+            patch.hiddenAttemptKeys?.length === entry.hiddenAttemptKeys.length;
 
-          return withOutputFilter(state, workflowKey, {
-            hiddenTargetKeys: isAlreadySoloed ? [] : nextKeys,
-          });
+          return withOutputFilter(
+            state,
+            workflowKey,
+            isAlreadySoloed ? { ...patch, hiddenTargetKeys: [] } : patch
+          );
         }),
 
       clearHiddenOutputTargets: (workflowKey) =>
         set((state) =>
-          withOutputFilter(state, workflowKey, { hiddenTargetKeys: [] })
+          withOutputFilter(state, workflowKey, {
+            hiddenTargetKeys: [],
+            hiddenAttemptKeys: [],
+          })
         ),
 
       setSubagentScope: (address, subagentScope) =>
@@ -2231,7 +2353,8 @@ export const useUiStore = create<UiState & UiActions>()(
         workflowKey,
         presentTargetKeys,
         presentSubagentKeys,
-        presentChildOutputKeys
+        presentChildOutputKeys,
+        presentAttemptKeys
       ) =>
         set((state) => {
           const current = state.outputFilters[workflowKey];
@@ -2250,6 +2373,13 @@ export const useUiStore = create<UiState & UiActions>()(
           const hiddenTargetKeys = current.hiddenTargetKeys.filter((key) =>
             presentTargetKeys.has(key)
           );
+          // A dropped attempt key never turns into its step's key: an attempt
+          // that appears later must still start visible.
+          const hiddenAttemptKeys = presentAttemptKeys
+            ? current.hiddenAttemptKeys.filter((key) =>
+                presentAttemptKeys.has(key)
+              )
+            : current.hiddenAttemptKeys;
           const hiddenSubagentKeys = presentSubagentKeys
             ? current.hiddenSubagentKeys.filter((key) =>
                 presentSubagentKeys.has(key)
@@ -2263,6 +2393,7 @@ export const useUiStore = create<UiState & UiActions>()(
           if (
             !hasForeignEntries &&
             hiddenTargetKeys.length === current.hiddenTargetKeys.length &&
+            hiddenAttemptKeys.length === current.hiddenAttemptKeys.length &&
             hiddenSubagentKeys.length === current.hiddenSubagentKeys.length &&
             hiddenChildOutputKeys.length ===
               current.hiddenChildOutputKeys.length
@@ -2270,6 +2401,7 @@ export const useUiStore = create<UiState & UiActions>()(
             return state;
           return withOutputFilter(state, workflowKey, {
             hiddenTargetKeys,
+            hiddenAttemptKeys,
             hiddenSubagentKeys,
             hiddenChildOutputKeys,
           });

@@ -894,6 +894,39 @@ describe("OutputRow hidden steps", () => {
     expect(useUiStore.getState().outputFilters).toEqual({});
   });
 
+  it("names a hidden attempt and shows only that one", () => {
+    useUiStore.getState().clearHiddenOutputTargets("_shell");
+    useUiStore.getState().toggleHiddenOutputTarget("_shell", "queue:2");
+    const attempts = [0, 1].map((n) => `queue:2:run0:attempt${n}`);
+    const row: OutputRenderRow = {
+      key: `${attempts[1]}:hidden`,
+      target: { kind: FINAL_STEP_PHASES.QUEUE, index: 2 },
+      estimateSize: 40,
+      rowKind: OUTPUT_ROW_KINDS.STEP_HIDDEN,
+      stepLabel: "Step 3",
+      stepName: "research-db",
+      attemptKey: attempts[1],
+      attemptLabel: "Retry 1",
+      presentAttemptKeys: attempts,
+    };
+
+    render(<OutputRow row={row} isExecutionActive={false} />);
+
+    expect(
+      screen.getByText("Step 3 · research-db · Retry 1 · hidden")
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getAllByRole("button", {
+        name: "Show output for Step 3 · research-db · Retry 1",
+      })[1]
+    );
+    expect(useUiStore.getState().outputFilters._shell).toMatchObject({
+      hiddenTargetKeys: [],
+      hiddenAttemptKeys: [attempts[0]],
+    });
+    useUiStore.getState().clearHiddenOutputTargets("_shell");
+  });
+
   it("reveals the activity indicator only while the hidden step is active", () => {
     const row: OutputRenderRow = {
       key: "queue:2:hidden",

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   DEFAULT_HISTORY_SEARCH_FILTERS,
   countActiveOutputFilterDimensions,
@@ -433,6 +433,7 @@ describe("hidden output targets", () => {
     store().toggleHiddenOutputTarget(runKey, "queue:0");
     expect(store().outputFilters[runKey]).toEqual({
       hiddenTargetKeys: ["queue:0"],
+      hiddenAttemptKeys: [],
       subagentScope: OUTPUT_SUBAGENT_SCOPES.ALL,
       hiddenSubagentKeys: [],
       hiddenChildOutputKeys: [],
@@ -514,6 +515,7 @@ describe("hidden output targets", () => {
     expect(store().outputFilters).toEqual({
       [otherRunKey]: {
         hiddenTargetKeys: ["queue:1"],
+        hiddenAttemptKeys: [],
         subagentScope: OUTPUT_SUBAGENT_SCOPES.ALL,
         hiddenSubagentKeys: [],
         hiddenChildOutputKeys: [],
@@ -584,6 +586,135 @@ describe("hidden output targets", () => {
     expect(workflowAfter.totalSteps).toBe(workflowBefore.totalSteps);
     expect(workflowAfter.steps).toBe(workflowBefore.steps);
     expect(workflowAfter.liveOrderedEntries).toBe(entriesBefore);
+  });
+});
+
+describe("hidden output attempts", () => {
+  const address = "workflow-1:run:run-1";
+  const step = "queue:1";
+  const attemptKey = (target: string, attempt: number) =>
+    `${target}:run0:attempt${attempt}`;
+  const [first, second, third] = [0, 1, 2].map((n) => attemptKey(step, n));
+  const present = [first, second, third];
+  const entry = () => getOutputFilterEntry(store().outputFilters, address);
+  const setHidden = (key: string, hidden: boolean, keys = present) =>
+    store().setOutputAttemptHidden(address, step, key, keys, hidden);
+
+  it("hides and shows one attempt as one filter dimension with steps", () => {
+    setHidden(second, true);
+    expect(entry().hiddenAttemptKeys).toEqual([second]);
+    expect(entry().hiddenTargetKeys).toEqual([]);
+    expect(entry().hiddenAtMs).toEqual({ [second]: expect.any(Number) });
+    expect(hasActiveOutputFilters(entry())).toBe(true);
+    expect(countActiveOutputFilterDimensions(entry())).toBe(1);
+    store().toggleHiddenOutputTarget(address, "queue:0");
+    expect(countActiveOutputFilterDimensions(entry())).toBe(1);
+
+    setHidden(second, false);
+    expect(entry().hiddenAttemptKeys).toEqual([]);
+  });
+
+  it("stores the step's key once no attempt is left visible", () => {
+    for (const key of present) setHidden(key, true);
+    expect(entry().hiddenTargetKeys).toEqual([step]);
+    expect(entry().hiddenAttemptKeys).toEqual([]);
+    expect(Object.keys(entry().hiddenAtMs)).toEqual([step]);
+
+    // Hiding an attempt of a hidden step changes nothing.
+    const version = store().outputFilterVersion;
+    setHidden(first, true);
+    expect(store().outputFilterVersion).toBe(version);
+  });
+
+  it("keeps the other attempts hidden since the step was", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    store().toggleHiddenOutputTarget(address, step);
+    vi.setSystemTime(2000);
+    setHidden(second, false);
+    vi.useRealTimers();
+
+    expect(entry().hiddenTargetKeys).toEqual([]);
+    expect(entry().hiddenAttemptKeys).toEqual([first, third]);
+    expect(entry().hiddenAtMs).toEqual({ [first]: 1000, [third]: 1000 });
+  });
+
+  it("drops a step's attempt keys on every step-level change", () => {
+    const other = attemptKey("queue:10", 0);
+    const hideBoth = () => {
+      store().clearHiddenOutputTargets(address);
+      setHidden(first, true);
+      store().setOutputAttemptHidden(
+        address,
+        "queue:10",
+        other,
+        [other, attemptKey("queue:10", 1)],
+        true
+      );
+    };
+
+    hideBoth();
+    store().toggleHiddenOutputTarget(address, step);
+    // `queue:1` never claims the keys of `queue:10`.
+    expect(entry().hiddenAttemptKeys).toEqual([other]);
+
+    hideBoth();
+    store().setOutputTargetsHidden(address, [step], false);
+    expect(entry().hiddenAttemptKeys).toEqual([other]);
+
+    hideBoth();
+    store().soloOutputTargets(address, [step], [step, "queue:10"]);
+    expect(entry().hiddenAttemptKeys).toEqual([]);
+    expect(entry().hiddenTargetKeys).toEqual(["queue:10"]);
+
+    hideBoth();
+    store().clearHiddenOutputTargets(address);
+    expect(entry().hiddenAttemptKeys).toEqual([]);
+  });
+
+  it("does not treat a solo with a hidden attempt as already soloed", () => {
+    const targets = [step, "queue:2"];
+    store().soloOutputTargets(address, [step], targets);
+    setHidden(first, true);
+
+    store().soloOutputTargets(address, [step], targets);
+    expect(entry().hiddenTargetKeys).toEqual(["queue:2"]);
+    expect(entry().hiddenAttemptKeys).toEqual([]);
+
+    store().soloOutputTargets(address, [step], targets);
+    expect(entry().hiddenTargetKeys).toEqual([]);
+  });
+
+  it("prunes absent attempts without ever hiding the step", () => {
+    setHidden(first, true, [first, second]);
+    store().pruneHiddenOutputTargets(
+      address,
+      new Set(),
+      undefined,
+      undefined,
+      new Set()
+    );
+    expect(entry().hiddenAttemptKeys).toEqual([first]);
+
+    // A rewind removed the only visible attempt.
+    store().pruneHiddenOutputTargets(
+      address,
+      new Set([step]),
+      undefined,
+      undefined,
+      new Set([first])
+    );
+    expect(entry().hiddenAttemptKeys).toEqual([first]);
+    expect(entry().hiddenTargetKeys).toEqual([]);
+
+    store().pruneHiddenOutputTargets(
+      address,
+      new Set([step]),
+      undefined,
+      undefined,
+      new Set([second])
+    );
+    expect(store().outputFilters).toEqual({});
   });
 });
 

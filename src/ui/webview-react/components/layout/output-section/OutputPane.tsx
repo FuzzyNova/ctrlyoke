@@ -33,7 +33,7 @@ import type {
   StructuredEventRow,
 } from "@utils/outputRows";
 import type { OutputFindMatch, RowFindDecoration } from "@utils/outputFind";
-import { getTargetKey } from "@utils/outputProjection";
+import { hasHiddenRowActivity } from "@utils/outputAttemptKeys";
 import {
   computeResponsePositions,
   type ResponsePosition,
@@ -148,7 +148,7 @@ interface OutputPaneProps {
   ) => void;
   onMinimapStepClick: (step: MinimapStep) => void;
   /** Target keys of hidden steps that have produced output since being hidden. */
-  hiddenActivityTargetKeys: ReadonlySet<string>;
+  hiddenActivityKeys: ReadonlySet<string>;
   onMinimapStepToggle: (step: MinimapStep) => void;
   onMinimapStepSolo: (step: MinimapStep) => void;
   onOutputProfilerRender: React.ProfilerOnRenderCallback;
@@ -195,7 +195,7 @@ function renderOutputRow(
     | "onPromptView"
     | "onToolCallExpansionChange"
     | "activeMatch"
-    | "hiddenActivityTargetKeys"
+    | "hiddenActivityKeys"
   >,
   isStickyCopy = false,
   responsePosition?: ResponsePosition
@@ -230,9 +230,7 @@ function renderOutputRow(
       hiddenSubagentKeys={props.hiddenSubagentKeys}
       onSubagentHiddenChange={props.onSubagentHiddenChange}
       onToggleChildOutput={props.onChildOutputToggle}
-      hasHiddenActivity={props.hiddenActivityTargetKeys.has(
-        getTargetKey(row.target)
-      )}
+      hasHiddenActivity={hasHiddenRowActivity(row, props.hiddenActivityKeys)}
     />
   );
 }
