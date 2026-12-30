@@ -1,45 +1,60 @@
 # Workflow Step Panel Improvements Plan
 
-**Status:** Not started (planned 2026-11-09; design decisions settled 2026-11-09, see
-[Decisions](#decisions)).
+**Status:** Ready to implement, not started. Planned 2026-11-09. Checked against the code at
+`58daff216` and updated on 2026-12-29.
 
-Four related improvements to the steps panel (`WorkflowStepsPanel` + `FinalStepFooter`):
+Nathan settled every [decision](#decisions): the first six on 2026-11-09, the rest on 2026-12-29.
+There are no open questions.
+
+Five related improvements to the steps panel (`WorkflowStepsPanel` + `FinalStepFooter`):
 
 1. **Retry and pass rows**: every attempt of a step's current run, and every final-step pass,
-   gets its own clickable row that scrolls the output pane to that attempt or pass.
-2. **Final-step click navigation fix**: clicking the Final Step row must scroll the output pane
-   to the most recent final-step pass, the same way clicking a queue step does.
-3. **Navigation works in read-only workflows**: CLI-owned runs, runs owned by another VS Code
-   window, the commit-message workflow, deleted workflows and history views can all be
-   navigated, even though they cannot be edited.
-4. **Virtualize the step list**: resizing or expanding the panel with ~50+ steps is slow. Move
-   the list onto the shared TanStack foundation that the other long lists already use.
-5. **Steps panel follows the output pane**: while the user scrolls the output, the steps panel
-   scrolls itself to keep the step being read in view. A manual scroll of the panel turns this
-   off until the step being read is back in view. See
-   [Part 5](#part-5-steps-panel-follows-the-output-pane).
+   gets its own clickable row that scrolls the output pane to it.
+2. **Final-step click navigation**: clicking the Final Step row scrolls the output pane to the
+   most recent pass, as clicking a queue step does.
+3. **Navigation in read-only workflows**: CLI-owned runs, runs owned by another VS Code window, the
+   commit-message workflow, deleted workflows and history views can all be navigated, even though
+   they cannot be edited.
+4. **Virtualized step list**: resizing or expanding the panel with ~50+ steps is slow.
+5. **Steps panel follows the output pane**: the panel scrolls itself to keep the step being read in
+   view, until the user scrolls it away.
 
-Optional (recommended): **final-step pass divider rows** in the main list. See
-[Part 2b](#part-2b-final-step-pass-dividers-in-the-main-list).
+Plus [final-step pass dividers](#part-2b-final-step-pass-dividers-in-the-main-list) in the main
+list (Part 2b).
 
-They are grouped because (1) changes row heights and adds nested scrollers, and that has to be
-designed with (3) in mind. Navigation for (1) and (2) goes through one new code path.
+They are one plan because (1) changes row heights that (4) has to estimate, and (1), (2) and (3)
+share one navigation path.
+
+---
+
+## What changed since the plan was written
+
+| Change in the code                                                                                                                                                                          | Effect on this plan                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Attempts with activity (every current run) never collapse in the output pane. The old P3 is wrong for them, and what does collapse is a bug.                                                | Phase 2 removes attempt collapsing. `scrollToAttempt` needs no expand step and no pending navigation. See [decision 7](#decisions). |
+| `isStepListBlocked` is now separate from `isLineageReadOnly` (`useStepListContextMenus`). A run-mode child frame is lineage-read-only but its steps are selectable, and a test covers that. | Gate selection on `isStepListBlocked`. The old `!isLineageReadOnly` gate would have broken child runs. See Part 3.                  |
+| Workflow (sub-workflow) steps exist, with a **Runs ▾** menu listing child attempts. Their history entries are `SUB_WORKFLOW`, not `CLI`.                                                    | No accordion on workflow steps. Pass rows and dividers must count `SUB_WORKFLOW` entries too. See [decision 9](#decisions).         |
+| `handleFinalStepSelect` already lives in `useStepListContextMenus`, shared by the panel and the chip rail.                                                                                  | The final-step fix goes in one place.                                                                                               |
+| `useDisplayedOrderedEntries()` is gone. Hooks now subscribe to just the entries they need, so streamed output does not re-render the panel.                                                 | The attempt index is a cached selector, not a `useMemo` over all entries. See Part 1.                                               |
+| Output filters remap `firstRowIndexByTarget` and `anchorRowIndexByTarget` after filtering.                                                                                                  | `anchorRowIndexByAttempt` must be remapped in the same loop.                                                                        |
+| The dashboard can show nested child runs, each with its own steps.                                                                                                                          | Expanded-list state is keyed by view address as well as target.                                                                     |
+| `scrollToRowIndex` turns `smooth` into `auto`, so navigation jumps.                                                                                                                         | Part 5 only has to wait a few settling frames, not a long smooth scroll.                                                            |
 
 ---
 
 ## Problems today
 
-| #   | Problem                                                                                                                                                                                                                                                                                                                                          | Where                                                                                                                                       |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1  | `Retry N of M` shows only while the step runs. `retryStates` is transient: it is keyed by queue step index only, set by `RETRY_ATTEMPT_CHANGED`, and cleared afterwards. A completed step does not show that it retried. The final step never shows retries.                                                                                     | `StepDetailRows.tsx:126`, `workflowStore.ts` `setRetryState`/`clearRetryState`, `messaging/inboundMessageRouter.ts` `RETRY_ATTEMPT_CHANGED` |
-| P2  | Clicking a step scrolls to the target's anchor row (`scrollToTarget` → `anchorRowIndexByTarget`), which is the step's first output. There is no way to land on "Retry 2".                                                                                                                                                                        | `useStepClickHandler.ts`, `useOutputNavigation.ts` `scrollToTarget`                                                                         |
-| P3  | In the output pane, attempt groups with more than one attempt start **collapsed** (`collapsedAttemptGroupKeys`, local `useState` in `useOutputRowsModel`). So the row for retry 2 often does not exist until the user expands the group.                                                                                                         | `useOutputRowsModel.ts:187-213`, `outputRows.ts` `getCollapsibleAttemptGroupKeys`                                                           |
-| P4  | Clicking the Final Step row only calls `selectFinalStep`. It never navigates the output. The same handler is duplicated in `WorkflowStepsPanel.handleFinalStepSelect` and `StepChipRail.handleFinalStepClick`.                                                                                                                                   | `WorkflowStepsPanel.tsx:1027`, `StepChipRail.tsx:694`                                                                                       |
-| P5  | Across multiple passes, there is no way to jump to "pass 2". The output already addresses each pass as its own target (`{ kind: FINAL_STEP, index: loopIndex }`), so only the UI is missing.                                                                                                                                                     | `outputProjection.ts` `toOutputMessageTarget`                                                                                               |
-| P6  | Every step row is mounted: done steps, pending sortable steps, and groups. Each row also has its own store subscriptions (`useSettingsStore` in `WorkflowStepItem`, `useIsStepInOutputView`, and so on). Mounting the panel and every resize frame both scale with step count.                                                                   | `WorkflowStepsPanel.tsx:1973-2200`                                                                                                          |
-| P7  | Read-only workflows cannot navigate. `handleStepClick` returns early when `isExternallyManaged`; the step list container gets `pointer-events-none` when `isLineageReadOnly` (deleted or system-generated), which blocks every click; the footer's `isSelectionReadOnly` blocks `onSelect`. Navigation and editing share one guard.              | `WorkflowStepsPanel.tsx:1021`, `:1861`, `FinalStepFooter.tsx` `isSelectionReadOnly`                                                         |
-| P8  | After a manual re-run (set start position → edit → continue), clicking the step lands on its **first** output ever (`anchorRowIndexByTarget` is set once, at the target's first row), which is the superseded run, not the run the step row now describes.                                                                                       | `outputRows.ts:2535`                                                                                                                        |
-| P9  | The steps panel never scrolls on its own. As the user scrolls the output, the in-view marker (bright number + rail bar) moves to steps that are off screen in the panel, so a fast scroll from step 20 into 21 or 22 shows no visible change in the panel. The panel has no "reveal step" path at all (no `scrollIntoView`, no `scrollToIndex`). | `useOutputViewportSteps.ts` → `uiStore.outputInViewTargetKeys`, `InOutputViewMarker.tsx`                                                    |
+| #   | Problem                                                                                                                                                                                                                                                                                                                                          | Where                                                                                           |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| P1  | `Retry N of M` is live state only. The host sends `(0, 0)` when a retried step completes, so a completed step does not show that it retried. The final step never shows retries: `WorkflowInstance.onAttemptTransition` reports queue steps only.                                                                                                | `StepDetailRows.tsx`, `WorkflowInstance.reportQueueAttemptTransition`                           |
+| P2  | Clicking a step scrolls to the target's anchor row, its first output. There is no way to land on "Retry 2".                                                                                                                                                                                                                                      | `useStepClickHandler.ts`, `useOutputNavigation.ts` `scrollToTarget`                             |
+| P3  | The output pane's attempt collapsing is broken. Attempts with activity never collapse, but a condition script that printed nothing is swallowed by a stray "N attempts" stub. Filed as [collapsed-attempt-group-hides-silent-condition-rows](../bugs/backlog/collapsed-attempt-group-hides-silent-condition-rows.md).                            | `outputRows.ts` `getCollapsibleAttemptGroupKeys` and `buildOutputRows`, `useOutputRowsModel.ts` |
+| P4  | Clicking the Final Step row or chip only selects it. It never navigates the output.                                                                                                                                                                                                                                                              | `useStepListContextMenus.tsx` `handleFinalStepSelect`                                           |
+| P5  | There is no way to jump to "pass 2". The output already addresses each pass as its own target (`{ kind: FINAL_STEP, index: loopIndex }`), so only the UI is missing.                                                                                                                                                                             | `outputProjection.ts` `toOutputMessageTarget`                                                   |
+| P6  | Every step row is mounted, each with its own subscriptions (settings, in-view state, linked preset, sub-workflow card, test-run badge). Mount and resize cost scale with step count.                                                                                                                                                             | `WorkflowStepsPanel.tsx`, `WorkflowStepRow.tsx`                                                 |
+| P7  | Read-only workflows cannot navigate. The panel's `handleStepClick` returns early when `isExternallyManaged`. `isStepListBlocked` puts `pointer-events-none` on the scroll container, which blocks clicks and wheel scrolling. The footer's `isSelectionReadOnly` skips `onSelect`. The chip rail has no external-owner guard, so the two differ. | `WorkflowStepsPanel.tsx`, `StepChipRail.tsx`, `FinalStepFooter.tsx`                             |
+| P8  | After a manual re-run, clicking the step lands on its first output ever, which is the superseded run and not the run the row describes.                                                                                                                                                                                                          | `outputRows.ts` `anchorRowIndexByTarget`                                                        |
+| P9  | The panel never scrolls on its own. As the user scrolls the output, the in-view marker moves to steps that are off screen in the panel.                                                                                                                                                                                                          | `useOutputViewportSteps.ts` → `uiStore.outputInViewTargetKeys`, `InOutputView.tsx`              |
 
 ---
 
@@ -47,55 +62,68 @@ designed with (3) in mind. Navigation for (1) and (2) goes through one new code 
 
 ### Attempt index selector
 
-Add `useStepAttemptIndex()` next to `useLatestStepOutput` in `hooks/useLatestStepOutput.ts`.
-That file already owns "the displayed output history, history-aware" and the
-"prompt/script phase only" filter. The selector derives everything in one memoized pass over
-`useDisplayedOrderedEntries()`:
+Put a pure builder in a new `utils/stepAttemptIndex.ts`, and its hooks in
+`hooks/useLatestStepOutput.ts`, which already owns "the displayed history, live or historical":
 
 ```ts
-interface StepAttemptSummary {
-  target: OutputMessageTarget; // QUEUE{index} or FINAL_STEP{loopIndex}
+interface AttemptIdentity {
   runIndex: number; // manual re-run (0 = original run)
   attemptIndex: number; // retry within that run (0 = initial attempt)
-  isStreaming: boolean;
-  durationSeconds?: number; // from the CliOutput, same source StepDetailRows uses
-  tokenTotalLabel?: string; // formatTokenCount(resolveTokenTotal(...))
-  status?: StepStatus; // terminal outcome of this attempt, if known
 }
 
-/** keyed by getTargetKey(target); attempts in chronological order */
-type StepAttemptIndex = ReadonlyMap<string, readonly StepAttemptSummary[]>;
+interface StepAttempt extends AttemptIdentity {
+  cliOutput: CliOutput; // newest snapshot; duration and tokens derive from it
+}
+
+interface TargetAttempts {
+  target: OutputMessageTarget; // QUEUE{index} or FINAL_STEP{loopIndex}
+  latestRunIndex: number;
+  /** Attempts of the latest run only, in chronological order. */
+  attempts: readonly StepAttempt[];
+}
+
+/** Keyed by getTargetKey(target). */
+type StepAttemptIndex = ReadonlyMap<string, TargetAttempts>;
 ```
 
-- Use the same filter as `useLatestQueuePromptEntries`: `OUTPUT_HISTORY_KINDS.CLI` plus
-  `isPromptExecutionPhase(entry.phase)`. Condition-script entries share the step's
-  `stepIndex`, but they are not attempts. Attempt identity is `(runIndex, attemptIndex)`,
-  matching `getAttemptRowKeyBase` in `outputRows.ts`.
-- **Only the latest run counts.** A manual re-run is a step modification, not an attempt (see
-  [Decisions](#decisions)). Rewinding with set start position lets the user change harness,
-  model, permissions and prompt before continuing, and the `ContinuationBanner` in
-  `HeaderStatusBanner.tsx` already treats continuing as crossing an undo boundary. The step row
-  describes the new version, so the attempt list covers only the target's highest `runIndex`.
-  Earlier runs stay in the output pane, which keeps all output history, but they get no rows in
-  the panel. The selector exposes `latestRunIndex` per target so navigation (Part 3) can land on
-  the current run.
-- This index is the **durable** retry count. It works after completion and when browsing
-  history, which fixes P1 without persisting anything new. `retryStates` remains the live
-  "Retry N **of M**" denominator only. Nothing else needs `maxRetries`.
-- Final-step passes come from the same map: every key with `kind === FINAL_STEP` is one pass.
-  The footer no longer has to infer passes from `loopCount` alone. `loopCount + 1` still
-  bounds the list, because a pass that is queued but has not started has no output yet.
-- Rows subscribe per target with a primitive or stable-reference selector, so streaming
-  output for step 7 does not re-render step 3. Keep the map's per-key arrays referentially
-  stable when their content is unchanged; `preserveReferences` already exists in
-  `workflowStore`.
+(`StepAttemptSummary` is already taken by `src/core/StepAttemptSummary.ts`.)
+
+- **Filter**: `OUTPUT_HISTORY_KINDS.CLI` with `isPromptExecutionPhase(entry.phase)`, as
+  `useLatestQueuePromptEntries` does. Condition and worktree-setup scripts share the step's attempt
+  indices but are not attempts.
+- **Deduplicate** with `cliEntryIdentityKey(getCliEntryIdentity(entry))`
+  (`@root/utils/OutputAttemptIdentity`). A stored timeline has two entries per attempt, the streaming
+  shell and the final result. Keep the first one's position and the newest payload, as
+  `mapOrderedHistoryEntriesToMessages` does. Without this, every historical step looks retried.
+- **Only the latest run counts** (decision 4). Earlier runs stay in the output pane but get no rows
+  here. `latestRunIndex` lets navigation land on the current run.
+- **Passes**: a pass exists when any `FINAL_STEP` entry exists for its `loopIndex`: a prompt-phase
+  `CLI` entry, a `SUB_WORKFLOW` entry, or a `childRunRows` row with that `pass` (1-based; a running
+  child has no settlement yet). `loopCount + 1` still bounds the list, because a rewind resets
+  `finalStepLoopCount` while older passes stay in the history.
+- **This is the durable retry count.** It works after completion and in history views, so nothing
+  new is persisted. `retryStates` stays the live "of M" denominator only.
+
+### Render cost
+
+Commits `7b7c55c13` and `3b55ca1a0` stopped streamed output from re-rendering the whole panel. Keep
+that:
+
+- Cache the built index in a `WeakMap` keyed by the ordered-entries array, so any number of row
+  selectors share one pass per store write.
+- When rebuilding, reuse the previous `TargetAttempts` object for a target whose attempts are
+  unchanged. `preserveReferences` (`@utils/structuralSharing`) does this.
+- Each row subscribes to its own target: `useStepAttempts(target)`. Output for step 7 must not
+  re-render step 3. Add a render-count test for it.
 
 ### Labels
 
-Reuse `formatAttemptLabel(attemptIndex, true)` from `utils/outputUtils.ts` ("Initial Attempt",
-"Retry 2"), so the panel and the output headers name an attempt the same way. The panel never
-shows "Re-run N", because earlier runs are not listed. Build pass labels from `src/utils/FinalStepLabels.ts`
-(`formatFinalPassLabel`), as the terminology rule requires. Do not add new string literals.
+- Attempts: `formatAttemptLabel(attemptIndex, true)` from `utils/outputUtils.ts` ("Initial Attempt",
+  "Retry 2"), so the panel and the output headers match.
+- Passes: `formatFinalPassBadge(n)` from `src/utils/FinalStepLabels.ts` ("Pass 2") inside the
+  footer, where "Final Step" is already on screen. Dividers use `formatFinalPassLabel(n)`
+  ("Final Step Pass 2") because they stand alone.
+- No new string literals for either.
 
 ---
 
@@ -103,77 +131,90 @@ shows "Re-run N", because earlier runs are not listed. Build pass labels from `s
 
 ### Queue steps: the attempts accordion
 
-A step gets an accordion when its **latest run** has **2 or more attempts** in the displayed
-history, which means at least one retry. A step whose only history is an earlier run plus one
-clean re-run gets no accordion.
+A prompt or script step gets an accordion when its **latest run** has **2 or more attempts**. A step
+with an earlier run and one clean re-run gets none. Workflow steps never get one, because their
+**Runs ▾** menu already lists child attempts and opens them ([decision 9](#decisions)).
 
 ```
 ┌──────────────────────────────────────────────┐
 │ ▷  💬 Fix the failing tests            ▮ 14%│
 │      Copilot CLI · gpt-6-luna               │
 │      2:14 · 48.1k tks · a1b2c3 ⧉           │
-│    ▾ Retry 3 ✓ · 4 attempts                  │  ← accordion header: latest attempt + count
+│    ▾ Retry 3 ✓ · 4 attempts                  │  ← header: latest attempt + count
 │    ┌──────────────────────────────────────┐ │
-│    │ Initial Attempt   0:31 · 9.8k     ✗   │ │  ← indented attempt rows,
-│    │ Retry 1           0:40 · 12.0k    ✗   │ │    max-height ≈ 5 rows,
+│    │ Initial Attempt   0:31 · 9.8k     ↻   │ │  ← indented attempt rows,
+│    │ Retry 1           0:40 · 12.0k    ↻   │ │    max-height ≈ 5 rows,
 │    │ Retry 2           0:29 · 11.4k    ✗   │ │    own scrollbar
 │    │ Retry 3           0:34 · 14.9k    ✓   │ │
 │    └──────────────────────────────────────┘ │
 └──────────────────────────────────────────────┘
 ```
 
-- **New component** `components/steps/StepAttemptList.tsx`. It is shared by queue rows and
-  the final-step footer (see below), keeping one implementation for both, as
-  `StepDetailRows` already does for the metadata rows.
-- **Placement**: render it from `WorkflowStepRow`, after the `WorkflowStepItem` body and inside the
-  sortable wrapper, so it moves with a dragged row. Do not put it inside `WorkflowStepItem`'s own
-  `role="button"` container: nested interactive rows inside a pseudo-button cause the mobile
-  hover/focus drift described in `webview-react-components.instructions.md`. Use native
-  `<button>`s for the header and the attempt rows. `ParallelGroupPanel` renders members through
-  `WorkflowStepRow`, so group members get the accordion with no extra work.
-- **Height cap**: `max-height` = header + 5 rows (about `5 × 22px`). Use `overflow-y: auto` and
-  `overscroll-behavior: contain` so wheel input over the accordion does not scroll the whole
-  panel at the end of the list. Above about 50 attempts, render the rows through the shared
-  `VirtualizedList` (`components/shared/VirtualizedList.tsx`) with the accordion as its
-  `scrollContainerRef`. A step with 1000 retries mounts about 10 rows.
-- **Expanded state: always collapsed by default; only the user opens it** (decided, see
-  [Decisions](#decisions)). Nothing opens or closes the list automatically. That keeps row
-  heights stable during a run: nothing below the row jumps while the user reads or aims a
-  click, and Part 4's height estimates only change on a user action. State is a plain
-  `expandedAttemptTargetKeys: ReadonlySet<string>` in `uiStore`, written only by the chevron.
-  It lives in the store, not component state, because virtualization (Part 4) unmounts rows.
-  It is session-only. Drop a target's key when a new run of that target starts (a re-run is a
-  new step version).
-- **The collapsed header is the summary.** It shows the **latest** attempt, so a running step
-  on its 4th retry reads that way at a glance without opening anything:
+- **New component** `components/steps/StepAttemptList.tsx`, shared by queue rows and the footer.
+- **Placement**: render it from `WorkflowStepRow`, as a sibling after `WorkflowStepItem`, so it is
+  inside the sortable body and moves with a dragged row. It must not go inside `WorkflowStepItem`'s
+  `role="button"` container (see the touchable-rows bullet in
+  `webview-react-components.instructions.md`). `ParallelGroupPanel` renders members through
+  `WorkflowStepRow`, so they get it too. Three details follow from being a sibling:
+  - `WorkflowStepItem` draws the row's bottom border. Pass it `hideBorderBottom` when an accordion
+    follows, and draw the border under the accordion.
+  - Share the row's selected and dimmed styling, so the two read as one row.
+  - Right-click and long-press on the accordion must open the step's menu. Unhandled, they bubble to
+    the list background and open the paste menu.
+- **Native `<button>`s** for the chevron, the header label and each attempt row.
+- **Height cap**: 5 rows, with `overflow-y: auto` and `overscroll-behavior: contain`. Above 50
+  attempts, render through `VirtualizedList` with the accordion as its `scrollContainerRef`.
+- **Collapsed by default; only the user opens it** (decision 1). Nothing opens or closes it
+  automatically, so rows do not jump during a run. State is
+  `expandedAttemptListKeys: ReadonlySet<string>` in `uiStore`, session-only. It is in the store
+  because virtualization unmounts rows. The key is
+  `<workflowViewAddressKey(displayedViewAddress)>|<targetKey>:run<latestRunIndex>`: the address keeps
+  a child run's step 1 apart from its parent's, and the run index makes a re-run start collapsed
+  with no cleanup code. The footer's pass list uses `<address>|final-passes`.
+- **The collapsed header is the summary**:
 
-  | State                   | Collapsed header                                                           |
-  | ----------------------- | -------------------------------------------------------------------------- |
-  | Step running, retrying  | `▸ Retry 3 of 5 · 0:42 ⟳` (denominator from the live `retryStates`)        |
-  | Step finished           | `▸ Retry 3 ✓ · 4 attempts`                                                 |
-  | Final step, many passes | `▸ Pass 3 · Retry 1 ✓ · 3 passes` (retry part only when that pass retried) |
+  | State                   | Collapsed header                                                         |
+  | ----------------------- | ------------------------------------------------------------------------ |
+  | Step running, retrying  | `▸ Retry 3 of 5 · 0:42 ⟳` ("of 5" from the live `retryStates`)           |
+  | Step finished           | `▸ Retry 3 ✓ · 4 attempts`                                               |
+  | Final step, many passes | `▸ Pass 3 · Retry 1 ✓ · 3 passes` (retry part only if that pass retried) |
 
-  Build it from `formatAttemptLabel`, `formatRetryDenominator` (`utils/LimitUtils.ts`) and
-  `formatFinalPassLabel`; no new string literals.
+  Read `retryStates` only while the step is `RUNNING`: the host does not reset it when a retried
+  step fails. Take both numbers from it when showing "N of M", since an end condition's retry count
+  can differ from `attemptIndex`. The final step has no `retryStates`, so its header has no "of M".
 
-- **Two click targets in the header**: the chevron toggles the list, and the label navigates
-  the output straight to that latest attempt or pass (`scrollToAttempt` / `scrollToTarget`).
-  The common "show me where it is now" case therefore takes one click without expanding.
-- **Live behaviour when expanded**: the newest attempt is appended live and the list scrolls to
-  it. If the user has scrolled the list up, leave it there until they scroll back to the
-  bottom.
-- **Row content**: label, duration, token total, and a small status icon (`StatusIcon`, `size`
-  scaled down). Add an `InOutputViewBar` per attempt only if Part 3's attempt-level in-view keys
-  land (optional; see Follow-ups).
+- **Before the retry's output arrives**: the host announces a retry before its first output. While
+  `retryStates` is ahead of the attempt index, show the header from `retryStates` even when the index
+  has one attempt. Otherwise removing the old `Retry N of M` row would lose the retry's first
+  seconds.
+- **Two targets in the header**: the chevron toggles the list, and the label scrolls the output to
+  the latest attempt or pass.
+- **While expanded**: new attempts are appended and the list scrolls to them, unless the user has
+  scrolled the list up.
+- **Row content**: label, duration, token total, status icon ([decision 8](#decisions)).
+
+### Attempt status
+
+The webview does not receive a per-attempt outcome (`ATTEMPT_TERMINATED` is not projected into the
+output history), so derive it in one helper beside the index:
+
+| Attempt                                                                | Icon                                    |
+| ---------------------------------------------------------------------- | --------------------------------------- |
+| Latest attempt of a queue step, or of the latest pass                  | The step's own status                   |
+| Any other attempt with `errorMessage`, or a non-zero script `exitCode` | Failed                                  |
+| Other superseded attempt in the same run                               | Muted retry icon, tooltip "Retried"     |
+| Last attempt of an earlier pass                                        | Completed, unless it recorded a failure |
+
+"Retried" is neutral on purpose: an attempt whose end condition was not met finished its turn
+normally, so a red ✗ would be wrong.
 
 ### Final step: pass rows in the expanded footer
 
-- In `FinalStepFooter`'s expanded details, render `StepAttemptList` in **pass mode** when
-  `passCount >= 2`. It goes below everything `StepDetailRows` renders (harness/model, stats,
-  the override chips row), inside the same content column, so it sits to the left of the
-  `ContextWindowBar`, which is the same position as under a normal step. It has one row per
-  pass, labelled `formatFinalPassLabel(n)`, with duration, tokens and status. Use the same max
-  height of about 5 rows with its own scrollbar, virtualized above the same threshold.
+- Render `StepAttemptList` in **pass mode** when there are 2 or more passes. One pass that retried
+  gets the ordinary attempt accordion.
+- **Placement**: in the expanded footer, directly below the details block as its **sibling**. The
+  details block is a `role="button"` div, so the list cannot go inside it. It is still under
+  everything `StepDetailRows` renders, as under a normal step (decision 3), and above the bar.
 
   ```
   review
@@ -181,154 +222,130 @@ clean re-run gets no accordion.
   ✳ Claude Code · opus
   8:24 · 9eb07c ⧉
   [Interactive] [agent: …] [MCP[ctrlyoke]] [resume] [ec: git status …]
+  ─────────────────────────────────────────
   ▾ Pass 3 ✓ · 3 passes
   ┌───────────────────────────────────────┐
   │ Pass 1            7:02 · 88.1k     ✓  │
   │ Pass 2            9:40 · 120.4k    ✓  │
-  │   Initial Attempt 4:11 · 51.0k     ✗  │  ← a pass's retries, indented
+  │   Initial Attempt 4:11 · 51.0k     ↻  │  ← a pass's retries, indented
   │   Retry 1         5:29 · 69.4k     ✓  │    under that pass
   │ Pass 3            8:24 · 101.9k    ✓  │
   └───────────────────────────────────────┘
   ━━ FINAL STEP  [Pass 3]  👁 Pass 3 ━━━━━━━━━
   ```
 
-- A pass that itself retried shows its attempts as nested, further-indented rows under the
-  pass row, inside the same scroller. They are flattened, not a second accordion, so there is
-  never a scroller inside a scroller. A pass with a single attempt shows no nested rows.
-- The pass list uses the same rules as the queue accordion: collapsed by default, opened only
-  by the user, with a collapsed header that summarizes the latest pass.
-- The existing per-pass in-view logic (`useFinalStepPassesInOutputView`,
-  `outputInViewTargetKeys`) already knows which passes are on screen. Each pass row gets the
-  `InOutputViewBar` for free.
-- Newest pass at the bottom (chronological, matching the output). When a new pass starts and
-  the list has not been scrolled up, keep it pinned to the bottom.
+- Retries inside a pass are flattened, indented rows in the same scroller, never a second accordion.
+  A pass's duration and tokens are the sum of its attempts; leave the token total out if any attempt
+  has none.
+- **Workflow `finalStep`**: pass rows appear, because they navigate this run's output, which **Runs**
+  does not. Duration and tokens come from the pass's latest `childRunRows` row. No nested attempts.
+- Each pass row gets an `InOutputViewBar` while its target is in `outputInViewTargetKeys`.
+- Newest pass at the bottom, pinned to the bottom unless the user scrolled up.
 
 ### StepDetailRows cleanup
 
-- **Remove** the running-only `Retry N of M` row (`StepDetailRows.tsx:126`). The collapsed
-  accordion header now shows the same thing, so one place shows retry progress both during
-  and after the run. `StepDetailRows` no longer needs the `retryState` prop; the accordion
-  reads `retryStates` for the live denominator.
-- Leave the compact stats row (duration · tokens · session) unchanged. It describes the
-  **latest** attempt, which is what `useLatestStepOutput` already returns. State that in the row's
-  tooltip ("Latest attempt"), so that once the accordion exists a reader does not take it for a
-  sum across attempts.
+- Remove the `Retry N of M` row and the `retryState` prop, here and through `WorkflowStepItem`. The
+  accordion header replaces them. `WorkflowStepRow` keeps `retryState` and passes it to the
+  accordion.
+- Leave the stats row as is. It describes the latest attempt, so change its duration tooltip from
+  "Step duration" to "Latest attempt duration" when the step has an accordion.
 
 ---
 
 ## Part 2b: Final-step pass dividers in the main list
 
-**Recommendation: build it, as a slim divider rather than a full step row, after Parts 1–3.**
-
-### The problem it solves
-
-In a looping workflow, steps appended after a pass run _after_ that pass in the output.
-Example: pass 2 ran between steps 15 and 16, and steps 16–17 were appended and ran afterwards.
-The output pane is chronological (…15, pass 2, 16, 17, pass 3), but the steps panel puts every
-pass in the footer. Scrolling the output from step 15 into pass 2 therefore moves the in-view
-marker out of the list and onto the footer ("👁 Pass 2"), past steps 16 and 17 that are still
-below it. Scrolling on into step 16 moves it back up. The marker is correct, but the panel's
-order no longer matches the output's, so it reads as a jump instead of a steady move down.
-
-A divider row placed where the pass ran makes the panel chronological again, so the marker
-moves down in step with the output. It also gives one-click navigation to an earlier pass
-without expanding the footer.
-
-### Design
+In a looping workflow, steps appended after a pass run after that pass. The output is chronological
+(…15, pass 2, 16, 17, pass 3), but the panel puts every pass in the footer. Scrolling the output from
+step 15 into pass 2 moves the in-view marker down to the footer, past 16 and 17, and then back up. A
+slim divider where the pass ran keeps the marker moving down, and gives one-click navigation to an
+earlier pass.
 
 ```
 15  ✓ 💬 Finish CLI direct-exit sweep
       Codex · gpt-6-luna
-──── ⟳ Final Step · Pass 2 · 9:40 ─────────────   ← divider row (slim, ~20px)
+──── ⟳ Final Step Pass 2 · 9:40 ───────────────   ← divider row (slim, ~20px)
 16  ✓ 💬 Finish interactive session-error detection
 17  ✓ 💬 Route remaining CLI error exits …
 ━━ FINAL STEP  [Pass 3] ━━━━━━━━━━━━━━━━━━━━━━━━   ← latest pass stays in the footer
 ```
 
-- **Which passes get one**: only a pass that has queue steps _after_ it in the list (steps
-  appended after it ran, done or pending). The trailing pass (pass 3 above) does not, because
-  it would sit directly above the footer and repeat it. Workflows that never append steps
-  after a pass see no change at all.
-- **Position**: derived from output history in the same pass as the attempt index (Part 1). A
-  divider goes after the highest queue `stepIndex` with output ordered before that pass's first
-  final-step entry. Using the maximum keeps a later rewind and re-run of an earlier step from
-  moving the divider.
-- **Content**: the final-step icon, `formatFinalPassLabel(n)`, and the duration in muted text.
-  It has the same identity rail colour as the footer, and an `InOutputViewBar` while that pass
-  is in view, through the existing `outputInViewTargetKeys` key for `{FINAL_STEP, loopIndex}`.
-  There is no harness/model/stats block: the footer and its pass list carry the detail.
-- **Behaviour**: clicking it navigates to the pass (`scrollToTarget({FINAL_STEP, loopIndex})`)
-  and selects the final step, like a footer pass row. It is a native `<button>`. It is not
-  draggable, not a droppable, and has no context menu. It always sits in the done section or on
-  the done/pending boundary, ahead of the `DndContext`, so the drag model never sees it.
-- **Footer marker**: when a divider is in view, the footer's "👁 Pass N" badge still shows.
-  The footer is the summary of every pass, and the divider is that pass's place in the
-  sequence.
-- **Virtualization**: a fourth `StepPanelItem` kind (`passDivider`) with a fixed estimate. It
-  is never a drag target.
-- **Rejected alternative**: moving whole final-step rows into the list. That duplicates the
-  footer's harness, stats, chips and context bar for every pass, and makes the list longer on
-  exactly the long looping workflows that Part 4 is trying to speed up.
+- **Which passes**: only a pass with queue steps after it in the list. Workflows that never append
+  after a pass see no change.
+- **Position**: after the highest queue `stepIndex` with output ordered before the pass's first
+  entry. Using the maximum keeps a later rewind from moving it. Count `CLI` and `SUB_WORKFLOW`
+  entries, not status lines: a settings notice can be recorded for a step that has not run. If the
+  position falls inside a parallel group, put the divider after the group.
+- **Content**: the final-step icon, `formatFinalPassLabel(n)`, muted duration, the footer's identity
+  colour, and an `InOutputViewBar` while the pass is in view. No harness, model or stats.
+- **Behaviour**: a native `<button>` that acts like a footer pass row. Not draggable, not a droppable,
+  no context menu (stop the event, so the paste menu doesn't open). It sits in the done section or on
+  the done/pending boundary, before the `DndContext`.
+- The footer's "👁 Pass N" badge still shows. The footer summarizes every pass; the divider marks
+  one pass's place in the sequence.
+- **Rejected**: full final-step rows in the list. They repeat the footer for every pass and lengthen
+  the long looping lists that Part 4 is trying to speed up.
 
 ---
 
-## Part 3: Navigation (P2, P3, P4, P5, P7, P8)
+## Part 3: Navigation (P2, P4, P5, P7, P8)
 
-### One click path for all targets
+### One click path
 
-Extend `useStepClickHandler.ts` into a small family that shares one
-`navigateOutputTo(target, attempt?)` helper. Callers keep their own selection logic; the
-helper handles the deferred `requestAnimationFrame` scroll currently written inline there:
+Extend `useStepClickHandler.ts` with one helper, `navigateOutputTo(target, attempt?)`, that owns the
+`requestAnimationFrame` and the "does the output have this target" check now written inline there.
 
-| Click                                              | Selection                                 | Navigation                                                                                                                                              |
-| -------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Queue step row                                     | unchanged (`selectPrompt` / multi-select) | latest run's first attempt (`scrollToAttempt(target, {latestRunIndex, 0})`) when `latestRunIndex > 0`, else `scrollToTarget({QUEUE, index})` (fixes P8) |
-| Final-step pass divider (Part 2b)                  | `selectFinalStep`                         | `scrollToTarget({FINAL_STEP, loopIndex})`                                                                                                               |
-| Attempt row                                        | select the owning step (plain click)      | `scrollToAttempt({QUEUE, index}, {runIndex, attemptIndex})`                                                                                             |
-| Final Step row (collapsed bar or expanded details) | `selectFinalStep` (unchanged)             | `scrollToTarget({FINAL_STEP, latestPassLoopIndex})` (**new**, fixes P4)                                                                                 |
-| Pass row                                           | `selectFinalStep`                         | `scrollToTarget({FINAL_STEP, loopIndex})`                                                                                                               |
-| Pass's nested attempt row                          | `selectFinalStep`                         | `scrollToAttempt({FINAL_STEP, loopIndex}, {...})`                                                                                                       |
+| Click                                   | Selection (when allowed)                  | Navigation                                                                                                              |
+| --------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Queue step row or chip                  | unchanged (`selectPrompt` / multi-select) | `scrollToAttempt(target, { runIndex: latestRunIndex, attemptIndex: 0 })` if `latestRunIndex > 0`, else `scrollToTarget` |
+| Attempt row                             | the owning step                           | `scrollToAttempt(target, attempt)`                                                                                      |
+| Final Step row (bar or details) or chip | `handleFinalStepSelect`                   | `scrollToTarget({ FINAL_STEP, latestPassLoopIndex })`                                                                   |
+| Pass row or pass divider                | `handleFinalStepSelect`                   | `scrollToTarget({ FINAL_STEP, loopIndex })`                                                                             |
+| A pass's nested attempt row             | `handleFinalStepSelect`                   | `scrollToAttempt({ FINAL_STEP, loopIndex }, attempt)`                                                                   |
 
-- Add `useFinalStepClickHandler()` beside `useStepClickHandler()`, and use it from **both**
-  `WorkflowStepsPanel.handleFinalStepSelect` and `StepChipRail.handleFinalStepClick`. These
-  are duplicates today and both have the bug.
-- `latestPassLoopIndex` = the `loopIndex` of the newest final-step entry in the attempt index,
-  not `finalStepLoopCount`. While pass N+1's queue loop is running, the final step has no
-  output for that pass yet, so navigation lands on the newest pass that has output. This uses
-  the same reasoning as the `useFinalStepLatestOutput` comment. When no pass has output, do not
-  navigate (selection still happens).
+- Workflow steps have no CLI attempts, so they always use `scrollToTarget`. Their child attempts are
+  listed together at that anchor.
+- `latestPassLoopIndex` is the newest pass **with output**, not `finalStepLoopCount`: while the next
+  pass's queue is running, that pass has no output yet. With no output at all, only select.
+- Add the final-step navigation in `useStepListContextMenus`, beside `handleFinalStepSelect`, so the
+  panel and chip rail both get it.
+- Keep the current rule that a `Ctrl+Click` which removes a step from the selection does not scroll.
 
 ### Navigation is never gated on editability (P7)
 
-The dashboard is used to watch runs it does not own, so navigation must work in **every**
-read-only state. Editing stays blocked. The read-only states, from `HeaderStatusBanner` and the
-panel's guards:
-
-| State                                                                    | Source today                                               | Blocks today                                                     |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------- | ---------------------------------------------------------------- |
-| Run owned by the CLI, another VS Code window, or another external runner | `useActiveWorkflowExternalOwner()` → `isExternallyManaged` | `handleStepClick` returns early: no selection, **no navigation** |
-| Commit-message (system-generated) workflow                               | `useIsSystemGeneratedWorkflow()` → `isLineageReadOnly`     | `pointer-events-none` on the whole list: **no clicks at all**    |
-| Deleted workflow still on screen                                         | `useIsViewingDeletedWorkflow()` → `isLineageReadOnly`      | same as above                                                    |
-| Final step in any of the above                                           | `finalStepSelectionIsReadOnly`                             | `onSelect` skipped, so no navigation once P4 is fixed either     |
-| Browsing an older run (history view)                                     | `isViewingHistory`                                         | navigation already works; keep it that way                       |
+| State                                                        | Source today                     | What it blocks today                                   |
+| ------------------------------------------------------------ | -------------------------------- | ------------------------------------------------------ |
+| Run owned by the CLI, another window or another runner       | `isExternallyManaged`            | Panel click does nothing (the chip rail still selects) |
+| Commit-message workflow, deleted workflow                    | `isStepListBlocked`              | Every click, and wheel scrolling of the list           |
+| Definition view of an inline workflow whose step has started | `isStepListBlocked`              | Same                                                   |
+| Final step in any of the above                               | `finalStepSelectionIsReadOnly`   | `onSelect`                                             |
+| Read-only child run (run-mode frame)                         | `isLineageReadOnly`, not blocked | Nothing. Selection and navigation work; keep it so     |
+| Browsing an older run                                        | `isViewingHistory`               | Nothing; keep it so                                    |
 
 Changes:
 
-- Split each click handler into **navigate (always)** and **select (gated)**. The shared
-  helpers own the split, so the panel, footer, chip rail, attempt rows, pass rows and dividers
-  cannot drift apart. `useStepClickHandler` gains an `{ allowSelection }` input; the caller
-  passes `!isExternallyManaged && !isLineageReadOnly`. When selection is not allowed, a plain
-  click still navigates, and modifier clicks (range/toggle multi-select) do nothing.
-- Remove `pointer-events-none` from the list container in the `isLineageReadOnly` case. Keep
-  the `opacity-60` dimming, and block editing where it actually happens: drag (`canReorder`),
-  set start position, the context menu's mutating items, Delete, paste. Most of these are
-  already guarded by `isExternallyManaged`; extend the same guards to `isLineageReadOnly`
-  instead of relying on the blanket pointer block. `select-none` can stay.
-- `FinalStepFooter`: `isSelectionReadOnly` only gates `onSelect`. The click always calls the
-  navigate half, and the footer's cursor and hover styling show it is clickable.
-- Tests: in `WorkflowStepsPanel.test.tsx`, cover each row of the table above. A click
-  navigates and does not select, and drag, Delete and the start-position button stay
-  unavailable.
+- Split each handler into **navigate (always)** and **select (gated)**. Compute
+  `allowSelection = !isExternallyManaged && !isStepListBlocked` once in `useStepListContextMenus` and
+  use it in the panel, footer and chip rail. **Do not use `isLineageReadOnly`**: it is also true for
+  read-only child runs, whose steps must stay selectable (`WorkflowStepsPanelRunMode.test.tsx`).
+- When selection is not allowed, a plain click navigates and a modifier click does nothing.
+- Remove `pointer-events-none` from the list container in **both** the panel and the chip rail. Keep
+  `opacity-60 select-none`.
+- That class was the only guard for some actions, so add real ones in the same commit:
+
+  | Action                                                              | Guard to add                                                                                          |
+  | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+  | Step and blank-area context menus (Delete, Disable, Move, Paste, …) | Include `isStepListBlocked` in `menusReadOnly`, with its own read-only label. Copy items stay on.     |
+  | **Runs ▾** → Delete, and **Delete Child Run…**                      | Disable when `isStepListBlocked`. Opening a run stays on.                                             |
+  | Select All, Select to Here, `Ctrl+A`                                | Require `allowSelection`                                                                              |
+  | Drag and the **Fail Fast** checkbox                                 | Already covered for lineages by `canReorder`. Add `!isExternallyManaged`, which it does not check now |
+
+  Set Start Position, the Delete and paste keys, and the final step's toggle and menu already check
+  `isLineageReadOnly`.
+
+- `FinalStepFooter`: `isSelectionReadOnly` gates only the select half. The bar and details always look
+  clickable.
+- `WorkflowStepsPanelRunMode.test.tsx` "still dims and blocks the list of a started definition-mode
+  wrapper" must change to: dimmed, scrollable, no selection, no edits.
 
 ### `scrollToAttempt` on the navigation controller
 
@@ -342,45 +359,29 @@ scrollToAttempt: (
 ) => void;
 ```
 
-Implementation in `useOutputNavigation` / `useOutputRowsModel` / `buildOutputRows`:
-
-1. **Row map**: `buildOutputRows` records
-   `anchorRowIndexByAttempt: Map<string, number>`, keyed by
-   `getAttemptRowKeyBase(targetKey, runIndex, attemptIndex, undefined)`. Record the attempt's
-   first emitted header row; for multi-activity attempts this is the leading-chrome slice
-   (`attemptsWithLeadingChrome`). Record it after any group-header push, as the
-   `firstRowIndexByTarget` rule in the components instructions requires. Return it from
-   `BuildOutputRowsResult` beside `anchorRowIndexByTarget`.
-2. **Collapsed groups (P3)**: if the attempt's group key (`getAttemptGroupKey` ⇒
-   `<target>:run<n>`) is in `collapsedAttemptGroupKeys`, the attempt has no rows. The controller:
-   - calls a new `expandAttemptGroup(groupKey)` exposed by `useOutputRowsModel`. Collapse state
-     stays local to that hook; only the setter is exposed.
-   - records a **pending attempt navigation** and resolves it in the layout effect that runs
-     once `anchorRowIndexByAttempt` contains the key. Reuse the existing pending-navigation
-     stabilization (`schedulePendingNavigationStabilization` / `finalizePendingNavigation`) so
-     virtualized measurement settles before the final scroll.
-3. **Fix the re-collapse quirk first.** `useOutputRowsModel`'s reseed effect adds back
-   **every** collapsible key whenever `collapsibleAttemptGroupKeys` gets a new identity, which
-   happens on every message batch. A group the user (or `scrollToAttempt`) expanded therefore
-   snaps shut on the next streamed output. Change it to add only keys that are _newly_
-   collapsible since the previous set. Without this, attempt navigation during a live run
-   undoes itself. File it as its own bug in `dev/bugs/backlog/` if it is fixed separately.
-4. **Hidden targets**: when the step is hidden (minimap toggle), land on the `STEP_HIDDEN`
-   placeholder, the same way `scrollToTarget` already does.
-5. **Fallback**: if the attempt cannot be found (output truncated, or history missing that
-   attempt), fall back to `scrollToTarget(target)` so the click still does something sensible.
+1. **Remove attempt collapsing first** (phase 2, [decision 7](#decisions)). Every attempt then always
+   has rows, so nothing has to be expanded before scrolling.
+2. **Row map**: `buildOutputRows` returns `anchorRowIndexByAttempt`, keyed by
+   `getAttemptRowKeyBase(targetKey, runIndex, attemptIndex, undefined)`. Record the attempt's **first**
+   `CLI_HEADER` of any phase (set only if absent), so a pre-condition's block counts as the start of
+   its attempt.
+3. **Filter remap**: add the map to the loop after `applyOutputRowFilters` that rewrites the other two.
+   `CLI_HEADER` rows are never filtered out, so every anchor survives.
+4. **Fallback**: with no row for the attempt (hidden step, truncated output), call
+   `scrollToTarget(target)`, which already lands on a hidden step's `STEP_HIDDEN` placeholder.
+5. Otherwise it is `scrollToRowIndex`, stabilization included.
 
 ### Tests (navigation)
 
-- `test/hooks/useStepClickHandler.test.ts`: the final-step handler navigates to the newest
-  pass with output, not to `loopCount`, and does not navigate when there is no output. A step
-  with a manual re-run navigates to the latest run's first attempt. `allowSelection: false`
-  navigates without selecting.
-- `test/hooks/useOutputNavigation.test.ts`: `scrollToAttempt` on a visible attempt, a collapsed
-  group (expand → pending → resolve), a hidden target, and the missing-attempt fallback.
-- `outputRows` unit tests: `anchorRowIndexByAttempt` for single-activity, multi-activity,
-  multi-run and final-step-pass targets, and for a group header preceding the attempt.
-- `useOutputRowsModel`: a user-expanded group stays expanded when new messages arrive.
+- `test/hooks/useStepClickHandler.test.ts`: a re-run step goes to the latest run; navigation without
+  selection when `allowSelection` is false; a modifier click then does nothing.
+- Final step: goes to the newest pass with output, not `loopCount`; no navigation without output.
+- `test/hooks/useOutputNavigation.test.ts`: `scrollToAttempt` on a visible attempt, a hidden target
+  and a missing attempt.
+- `test/utils/outputRows.test.ts`: `anchorRowIndexByAttempt` with several activities, several runs, a
+  pre-condition, a final-step pass, a parallel group header before the attempt, and an active filter.
+- `WorkflowStepsPanel.test.tsx` and `StepChipRail.test.tsx`: each read-only state in the table
+  navigates, does not select where blocked, and exposes no edit.
 
 ---
 
@@ -388,28 +389,20 @@ Implementation in `useOutputNavigation` / `useOutputRowsModel` / `buildOutputRow
 
 ### Measure first
 
-Before building, confirm where resize time goes. Run
-`npm run dev:host:profile -- --target dashboard` (see the "Slowness / stalls" section of
-`.github/copilot-instructions.md`) with a 100-step workflow while dragging the panel separator.
-Two possible culprits:
+Profile a 100-step workflow while dragging the panel separator:
+`CTRLYOKE_DEV_HOST_RENDERER_PORT=<port>` on the dev host, then
+`npm run dev:host:profile -- --target dashboard`. Decide from the result:
 
-- **React re-render cost.** Something in the resize path re-renders `WorkflowStepsPanelInner`
-  and all its rows (for example a store write from `App.tsx`'s `Panel onResize`, or
-  `useElementNarrow` on the header crossing a boundary). Virtualization helps; fixing the
-  re-render trigger helps more and costs less.
-- **Layout/paint cost** of N flex-wrap rows. Only virtualization (or the stop-gap below)
-  helps.
+- **React re-rendering dominates**: find what re-renders `WorkflowStepsPanelInner` during a resize
+  (`App.tsx`'s `onResize` store writes, `useElementNarrow` crossing its boundary) and fix that first.
+  It is cheaper, and may be enough.
+- **Layout and paint dominate**: virtualize. As a stop-gap, `content-visibility: auto` with
+  `contain-intrinsic-size` on `WorkflowStepRowFrame` cuts off-screen layout without touching dnd-kit.
 
-Stop-gap if needed immediately: `content-visibility: auto` with a `contain-intrinsic-size`
-estimate on `WorkflowStepRowFrame` cuts the layout cost of off-screen rows without touching
-React or dnd-kit. It does not reduce mount cost or subscriptions, so it does not replace
-virtualization.
+Record the numbers here. Skip the rest of Part 4 if a cheaper fix holds a smooth resize at 100 steps;
+Part 5 works without it.
 
-### Model: flatten the panel into one item list
-
-The list currently renders two separate sections (done rows, then the `DndContext` +
-`SortableContext` pending rows) plus groups and a tail slot. Flatten them into a single
-`StepPanelItem[]` computed in a `useMemo`:
+### Model: one item list
 
 ```ts
 type StepPanelItem =
@@ -422,89 +415,64 @@ type StepPanelItem =
       estimate: number;
     }
   | { kind: "pendingStep"; key: string; dragId: string; estimate: number }
-  | { kind: "passDivider"; key: string; loopIndex: number; estimate: number } // Part 2b
+  | { kind: "passDivider"; key: string; loopIndex: number; estimate: number }
   | { kind: "pendingTail"; key: string; estimate: number };
 ```
 
-Put the kind discriminants in `DashboardConstants.ts` (no string literals in flow control).
+- Put the kinds in `DashboardConstants.ts`.
+- **Order**: done items, then `previewDragState.order`, then the tail slot, as in the DOM today.
+- **Keys**: pending items use their container's drag id, done steps keep `step-${index}-${name}`. Read
+  the keys and the rows from the same `(previewDragState, steps)` pair (see the drag-id bullet in the
+  components instructions).
+- **Estimates** are O(1) per item and precomputed. They depend on pointer type, step type (a workflow
+  step has subtitle, stats and chip lines), overrides, a failure message, and an expanded accordion.
+  `measureElement` corrects them after mount.
 
-- **Order**: done rows, then `previewDragState.order` (live preview order), then the tail slot.
-  This is the order the DOM uses today, so the live-preview DOM reorder keeps working.
-- **Keys**: pending steps use their drag id (`stepDragId(absoluteIndex)`); done steps keep their
-  existing `step-${index}-${name}` key. Mind the components-instructions bullet about drag ids
-  encoding position. Read the virtualizer keys from the same `(previewDragState, steps)` pair
-  the rows render from, never a mismatched one.
-- **Estimates**: precompute an O(1) estimate per item (`VirtualizedList`'s contract). Step body
-  ≈ title + harness/model line + optional stats line + optional overrides line + attempt
-  accordion height (`header + min(n, 5) × rowH` when expanded). Groups are estimated as header +
-  Σ members. `measureElement` corrects the estimate after mount.
+### Rendering: flow spacers, not absolute rows
 
-### Rendering: flow spacers, not absolutely positioned rows
+Use `useVirtualizedListFoundation` directly. `VirtualizedList` positions rows absolutely, which does
+not suit this panel. Render the visible items in normal flow with spacers, because:
 
-Use `useVirtualizedListFoundation` (`components/shared/VirtualizedListFoundation.ts`), which
-already handles the "parent-owned scroll ref resolves to null on mount" gotcha. Render the
-visible slice in normal flow between a top spacer (`virtualItems[0].start`) and a bottom spacer
-(`totalSize - last.end`), **not** as `position: absolute` rows with `top`/`translateY` like
-`OutputPane` uses. Reasons:
+- dnd-kit's `getTransformAgnosticClientRect` inverts only an element's own transform. A `translateY`
+  on a virtual wrapper is an ancestor transform and would shift every measured rect.
+- The live preview really reorders DOM nodes, and `useDerivedTransform` animates the change. Flow
+  layout keeps both working.
 
-- dnd-kit measures droppables with `getTransformAgnosticClientRect`, which inverts only an
-  element's **own** transform. A `translateY` on a virtual wrapper is an ancestor transform that
-  shifts every measured rect, the same failure the instructions describe for hoisting row
-  displacement onto `WorkflowStepRowFrame`.
-- The live preview physically reorders DOM nodes and `useDerivedTransform` FLIPs them.
-  Flow layout keeps both working unchanged; absolute positioning would require re-deriving
-  every preview position through the virtualizer.
-- The `DndContext` / `SortableContext` stay where they are and wrap the whole flattened slice.
-  `SortableContext.items` keeps receiving **all** pending ids (`pendingDragItems`, including
-  `PENDING_TAIL_DRAG_ID`), mounted or not, as dnd-kit requires.
+Details the first draft missed:
 
-Threshold: virtualize only at or above ~40 items (`VirtualizedList`'s `threshold` pattern).
-Small workflows, and most existing tests, keep rendering every row exactly as today.
+- **Spacers between pinned items.** The foundation keeps a focused row mounted outside the range, so
+  the rendered items can have gaps. Emit a spacer wherever `item.start` is past the previous item's
+  `end`, not only at the top and bottom.
+- **Done rows stay outside the `DndContext`.** Split the rendered items at the done/pending boundary.
+  `ParallelGroupPanel` calls `useSortable` for done groups as well, and moving them inside would
+  register them with the drag.
+- `SortableContext.items` keeps receiving every pending id, mounted or not.
+- **Measure in every mode.** Wrap each item in a transform-free `div` with `data-index` and
+  `measureElement`, below the threshold too, so Part 5 has real offsets for any list length.
+- Virtualize at 40 items or more. Smaller workflows, and most tests, keep rendering every row.
 
-### Drag-and-drop under virtualization (main risk)
+### Drag-and-drop
 
-dnd-kit only collides against **mounted** droppables. The panel's collision and preview loop is
-heavily tuned (five instruction bullets on it). Rules:
+dnd-kit only collides with **mounted** droppables. So **mount the whole pending
+section while a drag is active** ([decision 10](#decisions)), and window again on drop or cancel. It is correct by construction,
+leaves the tuned collision and preview loop alone, and costs one larger render at drag start.
 
-1. **Pin the dragged item**: extend the foundation's `rangeExtractor`, which already pins
-   `focusedIndex`, to also pin the active drag item's index, so the drag source never unmounts
-   while it is scrolled out of the range.
-2. **Never shrink the range during a drag**: on `onDragStart`, snapshot the current overscan
-   range. While `activeDragId` is set, the range may only grow, for example as dnd-kit
-   autoscroll reveals more rows. It never unmounts a droppable that `closestCenter` might have
-   measured. Return to normal windowing on drop or cancel.
-3. **Bump overscan while dragging** (e.g. 5 → 15), so the rows just past the viewport edge
-   already exist when autoscroll begins.
-4. **Verify in the dev host with the keyboard sensor** (Space, then arrows, then Space), not
-   Playwright pointer drags. The components instructions explain why pointer simulation does
-   not move dnd-kit's collision position in this panel. Cover: drag from top to bottom across
-   an unmounted region, drag into and out of a parallel group at the edge of the range, and
-   drag to the first and last slots.
-5. The existing model-walking regression tests (`settling over a modelled layout`,
-   `WorkflowStepsPanel group drag settling` in `WorkflowStepsPanelDrag.test.tsx` /
-   `WorkflowStepsPanel.test.tsx`) are pure and must keep passing unchanged. Add one integration
-   test that drags above the threshold with `offsetHeight` stubbed: jsdom reports 0 for it,
-   and it is what virtual-core measures (see the `VirtualizedDropdownList` instructions bullet).
+- The rows mounted above the dragged one replace estimated heights with real ones, which can move it.
+  Correct `scrollTop` by the dragged row's offset change in a layout effect, before the first
+  `onDragOver` applies.
+- If profiling shows a slow drag start on long lists, move to a range that only grows during a drag,
+  with the dragged item pinned.
+- Verify in the dev host with the **keyboard** sensor (Space, arrows, Space); the components
+  instructions explain why pointer simulation does not work here. Cover: top to bottom across rows
+  that were unmounted, into and out of a parallel group, a multi-selected block, and the first and
+  last slots.
+- `settling over a modelled layout` and `WorkflowStepsPanel group drag settling` must pass unchanged.
+  Add one drag test above the threshold with `offsetHeight` stubbed, since jsdom reports 0.
 
-If rules 1–3 do not hold up in manual testing, the fallback is to **turn virtualization off
-for the pending section during a drag**: mount the full pending list on drag start. That is
-slow only for the length of a drag on very long lists, but it is always correct.
+### Not affected
 
-### Other things that rely on every row being mounted
-
-- **Keyboard and selection**: Ctrl+A, Delete, Ctrl+C/V and shift/ctrl multi-select all work on
-  store indices, not DOM, so they are unaffected. Focus: the foundation's focus retention keeps
-  the focused row mounted.
-- **Scrolling a step into view**: nothing in the panel currently scrolls a step row into view
-  (no `scrollIntoView` on `data-prompt-index`). Part 5 adds the first such path, and it must
-  go through the virtualizer (`scrollToIndex` and item offsets), never a DOM query, because the
-  target row may not be mounted.
-- **`PauseBoundary`** before the first pending row (`showPauseBoundaryBefore`) stays part of
-  that row's item, so it is included in that row's measured height.
-- **Lineage read-only overlay**: after Part 3 it is only `opacity-60 select-none` on the scroll
-  container. That doesn't interact with virtualization.
-- **Context menu / long-press**: these are attached per row and to the container background.
-  Unaffected.
+Keyboard and multi-select actions use store indices. `PauseBoundary` is part of its row's item. The
+context menus are per row and per container.
 
 ---
 
@@ -512,198 +480,169 @@ slow only for the length of a drag on very long lists, but it is always correct.
 
 ### Behaviour
 
-- **Following** (the default): as the user scrolls the output pane, the steps panel scrolls
-  itself so the step being read stays visible. Fast-scrolling from step 20 into 21 and 22 then
-  shows the in-view marker moving down the panel, instead of disappearing below its bottom edge.
-- **Manual scroll disarms it**: when the user scrolls the steps panel themselves (wheel,
-  touch, scrollbar drag, keyboard) and the step being read leaves the panel's viewport, the
-  panel stops following. The user is looking at something else, so the panel stays put.
-- **Re-arms when the reader's step is visible again**: following comes back on as soon as
-  the step being read is inside the panel's viewport again. That can happen because the user
-  scrolled the panel back to it, or because they scrolled the output to a step that happens to
-  be on screen in the panel. There is no button or setting; the rule is "the panel follows
-  while you can see what it is following".
+- **Following** (the default): as the user scrolls the output, the panel scrolls to keep the step
+  being read visible.
+- **A manual scroll disarms it**: when the user scrolls the panel and the step being read leaves its
+  viewport, the panel stays put.
+- **It re-arms** as soon as the step being read is visible in the panel again, however that happens.
+  There is no button or setting: the panel follows while you can see what it is following.
 
 ### Which row is "the step being read"
 
-`outputInViewTargetKeys` (written by `useOutputViewportSteps`) can hold several targets when
-short steps share the viewport. The **follow anchor** is the first (topmost) in-view target.
-That is the same step the sticky step header shows, so the panel tracks what the output pane
-labels as the current step. Expose it from `resolveOutputViewportSteps` as `readingTargetKey`
-next to `inViewTargetKeys`, so the rule lives in one place, and store it in `uiStore` as a
-primitive (`outputReadingTargetKey: string | null`) so consumers re-render only when it
-changes.
+The first (topmost) entry of `inViewTargetKeys`, which is the step the sticky header names. Return it
+from `resolveOutputViewportSteps` as `readingTargetKey`, and store it in `uiStore` as
+`outputReadingTargetKey: string | null`. Set both values in one store write, since this runs in the
+scroll event.
 
-Mapping the anchor to a panel item (Part 4's `StepPanelItem[]`):
-
-- Queue step → its `doneStep` / `pendingStep` item.
-- Parallel group member → the group's item, offset by the member's position inside the
-  group. Use the group item's own measured height; if a member offset is not available yet,
-  fall back to the group item as a whole.
-- Final-step pass → its `passDivider` item when Part 2b exists. Otherwise the footer, which is
-  always visible: nothing to scroll, and following does **not** disarm.
+- Queue step → its item.
+- Group member → its row's offset inside the group, or the group itself if that is not measured.
+- Final-step pass → its divider, else the footer. The footer is always visible: do not scroll, and do
+  not disarm.
+- `null` (terminal tab, collapsed or empty output) → do nothing.
 
 ### Scrolling rule
 
-- Keep the anchor row inside a **comfort band**: the panel viewport inset by about one row at
-  the top and bottom. While the anchor stays in the band, do nothing, so the panel does not
-  move on every frame.
-- When the anchor leaves the band, scroll the **minimum** distance that puts it back, so the
-  panel moves in step with the output. When the jump is large (the anchor was far off screen,
-  for example after a minimap click or a long fling), place the anchor at about one third of
-  the viewport instead, which leaves room to see the steps that come next.
-- Use `behavior: "auto"` (instant). Smooth scrolling that chases a target updated on every
-  output-scroll frame lags behind and stutters. Coalesce to one panel scroll per animation
-  frame.
-- Compute visibility from the virtualizer's item offsets (`start`/`size` versus the panel's
-  `scrollTop`/`clientHeight`), not `getBoundingClientRect`, so unmounted rows work. Scroll with
-  `rowVirtualizer.scrollToIndex` (or `scrollToOffset` for a group member offset). Below the
-  virtualization threshold, the same offsets come from the non-virtual layout the foundation
-  still measures.
+- Keep the row inside a **comfort band**: the viewport inset by about one row at each end. Inside it,
+  do nothing.
+- Outside it, scroll the minimum distance. If the row is more than a viewport away, place it one third
+  of the way down.
+- Instant scrolling, at most one per animation frame. Keep only one frame pending, with its id in a
+  ref (see the `requestAnimationFrame` bullet in the hooks instructions).
+- Read offsets from the virtualizer, not from `getBoundingClientRect`, so unmounted rows work. If
+  Part 4 is skipped, every row is mounted, so read the row's `offsetTop` instead. Hide this behind one
+  `getItemOffset(targetKey)` function.
 
 ### Telling user scrolls from our own
 
-The panel has to tell its own programmatic scrolls apart from the user's, or following would
-disarm itself. Mirror `OutputPane`'s approach: mark user intent from
-`onWheelCapture` / `onTouchStartCapture` / `onPointerDownCapture` (scrollbar) /
-`onKeyDownCapture` on the panel's scroll container. Only a scroll that follows such input
-within a short window counts as manual. A scroll event with no recent user input is ours
-(or a layout shift) and never disarms.
+Use the output pane's method, which is two checks (`utils/outputAutoscroll.ts`):
+
+- **Position echo**: remember the `scrollTop` the hook wrote. A scroll event within 1px of it with no
+  recent input is ours (`isProgrammaticScrollEcho`).
+- **Recent input**: stamp wheel, touch start and move, and scroll keys, and treat scrolling within
+  `OUTPUT_USER_SCROLL_INPUT_GRACE_MS` as the user's. While the user keeps scrolling, each event renews
+  the stamp, so momentum scrolling counts. For a scrollbar drag, count every scroll between
+  `pointerdown` on the container and `pointerup`.
+
+Any other scroll (virtualizer corrections, browser scroll anchoring) never disarms.
 
 ### When not to follow
 
-- During a step drag (`activeDragId` set): moving the list under the pointer would break
-  dnd-kit's collision loop (Part 4). Resume after drop or cancel.
-- While a context menu, rename or other panel overlay is open.
-- During **programmatic output navigation** that the panel started, such as a step click
-  smooth-scrolling the output past ten intermediate steps. Suppress following until the
-  navigation controller finalizes (`finalizePendingNavigation`), then apply once for the
-  landing target. The clicked row is visible, so following stays armed.
-- When the panel is collapsed to the chip rail or hidden (mobile overlay closed). The chip
-  rail following the same rule is a follow-up.
-- Live autoscroll needs no special case: when the output autoscrolls with a running step, the
-  anchor is the running step, so the panel follows the run. This replaces the earlier
-  follow-up "reveal the running step".
+- During a step drag. Resume after it ends.
+- While a context menu or other overlay of the panel is open.
+- While the output is still settling after a navigation. Add `isNavigationPending()` to the
+  controller, reading `pendingNavigationRef`, and retry on the next frame until it is false.
+- When the panel is collapsed to the chip rail or its mobile overlay is closed.
+
+Live autoscroll needs no special case: the step being read is the running step, so the panel follows
+the run.
 
 ### Implementation shape
 
-- New hook `hooks/useStepsPanelFollowOutput.ts`, owned by `WorkflowStepsPanel`. Inputs: the
-  scroll container ref, the virtualizer, the item list, and `activeDragId`. It keeps
-  `isFollowing` in a ref (not state, since nothing renders from it) and subscribes to
-  `outputReadingTargetKey` with `useUiStore.subscribe` rather than a render-time selector. Each
-  change then runs the scroll check without re-rendering the panel.
-- Respect `prefers-reduced-motion` trivially: scrolling is already instant.
-- Tests (`test/hooks/useStepsPanelFollowOutput.test.ts`, with stubbed offsets as in the
-  `VirtualizedDropdownList` regression test):
-  - anchor inside the band → no scroll
-  - anchor below the band → minimum scroll; far away → one-third placement
-  - wheel input + anchor leaves the viewport → disarmed, and later anchor changes do not
-    scroll
-  - anchor visible again → re-armed
-  - a programmatic scroll does not disarm
-  - no scrolling during drag and during panel-initiated output navigation
-  - group member and pass-divider anchors
+- `hooks/useStepsPanelFollowOutput.ts`, owned by `WorkflowStepsPanel`. Keep `isFollowing` in a ref and
+  use `useUiStore.subscribe`, so following never re-renders the panel.
+- `test/hooks/useStepsPanelFollowOutput.test.ts`: inside the band, just outside, far away; wheel input
+  that hides the row disarms, and showing it re-arms; our own scroll and a layout correction do not
+  disarm; no scrolling during a drag or a pending navigation; group members, dividers and the footer.
 
 ---
 
-## Touch sizing: constraints for Parts 2, 2b, 4 and 5
+## Touch sizing
 
-The panel already grows on a touchscreen (`pointer: coarse`, done 2026-12-13). Anything built
-here has to keep that working, and every height estimate has to allow for it.
+The panel already grows on a touchscreen (`pointer: coarse`), and new rows have to match.
 
-- **Row height depends on the pointer type.** `WorkflowStepsPanel`'s root is a `.cy-touch-text`
-  scope, so on touch `text-xxs`/`text-xs`/`text-sm` are 12/14/16px instead of 10/12/14px. A done
-  prompt row (title, harness line, stats line) measured 76px on a 375px touch viewport. Measure
-  the desktop height and every new row kind on both before writing estimates. Part 4's
-  per-item estimates, Part 2's accordion cap ("5 × 22px") and Part 2b's divider estimate must
-  read the pointer type, the way the workflow dropdown does
-  (`hooks/useWorkflowRowHeightEstimate.ts` over `useIsCoarsePointer`). A single desktop
-  constant would come up short on every touch row, and the instructions bullet on
-  `WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE` explains why a short estimate is the harmful
-  direction (the scrollbar lies and `scrollToIndex` lands short, which Part 5 relies on).
-- **Drive heights from CSS variables, not literals.** If attempt rows get a touch height, put
-  it in a variable (for example `--cy-step-attempt-row-height`, defined beside
-  `--cy-touch-target` in `globals.css`) and derive the accordion's `max-height` from it
-  (`calc(5 * var(...))`), so the cap and the rows can't disagree. JS estimates then mirror the
-  same two values.
-- **Small icon buttons use `.cy-touch-hit`, which doesn't change height.** It centres an
-  invisible box of at least `--cy-touch-target` on the button, so the session copy button and
-  the set-start-position button are tappable without making the row taller, and estimates
-  stay valid. Use it for icon buttons inside dense rows (attempt-row actions, the divider).
-  Two catches: it sets `position: relative`, and a parent with `overflow: hidden` clips the box
-  (`WorkflowStepItem`'s content column is one). A whole row that is itself the click target
-  (an attempt row, a pass row) should instead have a real touch-sized `min-height`.
-- **Nothing that matters may be hover-only.** The set-start-position button and the drag
-  grabber are `opacity-0 group-hover:opacity-100`, so on a phone they show only after a tap
-  leaves sticky hover. The accordion chevron and the header's navigate label must be always
-  visible.
-- **The number column is 26px, 32px on touch** (`WorkflowStepRow`: `w-[26px]
-pointer-coarse:w-8`). Indent attempt rows and pass dividers with the same classes, never a
-  hard-coded 26px, or they misalign on a phone.
-- **The final-step bar** is a fixed `h-[39px]`, and its buttons are `cy-section-header-btn`
-  (24px, 32px on touch). Pass mode in the footer must keep the bar at that height.
-- **The collapsed `StepChipRail` is not a touch-text scope.** It returns before the panel root
-  that carries `.cy-touch-text`. The chip-rail follow-ups need their own touch pass.
+- **Row height depends on pointer type.** The panel root is a `.cy-touch-text` scope, so
+  `text-xxs/xs/sm` are 12/14/16px instead of 10/12/14px. A done prompt row measured 76px on a 375px
+  touch viewport. Estimates read the pointer type, as `useWorkflowRowHeightEstimate` does over
+  `useIsCoarsePointer`. An estimate that is too short is the harmful direction: `scrollToIndex` lands
+  short, and Part 5 relies on it.
+- **Heights come from CSS variables**: define `--cy-step-attempt-row-height` beside
+  `--cy-touch-target` in `globals.css`, and derive the list's cap from it
+  (`calc(5 * var(--cy-step-attempt-row-height))`).
+- **Attempt rows, pass rows and dividers** are click targets, so give them a real touch `min-height`.
+  Small icon buttons inside a row use `.cy-touch-hit` instead, which does not change its height. That
+  class sets `position: relative`, and a parent with `overflow: hidden` clips it.
+- **Nothing important is hover-only.** The chevron and the header label are always visible.
+- **Indent with the number column's classes** (`w-[26px] pointer-coarse:w-8`), never a fixed 26px.
+- **The final-step bar stays 39px tall.**
+
+---
 
 ## Phasing
 
-Each phase ships on its own, with tests and a `CHANGELOG.md` **Changed** entry where users
-would notice:
+Each phase ships on its own with tests, docs and a `CHANGELOG.md` entry. The steps panel has shipped,
+so entries go under **Changed** or **Fixed**.
 
-1. **Navigate/select split + final-step click navigation** (P4, P7): `useFinalStepClickHandler`
-   used by both the panel and the chip rail, the `allowSelection` split, and removing the
-   blanket `pointer-events-none`. Small and independent; ship first.
-2. **Re-collapse fix** in `useOutputRowsModel` (prerequisite for attempt navigation).
-3. **Attempt index selector + `StepAttemptList`** for queue steps and final-step passes, with
-   navigation at target or pass level (pass rows can already use `scrollToTarget`).
-4. **`anchorRowIndexByAttempt` + `scrollToAttempt`**, wired to attempt rows, plus the
-   latest-run landing for step clicks (P8).
-5. **Pass divider rows** (Part 2b).
-6. **Profile, then virtualize the step list**, with drag verification in the dev host.
-7. **Steps panel follows the output pane** (Part 5). It comes after virtualization because it
-   scrolls through the virtualizer's offsets and `scrollToIndex`. Building it against the
-   non-virtual DOM first would mean writing it twice.
+| Phase | Work                                                                                                                                        | Depends on  |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| 1     | Navigate/select split, final-step navigation, read-only guards (P4, P7). The newest pass comes from a small helper that Part 1 then absorbs | –           |
+| 2     | Remove attempt collapsing from the output pane (P3, closes the filed bug)                                                                   | –           |
+| 3     | Attempt index, `anchorRowIndexByAttempt`, `scrollToAttempt`, latest-run landing (P2, P8)                                                    | 1, 2        |
+| 4     | `StepAttemptList` for queue steps and passes; remove the `Retry N of M` row (P1, P5)                                                        | 3           |
+| 5     | Pass dividers (Part 2b)                                                                                                                     | 3           |
+| 6     | Profile, then virtualize if the numbers call for it (P6)                                                                                    | 4, 5        |
+| 7     | Panel follows the output (P9)                                                                                                               | 6's outcome |
 
-Doing phases 3–5 before 6 means the virtualization estimates are written against the final row
-shape (accordion and dividers included) rather than revised afterwards.
+Phases 1 and 2 are independent and can run in parallel. The old plan split navigation and rows the
+other way round; building `scrollToAttempt` first means the rows ship with working clicks.
+
+**Phase 2 removes**: `ATTEMPT_GROUP_SUMMARY`, `AttemptGroupSummaryRow`, `collapsedAttemptGroupKeys`,
+`getCollapsibleAttemptGroupKeys`, `getAttemptGroupKey`, the `attemptGroups` passes in
+`buildOutputRows`, and `handleAttemptGroupToggle`/`onAttemptGroupToggle`, across `outputRows.ts`,
+`useOutputRowsModel.ts`, `useOutputVirtualization.ts`, `OutputSection.tsx`, `OutputPane.tsx`,
+`OutputRow.tsx`, `OutputScrollSeekPlaceholder.tsx`, `outputFind.ts`, `outputRowEventKind.ts`,
+`childRunLatestRows.ts`, `DashboardConstants.ts` and their tests.
 
 ## Docs
 
-The dashboard UI changes, so update the hand-written docs page covering the steps panel and
-final step (find it under `docs/`, likely the dashboard/output guide): attempt rows, pass rows,
-click-to-navigate, and the panel following the output. No schema, settings, or persisted-format changes. Everything is derived from
-existing output history.
+- `docs/guide/dashboard.md`, "The steps panel": attempt and pass rows, dividers, clicking to navigate
+  (including the final step), and what works in a read-only run.
+- `docs/guide/output.md`, the paragraph on the in-view bar: the panel follows the output.
+- No schema, settings or persisted-format change. Everything derives from existing output history.
+
+---
 
 ## Decisions
 
-Settled with the user on 2026-11-09:
+Settled with Nathan on 2026-11-09:
 
-1. **Accordion default state**: always collapsed, and only the user opens it. The collapsed
-   header summarizes the latest attempt or pass ("Retry 3 of 5" while running, "Retry 3 ✓ · 4
-   attempts" after), so retry progress is visible without expanding. This replaces an earlier
-   "auto-open while running, auto-close when done" design: that design was more state and
-   shifted row heights mid-run. The header replaces `StepDetailRows`' running-only
-   `Retry N of M` row.
-2. **Read-only navigation**: navigation works in every read-only workflow: CLI-owned, owned by
-   another VS Code window, commit-message generation, deleted, and history views. Only
-   editing is blocked. This applies to the main step row too, not only to attempt and pass rows.
-3. **Final-step pass retries**: they appear as indented rows under their pass row, in the pass
-   list below the final step's details. That is the same place as under a normal step.
-4. **Manual re-runs**: a re-run is a true step modification, not an attempt. A rewind can
-   change every property of the step before it re-runs, and continuing crosses an undo
-   boundary (`ContinuationBanner`). The output pane keeps every run's output, but the step
-   details and attempt list describe only the latest run, and clicking the step lands on that
-   run.
-5. **Pass divider rows** (Part 2b): recommended. The user's view is that the current
-   footer-only behaviour is acceptable, so this is lower priority than Parts 1–4 and can be
-   dropped if Part 4's measurements argue against extra rows.
-6. **Follow the output** (Part 5): the panel keeps the step being read in view while the user
-   scrolls the output. A manual panel scroll that hides that step turns following off, and it
-   comes back once the step is visible in the panel again. There is no setting.
+1. **Accordion default state**: always collapsed, and only the user opens it. The collapsed header
+   summarizes the latest attempt or pass. It replaces `StepDetailRows`' running-only `Retry N of M`
+   row, and an earlier "auto-open while running" design that shifted row heights mid-run.
+2. **Read-only navigation**: works in every read-only workflow: CLI-owned, owned by another VS Code
+   window, commit-message generation, deleted, and history views. Only editing is blocked. This applies
+   to the main step row too.
+3. **Final-step pass retries**: indented rows under their pass row, in the pass list below the final
+   step's details.
+4. **Manual re-runs**: a re-run is a step modification, not an attempt. A rewind can change every
+   property of the step, and continuing crosses an undo boundary (`ContinuationBanner`). The output
+   pane keeps every run, but the step's details and attempt list describe only the latest run, and
+   clicking the step lands on it.
+5. **Pass dividers** (Part 2b): build them, in phase 5. Confirmed on 2026-12-29, replacing the earlier
+   "can be dropped". They add at most one slim row per pass, and make Part 5 follow the output
+   steadily in looping workflows.
+6. **Follow the output** (Part 5): the panel keeps the step being read in view. A manual scroll that
+   hides that step turns following off until it is visible again. There is no setting.
+
+Settled with Nathan on 2026-12-29:
+
+7. **Attempt collapsing in the output pane**: removed, not fixed. For current runs it only hides silent
+   condition rows, and the panel now shows the attempt count. Old runs without activity will show
+   every attempt in full.
+8. **Superseded attempt status**: a neutral "Retried" icon, or failed when the attempt recorded an
+   error. No protocol change.
+9. **Workflow steps**: no attempts accordion, because **Runs ▾** already lists the attempts. A workflow
+   `finalStep` still gets pass rows and dividers, because those navigate this run's output.
+10. **Drag on a virtualized list**: mount the whole pending section during a drag. It cannot miss a
+    droppable. A grow-only range is the fallback if drag start is slow.
+11. **Virtualization is not certain**: profile first, and fix a stray re-render if that is the cause.
+12. **Selection in read-only workflows**: navigate only, as the panel does today. The chip rail, which
+    allows selection in externally owned runs, is aligned with it. Read-only child runs stay
+    selectable.
 
 ## Follow-ups (out of scope)
 
-- Attempt-level in-view markers: extend `outputInViewTargetKeys` with attempt keys so the
-  attempt row currently on screen gets an `InOutputViewBar`.
-- Apply the same attempt rows to the collapsed `StepChipRail` (e.g. a popover per chip).
-- Have the collapsed `StepChipRail` follow the output with Part 5's rule.
+- Attempt-level in-view markers: add attempt keys to `outputInViewTargetKeys`, so the attempt on screen
+  gets an `InOutputViewBar`.
+- Attempt rows for the collapsed `StepChipRail`, for example a popover per chip.
+- Have the chip rail follow the output with Part 5's rule. The rail is outside the `.cy-touch-text`
+  scope, so both rail follow-ups need their own touch pass.
