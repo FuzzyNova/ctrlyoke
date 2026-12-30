@@ -1,3 +1,5 @@
+import { STATUS_BAR_OVERLAP_CSS_VAR } from "@utils/statusBarOverlap";
+
 export interface ViewportBounds {
   top: number;
   left: number;
@@ -28,7 +30,11 @@ export function visibleViewportBounds(): ViewportBounds {
   const bottom = vv ? top + vv.height : window.innerHeight;
   const right = vv ? left + vv.width : window.innerWidth;
   return {
-    top: Math.max(rootLengthPx("--safe-area-top"), top),
+    top: Math.max(
+      rootLengthPx("--safe-area-top"),
+      rootLengthPx(STATUS_BAR_OVERLAP_CSS_VAR),
+      top
+    ),
     left: Math.max(0, left),
     bottom: Math.min(
       window.innerHeight - rootLengthPx("--safe-area-bottom"),
