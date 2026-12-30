@@ -6,7 +6,8 @@
 Nathan settled every [decision](#decisions): the first six on 2026-11-09, the rest on 2026-12-29.
 There are no open questions.
 
-Five related improvements to the steps panel (`WorkflowStepsPanel` + `FinalStepFooter`):
+Seven related improvements: five to the steps panel (`WorkflowStepsPanel` + `FinalStepFooter`), one to
+the output pane's filters, and one to history search:
 
 1. **Retry and pass rows**: every attempt of a step's current run, and every final-step pass,
    gets its own clickable row that scrolls the output pane to it.
@@ -18,12 +19,17 @@ Five related improvements to the steps panel (`WorkflowStepsPanel` + `FinalStepF
 4. **Virtualized step list**: resizing or expanding the panel with ~50+ steps is slow.
 5. **Steps panel follows the output pane**: the panel scrolls itself to keep the step being read in
    view, until the user scrolls it away.
+6. **Hide individual attempts**: the eye button and the filter drawer hide one attempt of a step, not
+   only the whole step.
+7. **Search results and status messages name their attempt**: opening a history search result lands on
+   the attempt it came from.
 
 Plus [final-step pass dividers](#part-2b-final-step-pass-dividers-in-the-main-list) in the main
 list (Part 2b).
 
 They are one plan because (1) changes row heights that (4) has to estimate, and (1), (2) and (3)
-share one navigation path.
+share one navigation path. (6) reuses the attempt keys that (1) and (3) introduce,
+and (7) gives it the attempt of each status message and search result.
 
 ---
 
@@ -546,6 +552,207 @@ the run.
 
 ---
 
+## Part 6: Hide individual attempts
+
+Hiding is not the attempt collapsing that phase 2 removes. Collapsing was automatic and folded a run's
+attempts into one summary row. Hiding is the reader's choice, through the output filters
+(`dev/implemented/OUTPUT_STEP_FILTER_PLAN.md`). Today it only knows steps: the eye button is drawn on
+every attempt's header, but hides every attempt and re-run of the step behind one row.
+
+### Behavior
+
+One rule: **every hidden attempt has its own row in the output pane and its own cleared checkbox in the
+filter drawer.** A step with several attempts never collapses into one row.
+
+| Action                                                                    | Result for a step with 3 attempts                                      |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Eye button on an attempt's header                                         | Hides that attempt, condition scripts included; 1 hidden row           |
+| Eye button on each of the 3                                               | 3 hidden rows; the step's checkbox is now cleared                      |
+| Clear the step's checkbox, or **Hide output** in the minimap or step menu | The same 3 hidden rows                                                 |
+| **Show** on one hidden row                                                | Shows that attempt; the other 2 stay hidden                            |
+| Click a mixed step checkbox                                               | Shows all 3, as the drawer's event group checkboxes do                 |
+| **Show only this step's output**                                          | Shows all of this step's attempts, and hides every attempt of the rest |
+| A new retry or re-run starts while every attempt is hidden                | It starts hidden, with its own row and activity dot                    |
+| A new retry or re-run starts while at least one attempt is visible        | It starts visible                                                      |
+
+A step with one attempt looks and works as it does today: one row, no attempt label, and no nested
+checkbox.
+
+- **Hidden row**: `Step 2 · <name> · Retry 1 · hidden` with **Show**. Leave the attempt label out when
+  the step has one attempt.
+- **Eye button**: "Hide this attempt" when the step has several attempts, otherwise "Hide output for this
+  step". It is the same on a condition script's header, which belongs to its attempt.
+- **Labels** come from `formatExecutionBadge(runIndex, attemptIndex, true)` ("Initial Attempt", "Retry 1",
+  "Re-run 1 · Initial Attempt"), so they match the output headers. Workflow steps use
+  `formatChildRunAttemptLabel` ("Attempt 2"), as their headers do.
+
+### Filter drawer
+
+Under **Steps**, a step with several attempts gets one indented checkbox per attempt, in output order:
+
+```text
+[x] Step 1
+[-] Step 2
+    [ ] Initial Attempt
+    [x] Retry 1
+    [x] Retry 2
+[x] Step 3
+```
+
+- The step's checkbox is checked when every attempt is visible, mixed when some are, and cleared when
+  none are. Reuse the drawer's existing `indeterminate` checkbox.
+- The rows are always shown, with no expander. Final-step passes nest their retries the same way.
+- The footer counts both: `Showing 40 of 74 events · 1 step and 1 attempt hidden`. A step whose attempts
+  are all hidden counts once, as a step. The header pill's `N hidden` is the sum of the two.
+
+### State
+
+Add `hiddenAttemptKeys: readonly string[]` to `OutputFilterEntry`, beside `hiddenTargetKeys`. The key is
+`getAttemptRowKeyBase(targetKey, runIndex, attemptIndex, undefined)`, the same key as
+`anchorRowIndexByAttempt`. Export that function. `hiddenAtMs` covers both kinds of key.
+
+`hiddenTargetKeys` stays, because "hide this step" has to cover attempts that do not exist yet. The two
+sets never overlap for one step:
+
+- **Hiding the last visible attempt** stores the step's key and drops its attempt keys. Three separate
+  hides and one step hide are therefore the same state, and cannot behave differently later.
+- **Showing one attempt of a hidden step** removes the step's key and stores the keys of the other
+  attempts present.
+- **Any step-level hide, show or solo** drops that step's attempt keys. Solo's "already soloed" check
+  also requires that there are none.
+- **Pruning never promotes** attempt keys to a step key. If a rewind removes the only visible attempt, the
+  next one must still start visible.
+
+Put this in one store action, `setOutputAttemptHidden(address, targetKey, attemptKey,
+presentAttemptKeys, hidden)`. `countActiveOutputFilterDimensions` counts steps and attempts as one
+dimension, and `hasActiveOutputFilters` and `pruneHiddenOutputTargets` cover the new set.
+
+### Row building
+
+- `buildOutputRows` returns `attemptsByTarget`: every attempt of every run, in output order, hidden or not.
+  The drawer, the eye button, pruning and the store action read it. Part 1's index does not fit here: it
+  covers only the latest run, and leaves out script steps.
+- For a hidden attempt, emit one `STEP_HIDDEN` row at its first message, keyed
+  `${attemptKey}:hidden`, and skip the rest of its messages. `StepHiddenRow` gains the attempt key and
+  label. In a parallel group, the attempt's later slices are skipped too.
+- **`STATUS` messages** follow their attempt, which [Part 7](#part-7-search-results-and-status-messages-name-their-attempt)
+  records. A status with no attempt is hidden only when the whole step is. Do not default a missing
+  index to attempt 0 here.
+- **Approval rows are never hidden**, as today.
+- **Workflow steps**: the attempts are the child rows from `appendChildRunRows`, keyed by
+  `childOutputKey`. A hidden one replaces its header, summary and latest output with the hidden row. The
+  existing `hiddenChildOutputKeys` toggle, which hides only the latest output, is separate and
+  unchanged. A condition script hides with the child attempt it checked (child attempts are 1-based).
+- A hidden step with no attempt yet, for example one that only has a pending approval, keeps today's
+  single step row.
+- `anchorRowIndexByAttempt` points at the hidden row, so clicking the attempt in the steps panel scrolls
+  to it and does not show it.
+
+### Everything that reads `hiddenTargetKeys`
+
+- **Scrolling**: `useOutputScrollTarget` finds a hidden anchor's placeholder by step. It has to match the
+  attempt, or hiding Retry 2 while reading it jumps to the first hidden row. `useOutputNavigation`'s
+  `scrollToTarget` reads the row after the anchor, which becomes the first attempt's hidden row.
+- **Minimap**: a marker is dimmed only when the whole step is hidden. Activity while hidden is worked out
+  per attempt for the rows, and per step for the marker.
+- **Parallel group header**: chips keep using step keys. `isAllVisible` also needs no hidden attempts.
+- **Copy All**: it copies each step's last output, so it takes the last **visible** attempt's. The label
+  reads `Copy All (filtered)` when only some of a step's attempts are hidden.
+- **Export**: the step range still comes from fully hidden steps. Hidden attempts count as a content
+  filter, so **Apply output filters** leaves them out.
+- **History search**: opening a result shows only the attempt it came from. See "Opening a result" in
+  [Part 7](#part-7-search-results-and-status-messages-name-their-attempt).
+- **Going to a subagent** from the drawer shows only the attempt that holds its card, so subagent facets
+  need the attempt key.
+
+### Tests (hiding attempts)
+
+- `test/store/uiStore.test.ts`: each state rule above, and pruning that never promotes.
+- `test/utils/outputRows.test.ts`: one hidden row per attempt; a hidden step with 3 attempts gives 3
+  rows; condition scripts hide with their attempt; re-runs; a new retry of a hidden step; interleaved
+  parallel steps; a workflow step; one attempt gives today's row; visible row keys do not change.
+- `test/hooks/useOutputScrollTarget.test.ts`: hiding the attempt being read anchors to its own row.
+- `test/components/output/OutputFilterDrawer.test.tsx`: nesting, checked, mixed and cleared states, the
+  footer, and accessible names that include the step.
+- Copy, export, minimap, and history search in their matching test files.
+
+---
+
+## Part 7: Search results and status messages name their attempt
+
+Opening a history search result lands on the first match in the **step**, not in the attempt the result
+came from (`getInitialMatchIndex` in `useOutputFind.ts`). With the same text in the initial attempt and
+Retry 2, clicking the Retry 2 result shows the initial attempt. The index already stores
+`attemptIndex`, but `projectHistorySearchResult` drops it, and nothing stores the re-run.
+
+Status messages carry no attempt at all. `OutputHistoryTimelineAdapter` fills in run 0, attempt 0, so
+hiding the initial attempt would also hide every status message of its retries.
+
+### Status messages
+
+- **Record it**: `StatusMessageReporter.report` takes an optional attempt (`runIndex`, `attemptIndex`), and
+  `appendStatusMessage` writes both as optional fields on the `STATUS_MESSAGE_RECORDED` event, beside
+  `target` as on CLI events.
+- **Send it live**: add the same optional fields to `updateStatusMessage`, `StatusMessageMessage` and
+  `OrderedStatusHistoryEntry`. `OutputCaptureBuffer` keeps them for its replay, or they are lost on
+  reconnect. The two status de-duplication checks in `workflowStore.ts` do not compare them, so an entry
+  with an attempt still matches an older copy without one.
+- **Which attempt**: the one the message is about.
+
+  | Message                                                                                                   | Attempt                               |
+  | --------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+  | A failure, including "Retrying attempt N" with its reason, "Continuing to the next step" and "Stopping"   | The attempt that failed               |
+  | `EndConditionHandler`'s "Retrying Prompt N" and "Re-running Prompt N"                                     | The one it starts, `nextAttemptIndex` |
+  | "Stopped by user", harness warnings, condition script problems, and other messages from a running attempt | The running attempt                   |
+  | Ignored definition change, compatibility and missing asset or secret warnings at startup, run limits      | None: they are about the run          |
+
+  Take the index from the attempt, never from the "N/M" in the text. Pass retries count separately.
+
+- **No attempt means the step.** `OutputActivityEntry`'s `runIndex` and `attemptIndex` become optional for
+  status entries, and the adapter stops filling in 0. This covers run-level messages and every status
+  recorded before this change.
+- **Format**: the timeline stays at version 3. Both fields are optional and an older ctrlyoke ignores them.
+  A bump would make new runs read-only there for no benefit.
+
+### Search index and results
+
+- `HistorySearchDocument` gains `runIndex`, and both it and `attemptIndex` are absent when the event names
+  no attempt. `HistoryRunDocumentBuilder.getAttemptIndex` returns 0 for those today.
+- `HistorySearchResult` gains the same two optional fields. `ctrlyoke history search --json` therefore gains
+  them too, which is additive within the current `schemaVersion`.
+- `getHistorySearchDocumentDedupeKey` adds `runIndex`. Its comment says that re-runs stay distinct, but
+  identical text in attempt 0 of a run and of its re-run merges into one result today.
+- Bump `INDEX_SCHEMA_VERSION` to 5. Each project's index is rebuilt once, from timelines that already hold
+  the re-run of every CLI event, so existing runs benefit too.
+
+### Opening a result
+
+- `pendingHistorySearchNavigation` and `PendingOutputFindRequest` carry the attempt.
+- Rows expose their attempt (optional `runIndex` and `attemptIndex` on `OutputRowBase`), and so does
+  `OutputFindMatch`. Find prefers a match in that attempt, then one in the step, then the first match.
+- `findCollapsedRunHoldingMatch` and its "already rendered" check in `OutputSection` use the attempt too.
+  Otherwise a visible match in another attempt keeps the right stub closed.
+- A paged run view searches unloaded pages through `useRunViewRemoteFind`. It has to follow the same order
+  of preference, or a long run still lands on the wrong attempt.
+- **Hidden attempts** (built with Part 6): show only the result's attempt. If the whole step was hidden, its
+  other attempts stay hidden. `inboundMessageRouter` un-hides before any rows exist, so it cannot know the
+  step's other attempts. Move this to `OutputSection`, beside the stub expansion, where
+  `attemptsByTarget` is available. A result with no attempt shows the whole step, as today.
+
+### Tests (attempt identity)
+
+- `StatusMessageReporter`, `EndConditionHandler` and `WorkflowExecutor`: each row of the table above, on a
+  retry and on a re-run.
+- `OutputHistoryTimelineAdapter`: a status with an attempt, and an old one without.
+- `OutputCaptureBuffer`: replay keeps the attempt. `workflowStore`: no duplicate when only one copy has it.
+- Search: `runIndex` in documents and results, identical text in a re-run gives two results, and an index at
+  version 4 is rebuilt.
+- `useOutputFind` and `outputFind`: identical text in two attempts lands on the right one, loaded and paged;
+  with no attempt it falls back to the step.
+- With Part 6: a result in a hidden attempt shows only that attempt; a hidden step keeps the others hidden.
+
+---
+
 ## Touch sizing
 
 The panel already grows on a touchscreen (`pointer: coarse`), and new rows have to match.
@@ -581,6 +788,12 @@ so entries go under **Changed** or **Fixed**.
 | 5     | Pass dividers (Part 2b)                                                                                                                     | 3           |
 | 6     | Profile, then virtualize if the numbers call for it (P6)                                                                                    | 4, 5        |
 | 7     | Panel follows the output (P9)                                                                                                               | 6's outcome |
+| 8     | Hide individual attempts (Part 6)                                                                                                           | 3, 9        |
+| 9     | Attempt on status messages and search results; results land on their attempt (Part 7)                                                       | –           |
+
+Phase 9 depends on nothing and fixes a problem users can hit today, so it can ship first. Phase 8 needs
+it, because hiding an attempt has to know which status messages belong to it. Phase 8 does not depend on
+phases 4 to 7. It also builds Part 7's "Hidden attempts" item.
 
 Phases 1 and 2 are independent and can run in parallel. The old plan split navigation and rows the
 other way round; building `scrollToAttempt` first means the rows ship with working clicks.
@@ -597,7 +810,13 @@ other way round; building `scrollToAttempt` first means the rows ship with worki
 - `docs/guide/dashboard.md`, "The steps panel": attempt and pass rows, dividers, clicking to navigate
   (including the final step), and what works in a read-only run.
 - `docs/guide/output.md`, the paragraph on the in-view bar: the panel follows the output.
-- No schema, settings or persisted-format change. Everything derives from existing output history.
+- `docs/guide/output.md`, "Hiding steps" and "Filtering output": hiding one attempt, the nested
+  checkboxes, one hidden row per attempt, and what Copy All and export leave out. Step hiding has shipped,
+  so its `CHANGELOG.md` entry goes under **Changed**.
+- `docs/guide/history.md`, "Search History": a result opens at its attempt. `docs/cli/ctrlyoke.md`,
+  `ctrlyoke history search`: the new JSON fields.
+- No workflow schema or settings change. Part 7 adds optional fields to the timeline and rebuilds the
+  search index once; everything else derives from existing output history.
 
 ---
 
@@ -638,6 +857,13 @@ Settled with Nathan on 2026-12-29:
 12. **Selection in read-only workflows**: navigate only, as the panel does today. The chip rail, which
     allows selection in externally owned runs, is aligned with it. Read-only child runs stay
     selectable.
+13. **Hiding attempts** (Part 6): attempts hide individually, and a hidden step always shows one row per
+    attempt, never a single row for the step. The drawer nests attempt checkboxes under the step. With
+    a single row, "3 attempts hidden" and "step hidden" would look the same in the drawer but different
+    in the output. The cost is more rows when a step with many retries is hidden.
+14. **Attempt on search results and status messages** (Part 7): both record it, and opening a result lands
+    on that attempt. Messages about the run itself, and status messages from before this change, have
+    no attempt and belong to the step.
 
 ## Follow-ups (out of scope)
 
