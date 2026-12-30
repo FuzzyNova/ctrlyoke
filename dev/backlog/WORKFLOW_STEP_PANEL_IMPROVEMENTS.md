@@ -1,6 +1,6 @@
 # Workflow Step Panel Improvements Plan
 
-**Status:** Ready to implement, not started. Planned 2026-11-09. Checked against the code at
+**Status:** In progress, see [Progress](#progress). Planned 2026-11-09. Checked against the code at
 `58daff216` and updated on 2026-12-29.
 
 Nathan settled every [decision](#decisions): the first six on 2026-11-09, the rest on 2026-12-29.
@@ -695,8 +695,12 @@ hiding the initial attempt would also hide every status message of its retries.
   `target` as on CLI events.
 - **Send it live**: add the same optional fields to `updateStatusMessage`, `StatusMessageMessage` and
   `OrderedStatusHistoryEntry`. `OutputCaptureBuffer` keeps them for its replay, or they are lost on
-  reconnect. The two status de-duplication checks in `workflowStore.ts` do not compare them, so an entry
-  with an attempt still matches an older copy without one.
+  reconnect. Every sink that forwards the call has to pass them on: `WorkflowTaggedSink`,
+  `DashboardBroadcastHub`, `PostMessageDashboardSink`, `CtrlYokeWebviewProvider` and `CtrlYokeHostedServer`.
+- **De-duplicate without them**: `workflowStore.ts` has three status checks. `hasLiveStatus` and
+  `overlayLiveHistoryEntries` do not compare attempts. `reconcileActivityEntries` does, because
+  `statusActivityContentKey` is built from `cliEntryIdentityKey`. Drop the attempt from that key, so an entry
+  with an attempt still matches a copy without one. When the two copies differ, keep the attempt.
 - **Which attempt**: the one the message is about.
 
   | Message                                                                                                   | Attempt                               |
@@ -709,7 +713,8 @@ hiding the initial attempt would also hide every status message of its retries.
   Take the index from the attempt, never from the "N/M" in the text. Pass retries count separately.
 
 - **No attempt means the step.** `OutputActivityEntry`'s `runIndex` and `attemptIndex` become optional for
-  status entries, and the adapter stops filling in 0. This covers run-level messages and every status
+  status entries, and both places that fill in 0 stop doing so: the adapter, and `appendLiveEntry` in
+  `workflowStore.ts`. `outputProjection.ts` passes the missing values through. This covers run-level messages and every status
   recorded before this change.
 - **Format**: the timeline stays at version 3. Both fields are optional and an older ctrlyoke ignores them.
   A bump would make new runs read-only there for no benefit.
@@ -872,3 +877,36 @@ Settled with Nathan on 2026-12-29:
 - Attempt rows for the collapsed `StepChipRail`, for example a popover per chip.
 - Have the chip rail follow the output with Part 5's rule. The rail is outside the `.cy-touch-text`
   scope, so both rail follow-ups need their own touch pass.
+
+## Progress
+
+Maintained by the orchestrator of the implementation workflow. Each pass reviews the last round, updates
+this section, and queues the next round.
+
+### Done
+
+Nothing has landed yet. The first pass (2026-12-29) checked phases 1, 2 and 9 against the code and
+corrected Part 7: the third status de-duplication check, the second place that fills in attempt 0, and the
+sinks that forward a status message.
+
+### Next
+
+A forecast, re-planned every pass.
+
+1. **Round 1**: phase 9's backend (attempt on status messages, then on the search index and results),
+   phase 1 (navigate/select split, read-only guards, final-step navigation), and phase 2 (remove attempt
+   collapsing).
+2. **Round 2**: phase 3 (attempt index, `anchorRowIndexByAttempt`, `scrollToAttempt`), and the rest of
+   phase 9 (opening a result at its attempt, loaded and paged). Both build on phase 2's row changes.
+3. **Round 3**: phase 4 (`StepAttemptList` for queue steps, then passes) and phase 5 (pass dividers).
+4. **Round 4**: phase 8 (hide individual attempts): state and rows, then the drawer, then everything else
+   that reads `hiddenTargetKeys`.
+5. **Round 5**: phase 6 (profile, record the numbers in Part 4, then fix or virtualize), then phase 7 (the
+   panel follows the output).
+6. **Final check**: the whole spec against the code.
+
+### Decisions
+
+- **Phase 9 is split.** Its backend lands in round 1. Opening a result waits for round 2, because it and
+  phase 2 both change `outputFind.ts` and `OutputSection.tsx`.
+- No open questions for Nathan.
