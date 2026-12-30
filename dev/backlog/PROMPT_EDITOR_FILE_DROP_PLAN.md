@@ -183,6 +183,11 @@ one-`seq`-per-placeholder machinery works unchanged.
     `isDirectory`; the URI has no trailing slash for a folder.
   - The root folder of a single-root workspace has an empty relative path and no
     valid reference: refuse it with a message.
+  - A link inside the workspace that leads outside it follows the rule for `@`
+    references: referenced in place when agents may read its target, otherwise
+    treated as a file outside the workspace.
+  - A browser client gets one error for an outside path, such a link and a
+    missing path, so it cannot probe which files exist.
   - Outside every workspace root: the host copies the file into the attachment
     store itself, so the bytes never cross `postMessage`. **Only for the VS Code
     panel** (`PANEL_CLIENT_ID`). A web page can put a `file:` URI of its choice
@@ -237,17 +242,34 @@ path instead. Not part of this plan's completion.
 
 Make these natively draggable, setting both `application/vnd.ctrlyoke.file-ref`
 and `text/plain` (the reference text, so a drop on any other text field still
-produces something useful). Define the MIME type once in
-`DashboardConstants.ts`.
+produces something useful). Define the MIME type once in `DRAG_DATA_TYPES`
+(`src/ui/webview-react/utils/fileDrag.ts`), where the other drag types already
+live; only the webview uses it.
 
-- File links in the Output pane.
-- Reference chips in the prompt editor (dragging one moves it). CodeMirror's own
-  `dragstart` handler already selects a widget's range when its DOM is
-  `draggable` and the widget's `ignoreEvent` lets the event through, and its
-  drop handler then moves the text.
-- Rows in the workspace viewer's explorer tree (`WorkspaceExplorerPane`). The
+- **Payload:** a JSON array of reference strings. The drop handler inserts them
+  at once, without a placeholder or a host message, and ignores a payload whose
+  entries are not each exactly one reference (`findAtomicReferences`): another
+  page can set this type too.
+- **File links in the Output pane:** chips, plain links and file-operation
+  headers that name a file, directory, line range or symbol. Output often holds
+  absolute paths and `path:line`; make a path relative to the workspace with
+  `toWorkspaceRelative`, and drag `path:line` as a reference to the file.
+  Other references (git, prior context, skills, MCP, secrets) are not draggable.
+- **Reference chips in the prompt editor:** dragging one moves it, within one
+  editor. Our drop handler runs before CodeMirror's, so it must do the move
+  itself: CodeMirror's own version also inserts at the raw position, which can
+  glue the `@` to the word before it. Delete the source and insert at the drop
+  point in one undo step, with the same spacing rules as other drops. A drop onto
+  the chip itself changes nothing. Holding the copy modifier copies instead.
+  Saving placeholders are not draggable. A read-only editor's chip can only be
+  copied elsewhere.
+- **Rows in the workspace viewer's explorer** (`WorkspaceExplorerPane`). The
   viewer covers the prompt editor while it is open, so these can only be dropped
   in the viewer's own file editor, where the `text/plain` reference is enough.
+  `EntryRow` is shared with the file picker, whose rows stay undraggable.
+- **Touchscreens:** none of these are draggable when the primary pointer is
+  coarse. A long press opens the reference and row menus there, and a native drag
+  would take it over.
 
 ## Discoverability
 
@@ -282,15 +304,20 @@ requirement in VS Code. Add an **Added** entry under `## [Unreleased]`.
 
 ### Done
 
-Nothing yet. The first pass (2026-12-30) corrected this spec against the code.
+- **Round 1: dropping files works end to end** (reviewed 2026-12-30).
+  - Attachment storage and naming: `989fec965`.
+  - Host messages: `ea373a8ed`.
+  - Webview drop handler and near-miss guard: `6b4b300bc`.
+  - Hint, docs and changelog: `4616a886c`.
+  - Review fixes: `24f8cd819`.
+  - Checked in the hosted dashboard with synthetic drops: several files at once,
+    mid-word, onto a chip, an empty file, an outside `file:` URI, a web link and a
+    drop outside the editor.
 
 ### Next
 
-1. **Dropping files works end to end:** attachment storage (Step 2, naming),
-   host messages (Step 2), the webview drop handler (Step 1), then the hint,
-   docs and changelog.
-2. **Drag sources inside the dashboard** (Step 4), plus fixes from round 1.
-3. **Final check** of the whole spec against the code.
+1. **Round 2: drag sources inside the dashboard** (Step 4) with its docs.
+2. **Final check** of the whole spec against the code.
 
 ### Decisions
 
@@ -305,6 +332,10 @@ Nothing yet. The first pass (2026-12-30) corrected this spec against the code.
   so do script editors.
 - Step 3 is deferred, as the spec recommended, and does not block completion.
 
+- Dragged dashboard references carry their own MIME type in `fileDrag.ts`, not
+  `DashboardConstants.ts`, and are off on touchscreens.
+
 **Needs Nathan (does not block the work):** Remote-SSH, WSL and Windows Explorer
-drops can only be checked by hand. The code follows the documented URI forms and
+drops, and real Explorer and Finder drops on the finished VS Code panel, can only
+be checked by hand. The code follows the documented URI forms and
 is covered by unit tests.
