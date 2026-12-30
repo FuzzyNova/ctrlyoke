@@ -29,6 +29,7 @@ import {
   TEMPLATE_VARIABLE_DEFAULT_SOURCES,
 } from "@root/types/DashboardConstants";
 import type {
+  OptionalOutputAttempt,
   OutputExecutionTarget,
   WorkflowOutputHistory,
 } from "@root/types/OutputHistoryTypes";
@@ -601,10 +602,17 @@ export interface PickerShortcutRequest {
   issuedAt: number;
 }
 
-export interface PendingOutputFindRequest {
+export type PendingOutputFindRequest = OptionalOutputAttempt & {
   query: string;
   preferredTarget?: OutputExecutionTarget;
-}
+};
+
+/** A clicked history search result, waiting for its run to load. */
+export type PendingHistorySearchNavigation = OptionalOutputAttempt & {
+  address: Extract<WorkflowViewAddress, { kind: "run" }>;
+  findQuery: string;
+  target: OutputExecutionTarget;
+};
 
 export const ALL_HISTORY_EVENT_KINDS = Object.values(
   HISTORY_EVENT_KINDS
@@ -825,11 +833,7 @@ interface UiState {
     totalRuns: number;
   } | null;
   historySearchFilters: HistorySearchFilterState;
-  pendingHistorySearchNavigation: {
-    address: Extract<WorkflowViewAddress, { kind: "run" }>;
-    findQuery: string;
-    target: OutputExecutionTarget;
-  } | null;
+  pendingHistorySearchNavigation: PendingHistorySearchNavigation | null;
 
   // Run history display state
   isViewingHistory: boolean; // true when showing a historical run (not live)
@@ -1351,11 +1355,7 @@ interface UiActions {
     progress: { processedRuns: number; totalRuns: number } | null
   ) => void;
   setPendingHistorySearchNavigation: (
-    nav: {
-      address: Extract<WorkflowViewAddress, { kind: "run" }>;
-      findQuery: string;
-      target: OutputExecutionTarget;
-    } | null
+    nav: PendingHistorySearchNavigation | null
   ) => void;
 
   // Save workflow dialog

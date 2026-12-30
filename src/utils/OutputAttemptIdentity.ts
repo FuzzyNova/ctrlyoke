@@ -36,12 +36,25 @@ export function getCliEntryIdentity(
  * The attempt a status names, as a value to spread onto a copy of it: both
  * indices or neither, never a defaulted 0.
  */
-export function pickOutputAttempt(
-  source: OptionalOutputAttempt
-): OptionalOutputAttempt {
+export function pickOutputAttempt(source: {
+  runIndex?: number;
+  attemptIndex?: number;
+}): OptionalOutputAttempt {
   return source.runIndex === undefined || source.attemptIndex === undefined
     ? {}
     : { runIndex: source.runIndex, attemptIndex: source.attemptIndex };
+}
+
+/** Whether `source` names `attempt`. An unknown attempt matches nothing. */
+export function isSameOutputAttempt(
+  source: { runIndex?: number; attemptIndex?: number },
+  attempt: OptionalOutputAttempt
+): boolean {
+  return (
+    attempt.runIndex !== undefined &&
+    source.runIndex === attempt.runIndex &&
+    source.attemptIndex === attempt.attemptIndex
+  );
 }
 
 export function executionTargetKey(target: OutputExecutionTarget): string {

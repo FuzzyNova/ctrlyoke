@@ -601,6 +601,24 @@ describe("setPendingFindRequest", () => {
     store().setPendingFindRequest(null);
     expect(store().pendingFindRequest).toBeNull();
   });
+
+  it("keeps the attempt of the request and of the staged navigation", () => {
+    const attempt = { runIndex: 1, attemptIndex: 2 };
+    store().setPendingFindRequest({ query: "needle", ...attempt });
+    expect(store().pendingFindRequest).toMatchObject(attempt);
+
+    store().setPendingHistorySearchNavigation({
+      address: {
+        workflowKey: "wf-1" as never,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-2026-07-20T10-30-00-000Z" as never,
+      },
+      findQuery: "needle",
+      target: { kind: "queue", stepIndex: 0 },
+      ...attempt,
+    });
+    expect(store().pendingHistorySearchNavigation).toMatchObject(attempt);
+  });
 });
 
 describe("history search state", () => {

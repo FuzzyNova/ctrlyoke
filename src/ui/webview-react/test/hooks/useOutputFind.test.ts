@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FINAL_STEP_PHASES } from "@/types/messages";
 import { useOutputFind } from "@hooks/useOutputFind";
+import type { OutputAttemptRef } from "@root/types/OutputHistoryTypes";
 import type { OutputRenderRow } from "@utils/outputRows";
 import { OUTPUT_ROW_KINDS } from "@root/types/DashboardConstants";
 
@@ -151,5 +152,70 @@ describe("useOutputFind", () => {
       expect(result.current.state.query).toBe("alpha");
       expect(result.current.state.matchCount).toBe(2);
     });
+  });
+});
+
+describe("useOutputFind with an attempt preference", () => {
+  const onRevealMatch = vi.fn();
+  const otherTarget = { kind: FINAL_STEP_PHASES.QUEUE, index: 1 } as const;
+  let originalRequestAnimationFrame: typeof window.requestAnimationFrame;
+
+  const row = (
+    key: string,
+    runIndex: number,
+    attemptIndex: number,
+    rowTarget: typeof target | typeof otherTarget = target
+  ): OutputRenderRow => ({
+    key,
+    rowKind: OUTPUT_ROW_KINDS.PROMPT,
+    target: rowTarget,
+    text: "needle",
+    estimateSize: 24,
+    runIndex,
+    attemptIndex,
+  });
+  const rows = [
+    row("other-step", 0, 2, otherTarget),
+    row("initial", 0, 0),
+    row("retry-2", 0, 2),
+    row("re-run", 1, 0),
+  ];
+
+  beforeEach(() => {
+    onRevealMatch.mockReset();
+    originalRequestAnimationFrame = window.requestAnimationFrame;
+    window.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+      callback(0);
+      return 0;
+    }) as typeof window.requestAnimationFrame;
+  });
+
+  afterEach(() => {
+    window.requestAnimationFrame = originalRequestAnimationFrame;
+  });
+
+  function openAt(attempt?: OutputAttemptRef) {
+    const { result } = renderHook(() => useOutputFind(rows, onRevealMatch));
+    act(() => {
+      const request = { query: "needle", preferredTarget: target };
+      result.current.open(attempt ? { ...request, ...attempt } : request);
+    });
+    return result.current.activeMatch?.rowKey;
+  }
+
+  it.each([
+    ["the initial attempt", { runIndex: 0, attemptIndex: 0 }, "initial"],
+    ["a retry", { runIndex: 0, attemptIndex: 2 }, "retry-2"],
+    ["a re-run", { runIndex: 1, attemptIndex: 0 }, "re-run"],
+  ])("lands on %s", (_name, attempt, rowKey) => {
+    expect(openAt(attempt)).toBe(rowKey);
+  });
+
+  it("falls back to the step when the attempt has no match", () => {
+    expect(openAt({ runIndex: 0, attemptIndex: 1 })).toBe("initial");
+  });
+
+  it("lands on the first match in the step without an attempt", () => {
+    expect(openAt()).toBe("initial");
   });
 });

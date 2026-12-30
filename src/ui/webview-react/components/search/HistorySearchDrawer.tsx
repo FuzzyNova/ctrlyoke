@@ -28,6 +28,7 @@ import {
   OUTPUT_TABS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
+import { pickOutputAttempt } from "@root/utils/OutputAttemptIdentity";
 import type { WorkflowKey } from "@root/types/CtrlYokeTypes";
 import { openChildRunAddress } from "@utils/inlineAddressNavigation";
 import { isRunShown, topInlineFrameMode } from "@utils/viewAddress";
@@ -231,6 +232,7 @@ export function HistorySearchDrawer() {
         address,
         findQuery: query.trim(),
         target: result.target,
+        ...pickOutputAttempt(result),
       });
       const ui = useUiStore.getState();
       // Search results always live in the output pane, not the terminal —

@@ -346,3 +346,179 @@ describe("useOutputFind on a paged run view", () => {
     expect(hook.result.current.state.approximate).toBe(false);
   });
 });
+
+describe("useOutputFind on a paged run view with an attempt preference", () => {
+  const onReveal = vi.fn();
+  const attempt = { runIndex: 0, attemptIndex: 2 };
+  let originalRaf: typeof window.requestAnimationFrame;
+
+  const inAttempt = (row: OutputRenderRow, attemptIndex: number) => ({
+    ...row,
+    runIndex: 0,
+    attemptIndex,
+  });
+  const initial = inAttempt(light("initial", "needle one"), 0);
+  const stubbed = (key: string) => inAttempt(bashRow(key, `body-${key}`), 2);
+  const filled = (key: string, output: string) =>
+    inAttempt(bashRow(key, null, output), 2);
+
+  beforeEach(() => {
+    originalRaf = window.requestAnimationFrame;
+    vi.useFakeTimers();
+    postMessage.mockReset();
+    ensureRunViewPages.mockReset();
+    ensureRunViewPages.mockResolvedValue(undefined);
+    onReveal.mockReset();
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      cb(0);
+      return 0;
+    }) as typeof window.requestAnimationFrame;
+    clearRunViewFind();
+    useRunViewPagesStore.getState().clear();
+    applyPaged();
+  });
+
+  afterEach(() => {
+    window.requestAnimationFrame = originalRaf;
+    vi.useRealTimers();
+  });
+
+  function openWithAttempt(rows: OutputRenderRow[]) {
+    const hook = renderHook(({ r }) => useOutputFind(r, onReveal), {
+      initialProps: { r: rows },
+    });
+    act(() => {
+      hook.result.current.open({
+        query: "needle",
+        preferredTarget: target,
+        ...attempt,
+      });
+    });
+    act(() => {
+      vi.advanceTimersByTime(RUN_VIEW_FIND_DEBOUNCE_MS + 10);
+    });
+    return hook;
+  }
+
+  async function answer(...keys: string[]) {
+    await act(async () => {
+      receiveRunViewFindResult(
+        result(
+          lastRequestId(),
+          keys.map((key) => ({
+            pageId: "p1",
+            bodyId: `body-${key}`,
+            count: 1,
+          }))
+        )
+      );
+    });
+  }
+
+  const revealed = () => onReveal.mock.lastCall?.[0].rowKey;
+
+  it("moves to the attempt when it is only in an unloaded page", async () => {
+    const hook = openWithAttempt([initial, stubbed("b")]);
+    expect(revealed()).toBe("initial");
+
+    await answer("b");
+    expect(revealed()).toBe("b");
+    expect(ensureRunViewPages).toHaveBeenCalledWith(["p1"]);
+
+    hook.rerender({ r: [initial, filled("b", "needle")] });
+    expect(hook.result.current.activeMatch?.rowKey).toBe("b");
+    expect(hook.result.current.state.currentMatch).toBe(2);
+  });
+
+  it("moves when nothing loaded matched", async () => {
+    openWithAttempt([stubbed("b")]);
+    expect(onReveal).not.toHaveBeenCalled();
+    await answer("b");
+    expect(revealed()).toBe("b");
+  });
+
+  it("stays on the shown match when no candidate is better", async () => {
+    const other = inAttempt(bashRow("a", "body-a"), 0);
+    const hook = openWithAttempt([other, initial]);
+    await answer("a");
+    expect(hook.result.current.activeMatch?.rowKey).toBe("initial");
+    expect(ensureRunViewPages).not.toHaveBeenCalled();
+  });
+
+  it("does not move for rows changing before the candidates arrive", () => {
+    const hook = openWithAttempt([initial, stubbed("b")]);
+    onReveal.mockReset();
+    hook.rerender({ r: [initial, filled("b", "needle")] });
+    expect(onReveal).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "navigates",
+      (find: ReturnType<typeof useOutputFind>) => find.navigate(1),
+      (find: ReturnType<typeof useOutputFind>) => find.navigate(-1),
+    ],
+    [
+      "edits the query",
+      (find: ReturnType<typeof useOutputFind>) => find.search("needle o"),
+      (find: ReturnType<typeof useOutputFind>) => find.search("needle"),
+    ],
+    [
+      "toggles case sensitivity",
+      (find: ReturnType<typeof useOutputFind>) =>
+        find.setState((p) => ({ ...p, caseSensitive: true })),
+      (find: ReturnType<typeof useOutputFind>) =>
+        find.setState((p) => ({ ...p, caseSensitive: false })),
+    ],
+    [
+      "closes find",
+      (find: ReturnType<typeof useOutputFind>) => find.close(),
+      (find: ReturnType<typeof useOutputFind>) => find.open("needle"),
+    ],
+  ])("does not move once the user %s", async (_name, leave, comeBack) => {
+    const hook = openWithAttempt([initial, stubbed("b")]);
+    act(() => {
+      leave(hook.result.current);
+    });
+    act(() => {
+      comeBack(hook.result.current);
+    });
+    onReveal.mockReset();
+    act(() => {
+      vi.advanceTimersByTime(RUN_VIEW_FIND_DEBOUNCE_MS + 10);
+    });
+    await answer("b");
+    expect(onReveal).not.toHaveBeenCalled();
+    expect(ensureRunViewPages).not.toHaveBeenCalled();
+  });
+
+  it("tries the attempt's next match after a false candidate", async () => {
+    const rows = [initial, stubbed("b"), light("c", "needle"), stubbed("d")];
+    const hook = openWithAttempt(rows);
+    await answer("b", "d");
+    expect(revealed()).toBe("b");
+
+    hook.rerender({
+      r: [initial, filled("b", "nothing"), rows[2], rows[3]],
+    });
+    expect(revealed()).toBe("d");
+  });
+
+  it("falls back to the step when the attempt's only candidate is false", async () => {
+    const hook = openWithAttempt([initial, stubbed("b")]);
+    await answer("b");
+    hook.rerender({ r: [initial, filled("b", "nothing")] });
+    expect(hook.result.current.activeMatch?.rowKey).toBe("initial");
+  });
+
+  it("is not pulled back to a candidate the user stepped away from", async () => {
+    const hook = openWithAttempt([initial, stubbed("b")]);
+    await answer("b");
+    act(() => {
+      hook.result.current.navigate(1);
+    });
+    onReveal.mockReset();
+    hook.rerender({ r: [initial, filled("b", "needle")] });
+    expect(onReveal).not.toHaveBeenCalled();
+  });
+});

@@ -870,6 +870,81 @@ describe("OutputSection", () => {
       ).toEqual(["a:filtered"]);
     });
 
+    const attempt = { runIndex: 0, attemptIndex: 2 };
+    const inAttempt = (key: string, attemptIndex: number) => ({
+      ...hiddenResponse,
+      key,
+      runIndex: 0,
+      attemptIndex,
+    });
+    const expandedStubs = () =>
+      getOutputFilterEntry(
+        useUiStore.getState().outputFilters,
+        SHELL_WORKFLOW_ID
+      ).expandedHiddenRunKeys;
+
+    it.each([
+      [
+        "opens the stub holding the attempt, not the first one in the step",
+        [
+          { ...stub("a:filtered"), hiddenRows: [inAttempt("first", 0)] },
+          { ...stub("b:filtered"), hiddenRows: [inAttempt("retry", 2)] },
+        ],
+        ["b:filtered"],
+      ],
+      [
+        "opens the attempt's stub although another attempt's match is shown",
+        [
+          inAttempt("shown", 0),
+          { ...stub("b:filtered"), hiddenRows: [inAttempt("retry", 2)] },
+        ],
+        ["b:filtered"],
+      ],
+      [
+        "opens nothing when the attempt has a rendered match",
+        [
+          inAttempt("shown", 2),
+          { ...stub("b:filtered"), hiddenRows: [inAttempt("retry", 2)] },
+        ],
+        [],
+      ],
+      [
+        "falls back to the step's stub when the attempt has no match",
+        [{ ...stub("a:filtered"), hiddenRows: [inAttempt("first", 0)] }],
+        ["a:filtered"],
+      ],
+      [
+        "opens nothing when only another attempt matches and it is shown",
+        [
+          inAttempt("shown", 0),
+          { ...stub("a:filtered"), hiddenRows: [inAttempt("first", 0)] },
+        ],
+        [],
+      ],
+    ])("%s", (_name, rows, expanded) => {
+      outputRows = rows;
+      useUiStore.getState().setPendingFindRequest({ ...request, ...attempt });
+      render(<OutputSection />);
+      expect(expandedStubs()).toEqual(expanded);
+    });
+
+    it("hands the attempt to find", () => {
+      outputRows = [inAttempt("shown", 2)];
+      useUiStore.getState().setPendingFindRequest({ ...request, ...attempt });
+      render(<OutputSection />);
+      expect(findRequests).toContainEqual(expect.objectContaining(attempt));
+    });
+
+    it("hands find no attempt when the request has none", () => {
+      outputRows = [hiddenResponse];
+      useUiStore.getState().setPendingFindRequest(request);
+      render(<OutputSection />);
+      const handed = findRequests.filter((value) => value !== null);
+      expect(handed.length).toBeGreaterThan(0);
+      expect(handed[0]).not.toHaveProperty("runIndex");
+      expect(handed[0]).not.toHaveProperty("attemptIndex");
+    });
+
     it("does not touch the kind setting or other dimensions", () => {
       outputRows = [stub("a:filtered")];
       useUiStore.getState().toggleHiddenSubagent(SHELL_WORKFLOW_ID, "outer");

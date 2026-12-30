@@ -9,6 +9,7 @@ import {
   findOutputMatches,
   getOutputRowSearchSegments,
   highlightText,
+  mergeCandidateMatches,
 } from "@utils/outputFind";
 import { locateActiveDiffMatch } from "@utils/rdvAdapter";
 import type {
@@ -570,5 +571,86 @@ describe("collapsed stub lookup", () => {
     expect(
       findCollapsedRunHoldingRow(rows, (row) => row.key === "nope")
     ).toBeUndefined();
+  });
+});
+
+describe("match attempts", () => {
+  const attemptRow = (
+    key: string,
+    runIndex: number,
+    attemptIndex: number,
+    text = "needle"
+  ): OutputRenderRow => ({
+    ...makePlainResponseRow(text, key),
+    runIndex,
+    attemptIndex,
+  });
+
+  it("carries each row's attempt, and none for a row without one", () => {
+    const matches = findOutputMatches(
+      [
+        attemptRow("initial", 0, 0),
+        attemptRow("re-run", 1, 0),
+        makePlainResponseRow("needle", "none"),
+      ],
+      "needle",
+      false
+    );
+    expect(
+      matches.map(({ runIndex, attemptIndex }) => [runIndex, attemptIndex])
+    ).toEqual([
+      [0, 0],
+      [1, 0],
+      [undefined, undefined],
+    ]);
+    expect(matches[2]).not.toHaveProperty("runIndex");
+  });
+
+  it("carries the attempt of a candidate's row", () => {
+    const row = {
+      ...makeStructuredBashRow("ls", ""),
+      runIndex: 1,
+      attemptIndex: 2,
+    } as StructuredEventRow;
+    row.event = {
+      ...row.event,
+      body: { pageId: "p1", bodyId: "b1", bytes: 1 },
+    };
+    const [match] = mergeCandidateMatches(
+      [row],
+      [],
+      new Map([["b1", { pageId: "p1", count: 1 }]])
+    );
+    expect(match).toMatchObject({ runIndex: 1, attemptIndex: 2 });
+  });
+
+  it("finds the stub by the hidden rows' own attempts", () => {
+    const stub = (key: string, hiddenRows: OutputRenderRow[]) =>
+      ({
+        key,
+        rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+        target,
+        expanded: false,
+        hiddenRows,
+      }) as unknown as FilteredRunRow;
+    const rows = [
+      stub("a:filtered", [attemptRow("r1", 0, 0)]),
+      stub("b:filtered", [
+        attemptRow("r2", 0, 2, "nothing"),
+        attemptRow("r3", 1, 0),
+      ]),
+      stub("c:filtered", [
+        attemptRow("r4", 0, 0, "nothing"),
+        attemptRow("r5", 0, 2),
+      ]),
+    ];
+    const find = (runIndex: number, attemptIndex: number) =>
+      findCollapsedRunHoldingMatch(rows, "needle", false, target, {
+        runIndex,
+        attemptIndex,
+      });
+    expect(find(0, 2)).toBe("c:filtered");
+    expect(find(1, 0)).toBe("b:filtered");
+    expect(find(2, 0)).toBeUndefined();
   });
 });

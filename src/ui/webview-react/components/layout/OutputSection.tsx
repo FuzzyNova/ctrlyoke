@@ -80,6 +80,10 @@ import {
 } from "../output/RunSummaryBanner";
 import { TerminalView } from "../output/TerminalView";
 import { IN_FLIGHT_RUN_UNDO_BLOCKED_MESSAGE } from "@root/utils/InFlightRunUndo";
+import {
+  isSameOutputAttempt,
+  pickOutputAttempt,
+} from "@root/utils/OutputAttemptIdentity";
 import { liveRunDuration, settledRunDuration } from "../workflow/RunDuration";
 import { isTerminalSessionInUseByActiveStep } from "@utils/terminalPresentation";
 import { useTerminalStore } from "@store/terminalStore";
@@ -1285,12 +1289,33 @@ const OutputSectionInner: React.FC = () => {
     if (!pendingFindRequest || !target) return undefined;
     const { query } = pendingFindRequest;
     const caseSensitive = findCaseSensitiveRef.current;
-    const renderedInTarget = findOutputMatches(rows, query, caseSensitive).some(
+    const renderedInTarget = findOutputMatches(
+      rows,
+      query,
+      caseSensitive
+    ).filter(
       (match) =>
         match.target?.kind === target.kind &&
         match.target.index === target.index
     );
-    return renderedInTarget
+    const attempt = pickOutputAttempt(pendingFindRequest);
+    if (attempt.runIndex !== undefined) {
+      if (
+        renderedInTarget.some((match) => isSameOutputAttempt(match, attempt))
+      ) {
+        return undefined;
+      }
+      const stubKey = findCollapsedRunHoldingMatch(
+        rows,
+        query,
+        caseSensitive,
+        target,
+        attempt
+      );
+      if (stubKey) return stubKey;
+      // The attempt has no match anywhere: fall back to the step.
+    }
+    return renderedInTarget.length > 0
       ? undefined
       : findCollapsedRunHoldingMatch(rows, query, caseSensitive, target);
   }, [pendingFindRequest, rows]);
@@ -1318,6 +1343,7 @@ const OutputSectionInner: React.FC = () => {
           preferredTarget: pendingFindRequest.preferredTarget
             ? toOutputMessageTarget(pendingFindRequest.preferredTarget)
             : undefined,
+          ...pickOutputAttempt(pendingFindRequest),
         }
       : null
   );

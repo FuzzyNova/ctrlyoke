@@ -20,6 +20,7 @@ import {
   TEMPLATE_VARIABLE_DEFAULT_SOURCES,
   VSCODE_THEME_BODY_CLASSES,
   WINDOW_LISTENER_REPLY_TYPES,
+  INLINE_FRAME_MODES,
 } from "@root/types/DashboardConstants";
 
 const { handleCompletionNotificationEventMock } = vi.hoisted(() => ({
@@ -1956,6 +1957,58 @@ describe("OUTPUT_HISTORY_LOADED", () => {
     expect(useWorkflowStore.getState().historyOutputs).not.toBeNull();
     expect(useUiStore.getState().isViewingHistory).toBe(true);
   });
+
+  it.each([
+    ["a run view", false],
+    ["a child run", true],
+  ])(
+    "carries the history result's attempt into find for %s",
+    (_name, child) => {
+      renderHook(() => useInboundMessageRouter());
+      const run = {
+        workflowKey: "wf-1" as never,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-2026-07-20T10-30-00-000Z" as never,
+      } as const;
+      const address = child
+        ? {
+            workflowKey: run.workflowKey,
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+            base: run,
+            inlinePath: ["step-1"],
+          }
+        : run;
+
+      act(() => {
+        useUiStore.getState().setPendingHistorySearchNavigation({
+          address: run,
+          findQuery: "needle",
+          target: { kind: "queue", stepIndex: 0 },
+          runIndex: 1,
+          attemptIndex: 2,
+        });
+        // The host shows a child run's frame before it sends the child's snapshot.
+        if (child) {
+          useUiStore.setState({
+            inlineFrames: [{ mode: INLINE_FRAME_MODES.RUN, address } as never],
+          });
+        }
+        dispatch(MESSAGE_TYPES.RUN_VIEW_LOADED, {
+          address,
+          workingFile: { workflowName: "History", steps: [] },
+          workflowProperties: {},
+          runSummaries: [],
+        });
+      });
+
+      expect(useUiStore.getState().pendingFindRequest).toEqual({
+        query: "needle",
+        preferredTarget: { kind: "queue", stepIndex: 0 },
+        runIndex: 1,
+        attemptIndex: 2,
+      });
+    }
+  );
 
   it("opens output find with the pending history query and clears staged navigation", () => {
     renderHook(() => useInboundMessageRouter());

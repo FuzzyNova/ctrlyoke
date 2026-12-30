@@ -624,6 +624,44 @@ describe("HistorySearchDrawer filters", () => {
     ).toBeUndefined();
   });
 
+  it.each([
+    ["a result's attempt", { runIndex: 1, attemptIndex: 2 }],
+    [
+      "a child run result's attempt",
+      {
+        runIndex: 0,
+        attemptIndex: 1,
+        childPath: [{ segment: "child-1" as never, attempt: 1 }],
+      },
+    ],
+    ["no attempt for a result without one", {}],
+  ])("stages %s with the navigation", (_name, extra) => {
+    renderSearch();
+    act(() => {
+      useUiStore
+        .getState()
+        .setHistorySearchResults([{ ...result, ...extra }], false, {
+          totalCount: 1,
+        });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Search Workflow/ }));
+
+    const { childPath: _childPath, ...attempt } = extra as {
+      childPath?: unknown;
+    };
+    expect(useUiStore.getState().pendingHistorySearchNavigation).toEqual({
+      address: {
+        workflowKey: result.workflowKey,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: result.runRef,
+      },
+      findQuery: "needle",
+      target: result.target,
+      ...attempt,
+    });
+  });
+
   it("re-issues immediately when the harness filter changes", () => {
     renderSearch();
     fireEvent.click(screen.getByRole("button", { name: "All Harnesses" }));

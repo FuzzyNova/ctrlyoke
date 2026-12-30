@@ -1,4 +1,9 @@
 import { KEYBOARD_KEYS } from "@root/types/DashboardConstants";
+import type { OptionalOutputAttempt } from "@root/types/OutputHistoryTypes";
+import {
+  isSameOutputAttempt,
+  pickOutputAttempt,
+} from "@root/utils/OutputAttemptIdentity";
 import {
   useCallback,
   useEffect,
@@ -94,6 +99,8 @@ interface PendingConfirmation {
   rowKey: string;
   rowIndex: number;
   direction: 1 | -1;
+  /** Set when an attempt preference, not the user, led to the candidate. */
+  preferred?: PendingPreference;
 }
 
 function summarizeMatches(
@@ -119,32 +126,79 @@ function summarizeMatches(
   };
 }
 
-export interface OutputFindOpenRequest {
-  query: string;
+/** Where a search should land: a step, and the attempt within it if known. */
+type OutputFindPreference = OptionalOutputAttempt & {
   preferredTarget?: OutputMessageTarget | null;
+};
+
+export type OutputFindOpenRequest = OutputFindPreference & { query: string };
+
+/**
+ * An attempt preference that paged candidates may still satisfy better than
+ * the loaded match `shown`. It holds only for one query and page table.
+ */
+interface PendingPreference {
+  preference: OutputFindPreference;
+  query: string;
+  caseSensitive: boolean;
+  tableRef: unknown;
+  shown: OutputFindMatch | undefined;
 }
 
-function areOutputMessageTargetsEqual(
-  left: OutputMessageTarget | undefined,
-  right: OutputMessageTarget | null | undefined
-): boolean {
-  return (
-    !!left && !!right && left.kind === right.kind && left.index === right.index
-  );
+const PREFERENCE_RANK = { OTHER: 0, STEP: 1, ATTEMPT: 2 } as const;
+
+function rankMatch(
+  match: OutputFindMatch,
+  preference: OutputFindPreference
+): number {
+  const { preferredTarget } = preference;
+  if (
+    !preferredTarget ||
+    match.target?.kind !== preferredTarget.kind ||
+    match.target.index !== preferredTarget.index
+  ) {
+    return PREFERENCE_RANK.OTHER;
+  }
+  return isSameOutputAttempt(match, preference)
+    ? PREFERENCE_RANK.ATTEMPT
+    : PREFERENCE_RANK.STEP;
 }
 
+/** The first match in the attempt, else in the step, else the first one. */
 function getInitialMatchIndex(
   matches: readonly OutputFindMatch[],
-  preferredTarget?: OutputMessageTarget | null
+  preference: OutputFindPreference
 ): number {
-  if (!preferredTarget) {
-    return 0;
-  }
+  let best = 0;
+  matches.forEach((match, index) => {
+    if (rankMatch(match, preference) > rankMatch(matches[best], preference)) {
+      best = index;
+    }
+  });
+  return best;
+}
 
-  const preferredIndex = matches.findIndex((match) =>
-    areOutputMessageTargetsEqual(match.target, preferredTarget)
+/**
+ * Where to go after a false candidate that a preference led to: the next match
+ * of the best rank left, wrapping, so an attempt is not left while it still has
+ * one. -1 when no match is in the preferred step.
+ */
+function getNextPreferredIndex(
+  matches: readonly OutputFindMatch[],
+  preference: OutputFindPreference,
+  rowIndex: number
+): number {
+  if (matches.length === 0) return -1;
+  const rank = rankMatch(
+    matches[getInitialMatchIndex(matches, preference)],
+    preference
   );
-  return preferredIndex >= 0 ? preferredIndex : 0;
+  if (rank === PREFERENCE_RANK.OTHER) return -1;
+  const next = matches.findIndex(
+    (match) =>
+      match.rowIndex > rowIndex && rankMatch(match, preference) === rank
+  );
+  return next >= 0 ? next : getInitialMatchIndex(matches, preference);
 }
 
 export function useOutputFind(
@@ -171,6 +225,7 @@ export function useOutputFind(
   }>({ result: null, ids: new Set() });
   const skippedIds = skipped.result === remote ? skipped.ids : undefined;
   const confirmRef = useRef<PendingConfirmation | null>(null);
+  const preferenceRef = useRef<PendingPreference | null>(null);
 
   const buildMatches = useCallback(
     (query: string, caseSensitive: boolean) => {
@@ -189,7 +244,14 @@ export function useOutputFind(
   const truncated = remote?.truncated ?? false;
 
   const revealMatch = useCallback(
-    (match: OutputFindMatch | undefined, direction: 1 | -1 = 1) => {
+    (
+      match: OutputFindMatch | undefined,
+      direction: 1 | -1 = 1,
+      preferred?: PendingPreference
+    ) => {
+      // Going anywhere else abandons a candidate still loading, so its page
+      // cannot pull the view back.
+      confirmRef.current = null;
       if (!match) {
         return;
       }
@@ -208,6 +270,7 @@ export function useOutputFind(
         rowKey: match.rowKey,
         rowIndex: match.rowIndex,
         direction,
+        preferred,
       };
       confirmRef.current = confirmation;
       ensureRunViewPages([pending.pageId]).catch(() => {
@@ -228,6 +291,7 @@ export function useOutputFind(
   // preserving the current position when it's still valid. This must never
   // reveal a row - jumping the viewport only happens in response to an
   // explicit search/open/navigate so the user can scroll freely otherwise.
+  // The one bounded exception is the preference effect below.
   useEffect(() => {
     setState((previous) => {
       const nextMatchCount = matches.length;
@@ -261,6 +325,63 @@ export function useOutputFind(
     // recomputing the approximate position, which weighs the matches before it.
   }, [matches, truncated, state.currentMatch]);
 
+  // A paged run's candidates arrive after search() chose among the loaded rows.
+  // When an attempt was asked for and they hold a better match, move to it:
+  // once, for the same query and page table, and only if the user has not
+  // acted since. Declared after the count sync so its position wins.
+  useEffect(() => {
+    const pending = preferenceRef.current;
+    if (
+      !pending ||
+      !remote ||
+      remote.query !== pending.query ||
+      remote.caseSensitive !== pending.caseSensitive
+    ) {
+      return;
+    }
+    preferenceRef.current = null;
+    if (remote.tableRef !== pending.tableRef) {
+      return;
+    }
+    const { preference, shown } = pending;
+    const bestIndex = getInitialMatchIndex(matches, preference);
+    const best = matches[bestIndex];
+    if (
+      best &&
+      (!shown || rankMatch(best, preference) > rankMatch(shown, preference))
+    ) {
+      setState((previous) => ({ ...previous, currentMatch: bestIndex + 1 }));
+      revealMatch(best, 1, pending);
+      return;
+    }
+    // Staying put: candidates inserted earlier shift the shown match's index.
+    const shownIndex = matches.findIndex(
+      (match) =>
+        match.rowKey === shown?.rowKey &&
+        match.field === shown.field &&
+        match.start === shown.start
+    );
+    if (shownIndex >= 0) {
+      setState((previous) => ({ ...previous, currentMatch: shownIndex + 1 }));
+    }
+  }, [matches, remote, revealMatch]);
+
+  // Editing the query, toggling case, or closing drops the preference, along
+  // with a candidate it led to that is still loading.
+  useEffect(() => {
+    const isStale = (preferred: PendingPreference | null | undefined) =>
+      !!preferred &&
+      (!state.isOpen ||
+        preferred.query !== state.query ||
+        preferred.caseSensitive !== state.caseSensitive);
+    if (isStale(preferenceRef.current)) {
+      preferenceRef.current = null;
+    }
+    if (isStale(confirmRef.current?.preferred)) {
+      confirmRef.current = null;
+    }
+  }, [state.isOpen, state.query, state.caseSensitive]);
+
   // Finish stepping onto a candidate once its row is no longer a placeholder
   // (page arrived, or the load failed and it was skipped): land on the row's
   // first (or, stepping backwards, last) real match; with none - a false
@@ -274,7 +395,7 @@ export function useOutputFind(
       return;
     }
     confirmRef.current = null;
-    const { rowKey, rowIndex, direction } = confirmation;
+    const { rowKey, rowIndex, direction, preferred } = confirmation;
     const inRow: number[] = [];
     matches.forEach((m, i) => {
       if (m.rowKey === rowKey) inRow.push(i);
@@ -282,7 +403,14 @@ export function useOutputFind(
     let targetIndex = -1;
     if (inRow.length > 0) {
       targetIndex = direction > 0 ? inRow[0] : inRow[inRow.length - 1];
-    } else if (matches.length > 0) {
+    } else if (preferred) {
+      targetIndex = getNextPreferredIndex(
+        matches,
+        preferred.preference,
+        rowIndex
+      );
+    }
+    if (targetIndex < 0 && matches.length > 0) {
       if (direction > 0) {
         targetIndex = matches.findIndex((m) => m.rowIndex > rowIndex);
         if (targetIndex < 0) targetIndex = 0;
@@ -300,20 +428,32 @@ export function useOutputFind(
       return;
     }
     setState((previous) => ({ ...previous, currentMatch: targetIndex + 1 }));
-    revealMatch(matches[targetIndex], direction);
+    revealMatch(matches[targetIndex], direction, preferred);
   }, [matches, revealMatch]);
 
   const search = useCallback(
     (
       query: string,
       caseSensitive = stateRef.current.caseSensitive,
-      options?: { preferredTarget?: OutputMessageTarget | null }
+      preference: OutputFindPreference = {}
     ) => {
       const nextMatches = buildMatches(query, caseSensitive);
-      const nextMatchIndex = getInitialMatchIndex(
-        nextMatches,
-        options?.preferredTarget
-      );
+      const nextMatchIndex = getInitialMatchIndex(nextMatches, preference);
+      const shown = nextMatches[nextMatchIndex];
+      const pages = useRunViewPagesStore.getState();
+      const awaitsCandidates =
+        pages.paged &&
+        preference.runIndex !== undefined &&
+        !(remote?.query === query && remote.caseSensitive === caseSensitive) &&
+        (!shown || rankMatch(shown, preference) < PREFERENCE_RANK.ATTEMPT);
+      const pending = {
+        preference,
+        query,
+        caseSensitive,
+        tableRef: pages.pageTable,
+        shown,
+      };
+      preferenceRef.current = awaitsCandidates ? pending : null;
       setState((previous) => ({
         ...previous,
         query,
@@ -321,10 +461,14 @@ export function useOutputFind(
         currentMatch: nextMatches.length > 0 ? nextMatchIndex + 1 : 0,
         caseSensitive,
       }));
-      revealMatch(nextMatches[nextMatchIndex]);
+      revealMatch(
+        shown,
+        1,
+        preference.runIndex === undefined ? undefined : pending
+      );
       return nextMatches;
     },
-    [buildMatches, revealMatch]
+    [buildMatches, remote, revealMatch]
   );
 
   const open = useCallback(
@@ -339,21 +483,30 @@ export function useOutputFind(
         query: nextQuery,
       }));
       if (nextQuery) {
-        search(nextQuery, stateRef.current.caseSensitive, {
-          preferredTarget:
-            typeof request === "string" ? undefined : request?.preferredTarget,
-        });
+        search(
+          nextQuery,
+          stateRef.current.caseSensitive,
+          typeof request === "object"
+            ? {
+                preferredTarget: request.preferredTarget,
+                ...pickOutputAttempt(request),
+              }
+            : {}
+        );
       }
     },
     [search]
   );
 
   const close = useCallback(() => {
+    preferenceRef.current = null;
+    confirmRef.current = null;
     setState(INITIAL_STATE);
   }, []);
 
   const navigate = useCallback(
     (direction: 1 | -1) => {
+      preferenceRef.current = null;
       if (matches.length === 0) {
         return;
       }

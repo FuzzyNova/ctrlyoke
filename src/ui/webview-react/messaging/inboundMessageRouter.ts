@@ -3248,6 +3248,7 @@ export function createMessageHandlers(
       ui.setPendingFindRequest({
         query: pendingNavigation.findQuery,
         preferredTarget: pendingNavigation.target,
+        ...pickOutputAttempt(pendingNavigation),
       });
       ui.setPendingHistorySearchNavigation(null);
     }

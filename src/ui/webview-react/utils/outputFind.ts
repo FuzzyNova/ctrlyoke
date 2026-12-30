@@ -1,4 +1,12 @@
 import { findOccurrences } from "@root/utils/OutputFindMatcher";
+import {
+  isSameOutputAttempt,
+  pickOutputAttempt,
+} from "@root/utils/OutputAttemptIdentity";
+import type {
+  OptionalOutputAttempt,
+  OutputAttemptRef,
+} from "@root/types/OutputHistoryTypes";
 import React from "react";
 import type {
   AskUserQuestionData,
@@ -55,7 +63,10 @@ type OutputFindField =
   | "toolContent"
   | "diff";
 
-export interface OutputFindMatch {
+/** A match, with the attempt of its row when the row belongs to one. */
+export type OutputFindMatch = OptionalOutputAttempt & OutputFindMatchBase;
+
+interface OutputFindMatchBase {
   matchId: string;
   rowKey: string;
   rowIndex: number;
@@ -489,6 +500,7 @@ export function findOutputMatches(
       for (const localStart of occurrences) {
         const globalStart = segment.start + localStart;
         matches.push({
+          ...pickOutputAttempt(row),
           matchId: `${rowIndex}-${segment.field}-${globalStart}`,
           rowKey: row.key,
           rowIndex,
@@ -527,6 +539,7 @@ export function mergeCandidateMatches(
     const candidate = candidates.get(ref.bodyId);
     if (!candidate) return;
     pending.push({
+      ...pickOutputAttempt(row),
       matchId: `${rowIndex}-pending-${ref.bodyId}`,
       rowKey: row.key,
       rowIndex,
@@ -566,16 +579,18 @@ function isCollapsedStub(row: OutputRenderRow): row is FilteredRunRow {
 
 /**
  * The key of the first collapsed stub whose hidden rows hold `query` in
- * `target`: the one hide to open so find can land on the match. Find itself
- * searches rendered rows only, so this is how navigation reaches a hit that a
- * filter folded away. Matching goes through the same segment extraction as
- * `findOutputMatches`.
+ * `target`, and in `attempt` when given: the one hide to open so find can land
+ * on the match. The attempt is each hidden row's own, since a stub can span
+ * several. Find itself searches rendered rows only, so this is how navigation
+ * reaches a hit that a filter folded away. Matching goes through the same
+ * segment extraction as `findOutputMatches`.
  */
 export function findCollapsedRunHoldingMatch(
   rows: readonly OutputRenderRow[],
   query: string,
   caseSensitive: boolean,
-  target: OutputMessageTarget
+  target: OutputMessageTarget,
+  attempt?: OutputAttemptRef
 ): string | undefined {
   if (!query) return undefined;
   return rows.find(
@@ -583,8 +598,10 @@ export function findCollapsedRunHoldingMatch(
       isCollapsedStub(row) &&
       row.target.kind === target.kind &&
       row.target.index === target.index &&
-      row.hiddenRows?.some((hidden) =>
-        rowHasMatch(hidden, query, caseSensitive)
+      row.hiddenRows?.some(
+        (hidden) =>
+          (!attempt || isSameOutputAttempt(hidden, attempt)) &&
+          rowHasMatch(hidden, query, caseSensitive)
       )
   )?.key;
 }

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Web addresses in the prompt editor and in Markdown files in the workspace viewer, such as `www.example.com`, now open with `Ctrl+Click` (`Cmd+Click` on macOS), or a tap on a touchscreen. You can also right-click one, or press and hold it, and choose **Open Link**. Before, they were colored like links but couldn't be opened.
 - In the workspace viewer's Markdown preview, a relative link such as `../plans/PLAN.md` now opens the file relative to the previewed file's folder. Before, it was looked up from the workspace root and usually showed "File not found".
 - Clicking a step that was run again now scrolls the output to its latest run instead of its first.
+- Opening a history search result now lands on the attempt it came from, such as a retry or a re-run, instead of the first match in the step.
 
 ## [0.15.1] - 2026-12-27
 
