@@ -2313,9 +2313,14 @@ describe("WorkflowStepsPanel navigation in read-only workflows", () => {
     "attempt rows in $name",
     ({ apply, selectable }) => {
       it("scroll the output, and select only where allowed", () => {
-        // Step 2 is pending, so its row is the sortable one.
+        // Step 2 is running: a sortable row, which a finished step's is not.
         appendStepAttempt(1, 0);
         appendStepAttempt(1, 1);
+        useWorkflowStore.setState({
+          executionState: EXECUTION_STATES.RUNNING,
+          activeStepIndices: [1],
+          finalStepPhase: FINAL_STEP_PHASES.QUEUE,
+        });
         useUiStore.setState({ expandedAttemptListKeys: new Set() });
         act(apply);
         render(<WorkflowStepsPanel />);

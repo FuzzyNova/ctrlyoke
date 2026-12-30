@@ -496,6 +496,13 @@ describe("WorkflowStepRow attempts list", () => {
     expect(chevron()).toBeNull();
   });
 
+  it("shows none for a step waiting to run again", () => {
+    appendStepAttempt(0, 0);
+    appendStepAttempt(0, 1);
+    render(row({ status: STEP_STATUS.PENDING }));
+    expect(chevron()).toBeNull();
+  });
+
   it("shows none for a workflow step", () => {
     appendStepAttempt(0, 0);
     appendStepAttempt(0, 1);

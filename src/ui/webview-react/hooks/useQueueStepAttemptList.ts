@@ -56,7 +56,10 @@ export function useQueueStepAttemptList({
   const target = { kind: FINAL_STEP_PHASES.QUEUE, index } as const;
   const targetAttempts = useStepAttempts(target);
   const viewAddress = useUiStore((state) => state.displayedViewAddress);
-  if (isSubWorkflowStep(step)) return undefined;
+  // A pending step's attempts belong to a run that a rewind discarded.
+  if (isSubWorkflowStep(step) || status === STEP_STATUS.PENDING) {
+    return undefined;
+  }
 
   const attempts = targetAttempts?.attempts ?? [];
   const latest = attempts[attempts.length - 1];

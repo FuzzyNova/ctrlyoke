@@ -1,3 +1,4 @@
+import { pickOutputAttempt } from "@root/utils/OutputAttemptIdentity";
 import { getEmptyStepLabel } from "@utils/stepLabels";
 import type { WorkflowStep } from "@store/workflowStore";
 import {
@@ -3450,19 +3451,14 @@ function applyOutputRowFilters(
     if (rowGroupKey !== run.groupKey) run.mixedGroups = true;
     if (!stub.expanded) {
       (stub.hiddenRows ??= []).push(row);
-      const firstHiddenRow = stub.hiddenRows[0];
-      if (
-        firstHiddenRow.runIndex !== undefined &&
-        firstHiddenRow.attemptIndex !== undefined &&
-        stub.hiddenRows.every(
-          (hiddenRow) =>
-            hiddenRow.runIndex === firstHiddenRow.runIndex &&
-            hiddenRow.attemptIndex === firstHiddenRow.attemptIndex
-        )
+      // The stub names an attempt only while every hidden row shares it. Compare
+      // with the stub alone: a hide can hold thousands of rows.
+      if (stub.hiddenRows.length === 1) {
+        Object.assign(stub, pickOutputAttempt(row));
+      } else if (
+        stub.runIndex !== row.runIndex ||
+        stub.attemptIndex !== row.attemptIndex
       ) {
-        stub.runIndex = firstHiddenRow.runIndex;
-        stub.attemptIndex = firstHiddenRow.attemptIndex;
-      } else {
         delete stub.runIndex;
         delete stub.attemptIndex;
       }
