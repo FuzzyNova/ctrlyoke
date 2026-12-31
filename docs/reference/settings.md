@@ -99,6 +99,7 @@ fields.
 | [`worktrees`](#worktrees) | User-only worktree checkout placement configuration. |
 | [`coordination`](#coordination) | Retention and participant settings for the execution-root coordination board. |
 | [`languageServers`](#languageservers) | Managed language server definitions and language selections for the workspace editor. |
+| [`updates`](#updates) | Checks for newer versions of ctrlyoke in `ctrlyoke server`. |
 | [`storage`](#storage) | User-only storage location configuration. |
 | [`permissions`](#permissions) | Path trust and secret redaction settings. |
 | [`usageTracking`](#usagetracking) | Controls provider quota and observed-usage collection. |
@@ -732,6 +733,16 @@ User-only maximum number of concurrently running language servers.
 - **Default:** `false`
 
 User-only opt-in to start selected language servers when the hosted server launches. Defaults to lazy startup.
+
+## `updates` {#updates}
+
+Checks for newer versions of ctrlyoke in `ctrlyoke server`. User settings only.
+
+### `updates.checkAutomatically` {#updates-checkautomatically}
+
+- **Type:** `boolean`
+
+Contact the npm registry about once a day to see whether a newer ctrlyoke is available. Unset until you answer the question in the dashboard, and nothing is checked automatically while unset.
 
 ## `storage` {#storage}
 

@@ -32,6 +32,11 @@ const OPTIONAL_NO_DEFAULT_LEAVES = [
     reason:
       "Per-harness colors are sparse overrides; an absent harness entry uses its built-in theme-aware color.",
   },
+  {
+    path: /^updates\.checkAutomatically$/,
+    reason:
+      "Unset means the user hasn't been asked about update checks; a default would hide that.",
+  },
 ] as const;
 
 /**

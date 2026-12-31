@@ -1138,6 +1138,10 @@ export const MESSAGE_TYPES = {
   REQUEST_LICENSE_MACHINES: "requestLicenseMachines",
   REQUEST_ABOUT_INFO: "requestAboutInfo",
   ABOUT_INFO_UPDATED: "aboutInfoUpdated",
+  CHECK_FOR_UPDATES: "checkForUpdates", // Webview -> Extension: {}
+  ANSWER_UPDATE_CHECK_CONSENT: "answerUpdateCheckConsent", // Webview -> Extension: { enabled: boolean }
+  UPDATE_CHECK_STATUS_UPDATED: "updateCheckStatusUpdated", // Extension -> Webview: UpdateCheckStatusMessage
+  UPDATE_CHECK_ACTION_FAILED: "updateCheckActionFailed", // Extension -> Webview: { action, error }
   REQUEST_LICENSE_SEAT_USAGE: "requestLicenseSeatUsage",
   DEACTIVATE_LICENSE_MACHINE: "deactivateLicenseMachine",
 
@@ -3130,6 +3134,8 @@ export type CliValidateStrictPolicy =
 /** Shared dot-notation paths for settings consumed across the extension and webview. */
 export const SETTING_PATHS = {
   STORAGE: "storage",
+  UPDATES: "updates",
+  UPDATES_CHECK_AUTOMATICALLY: "updates.checkAutomatically",
   LANGUAGE_SERVERS: "languageServers",
   LANGUAGE_SERVERS_IDLE_SHUTDOWN_MINUTES: "languageServers.idleShutdownMinutes",
   LANGUAGE_SERVERS_MAX_RUNNING: "languageServers.maxRunning",
@@ -4152,6 +4158,8 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.DEACTIVATE_LICENSE]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.REQUEST_LICENSE_MACHINES]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.REQUEST_ABOUT_INFO]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.CHECK_FOR_UPDATES]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.ANSWER_UPDATE_CHECK_CONSENT]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.REQUEST_LICENSE_SEAT_USAGE]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.DEACTIVATE_LICENSE_MACHINE]: IP.WORKSPACE_GLOBAL,
 

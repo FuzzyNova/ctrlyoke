@@ -7,6 +7,7 @@ import type {
   DashboardHostActions,
   NamedRoot,
   HostedServerControl,
+  UpdateCheckControl,
   TerminalFontFamilySource,
 } from "../core/HostPorts";
 import type { SecretStore } from "../platform/SecretStore";
@@ -78,6 +79,8 @@ export interface DashboardApplicationOptions {
   getTrustedRoots(): string[];
   actions: DashboardHostActions;
   serverControl?: HostedServerControl;
+  /** Only `ctrlyoke server` checks for updates. */
+  updateCheck?: UpdateCheckControl;
   /** The host terminal's font; absent where the host has no terminal of its own. */
   terminalFontFamily?: TerminalFontFamilySource;
   nativeFeedbackSink?: UserFeedbackSink;
@@ -89,6 +92,7 @@ export interface DashboardApplicationOptions {
     | "getNamedRoots"
     | "getTrustedRoots"
     | "serverControl"
+    | "updateCheck"
   >;
   onPanelReady(pageLoadId: string | undefined): boolean;
   handleClearWorkflow(): Promise<void>;
@@ -210,6 +214,7 @@ export class DashboardApplication
         getNamedRoots: options.getNamedRoots,
         getTrustedRoots: options.getTrustedRoots,
         serverControl: options.serverControl,
+        updateCheck: options.updateCheck,
       }
     );
   }

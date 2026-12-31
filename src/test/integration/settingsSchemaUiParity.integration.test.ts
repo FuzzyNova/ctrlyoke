@@ -261,6 +261,9 @@ const PENDING_UI_PARITY: readonly string[] = [
   "terminal.mobileBarLayout.bar",
   "terminal.mobileBarLayout.hidden",
   "terminal.mobileBarLayout.popup",
+  // The About tab control ships with the update check UI
+  // (dev/backlog/ABOUT_TAB_AND_SERVER_UPDATE_PLAN.md).
+  "updates.checkAutomatically",
 ];
 
 const WEBVIEW_TEST_DIRECTORIES = new Set(["test", "__tests__"]);

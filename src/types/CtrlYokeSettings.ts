@@ -259,6 +259,12 @@ export interface CtrlYokeGlobalSettings {
   /** Managed language server definitions, selections, and lifecycle settings. */
   languageServers: LanguageServersSettings;
 
+  /** User-only update check for `ctrlyoke server`. */
+  updates: {
+    /** Unset until the user is asked, which counts as off. */
+    checkAutomatically?: boolean;
+  };
+
   /** User-only location for persisted workflow run history. */
   storage: {
     runHistoryLocation: RunHistoryLocation;
@@ -630,6 +636,8 @@ export const CTRLYOKE_SETTINGS_DEFAULTS: CtrlYokeGlobalSettings = {
     maxRunning: 4,
     startOnLaunch: false,
   },
+  // No default for checkAutomatically: unset means the user wasn't asked.
+  updates: {},
   storage: {
     runHistoryLocation: RUN_HISTORY_LOCATIONS.USER,
     trashRetentionDays: DEFAULT_TRASH_RETENTION_DAYS,

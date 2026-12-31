@@ -24,6 +24,7 @@ import {
   getPtyProcessManager,
   ptyPostMessage,
 } from "../../core/harness/PtyProcessManager";
+import { FakeUpdateCheckTimers } from "../helpers/fakeUpdateCheckTimers";
 
 type ReceivedMessage = Record<string, unknown>;
 
@@ -446,5 +447,51 @@ suite("Node hosted server composition", function () {
       items.some((item) => item.insertText?.includes("Widget.ts")),
       `expected Widget.ts, got ${JSON.stringify(items)}`
     );
+  });
+
+  test("keeps one update check across a server restart", async () => {
+    await runtime!.dispose();
+    const timers = new FakeUpdateCheckTimers();
+    let requests = 0;
+    runtime = await createNodeHostedServer({
+      cwd: workspaceRoot,
+      mode: "headless",
+      updateCheckOverrides: {
+        timers,
+        client: {
+          fetchLatest: async () => {
+            requests++;
+            return { version: "999.0.0", nodeEngine: ">=1.0.0" };
+          },
+        },
+      },
+    });
+    assert.strictEqual(timers.callbacks.size, 1);
+    await runtime.restart();
+    assert.strictEqual(timers.callbacks.size, 1);
+
+    const socket = await openSocket(runtime.url, "update-client");
+    sockets.push(socket);
+    const connected = waitForMessage(
+      socket,
+      (message) => message.type === MESSAGE_TYPES.UPDATE_CHECK_STATUS_UPDATED
+    );
+    socket.send(JSON.stringify({ type: MESSAGE_TYPES.READY }));
+    await connected;
+
+    const checked = waitForMessage(
+      socket,
+      (message) =>
+        message.type === MESSAGE_TYPES.UPDATE_CHECK_STATUS_UPDATED &&
+        message.lastCheckedAt !== undefined &&
+        message.checking === false
+    );
+    socket.send(JSON.stringify({ type: MESSAGE_TYPES.CHECK_FOR_UPDATES }));
+    await checked;
+    assert.strictEqual(requests, 1);
+
+    await runtime.dispose();
+    runtime = undefined;
+    assert.strictEqual(timers.callbacks.size, 0);
   });
 });
