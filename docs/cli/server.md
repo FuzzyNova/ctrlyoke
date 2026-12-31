@@ -84,6 +84,20 @@ If the server can't start with the new settings, for example because the new
 port is taken under `--strict-port`, it starts again with the settings it had,
 and says so in the terminal and the dashboard.
 
+## Update ctrlyoke
+
+When an update is available, the header shows a button such as **Update
+available: 1.2.3**. Open it to see the **Update ctrlyoke** dialog, with the
+current and new versions and a command to copy:
+
+```sh
+npm install -g ctrlyoke@<version>
+```
+
+After installing, stop `ctrlyoke server` and start it again, or restart its
+service, to run the new version. **Restart server** in Settings applies server
+settings inside the current process; it does not load an installed version.
+
 ## Work from a phone and laptop
 
 With ctrlyoke Pro remote access enabled, you can keep a workflow visible on a
@@ -113,8 +127,9 @@ listens where you asked, but other devices get only the
 [license activation page](#license-activation-page), and the startup output
 names the ways to activate a license. The server checks the Pro license for
 remote access and may contact Keygen to refresh a cached online Pro license.
-When push notifications
-are enabled, notifications go through browser push services. See the [privacy
+If you agree, it also checks the npm registry shortly after startup and about
+once a day. Choose **Check for updates** in Settings → About to check once.
+When push notifications are enabled, notifications go through browser push services. See the [privacy
 guide's network request table](/guide/privacy#other-network-requests). Do not
 expose the server to an untrusted network or forward its port to the public
 internet.

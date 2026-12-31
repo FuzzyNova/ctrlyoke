@@ -79,7 +79,10 @@ for automated, scripted and CI use. Workflow and utility CLI commands do not
 check a license. `ctrlyoke server` checks the Pro license for remote access,
 including LAN HTTPS, and may refresh a cached online Pro license with Keygen.
 `ctrlyoke license status` verifies the stored license locally; `activate` and
-`deactivate` manage the online activation and can contact Keygen.
+`deactivate` manage the online activation and can contact Keygen. If you agree,
+`ctrlyoke server` also checks the npm registry shortly after startup and about
+once a day. You can choose **Check for updates** in Settings → About to check
+once.
 
 Headless CLI commands other than `ctrlyoke server`, `ctrlyoke license
 activate`, `ctrlyoke license deactivate`, and `ctrlyoke-mcp` send no telemetry

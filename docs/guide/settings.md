@@ -154,11 +154,13 @@ The drawer has 18 tabs:
 limits. **Advanced** holds settings most people never change: run retention and history storage,
 prompt temp files, ctrlyoke's MCP mode, coordination limits and diagnostic logging.
 
-**About** changes no settings. It shows ctrlyoke's version, how it was installed, the Node.js
-version, and the package folder. For each harness it shows the installed version, the oldest
-supported version (**Minimum**), and the version ctrlyoke was checked against (**Tested with**).
-A harness older than the minimum gets a warning. The copy button copies all of this for a bug
-report.
+**About** shows ctrlyoke's version, how it was installed, the Node.js version, and the package
+folder. For each harness it shows the installed version, the oldest supported version
+(**Minimum**), and the version ctrlyoke was checked against (**Tested with**). A harness older
+than the minimum gets a warning. The copy button copies all of this for a bug report. In
+`ctrlyoke server`, About also shows the update status and last check time, **Check for updates**,
+and **Check for updates automatically**. The automatic check is a user setting and only runs
+after you agree.
 
 In **Language Servers**, the Command field accepts quoted arguments. Wrap an argument that
 contains spaces in single or double quotes, for example:
