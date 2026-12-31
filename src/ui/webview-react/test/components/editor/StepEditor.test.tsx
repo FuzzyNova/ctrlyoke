@@ -2649,7 +2649,7 @@ describe("StepEditor — composer in a joined child's run-mode frame", () => {
 
 describe("empty selected step placeholders", () => {
   it.each([
-    [false, "Drop files to reference them (hold Shift in the VS Code panel)."],
+    [false, "Shift+drop files to reference them."],
     [true, "Drop files to reference them."],
   ])(
     "uses the correct file drop hint for standalone=%s",
@@ -2680,7 +2680,7 @@ describe("empty selected step placeholders", () => {
       if ("script" in step) {
         expect(
           container.querySelector(".cm-placeholder")?.textContent
-        ).not.toContain("Drop files to reference them");
+        ).not.toMatch(/drop files to reference them/i);
       }
       expect(useWorkflowStore.getState().steps[0]).toEqual(step);
     }

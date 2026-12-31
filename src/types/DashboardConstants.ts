@@ -5195,17 +5195,17 @@ export const EDITOR_PLACEHOLDER_TEXT = {
   /** Base hint for generic CodeMirror editors, including scripts and files. */
   DEFAULT_FALLBACK:
     "Use @ for files/folders, # for selections/symbols, ~ for git changes, $ for prior context, / for skills and mcps",
-  /** Shared wording with the panel-only modifier kept in one place. */
+  /** The VS Code panel only receives file drops while Shift is held. */
   DROP_FILES_HINT: (isStandalone: boolean) =>
-    `Drop files to reference them${isStandalone ? "" : " (hold Shift in the VS Code panel)"}.`,
+    `${isStandalone ? "Drop" : "Shift+drop"} files to reference them.`,
   /** Base hint shown in all prompt editors. */
   DEFAULT: (isStandalone: boolean) =>
-    `${EDITOR_PLACEHOLDER_TEXT.DEFAULT_FALLBACK}\n\n${EDITOR_PLACEHOLDER_TEXT.DROP_FILES_HINT(isStandalone)}`,
+    `${EDITOR_PLACEHOLDER_TEXT.DEFAULT_FALLBACK}. ${EDITOR_PLACEHOLDER_TEXT.DROP_FILES_HINT(isStandalone)}`,
   /** Extended hint for the Final Step editor, explaining its loop-back behavior. */
   FINAL_PROMPT: (isStandalone: boolean) =>
     `${EDITOR_PLACEHOLDER_TEXT.DEFAULT(isStandalone)}\n\nNote: The Final Step runs after all other prompts complete. If it appends new prompts, it will run again once those finish.`,
   WITH_DROP_FILES_HINT: (placeholder: string, isStandalone: boolean) =>
-    `${placeholder}\n\n${EDITOR_PLACEHOLDER_TEXT.DROP_FILES_HINT(isStandalone)}`,
+    `${placeholder} ${EDITOR_PLACEHOLDER_TEXT.DROP_FILES_HINT(isStandalone)}`,
   BULK_PROMPTS: (count: number) =>
     `${count} prompts selected — use the prompt properties drawer to change the properties for all selected prompts`,
   BULK_STEPS: (count: number) =>
