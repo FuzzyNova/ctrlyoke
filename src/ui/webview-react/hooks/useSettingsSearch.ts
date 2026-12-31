@@ -6,6 +6,7 @@ import {
 } from "@components/settings/settingsTabs";
 import type { DrawerPage } from "@/types/drawerPages";
 import { searchSettingsCatalog } from "@components/settings/settingsSearch";
+import { useUpdateCheckStore } from "@store/updateCheckStore";
 
 interface UseSettingsSearchOptions {
   devEnabled: boolean;
@@ -25,15 +26,21 @@ export function useSettingsSearch({
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQueryValue] = useState("");
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
+  const updateCheckAvailable = useUpdateCheckStore(
+    (state) => state.status !== null
+  );
   const result = useMemo(
-    () => searchSettingsCatalog(query, { devEnabled }),
-    [query, devEnabled]
+    () => searchSettingsCatalog(query, { devEnabled, updateCheckAvailable }),
+    [query, devEnabled, updateCheckAvailable]
   );
 
   const setQuery = useCallback(
     (nextQuery: string) => {
       setQueryValue(nextQuery);
-      const nextResult = searchSettingsCatalog(nextQuery, { devEnabled });
+      const nextResult = searchSettingsCatalog(nextQuery, {
+        devEnabled,
+        updateCheckAvailable,
+      });
       if (nextResult.matches.some((entry) => entry.id === activeMatchId))
         return;
 
@@ -78,6 +85,7 @@ export function useSettingsSearch({
       activePage,
       activeTab,
       devEnabled,
+      updateCheckAvailable,
       onPageChange,
       onTabChange,
     ]

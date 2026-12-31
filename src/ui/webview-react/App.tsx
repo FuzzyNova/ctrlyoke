@@ -96,6 +96,7 @@ import { ReadStepResponseModal } from "@components/shared/ReadStepResponseModal"
 import { ScreenReaderAnnouncer } from "@components/shared/ScreenReaderAnnouncer";
 import { BatchApprovalModal } from "@components/shared/BatchApprovalModal";
 import { ChoiceModal } from "@components/shared/ChoiceModal";
+import { UpdateCheckQuestion } from "@components/shared/UpdateCheckQuestion";
 import { SaveStepPresetModal } from "@components/workflow/SaveStepPresetModal";
 import { startPanelMemorySampler } from "@utils/memorySampler";
 import { isIosDevice } from "@utils/platform";
@@ -905,6 +906,7 @@ function App() {
 
         <BatchApprovalModal />
         <ChoiceModal />
+        <UpdateCheckQuestion />
         <ReadStepResponseModal />
         <KeyboardShortcutsModal />
         <SaveStepPresetModal />
@@ -1189,6 +1191,7 @@ function App() {
 
       <BatchApprovalModal />
       <ChoiceModal />
+      <UpdateCheckQuestion />
       <ReadStepResponseModal />
       <KeyboardShortcutsModal />
       <SaveStepPresetModal />

@@ -27,6 +27,11 @@ import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
 import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { useAboutStore } from "@store/aboutStore";
+import { useUpdateCheckStore } from "@store/updateCheckStore";
+import {
+  UPDATE_AUTOMATIC_SETTINGS,
+  UPDATE_CHECK_STATUSES,
+} from "@root/types/UpdateCheckTypes";
 import { ALL_TABS } from "@components/settings/settingsTabs";
 import { DRAWER_TABS, type DrawerPage } from "@/types/drawerPages";
 import {
@@ -112,6 +117,16 @@ function renderLocation(location: Location) {
         minimumVersion: "1.0.0",
         testedWithVersion: "1.0.0",
       })),
+    },
+  });
+  // The About tab shows update controls only once the server sends a status.
+  useUpdateCheckStore.setState({
+    status: {
+      evaluation: { status: UPDATE_CHECK_STATUSES.NOT_CHECKED },
+      checking: false,
+      runningVersion: "1.0.0",
+      automaticSetting: UPDATE_AUTOMATIC_SETTINGS.OFF,
+      askConsent: false,
     },
   });
   useUiStore.setState({

@@ -109,6 +109,11 @@ import {
 } from "./reconnectWatchdog";
 import { reissueRunViewLoadAfterHostedReconnect } from "@hooks/useRunViewLoadWatchdog";
 import { useAboutStore } from "@store/aboutStore";
+import {
+  useUpdateCheckStore,
+  type UpdateCheckHostStatus,
+} from "@store/updateCheckStore";
+import { UPDATE_CHECK_ACTIONS } from "@root/types/UpdateCheckTypes";
 import type { DashboardAboutInfo } from "@root/utils/CliAboutInfo";
 import { resendPendingSnapshotContentRequests } from "@hooks/useWorkspaceSnapshotContent";
 import { resendPendingAttachments } from "@utils/pendingAttachments";
@@ -699,6 +704,24 @@ export function createMessageHandlers(
 
   handlers[MESSAGE_TYPES.ABOUT_INFO_UPDATED] = ({ type: _type, ...info }) => {
     useAboutStore.getState().setInfo(info as DashboardAboutInfo);
+  };
+
+  handlers[MESSAGE_TYPES.UPDATE_CHECK_STATUS_UPDATED] = ({
+    type: _type,
+    ...status
+  }) => {
+    useUpdateCheckStore.getState().setStatus(status as UpdateCheckHostStatus);
+  };
+
+  handlers[MESSAGE_TYPES.UPDATE_CHECK_ACTION_FAILED] = (message) => {
+    useUpdateCheckStore.getState().actionFailed(message.action, message.error);
+    // The question closes on answer, so a failed save needs its own notice.
+    if (message.action === UPDATE_CHECK_ACTIONS.CONSENT) {
+      notifyUser(
+        `Couldn't save your update check choice. ${message.error}`,
+        USER_FEEDBACK_SEVERITY.ERROR
+      );
+    }
   };
 
   handlers[MESSAGE_TYPES.LICENSE_MACHINES_UPDATED] = (message) => {

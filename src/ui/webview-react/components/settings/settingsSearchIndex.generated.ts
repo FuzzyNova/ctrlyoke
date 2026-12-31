@@ -1124,6 +1124,15 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
     "text": "Copy these details, including harness versions, into a bug report. Version Installed as Node.js Package path"
   },
   {
+    "id": "landmark:about:updates",
+    "tab": "about",
+    "text": "Check for updates"
+  },
+  {
+    "id": "updates.checkAutomatically",
+    "tab": "about"
+  },
+  {
     "id": "section:about.harnesses",
     "tab": "about",
     "label": "Harnesses",

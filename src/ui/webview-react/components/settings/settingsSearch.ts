@@ -119,7 +119,7 @@ const HAYSTACKS = new Map(
 
 export function searchSettingsCatalog(
   query: string,
-  opts: { devEnabled: boolean }
+  opts: { devEnabled: boolean; updateCheckAvailable?: boolean }
 ): SettingsSearchResult {
   const normalizedQuery = normalize(query);
   const tokens = normalizedQuery ? normalizedQuery.split(" ") : [];
@@ -129,6 +129,7 @@ export function searchSettingsCatalog(
       : SETTINGS_SEARCH_ENTRIES.filter(
           (entry) =>
             (!entry.devOnly || opts.devEnabled) &&
+            (!entry.requiresUpdateCheck || opts.updateCheckAvailable) &&
             tokens.every((token) => HAYSTACKS.get(entry.id)!.includes(token))
         );
   const countsByTab = new Map<GlobalSettingsTab, number>();

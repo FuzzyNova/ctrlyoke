@@ -29,6 +29,8 @@ export interface SettingsCatalogEntry {
   keywords?: readonly string[];
   revealedBy?: string;
   devOnly?: boolean;
+  /** Only on screen once `ctrlyoke server` sends its update status. */
+  requiresUpdateCheck?: boolean;
 }
 
 const STATIC_SETTINGS_CATALOG = {
@@ -1208,6 +1210,23 @@ const STATIC_SETTINGS_CATALOG = {
       "tested with",
       "bug report",
     ],
+  },
+  "landmark:about:updates": {
+    id: "landmark:about:updates",
+    tab: GLOBAL_SETTINGS_TABS.ABOUT,
+    label: "Updates",
+    description: "Check for a newer version of ctrlyoke.",
+    keywords: ["update", "upgrade", "new version", "check for updates"],
+    requiresUpdateCheck: true,
+  },
+  "updates.checkAutomatically": {
+    id: "updates.checkAutomatically",
+    path: "updates.checkAutomatically",
+    tab: GLOBAL_SETTINGS_TABS.ABOUT,
+    label: "Check for updates automatically",
+    description:
+      "Ask npm about once a day whether there is a newer version. Applies to all your workspaces.",
+    requiresUpdateCheck: true,
   },
   "landmark:secrets:grants": {
     id: "landmark:secrets:grants",
