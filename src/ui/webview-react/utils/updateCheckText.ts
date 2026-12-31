@@ -3,6 +3,10 @@ import {
   type UpdateCheckEvaluation,
 } from "@root/types/UpdateCheckTypes";
 
+/** How to load an installed version; **Restart server** in Settings doesn't. */
+export const RESTART_SERVER_STEPS =
+  "stop ctrlyoke server and start it again, or restart its service.";
+
 /** The current result of the update check, in plain words. */
 export function describeUpdateEvaluation(
   evaluation: UpdateCheckEvaluation
@@ -17,6 +21,6 @@ export function describeUpdateEvaluation(
     case UPDATE_CHECK_STATUSES.NODE_UNSUPPORTED:
       return `Version ${evaluation.latestVersion} is available, but it needs Node.js ${evaluation.requiredNodeRange}. Update Node.js first.`;
     case UPDATE_CHECK_STATUSES.INSTALLED_NOT_RUNNING:
-      return `Version ${evaluation.installedVersion} is installed, but ${evaluation.runningVersion} is still running. To finish updating, stop ctrlyoke server and start it again, or restart its service.`;
+      return `Version ${evaluation.installedVersion} is installed, but ${evaluation.runningVersion} is still running. To finish updating, ${RESTART_SERVER_STEPS}`;
   }
 }

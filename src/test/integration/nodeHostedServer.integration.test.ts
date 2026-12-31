@@ -449,14 +449,35 @@ suite("Node hosted server composition", function () {
     );
   });
 
+  test("a copy that npm didn't install has no update check", async () => {
+    await runtime!.dispose();
+    const timers = new FakeUpdateCheckTimers();
+    // What a source checkout and the VS Code extension's bundled CLI have.
+    const packageRoot = path.join(workspaceRoot, "bundled-package");
+    await fs.mkdir(packageRoot);
+    await fs.writeFile(
+      path.join(packageRoot, "package.json"),
+      JSON.stringify({ version: "1.0.0", engines: { vscode: "^1.0.0" } })
+    );
+    runtime = await createNodeHostedServer({
+      cwd: workspaceRoot,
+      mode: "headless",
+      updateCheckOverrides: { packageRoot, timers },
+    });
+    assert.strictEqual(timers.callbacks.size, 0);
+  });
+
   test("keeps one update check across a server restart", async () => {
     await runtime!.dispose();
     const timers = new FakeUpdateCheckTimers();
+    const npmPackageRoot = path.join(workspaceRoot, "npm-package");
+    await fs.mkdir(npmPackageRoot);
     let requests = 0;
     runtime = await createNodeHostedServer({
       cwd: workspaceRoot,
       mode: "headless",
       updateCheckOverrides: {
+        packageRoot: npmPackageRoot,
         timers,
         client: {
           fetchLatest: async () => {

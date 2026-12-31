@@ -250,7 +250,7 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
           {updateAvailable && (
             <span
               aria-hidden="true"
-              className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-indicator-success"
+              className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-indicator-success"
             />
           )}
         </button>

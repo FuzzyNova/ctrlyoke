@@ -276,6 +276,25 @@ suite("HostedUpdateCheck", () => {
     );
   });
 
+  test("turning checks off keeps the record of the agreement", async () => {
+    const check = create();
+    await check.answerConsent(true);
+    const agreed = (await store.read()).consent;
+    now += 1000;
+    await check.answerConsent(false);
+
+    assert.deepStrictEqual((await store.read()).consent, agreed);
+    assert.strictEqual(
+      check.getStatusMessage().automaticSetting,
+      UPDATE_AUTOMATIC_SETTINGS.OFF
+    );
+  });
+
+  test("doesn't ask when a newer ctrlyoke owns the settings file", async () => {
+    await fs.writeFile(userFile, JSON.stringify({ schemaVersion: 9999 }));
+    assert.strictEqual(create().getStatusMessage().askConsent, false);
+  });
+
   test("a dev build never asks or checks automatically", async () => {
     await writeSetting(userFile, true);
     const check = create({ isDevBuild: true });

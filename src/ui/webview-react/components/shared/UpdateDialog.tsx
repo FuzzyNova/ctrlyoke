@@ -2,11 +2,8 @@ import { useEffect } from "react";
 import { UPDATE_CHANGELOG_URL } from "@root/types/DashboardConstants";
 import { UPDATE_CHECK_STATUSES } from "@root/types/UpdateCheckTypes";
 import { useUpdateCheckStore } from "@store/updateCheckStore";
-import {
-  getUpdateVersion,
-  isActionableUpdate,
-  UPDATE_RESTART_INSTRUCTION,
-} from "@utils/updateDialogText";
+import { getUpdateVersion, isActionableUpdate } from "@utils/updateDialogText";
+import { RESTART_SERVER_STEPS } from "@utils/updateCheckText";
 import { Button } from "./Button";
 import { CopyButton } from "./CopyButton";
 import { Modal } from "./Modal";
@@ -86,12 +83,14 @@ export function UpdateDialog({ isOpen, onClose }: UpdateDialogProps) {
               className="icon-btn cy-touch-hit shrink-0 p-1"
             />
           </div>
-          <p className="wrap-break-word">{UPDATE_RESTART_INSTRUCTION}</p>
+          <p className="wrap-break-word">
+            After installing, {RESTART_SERVER_STEPS}
+          </p>
         </>
       )}
       {installedButNotRunning && (
         <p className="wrap-break-word">
-          Stop ctrlyoke server and start it again, or restart its service.
+          To finish updating, {RESTART_SERVER_STEPS}
         </p>
       )}
     </Modal>

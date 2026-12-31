@@ -73,6 +73,7 @@ import { LANGUAGE_SERVER_CATALOG } from "../server/lsp/LanguageServerCatalog";
 import { setRuntimeMode } from "../utils/RuntimeMode";
 import { initializeModelRegistry } from "../utils/ModelRegistry";
 import { IS_DEV_MODE } from "../utils/BuildConfig";
+import { CLI_DISTRIBUTIONS, getCliDistribution } from "../utils/CliAboutInfo";
 import {
   HostedUpdateCheck,
   type HostedUpdateCheckOptions,
@@ -310,13 +311,18 @@ export async function createNodeHostedServer(options: {
     (scope) => configService.getScoped("templates", scope)?.variableDefaults
   );
   // One per process: a restart replaces only the server object.
-  const updateCheck = new HostedUpdateCheck({
+  const updateCheckOptions: HostedUpdateCheckOptions = {
     packageRoot: services.platform.getExtensionPath(),
     isDevBuild: IS_DEV_MODE,
     postMessage: (message) => hub.postMessage(message),
     ...options.updateCheckOverrides,
-  });
-  services.disposableRegistry.add(updateCheck);
+  };
+  // npm can't update the CLI inside the VS Code extension or a source checkout.
+  const updateCheck =
+    getCliDistribution(updateCheckOptions.packageRoot) === CLI_DISTRIBUTIONS.NPM
+      ? new HostedUpdateCheck(updateCheckOptions)
+      : undefined;
+  if (updateCheck) services.disposableRegistry.add(updateCheck);
   const dashboardApplication = new DashboardApplication({
     updateCheck,
     templateManager,
@@ -516,7 +522,7 @@ export async function createNodeHostedServer(options: {
     await startDetectedLanguageServers(started.languageIntelligenceHost);
     server = started.server;
     runningUrl = started.url;
-    updateCheck.start();
+    updateCheck?.start();
     const completionBuildTimer = setTimeout(
       () => services.startCompletionIndexBuild(),
       2000
@@ -605,7 +611,7 @@ export async function createNodeHostedServer(options: {
     restart: () => serverControl.restart!(),
     dispose: async () => {
       await restarting?.catch(() => undefined);
-      updateCheck.dispose();
+      updateCheck?.dispose();
       server?.dispose();
       dashboardApplication.dispose();
       // Concurrent, as in the extension's deactivate(): Ctrl+C every AI CLI

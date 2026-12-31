@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Settings → About** shows ctrlyoke's version, how it was installed, the Node.js version, the package folder, and each harness's installed, minimum, and tested-with versions. One button copies it all for a bug report.
-- In `ctrlyoke server`, Settings → About shows update status and lets you check for updates. Automatic checks run only after you agree.
+- `ctrlyoke server` can tell you when a newer version is on npm. A button in the dashboard header then shows the new version and the command that installs it. Automatic checks run only after you agree, and you can check at any time in Settings → About.
 - You can drop files into the prompt editor. In the VS Code panel, hold `Shift` while dragging; in the browser dashboard, just drag. You can also drag file links from the Output pane and files or folders from the workspace viewer's explorer into an open editor. See [Dropping files](https://ctrlyoke.dev/docs/guide/prompt-editor#dropping-files).
 
 ### Changed

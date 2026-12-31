@@ -43,6 +43,3 @@ export function getUpdateVersion(
       return null;
   }
 }
-
-export const UPDATE_RESTART_INSTRUCTION =
-  "After installing, stop ctrlyoke server and start it again, or restart its service.";

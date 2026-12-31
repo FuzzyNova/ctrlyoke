@@ -116,7 +116,9 @@ export class HostedUpdateCheck implements UpdateCheckControl {
       automaticSetting,
       askConsent:
         !this.options.isDevBuild &&
-        automaticSetting === UPDATE_AUTOMATIC_SETTINGS.UNSET,
+        automaticSetting === UPDATE_AUTOMATIC_SETTINGS.UNSET &&
+        // A settings file from a newer ctrlyoke couldn't save the answer.
+        !configService.isSettingsReadOnly(),
     };
   }
 
@@ -134,6 +136,8 @@ export class HostedUpdateCheck implements UpdateCheckControl {
       enabled,
       SETTING_SCOPES.USER
     );
+    // Turning checks off keeps the record of when the user agreed.
+    if (!enabled && (await this.stateStore.read()).consent) return;
     await this.stateStore.update({
       consent: {
         answeredAt: this.clock(),

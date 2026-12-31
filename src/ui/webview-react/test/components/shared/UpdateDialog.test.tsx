@@ -109,7 +109,9 @@ describe("UpdateDialog", () => {
       screen.getByText("Installed version:").parentElement
     ).toHaveTextContent("2.0.0");
     expect(
-      screen.getByText(/Stop ctrlyoke server and start it again/)
+      screen.getByText(
+        /To finish updating, stop ctrlyoke server and start it again/
+      )
     ).toBeInTheDocument();
     expect(screen.queryByText(/npm install -g/)).not.toBeInTheDocument();
   });
