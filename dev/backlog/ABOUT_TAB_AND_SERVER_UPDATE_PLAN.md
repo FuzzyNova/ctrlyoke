@@ -1,7 +1,7 @@
 # About tab and in-app update for `ctrlyoke server`
 
-**Status:** backlog, ready to start. Proposed 2026-12-28. Privacy Policy 1.10, which phase 2 needs, was
-adopted 2026-12-31. No feature code is written yet.
+**Status:** started. Proposed 2026-12-28. Privacy Policy 1.10, which phase 2 needs, was
+adopted 2026-12-31. In progress: see [Progress](#progress).
 
 ## Problem
 
@@ -30,7 +30,7 @@ same user without `sudo`. One-click update must work there.
 
 | Decision                | Choice                                                                                 |
 | ----------------------- | -------------------------------------------------------------------------------------- |
-| Where version info goes | A new **About** tab, last in the list after License                                    |
+| Where version info goes | A new **About** tab after License, last except for the dev-only Developer tab          |
 | Update check            | Ask once, then check daily if the user agrees (Nathan, 2026-12-31)                     |
 | Header button           | Shown only when there is something to do; it opens a dialog and never updates directly |
 | How new code is loaded  | `process.execve`, which replaces the process and keeps its PID                         |
@@ -53,7 +53,8 @@ path, and a **Copy** button that copies all of it plus the harness versions for 
 - An installed harness already reports all three through `HarnessVersionAssessment`, in
   `HarnessStatusInfo.version`.
 - `version` is absent when the CLI isn't found, so send the version policy separately. Read it from
-  the adapters; don't add a second table of versions.
+  the adapters through `HarnessCapabilityRegistry.getDocumentationFacts()`, which runs no CLI; don't add
+  a second table of versions.
 - Warn only when the installed version is below the minimum, using `formatHarnessVersionGuidance`.
   A version newer than **Tested with** is normal and gets no warning.
 
@@ -285,3 +286,41 @@ before replacing the process, so it is in the log.
 - Should **Update when idle** survive a server restart? Suggested: no, it is forgotten.
 - Should the dialog show release notes instead of linking to them? Suggested: link only, which
   avoids another network request.
+
+## Progress
+
+Only the orchestrator edits this section, after reviewing each round.
+
+### Done
+
+Nothing yet. The first pass (2026-12-31) read the code and staged round 1.
+
+### Next
+
+1. **Round 1: About tab and groundwork.** Phase 1 in full. The update check's logic (state file, npm
+   request, daily schedule, comparison) with injected dependencies and not connected to anything. The
+   `process.execve` cases not yet tried, run on Linux in Docker, with a written report.
+2. **Round 2: update check, visible.** The `updates.checkAutomatically` setting, wiring in
+   `NodeHostServices` only, dashboard messages, the first-open question, the header button and mobile
+   menu entry, the dialog, the About tab controls, "installed but not running", docs, and changelog.
+3. **Round 3: phase 3 host side.** Settle the shutdown-deadline question from the round 1 report, then
+   preflight, finding npm, install, smoke test, rebuilding the command line, and replacing the process.
+4. **Round 4: phase 3 dashboard side.** **Update and restart**, **Update when idle**, progress and errors,
+   browser reload on a version change, docs, and the by-hand Linux checks.
+5. **Final pass.** The whole spec against the code.
+
+### Decisions
+
+- About sits before the Developer tab, which only dev builds show.
+- The `updates.checkAutomatically` setting waits for round 2. A setting with no control yet would be
+  visible in the schema and do nothing.
+- The About facts are requested when the tab opens. They aren't part of the startup payload.
+- **Update when idle** doesn't survive a server restart, and the dialog links to the changelog. These are the
+  suggested answers to both open questions; Nathan can overrule them before round 4.
+
+**Needs Nathan**
+
+- Phase 3 can't be released until the next Privacy Policy version is adopted. The reviewed sentence is in
+  the business Drive, and agents don't write legal text into this repository. Rounds 1 and 2 don't
+  depend on it.
+- The after-approval checklist for Privacy Policy 1.10 is also in Drive, so it isn't tracked here.
