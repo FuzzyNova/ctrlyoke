@@ -3,8 +3,8 @@
 **Controller:** Fuzzy Nova LLC
 **Product:** ctrlyoke VS Code extension and companion CLI / MCP server binaries
 **Effective Date:** October 16, 2026
-**Last Updated:** December 22, 2026
-**Version:** 1.9
+**Last Updated:** December 31, 2026
+**Version:** 1.10
 
 ## 1. Scope
 
@@ -12,7 +12,11 @@ This Privacy Policy explains how Fuzzy Nova LLC (**Fuzzy Nova**, **we**, **us**,
 
 This Privacy Policy does not cover the third-party AI coding assistants, services, or model providers that you connect to through the Software, including GitHub Copilot CLI, Claude Code, Codex, OpenCode, Qwen Code, and Antigravity CLI. Those tools run on your machine under your own accounts and credentials and send your prompts and code to their own providers. They are governed by their own privacy policies and terms, which you should review before using the Software with a given harness.
 
-Some optional features connect directly from your machine to a third-party service when you use them: the MCP Registry, skills.sh, GitHub (to review, install, or update skills), the jsDelivr content delivery network (to browse or install community templates), and your browser's push service (if you turn on push notifications). Those services receive your machine's IP address and the request itself, such as your search text or the public file requested. We do not receive or store these requests. Each service handles them under its own privacy policy. See the [list of services and what each receives](https://ctrlyoke.dev/docs/guide/privacy#other-network-requests).
+Some optional features connect directly from your machine to a third-party service when you use them: the MCP Registry, skills.sh, GitHub (to review, install, or update skills), the jsDelivr content delivery network (to browse or install community templates), and your browser's push service (if you turn on push notifications).
+
+**Automatic update check.** If you agree to it, `ctrlyoke server` contacts the npm registry, operated by npm, Inc. in the United States, shortly after it starts and about once a day while it runs, to find out whether a newer version of ctrlyoke is available. We ask you first, and no automatic check runs unless you agree. You can turn it off at any time in Settings → About, which stops automatic checks. You can also check manually, which contacts npm once each time you ask.
+
+The services described above receive your machine's IP address and the request itself, such as your search text, the public file requested, or the name of the ctrlyoke package. Some of them, including npm, are in the United States. We do not receive or store these requests. Each service handles them under its own privacy policy, such as [npm's](https://docs.npmjs.com/policies/privacy). See the [list of services and what each receives](https://ctrlyoke.dev/docs/guide/privacy#other-network-requests). If we add a similar optional feature, we will add its service to that list before the feature can contact it.
 
 ## 2. What We Do Not Collect
 
@@ -125,7 +129,7 @@ Where applicable law requires a legal basis for processing, we rely on one or mo
 - **Performance of a contract** — to provide the Software, activate licenses, fulfill purchases, and process information necessary to enter into or perform the Contributor License Agreement when you are a party to it
 - **Legitimate interests** — to secure and improve the Software, let you use the optional third-party features you choose, prevent abuse, respond to support requests, administer and document business transactions, verify the authority of people signing for organizations, and keep evidence of agreements and the rights granted in contributions
 - **Legal obligation** — to maintain records and comply with tax, accounting, or other legal requirements
-- **Consent** — where applicable law requires it and we have requested it; your VS Code telemetry setting separately controls whether the Software sends telemetry
+- **Consent** — for the automatic update check described in Section 1, and elsewhere where applicable law requires it and we have requested it; your VS Code telemetry setting separately controls whether the Software sends telemetry
 
 ## 6. Service Providers and Other Recipients
 

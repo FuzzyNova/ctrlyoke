@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The [Privacy Policy](https://ctrlyoke.dev/privacy/) is now version 1.10. It covers an upcoming optional feature: `ctrlyoke server` will be able to ask the npm registry whether a newer version is available. It will ask you first, and no automatic check will run unless you agree. The policy also commits us to adding any similar optional service to the [list of network requests](https://ctrlyoke.dev/docs/guide/privacy#other-network-requests) before ctrlyoke can contact it.
 - `ctrlyoke history search --json` results now include the zero-based `runIndex` and `attemptIndex` when a match belongs to an attempt. Each project's search index is rebuilt once so existing runs gain these fields.
 - Clicking a step in a read-only workflow now scrolls the output to it. This covers runs owned by the CLI or another window, deleted workflows, the commit message workflow, and inline workflows whose step has started. The last three step lists can now be scrolled too.
 - Clicking the Final Step row or chip now scrolls the output to its latest pass with output.

@@ -37,23 +37,29 @@ The **headless `ctrlyoke` commands other than `ctrlyoke server`,
 `ctrlyoke license status` checks the stored license locally. `ctrlyoke server`
 checks the Pro license for remote access, including LAN HTTPS, and may contact
 Keygen to refresh a cached online Pro license. When push notifications are
-enabled, it also sends notifications to browser push services. See [Other
-network requests](#other-network-requests).
+enabled, it also sends notifications to browser push services. If you agree to
+automatic update checks, or choose **Check for updates**, it asks the npm
+registry for the latest ctrlyoke version. See [Other network
+requests](#other-network-requests).
 
 ## Other network requests
 
-Each of these happens only when you take the action in the first column. The services named
-may log your IP address under their own privacy policies.
+_Last updated: December 31, 2026_
 
-| When                                                                                                              | Contacts                                      | What is sent                                                                                                                |
-| ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| You activate, refresh or deactivate a Pro license online                                                          | Keygen (license service)                      | License key, a machine identifier, OS platform, and your IP address                                                         |
-| You open the **MCP Registry** tab in the MCP manager, search it, or page through it                               | `registry.modelcontextprotocol.io`            | Your search text and your IP address                                                                                        |
-| You choose **Browse skills.sh** in the Agent & Skills Manager, or search it                                       | `skills.sh` (run by Vercel)                   | Your search text, the public `owner/repo` and name of each result shown (to fetch its security audits), and your IP address |
-| You review or install a skill from skills.sh                                                                      | `api.github.com`, `raw.githubusercontent.com` | The skill's public `owner/repo` and file paths, and your IP address                                                         |
-| You check skills from skills.sh for updates                                                                       | `api.github.com`, `raw.githubusercontent.com` | The public `owner/repo` of each installed skill, and your IP address                                                        |
-| You choose **Browse community templates** or **Refresh** in Settings → Templates, or install a community template | `cdn.jsdelivr.net`                            | The library's index and template file names, and your IP address                                                            |
-| Push notifications are on (Pro)                                                                                   | Your browser vendor's push service            | An encrypted notification for your subscribed browser or phone, and the IP address of the machine running ctrlyoke          |
+Each of these happens only after you take the action in the first column. The update check and
+push notifications then continue until you turn them off. The services named may log your IP
+address under their own privacy policies.
+
+| When                                                                                                                                         | Contacts                                               | What is sent                                                                                                                |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| You activate, refresh or deactivate a Pro license online                                                                                     | Keygen (license service)                               | License key, a machine identifier, OS platform, and your IP address                                                         |
+| You open the **MCP Registry** tab in the MCP manager, search it, or page through it                                                          | `registry.modelcontextprotocol.io`                     | Your search text and your IP address                                                                                        |
+| You choose **Browse skills.sh** in the Agent & Skills Manager, or search it                                                                  | `skills.sh` (run by Vercel)                            | Your search text, the public `owner/repo` and name of each result shown (to fetch its security audits), and your IP address |
+| You review or install a skill from skills.sh                                                                                                 | `api.github.com`, `raw.githubusercontent.com`          | The skill's public `owner/repo` and file paths, and your IP address                                                         |
+| You check skills from skills.sh for updates                                                                                                  | `api.github.com`, `raw.githubusercontent.com`          | The public `owner/repo` of each installed skill, and your IP address                                                        |
+| You choose **Browse community templates** or **Refresh** in Settings → Templates, or install a community template                            | `cdn.jsdelivr.net`                                     | The library's index and template file names, and your IP address                                                            |
+| You agree to automatic update checks for `ctrlyoke server` (shortly after it starts, then about once a day), or choose **Check for updates** | `registry.npmjs.org` (run by npm, Inc., United States) | The name of the ctrlyoke package and your IP address                                                                        |
+| Push notifications are on (Pro)                                                                                                              | Your browser vendor's push service                     | An encrypted notification for your subscribed browser or phone, and the IP address of the machine running ctrlyoke          |
 
 Activating Pro offline with a signed license file sends nothing. The 14-day remote-access trial
 is tracked locally and sends nothing.
