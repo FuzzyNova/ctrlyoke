@@ -86,7 +86,7 @@ function Fact({ label, value }: { label: string; value: string }) {
     <>
       <dt className="text-description-fg">{label}</dt>
       <dd
-        className="min-w-0 break-all text-foreground"
+        className="min-w-0 wrap-break-word text-foreground"
         data-settings-search-ignore
       >
         {value}
