@@ -95,6 +95,7 @@ export const ALL_TABS = [
   },
   // Account
   { id: GLOBAL_SETTINGS_TABS.LICENSE, label: "License", icon: "codicon-key" },
+  { id: GLOBAL_SETTINGS_TABS.ABOUT, label: "About", icon: "codicon-info" },
   // Developer (dev builds only)
   {
     id: GLOBAL_SETTINGS_TABS.DEVELOPER,

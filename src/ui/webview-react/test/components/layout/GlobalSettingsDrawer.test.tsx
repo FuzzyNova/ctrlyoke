@@ -70,6 +70,19 @@ describe("GlobalSettingsDrawer", () => {
     expect(screen.getByText("Statusline Tracking")).toBeInTheDocument();
   });
 
+  it("renders the About tab before the settings have loaded", () => {
+    useSettingsStore.setState({ fullGlobalSettings: null });
+    useUiStore.setState({ globalSettingsActiveTab: "about" });
+
+    render(<GlobalSettingsDrawer />);
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "About" })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Loading version details…")).toBeInTheDocument();
+    expect(screen.queryByText("Loading settings…")).toBeNull();
+  });
+
   it("offers only the user scope when the workspace settings file is the user file", () => {
     useSettingsStore.setState({
       fullGlobalSettings: {

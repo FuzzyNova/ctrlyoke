@@ -16,7 +16,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { GlobalSettingsDrawer } from "@components/layout/GlobalSettingsDrawer";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
 import {
+  CLI_DISTRIBUTIONS,
   GLOBAL_SETTINGS_TABS,
+  HARNESS_DISPLAY_ORDER,
   UI_PLATFORMS,
   type GlobalSettingsTab,
   type UiPlatform,
@@ -24,6 +26,7 @@ import {
 import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
 import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
+import { useAboutStore } from "@store/aboutStore";
 import { ALL_TABS } from "@components/settings/settingsTabs";
 import { DRAWER_TABS, type DrawerPage } from "@/types/drawerPages";
 import {
@@ -95,6 +98,20 @@ function renderLocation(location: Location) {
       enabled: true,
       buildDate: "",
       commands: { reloadWindow: true, restartExtensionHost: true },
+    },
+  });
+  // The About tab has only a loading line until the host replies.
+  useAboutStore.setState({
+    info: {
+      version: "1.0.0",
+      distribution: CLI_DISTRIBUTIONS.NPM,
+      nodeVersion: "v22.0.0",
+      packageRoot: "ctrlyoke",
+      harnesses: HARNESS_DISPLAY_ORDER.map((harnessId) => ({
+        harnessId,
+        minimumVersion: "1.0.0",
+        testedWithVersion: "1.0.0",
+      })),
     },
   });
   useUiStore.setState({

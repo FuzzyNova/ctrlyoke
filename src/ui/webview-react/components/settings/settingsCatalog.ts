@@ -1194,6 +1194,21 @@ const STATIC_SETTINGS_CATALOG = {
     label: "License",
     keywords: ["license key", "activation", "pro", "subscription"],
   },
+  "landmark:about:version": {
+    id: "landmark:about:version",
+    tab: GLOBAL_SETTINGS_TABS.ABOUT,
+    label: "About",
+    description: "ctrlyoke's version, install details, and harness versions.",
+    keywords: [
+      "about",
+      "version",
+      "Node.js",
+      "package path",
+      "minimum",
+      "tested with",
+      "bug report",
+    ],
+  },
   "landmark:secrets:grants": {
     id: "landmark:secrets:grants",
     tab: GLOBAL_SETTINGS_TABS.SECRETS,

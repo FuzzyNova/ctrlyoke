@@ -1,3 +1,4 @@
+export { AboutSection } from "./AboutSection";
 export { GeneralSection } from "./GeneralSection";
 export { TemplatesSection } from "./TemplatesSection";
 export { StepPresetsSection } from "./StepPresetsSection";

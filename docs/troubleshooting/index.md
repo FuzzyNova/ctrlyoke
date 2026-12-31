@@ -18,6 +18,13 @@ Use this section when a workflow does not start, does not resume, or does not sa
 4. The harness and model you expect are the ones in effect. A step's `harness` or `model` overrides the
    workflow's, which overrides the `defaults` settings.
 
+## Report a problem {#report-a-problem}
+
+Include your versions in the report. In the dashboard, open **Settings → About** and click the
+copy button. It copies ctrlyoke's version, install details, and harness versions. From a
+terminal, run [`ctrlyoke about`](/cli/ctrlyoke#ctrlyoke-about), which doesn't list harness
+versions. Then open an issue on [GitHub](https://github.com/FuzzyNova/ctrlyoke/issues).
+
 ## Ask the tech support agent {#tech-support-agent}
 
 ctrlyoke ships with a `ctrlyoke-tech-support` agent that knows how ctrlyoke is set up, how

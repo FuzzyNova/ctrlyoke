@@ -108,6 +108,8 @@ import {
   schedulePanelReconnectWatchdog,
 } from "./reconnectWatchdog";
 import { reissueRunViewLoadAfterHostedReconnect } from "@hooks/useRunViewLoadWatchdog";
+import { useAboutStore } from "@store/aboutStore";
+import type { DashboardAboutInfo } from "@root/utils/CliAboutInfo";
 import { resendPendingSnapshotContentRequests } from "@hooks/useWorkspaceSnapshotContent";
 import { resendPendingAttachments } from "@utils/pendingAttachments";
 import { resendPendingExternalFileAccessRequests } from "@utils/externalFileAccess";
@@ -693,6 +695,10 @@ export function createMessageHandlers(
         message: message.message ?? "",
       });
     }
+  };
+
+  handlers[MESSAGE_TYPES.ABOUT_INFO_UPDATED] = ({ type: _type, ...info }) => {
+    useAboutStore.getState().setInfo(info as DashboardAboutInfo);
   };
 
   handlers[MESSAGE_TYPES.LICENSE_MACHINES_UPDATED] = (message) => {
@@ -2561,6 +2567,7 @@ export function createMessageHandlers(
     resendPendingAttachments();
     resendPendingExternalFileAccessRequests();
     useMcpManagerStore.getState().resendPendingRequests();
+    useAboutStore.getState().refreshIfOpen();
     // If startup completed with no session and no persisted target workflow,
     // auto-create a blank workflow so the user lands on "New Workflow" rather
     // than the "No workflow loaded" empty state.

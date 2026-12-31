@@ -137,7 +137,7 @@ Open it from the gear button (**Settings**) in the dashboard header.
   how many matches it holds.
 - **Open settings file.** Opens the `settings.json` for the selected scope in the editor.
 
-The drawer has 17 tabs:
+The drawer has 18 tabs:
 
 | Group        | Tabs                                                          |
 | ------------ | ------------------------------------------------------------- |
@@ -148,11 +148,17 @@ The drawer has 17 tabs:
 | Integrations | Server, Agent & Skills Manager, MCP Manager, Language Servers |
 | Insights     | Notifications, Stats & Usage                                  |
 | Advanced     | Advanced                                                      |
-| Account      | License                                                       |
+| Account      | License, About                                                |
 
 **Execution** holds the timeouts, how unresolved context references are handled, and the queue
 limits. **Advanced** holds settings most people never change: run retention and history storage,
 prompt temp files, ctrlyoke's MCP mode, coordination limits and diagnostic logging.
+
+**About** changes no settings. It shows ctrlyoke's version, how it was installed, the Node.js
+version, and the package folder. For each harness it shows the installed version, the oldest
+supported version (**Minimum**), and the version ctrlyoke was checked against (**Tested with**).
+A harness older than the minimum gets a warning. The copy button copies all of this for a bug
+report.
 
 In **Language Servers**, the Command field accepts quoted arguments. Wrap an argument that
 contains spaces in single or double quotes, for example:

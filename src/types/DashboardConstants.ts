@@ -5944,6 +5944,7 @@ export const GLOBAL_SETTINGS_TABS = {
   STATS: "stats",
   ADVANCED: "advanced",
   LICENSE: "license",
+  ABOUT: "about",
   DEVELOPER: "developer",
 } as const;
 

@@ -27,6 +27,7 @@ import {
   type SettingsTab,
 } from "../settings/settingsTabs";
 import {
+  AboutSection,
   GeneralSection,
   TemplatesSection,
   WorkflowDefaultsSection,
@@ -575,7 +576,11 @@ export function GlobalSettingsDrawer() {
         </div>
       )}
       <fieldset
-        disabled={globalSettingsReadOnly}
+        // About changes no settings, and its Copy button must keep working.
+        disabled={
+          globalSettingsReadOnly &&
+          effectiveActiveTab !== GLOBAL_SETTINGS_TABS.ABOUT
+        }
         className="flex flex-1 min-h-0 min-w-0 border-0 p-0 m-0"
       >
         {/* `min-w-0` is load-bearing: without it this row's automatic minimum
@@ -669,6 +674,9 @@ export function GlobalSettingsDrawer() {
                     {effectiveActiveTab === GLOBAL_SETTINGS_TABS.LICENSE && (
                       <LicenseSection />
                     )}
+                    {effectiveActiveTab === GLOBAL_SETTINGS_TABS.ABOUT && (
+                      <AboutSection />
+                    )}
                     {fullSettings &&
                       effectiveActiveTab === GLOBAL_SETTINGS_TABS.STATS && (
                         <StatsUsageSection
@@ -756,6 +764,7 @@ export function GlobalSettingsDrawer() {
                       )}
                     {!fullSettings &&
                       effectiveActiveTab !== GLOBAL_SETTINGS_TABS.DEVELOPER &&
+                      effectiveActiveTab !== GLOBAL_SETTINGS_TABS.ABOUT &&
                       effectiveActiveTab !==
                         GLOBAL_SETTINGS_TABS.AGENT_SKILLS_MANAGER &&
                       effectiveActiveTab !== GLOBAL_SETTINGS_TABS.MCP_MANAGER &&

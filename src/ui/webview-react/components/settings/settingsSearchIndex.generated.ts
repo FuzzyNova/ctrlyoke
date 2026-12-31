@@ -1118,6 +1118,18 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchIndexEntry[] = [
     "text": "For an air-gapped activation using a signed -----BEGIN LICENSE FILE----- blob. See the offline activation guide . Or paste it in here and import it:"
   },
   {
+    "id": "section:about.ctrlyoke",
+    "tab": "about",
+    "label": "ctrlyoke",
+    "text": "Copy these details, including harness versions, into a bug report. Version Installed as Node.js Package path"
+  },
+  {
+    "id": "section:about.harnesses",
+    "tab": "about",
+    "label": "Harnesses",
+    "text": "The AI command-line tools that ctrlyoke can run. Installed Minimum Tested with"
+  },
+  {
     "id": "section:developer.commands",
     "tab": "developer",
     "label": "Command Output",

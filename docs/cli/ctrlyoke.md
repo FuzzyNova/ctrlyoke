@@ -758,6 +758,9 @@ Use it to tell which copy a shell is running when the extension and an npm
 install are both present. `--json` prints one JSON object with a
 `schemaVersion` field.
 
+The dashboard shows the same version and install details, plus each harness's
+version, in [**Settings → About**](/guide/settings#the-settings-drawer).
+
 ## `ctrlyoke uninstall`
 
 Take ctrlyoke's status line out of your harness settings before you remove the
