@@ -5,6 +5,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Panel, Group, Separator } from "react-resizable-panels";
 import { useInboundMessageRouter } from "@messaging/inboundMessageRouter";
+import { installFileDropGuard } from "@utils/fileDrag";
 import { captureAndSendThemeVars } from "@messaging/sendMessage";
 import { useUndoRedoKeyHandler } from "@hooks/useUndoRedoKeyHandler";
 import { useFontSizeSync } from "@hooks/useFontSizeSync";
@@ -466,6 +467,7 @@ function App() {
 
   // Sample the panel's memory into the session log (see memorySampler).
   useEffect(() => startPanelMemorySampler(), []);
+  useEffect(() => installFileDropGuard(), []);
 
   // Signal ready to extension
   useEffect(() => {

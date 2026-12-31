@@ -298,6 +298,51 @@ suite("ContextExpander.expandContextSplit", () => {
 
   // ──────────────────────────────────────────────────────────────────────────
   suite("full-file @path references", () => {
+    test("estimates binary non-image references without throwing or reading large files whole", async () => {
+      const root = freshWorkspace();
+      const binaryPath = path.join(root, "design notes.pdf");
+      fs.writeFileSync(binaryPath, Buffer.from([0, 255, 0, 128, 42]));
+      const expander = new ContextExpander({
+        workspaceRoot: root,
+        additionalTrustedRoots: [root],
+      });
+      const binaryEstimate = await expander.estimateFileReferenceTokens(
+        '@"design notes.pdf"'
+      );
+      assert.ok(binaryEstimate);
+      assert.strictEqual(binaryEstimate.byteCount, 5);
+
+      const largePath = path.join(root, "large.bin");
+      fs.writeFileSync(largePath, Buffer.from([0]));
+      fs.truncateSync(largePath, MAX_CONTENT_SIZE + 1);
+      const largeEstimate =
+        await expander.estimateFileReferenceTokens("@large.bin");
+      assert.ok(largeEstimate);
+      assert.strictEqual(largeEstimate.estimated, true);
+      assert.strictEqual(largeEstimate.byteCount, MAX_CONTENT_SIZE + 1);
+    });
+
+    test("expands a quoted nested non-image attachment reference", async () => {
+      const root = freshWorkspace();
+      const relative = path.join(
+        ".ctrlyoke",
+        "attachments",
+        "0123456789ab",
+        "design notes.pdf"
+      );
+      const filePath = path.join(root, relative);
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, Buffer.from([0, 1, 2, 255]));
+      const expander = new ContextExpander({
+        workspaceRoot: root,
+        additionalTrustedRoots: [root],
+      });
+      const result = await expander.expandContextSplit(
+        'Review @".ctrlyoke/attachments/0123456789ab/design notes.pdf"'
+      );
+      assert.deepStrictEqual(result.directFileRefs, [filePath]);
+    });
+
     test("single-root basename prefix resolves to a same-named subdirectory", async () => {
       const root = freshWorkspace();
       const rootName = path.basename(root);
@@ -456,6 +501,52 @@ suite("ContextExpander.expandContextSplit", () => {
       assert.deepStrictEqual(result.sourceRuntimeCopies, [
         { reference: "@runtime/source.log", sourcePath, destinationPath },
       ]);
+    });
+
+    test("copies a nested ignored non-image attachment from source checkout", async () => {
+      const sourceRoot = createGitRepository();
+      const executionRoot = freshWorkspace();
+      fs.appendFileSync(
+        path.join(sourceRoot, ".gitignore"),
+        ".ctrlyoke/attachments/\n"
+      );
+      const sourcePath = path.join(
+        sourceRoot,
+        ".ctrlyoke",
+        "attachments",
+        "0123456789ab",
+        "design notes.pdf"
+      );
+      fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
+      fs.writeFileSync(sourcePath, Buffer.from([0, 1, 2, 255]));
+      const expander = new ContextExpander({
+        workspaceRoot: executionRoot,
+        additionalTrustedRoots: [executionRoot],
+        sourceCheckoutRoot: sourceRoot,
+        executionCheckoutRoot: executionRoot,
+      });
+      const result = await expander.expandContextSplit(
+        'Review @".ctrlyoke/attachments/0123456789ab/design notes.pdf"'
+      );
+      const destinationPath = path.join(
+        executionRoot,
+        ".ctrlyoke",
+        "attachments",
+        "0123456789ab",
+        "design notes.pdf"
+      );
+      assert.deepStrictEqual(result.directFileRefs, [destinationPath]);
+      assert.deepStrictEqual(result.sourceRuntimeCopies, [
+        {
+          reference: '@".ctrlyoke/attachments/0123456789ab/design notes.pdf"',
+          sourcePath,
+          destinationPath,
+        },
+      ]);
+      assert.deepStrictEqual(
+        fs.readFileSync(sourcePath),
+        Buffer.from([0, 1, 2, 255])
+      );
     });
 
     test("leaves a copied ref's inline token workspace-relative and unrewritten", async () => {

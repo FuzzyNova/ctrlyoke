@@ -35,10 +35,11 @@ file themselves. The model you select must itself accept images. The
 [harness compatibility matrix](/harnesses/compatibility#compatibility-matrix)
 lists the versions each harness was verified with.
 
-Pasting an image into the prompt editor accepts PNG, JPEG, GIF and WebP files up
-to 15 MB each. That limit applies to pasted images; ctrlyoke does not impose
-that same byte limit on an image referenced from a workspace file. A harness
-may have its own input limits.
+Pasting an image into the prompt editor accepts PNG, JPEG, GIF, and WebP files
+up to 15 MB each. You can also [drop files](/guide/prompt-editor#dropping-files)
+of any type into it, with limits of their own. These limits apply only to files
+ctrlyoke copies; it does not impose them on a workspace file you reference. A
+harness may have its own input limits.
 
 ### Where paths resolve
 

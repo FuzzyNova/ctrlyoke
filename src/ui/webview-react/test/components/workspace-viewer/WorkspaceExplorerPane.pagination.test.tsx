@@ -53,6 +53,7 @@ vi.mock("@hooks/useVsCodeApi", () => ({
 
 vi.mock("@hooks/useMediaQuery", () => ({
   useIsMobile: () => false,
+  useIsCoarsePointer: () => false,
 }));
 
 vi.mock("@hooks/useWorkspaceEditorContextMenu", () => ({

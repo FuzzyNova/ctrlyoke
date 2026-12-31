@@ -18,9 +18,36 @@ vi.mock("@messaging/sendMessage", async (importOriginal) => {
 });
 
 import { MarkdownText } from "@components/output/MarkdownText";
+import { FakeDataTransfer } from "../../fixtures/fileDrag";
 import { MESSAGE_TYPES } from "@/types/messages";
 
 describe("MarkdownText", () => {
+  it("drags an image thumbnail as a file reference", async () => {
+    const postMessage = vi.mocked(window.vscodeApi!.postMessage);
+    postMessage.mockClear();
+    render(<MarkdownText>See src/drag-preview-unique.png</MarkdownText>);
+    const request = postMessage.mock.calls
+      .map(([message]) => message as { type?: string; seq: number })
+      .find(({ type }) => type === MESSAGE_TYPES.REQUEST_FILE_PREVIEW_URI);
+    act(() => {
+      fireEvent(
+        window,
+        new MessageEvent("message", {
+          data: {
+            type: MESSAGE_TYPES.FILE_PREVIEW_URI_RESPONSE,
+            seq: request?.seq,
+            uri: "data:image/png;base64,AA==",
+          },
+        })
+      );
+    });
+    const transfer = new FakeDataTransfer({});
+    fireEvent.dragStart(await screen.findByRole("img"), {
+      dataTransfer: transfer,
+    });
+    expect(transfer.getData("text/plain")).toBe("@src/drag-preview-unique.png");
+  });
+
   it("re-requests an image preview after a timeout instead of caching null", async () => {
     vi.useFakeTimers();
     const postMessage = vi.mocked(window.vscodeApi!.postMessage);
@@ -228,6 +255,33 @@ describe("MarkdownText", () => {
     expect(openFile).toHaveBeenCalledWith("src/utils/foo.ts");
   });
 
+  it.each([false, true])(
+    "drags a local file link in presentation %s",
+    async (atomic) => {
+      render(
+        <MarkdownText atomicContextReferences={atomic}>
+          [source](src/utils/foo.ts)
+        </MarkdownText>
+      );
+      const source = await screen.findByRole("button", {
+        name: atomic ? /open src\/utils\/foo\.ts/i : "Open file",
+      });
+      const transfer = new FakeDataTransfer({});
+      fireEvent.dragStart(source, { dataTransfer: transfer });
+      expect(transfer.getData("application/vnd.ctrlyoke.file-ref")).toBe(
+        '["@src/utils/foo.ts"]'
+      );
+    }
+  );
+
+  it("drags a line-suffixed file-ref as a file reference", async () => {
+    render(<MarkdownText>src/utils/foo.ts:17</MarkdownText>);
+    const source = await screen.findByRole("button", { name: "Open file" });
+    const transfer = new FakeDataTransfer({});
+    fireEvent.dragStart(source, { dataTransfer: transfer });
+    expect(transfer.getData("text/plain")).toBe("@src/utils/foo.ts");
+  });
+
   it("renders auto-linked local paths as atomic chips when opted in", async () => {
     render(
       <MarkdownText atomicContextReferences>
@@ -238,6 +292,25 @@ describe("MarkdownText", () => {
       await screen.findByRole("button", { name: /open src/i })
     ).toHaveClass("atomic-reference-chip");
   });
+
+  it.each([false, true])(
+    "drags auto-linked file-ref nodes in mode %s",
+    async (atomic) => {
+      render(
+        <MarkdownText atomicContextReferences={atomic}>
+          See src/ui/webview-react/utils/fileDrag.ts for details
+        </MarkdownText>
+      );
+      const source = await screen.findByRole("button", {
+        name: atomic ? /open src/i : "Open file",
+      });
+      const transfer = new FakeDataTransfer({});
+      fireEvent.dragStart(source, { dataTransfer: transfer });
+      expect(transfer.getData("text/plain")).toBe(
+        "@src/ui/webview-react/utils/fileDrag.ts"
+      );
+    }
+  );
 
   it("preserves authored labels for opted-in local Markdown links", async () => {
     render(

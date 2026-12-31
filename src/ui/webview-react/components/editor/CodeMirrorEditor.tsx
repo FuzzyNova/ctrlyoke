@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import {
   EditorView,
+  dropCursor,
   placeholder,
   keymap,
   ViewPlugin,
@@ -146,6 +147,9 @@ import {
   beginOutputAttachment,
   createPendingAttachmentExtension,
 } from "@utils/pendingAttachments";
+import { draggedChipField, makeChipDraggable } from "@utils/chipDrag";
+import { createFileDropHandlers } from "@utils/droppedFiles";
+import { isFileDragEvent } from "@utils/fileDrag";
 import { createPromptCompletionClient } from "@utils/promptCompletion/createPromptCompletionClient";
 import { toCodeMirrorPromptDiagnostic } from "@utils/promptDiagnosticCodeMirror";
 import { promptTokenCompletionExtension } from "@utils/promptCompletion/promptTokenCompletionExtension";
@@ -378,9 +382,11 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
     props.workflowCompletionContext?.vars ?? null
   );
   const modeRef = useRef<CodeMirrorEditorMode>(mode);
-  const placeholderText = props.placeholder || EDITOR_PLACEHOLDER_TEXT.DEFAULT;
+  const placeholderText =
+    props.placeholder || EDITOR_PLACEHOLDER_TEXT.DEFAULT_FALLBACK;
   const placeholderCompartmentRef = useRef(new Compartment());
   const lineWrappingCompartmentRef = useRef(new Compartment());
+  const dropCursorCompartmentRef = useRef(new Compartment());
 
   const editorRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -481,6 +487,12 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
       viewRef.current.contentDOM.contentEditable = readOnly
         ? BOOLEAN_STRING_VALUES.FALSE
         : BOOLEAN_STRING_VALUES.TRUE;
+      // No drop cursor where a drop inserts nothing.
+      viewRef.current.dispatch({
+        effects: dropCursorCompartmentRef.current.reconfigure(
+          readOnly || viewRef.current.state.readOnly ? [] : dropCursor()
+        ),
+      });
     }
     if (!readOnly) applySettledAttachments();
   }, [readOnly]);
@@ -748,6 +760,9 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
               createPromptMarkdownExtension(),
               createMarkdownEditingExtension(),
               createWebLinkExtension(),
+              dropCursorCompartmentRef.current.of(
+                readOnlyRef.current ? [] : dropCursor()
+              ),
             ]
           : []),
         createFindKeyHandlerExtension(),
@@ -756,7 +771,11 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
               Prec.high(
                 createAtomicReferenceExtension(
                   symbolIconCacheRef.current,
-                  referenceValidityRef.current
+                  referenceValidityRef.current,
+                  undefined,
+                  mode === CODE_MIRROR_EDITOR_MODES.PROMPT
+                    ? () => readOnlyRef.current
+                    : undefined
                 )
               ),
             ]
@@ -904,6 +923,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
             ? {
                 paste: (event, view) =>
                   handleImagePaste(event as ClipboardEvent, view),
+                ...createFileDropHandlers(() => readOnlyRef.current),
               }
             : {}),
         }),
@@ -1225,7 +1245,11 @@ const ATOMIC_REFERENCE_CHIP_CLASS = "cm-atomic-ref";
 // instead of the full path. The full reference text stays in the document (so
 // context expansion is unchanged) and is surfaced on hover via the title.
 class AtomicReferenceWidget extends WidgetType {
-  constructor(private readonly chip: AtomicReferenceChip) {
+  constructor(
+    private readonly chip: AtomicReferenceChip,
+    /** Set where chips can be dragged; says whether the editor is locked. */
+    private readonly dragLock?: () => boolean
+  ) {
     super();
   }
 
@@ -1245,10 +1269,13 @@ class AtomicReferenceWidget extends WidgetType {
     // in particular, keep mousedown ignored so its built-in handler cannot
     // create a MouseSelection at an indeterminate position inside a replace
     // widget (the source of the stuck-cursor behavior).
-    return !ATOMIC_REFERENCE_LINK_EVENTS.has(event.type);
+    // File drags also get through, so a drop onto a chip reaches our handler.
+    return (
+      !ATOMIC_REFERENCE_LINK_EVENTS.has(event.type) && !isFileDragEvent(event)
+    );
   }
 
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
     // Deliberately NOT `cm-link`: a chip already reads as clickable, and that
     // class's link color + underline paint *inside* the chip box (its rules are
     // unlayered CodeMirror theme CSS, so they beat the layered
@@ -1284,6 +1311,14 @@ class AtomicReferenceWidget extends WidgetType {
     label.className = "cm-atomic-ref-label atomic-reference-chip-label";
     label.textContent = this.chip.label;
     chip.appendChild(label);
+    if (this.dragLock) {
+      makeChipDraggable(
+        chip,
+        view,
+        () => findChipRange(view, chip),
+        this.dragLock
+      );
+    }
     return chip;
   }
 }
@@ -1324,7 +1359,9 @@ const referenceValidityUpdatedEffect = StateEffect.define<void>();
 export function createAtomicReferenceExtension(
   symbolIconCache?: Map<string, string>,
   referenceValidity?: Map<string, boolean>,
-  rangeLimiter?: (view: EditorView, from: number, to: number) => boolean
+  rangeLimiter?: (view: EditorView, from: number, to: number) => boolean,
+  /** Makes chips draggable; `createFileDropHandlers` then moves them. */
+  dragLock?: () => boolean
 ) {
   const getSymbolIcon: SymbolIconResolver | undefined = symbolIconCache
     ? (path, symbolName, lineStart, lineEnd) =>
@@ -1355,7 +1392,9 @@ export function createAtomicReferenceExtension(
       builder.add(
         chip.from,
         chip.to,
-        Decoration.replace({ widget: new AtomicReferenceWidget(chip) })
+        Decoration.replace({
+          widget: new AtomicReferenceWidget(chip, dragLock),
+        })
       );
     }
     return builder.finish();
@@ -1398,7 +1437,11 @@ export function createAtomicReferenceExtension(
         ),
     }
   );
-  return [typingCaretField, chipPlugin];
+  return [
+    typingCaretField,
+    chipPlugin,
+    ...(dragLock ? [draggedChipField] : []),
+  ];
 }
 
 // The caret position while the user is typing there with an empty selection;

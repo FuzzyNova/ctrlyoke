@@ -1,4 +1,5 @@
 import { useConditionPresetPicker } from "@hooks/useConditionPresetPicker";
+import { isStandalone } from "@hooks/useVsCodeApi";
 import { useShallow } from "zustand/react/shallow";
 import React, {
   useCallback,
@@ -1671,10 +1672,13 @@ export const StepEditor: React.FC<StepEditorProps> = ({
             placeholder={
               bulkPlaceholder ??
               (isFinalStep
-                ? EDITOR_PLACEHOLDER_TEXT.FINAL_PROMPT
+                ? EDITOR_PLACEHOLDER_TEXT.FINAL_PROMPT(isStandalone)
                 : isEditMode
-                  ? EDITOR_PLACEHOLDER_TEXT.EMPTY_PROMPT
-                  : undefined)
+                  ? EDITOR_PLACEHOLDER_TEXT.WITH_DROP_FILES_HINT(
+                      EDITOR_PLACEHOLDER_TEXT.EMPTY_PROMPT,
+                      isStandalone
+                    )
+                  : EDITOR_PLACEHOLDER_TEXT.DEFAULT(isStandalone))
             }
             affUri={affUri}
             dicUri={dicUri}

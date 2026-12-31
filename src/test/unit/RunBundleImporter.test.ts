@@ -466,14 +466,23 @@ suite("RunBundleImporter", () => {
     );
   });
 
-  test("round-trips a nested inline definition authored and without run metadata", async () => {
+  test("round-trips a nested non-image attachment with spaces in an inline definition", async () => {
+    const attachmentRelative = path.join(
+      ".ctrlyoke",
+      "attachments",
+      "0123456789ab",
+      "design notes.pdf"
+    );
     const sourceWorkspace = path.join(root, "inline-source");
-    await fs.mkdir(path.join(sourceWorkspace, ".ctrlyoke", "attachments"), {
-      recursive: true,
-    });
+    await fs.mkdir(
+      path.dirname(path.join(sourceWorkspace, attachmentRelative)),
+      {
+        recursive: true,
+      }
+    );
     await fs.writeFile(
-      path.join(sourceWorkspace, ".ctrlyoke", "attachments", "note.md"),
-      "inline attachment\n"
+      path.join(sourceWorkspace, attachmentRelative),
+      Buffer.from([0, 1, 2, 255])
     );
     const repository = new WorkflowLineageRepository();
     const lineage = await repository.createLineage(
@@ -497,7 +506,8 @@ suite("RunBundleImporter", () => {
             _runtime: nestedRuntime,
             steps: [
               {
-                prompt: "Read @.ctrlyoke/attachments/note.md",
+                prompt:
+                  'Read @".ctrlyoke/attachments/0123456789ab/design notes.pdf"',
                 _runtime: nestedRuntime,
               },
               {
@@ -564,7 +574,7 @@ suite("RunBundleImporter", () => {
     const exportedChild = exportedDefinition.steps[0].workflow;
     assert.deepStrictEqual(exportedChild.vars, { topic: "x" });
     assert.strictEqual(exportedChild.worktree, true);
-    assert.match(exportedChild.steps[0].prompt, /assets\/note\.md/);
+    assert.match(exportedChild.steps[0].prompt, /assets\/design notes\.pdf/);
     assert.doesNotMatch(exportedChild.steps[0].prompt, /\.ctrlyoke/);
     assert.deepStrictEqual(exportedChild.steps[1], {
       type: "workflow",
@@ -591,6 +601,19 @@ suite("RunBundleImporter", () => {
     const importedChild = runFile.steps[0].workflow;
     assert.strictEqual(importedChild.worktree, true);
     assert.strictEqual(importedChild.steps.length, 2);
+    const importedAttachmentRef = parseAtReferences(
+      importedChild.steps[0].prompt
+    )[0];
+    assert.ok(importedAttachmentRef);
+    const importedAttachmentPath = path.resolve(
+      workspace,
+      importedAttachmentRef.path
+    );
+    assert.ok(importedAttachmentPath.startsWith(workspace));
+    assert.deepStrictEqual(
+      await fs.readFile(importedAttachmentPath),
+      Buffer.from([0, 1, 2, 255])
+    );
     assert.strictEqual(importedChild.finalStep.prompt, "wrap up");
     assert.strictEqual(
       JSON.stringify(importedChild).includes("child-session"),

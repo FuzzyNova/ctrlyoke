@@ -90,6 +90,7 @@ import { Icon } from "../shared/Icon";
 import { ButtonGroupButton } from "../shared/ButtonGroupButton";
 import { WorkspaceLanguageReferencesBar } from "./WorkspaceLanguageReferencesPanel";
 import { PromptTokenCount } from "../shared/PromptTokenCount";
+import { workspaceEntryReference } from "@utils/workspaceEntryReference";
 
 /**
  * Resolves the git-status text color class for an explorer entry, mirroring
@@ -1032,6 +1033,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
                       }}
                       openContextMenu={openContextMenu}
                       isNarrow={isNarrowColumnLayout}
+                      dragReference={workspaceEntryReference(entry)}
                     />
                   </div>
                 );

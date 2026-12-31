@@ -14,6 +14,7 @@ import {
   type RowFindDecoration,
 } from "@utils/outputFind";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
+import { isFileReference, useFileLinkDrag } from "@utils/fileReferenceDrag";
 import {
   AtomicReferenceChip,
   atomicReferenceAriaLabel,
@@ -44,6 +45,7 @@ export const ContextReference: React.FC<ContextReferenceProps> = ({
   atomicContextReferences,
   stepCount,
 }) => {
+  const dragProps = useFileLinkDrag(isFileReference(descriptor) ? text : null);
   const open = () =>
     openContextReference(
       contextReferenceTargetFromDescriptor(descriptor),
@@ -68,6 +70,7 @@ export const ContextReference: React.FC<ContextReferenceProps> = ({
       tabIndex={0}
       className="cursor-pointer text-link-fg hover:text-link-active-fg hover:underline"
       title={atomicReferenceAriaLabel(descriptor)}
+      {...dragProps}
       onClick={open}
       onKeyDown={(event) => {
         if (event.key === KEYBOARD_KEYS.ENTER || event.key === " ") {

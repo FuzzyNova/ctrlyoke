@@ -20,6 +20,11 @@ export function createAtomicReferenceWidgetTheme() {
       whiteSpace: "nowrap",
       verticalAlign: "baseline",
     },
+    // Keeps a text selection from being dragged in place of the chip.
+    '.cm-atomic-ref[draggable="true"]': {
+      userSelect: "none",
+      WebkitUserSelect: "none",
+    },
   });
 }
 
@@ -157,6 +162,10 @@ export function createThemeExtension(
       },
       ".cm-cursor": {
         borderLeftColor: "var(--vscode-editorCursor-foreground)",
+      },
+      // Where a dragged file will land; CodeMirror draws it black.
+      ".cm-dropCursor": {
+        borderLeft: "2px solid var(--vscode-editorCursor-foreground)",
       },
       ".cm-selectionBackground": {
         backgroundColor: `${selectionBackgroundColor} !important`,

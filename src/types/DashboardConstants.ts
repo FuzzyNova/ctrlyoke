@@ -995,6 +995,10 @@ export const MESSAGE_TYPES = {
   PROMPT_FILE_CREATED: "promptFileCreated", // Extension -> Webview: { seq, reference, resolvedPath } or { seq, error }
   SAVE_PASTED_IMAGE: "savePastedImage", // Webview -> Extension: save a pasted clipboard image to disk
   PASTED_IMAGE_SAVED: "pastedImageSaved", // Extension -> Webview: { seq, relativePath } or { seq, error }
+  SAVE_DROPPED_FILE: "saveDroppedFile", // Webview -> Extension: { seq, name, dataBase64 }
+  DROPPED_FILE_SAVED: "droppedFileSaved", // Extension -> Webview: { seq, relativePath } or { seq, error }
+  RESOLVE_DROPPED_URI: "resolveDroppedUri", // Webview -> Extension: { seq, uri }
+  DROPPED_URI_RESOLVED: "droppedUriResolved", // Extension -> Webview: { seq, relativePath, isDirectory } or { seq, error }
   SAVE_OUTPUT_SNAPSHOT: "saveOutputSnapshot", // Webview -> Extension: save a pending output capture to disk
   OUTPUT_SNAPSHOT_SAVED: "outputSnapshotSaved", // Extension -> Webview: { seq, relativePath } or { seq, error }
   REQUEST_FILE_PREVIEW_URI: "requestFilePreviewUri", // Webview -> Extension: resolve a workspace file path to a displayable webview URI
@@ -4157,6 +4161,8 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.OPEN_PROMPT_FILE]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.REQUEST_FILE_PREVIEW_URI]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.SAVE_PASTED_IMAGE]: IP.WORKSPACE_GLOBAL, // writes only the temp attachments directory
+  [MESSAGE_TYPES.SAVE_DROPPED_FILE]: IP.WORKSPACE_GLOBAL, // writes only the attachments directory
+  [MESSAGE_TYPES.RESOLVE_DROPPED_URI]: IP.WORKSPACE_GLOBAL, // reads a path; writes only the attachments directory
   [MESSAGE_TYPES.CREATE_END_CONDITION_SCRIPT]: IP.WORKSPACE_GLOBAL, // writes a sample script file only
   [MESSAGE_TYPES.OPEN_SETTINGS_FILE]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.OPEN_SKILL]: IP.WORKSPACE_GLOBAL,
@@ -5161,12 +5167,20 @@ export const EMPTY_STEP_LABELS = {
 export const EDITOR_PLACEHOLDER_TEXT = {
   EMPTY_PROMPT: "Write a prompt…",
   EMPTY_SCRIPT: "Enter a command…",
-  /** Base hint shown in all prompt editors */
-  DEFAULT:
+  /** Base hint for generic CodeMirror editors, including scripts and files. */
+  DEFAULT_FALLBACK:
     "Use @ for files/folders, # for selections/symbols, ~ for git changes, $ for prior context, / for skills and mcps",
-  /** Extended hint for the Final Step editor, explaining its loop-back behavior */
-  FINAL_PROMPT:
-    "Use @ for files/folders, # for selections/symbols, ~ for git changes, $ for prior context, / for skills and mcps\n\nNote: The Final Step runs after all other prompts complete. If it appends new prompts, it will run again once those finish.",
+  /** Shared wording with the panel-only modifier kept in one place. */
+  DROP_FILES_HINT: (isStandalone: boolean) =>
+    `Drop files to reference them${isStandalone ? "" : " (hold Shift in the VS Code panel)"}.`,
+  /** Base hint shown in all prompt editors. */
+  DEFAULT: (isStandalone: boolean) =>
+    `${EDITOR_PLACEHOLDER_TEXT.DEFAULT_FALLBACK}\n\n${EDITOR_PLACEHOLDER_TEXT.DROP_FILES_HINT(isStandalone)}`,
+  /** Extended hint for the Final Step editor, explaining its loop-back behavior. */
+  FINAL_PROMPT: (isStandalone: boolean) =>
+    `${EDITOR_PLACEHOLDER_TEXT.DEFAULT(isStandalone)}\n\nNote: The Final Step runs after all other prompts complete. If it appends new prompts, it will run again once those finish.`,
+  WITH_DROP_FILES_HINT: (placeholder: string, isStandalone: boolean) =>
+    `${placeholder}\n\n${EDITOR_PLACEHOLDER_TEXT.DROP_FILES_HINT(isStandalone)}`,
   BULK_PROMPTS: (count: number) =>
     `${count} prompts selected — use the prompt properties drawer to change the properties for all selected prompts`,
   BULK_STEPS: (count: number) =>
@@ -5191,6 +5205,9 @@ export const BULK_EDIT_DISABLED_REASONS = {
 // host save handler (validation) agree on accepted types and limits.
 // ============================================================================
 
+/** Maximum size of a source-checkout artifact copied into an execution checkout (32 MB). */
+export const MAX_SOURCE_RUNTIME_ARTIFACT_COPY_BYTES = 32 * 1024 * 1024;
+
 /** Accepted clipboard image MIME types → on-disk file extension. */
 export const PASTED_IMAGE_MIME_EXTENSIONS: Record<string, string> = {
   "image/png": "png",
@@ -5201,6 +5218,13 @@ export const PASTED_IMAGE_MIME_EXTENSIONS: Record<string, string> = {
 
 /** Maximum size (in bytes) of a pasted image accepted for save (15 MB). */
 export const MAX_PASTED_IMAGE_BYTES = 15 * 1024 * 1024;
+
+/**
+ * Host-side dropped-file copies use this ceiling because worktree runs copy
+ * ignored attachments only up to the source runtime artifact size.
+ */
+export const MAX_DROPPED_FILE_COPY_BYTES =
+  MAX_SOURCE_RUNTIME_ARTIFACT_COPY_BYTES;
 
 /**
  * Maximum UTF-8 size retained in an output snapshot (15 MB), shared with
@@ -5218,9 +5242,6 @@ export const MAX_CONTENT_SIZE = 512 * 1024;
  * larger files are streamed and only the requested lines are retained.
  */
 export const MAX_EXCERPT_BYTES = 4 * 1024 * 1024;
-
-/** Maximum size of a source-checkout artifact copied into an execution checkout (32 MB). */
-export const MAX_SOURCE_RUNTIME_ARTIFACT_COPY_BYTES = 32 * 1024 * 1024;
 
 /**
  * Rough token-length heuristic (OpenAI's documented "~4 characters per token
@@ -5318,10 +5339,13 @@ export function workspaceMediaInfoForPath(
 /** Placeholder inserted at the cursor while a pasted image saves asynchronously. */
 export const PASTING_IMAGE_PLACEHOLDER = "[Pasting image…]";
 
+/** Placeholder inserted at the drop point while a dropped file is attached. */
+export const ATTACHING_FILE_PLACEHOLDER = "[Attaching file…]";
+
 /** Placeholder inserted at the cursor while an output snapshot saves asynchronously. */
 export const CAPTURING_OUTPUT_PLACEHOLDER = "[Capturing output…]";
 
-/** Connected time before an unanswered SAVE_PASTED_IMAGE or SAVE_OUTPUT_SNAPSHOT is given up. */
+/** Connected time before an unanswered attachment request is given up. */
 export const PENDING_ATTACHMENT_TIMEOUT_MS = 5 * 60_000;
 
 /** Milliseconds before an unanswered prompt-file conversion reports that it is still pending. */
@@ -8544,6 +8568,9 @@ export const WINDOW_LISTENER_REPLY_TYPES: ReadonlySet<MessageType> = new Set([
   MESSAGE_TYPES.COMPLETIONS_RESPONSE,
   MESSAGE_TYPES.CONTEXT_REFS_VALIDATION,
   MESSAGE_TYPES.PASTED_IMAGE_SAVED,
+  MESSAGE_TYPES.DROPPED_FILE_SAVED,
+  MESSAGE_TYPES.DROPPED_URI_RESOLVED,
+  MESSAGE_TYPES.OUTPUT_SNAPSHOT_SAVED,
   MESSAGE_TYPES.FILE_PREVIEW_URI_RESPONSE,
   MESSAGE_TYPES.EXTERNAL_FILE_ACCESS_RESULT,
   MESSAGE_TYPES.DASHBOARD_HOST_ACTION_RESULT,

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- You can drop files into the prompt editor. In the VS Code panel, hold `Shift` while dragging; in the browser dashboard, just drag. You can also drag file links from the Output pane and files or folders from the workspace viewer's explorer into an open editor. See [Dropping files](https://ctrlyoke.dev/docs/guide/prompt-editor#dropping-files).
+
 ### Changed
 
 - `ctrlyoke history search --json` results now include the zero-based `runIndex` and `attemptIndex` when a match belongs to an attempt. Each project's search index is rebuilt once so existing runs gain these fields.

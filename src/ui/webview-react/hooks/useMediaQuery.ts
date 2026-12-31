@@ -45,11 +45,18 @@ export function useIsNarrowMobile(): boolean {
   return useMediaQuery("(max-width: 379px)");
 }
 
+const COARSE_POINTER_QUERY = "(pointer: coarse)";
+
+/** {@link useIsCoarsePointer} for code outside React. */
+export function isCoarsePointer(): boolean {
+  return window.matchMedia(COARSE_POINTER_QUERY).matches;
+}
+
 /**
  * Convenience hook: `true` on a touchscreen (`pointer: coarse`), the same
  * condition the touch sizing in `styles/globals.css` keys on. Use it when a
  * JS value must match a size that CSS grows on touch.
  */
 export function useIsCoarsePointer(): boolean {
-  return useMediaQuery("(pointer: coarse)");
+  return useMediaQuery(COARSE_POINTER_QUERY);
 }

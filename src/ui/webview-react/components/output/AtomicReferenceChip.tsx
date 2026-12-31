@@ -11,6 +11,7 @@ import {
 import type { RowFindDecoration } from "@utils/outputFind";
 import { ATOMIC_REFERENCE_KINDS } from "@root/types/DashboardConstants";
 import { Icon } from "../shared/Icon";
+import { isFileReference, useFileLinkDrag } from "@utils/fileReferenceDrag";
 
 export interface AtomicReferenceChipProps {
   descriptor: AtomicReferenceDescriptor;
@@ -109,6 +110,9 @@ export function AtomicReferenceChip({
       })
     );
   const longPressHandlers = useLongPress(openMenu);
+  const dragProps = useFileLinkDrag(
+    isFileReference(descriptor) ? presentation.sourceText : null
+  );
 
   // The portal is a sibling, not a child: React bubbles synthetic events
   // through portals, so a menu inside the button would reach its handlers.
@@ -129,6 +133,7 @@ export function AtomicReferenceChip({
           openMenu(event.clientX, event.clientY);
         }}
         {...longPressHandlers}
+        {...dragProps}
         onTouchStart={(event) => {
           // Keep the output pane's long-press menu from arming as well.
           event.stopPropagation();

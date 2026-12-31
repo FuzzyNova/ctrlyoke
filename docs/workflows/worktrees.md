@@ -487,9 +487,9 @@ change.
 ## Files from your working checkout
 
 Some files a prompt references live only in your working checkout because Git
-ignores them: pasted images in `.ctrlyoke/attachments/`, saved prompts in
-`.ctrlyoke/prompts/`, ctrlyoke's own logs, and similar. A worktree run can still
-use them:
+ignores them: pasted images and dropped file copies in `.ctrlyoke/attachments/`,
+saved prompts in `.ctrlyoke/prompts/`, ctrlyoke's own logs, and similar. A
+worktree run can still use them:
 
 - A whole-file `@` reference, such as a pasted image, is copied into the
   worktree at the same relative path, so the harness can open it.

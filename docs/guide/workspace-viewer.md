@@ -53,6 +53,7 @@ line, a search, or a commit's diff.
 The left side lists one folder at a time. Select a folder to open it, and use
 the breadcrumb path or **Go to parent directory** (the back arrow) to go up. In
 a multi-root workspace, the top level lists each root folder.
+Drag a file or folder into the open file to insert its reference.
 
 Files and folders are coloured by their git status, like VS Code's Explorer, and
 files git ignores are dimmed. The toolbar above the list has:

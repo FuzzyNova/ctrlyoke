@@ -23,7 +23,10 @@ vi.mock("@utils/hostedApi", async (importOriginal) => ({
 vi.mock("@hooks/useVsCodeApi", () => ({
   useVsCodeApi: () => ({ postMessage: mocks.postMessage }),
 }));
-vi.mock("@hooks/useMediaQuery", () => ({ useIsMobile: () => false }));
+vi.mock("@hooks/useMediaQuery", () => ({
+  useIsMobile: () => false,
+  useIsCoarsePointer: () => false,
+}));
 vi.mock("@components/workspace-viewer/WorkspaceFileEditor", () => ({
   WorkspaceFileEditor: () => <div data-testid="file-editor" />,
 }));

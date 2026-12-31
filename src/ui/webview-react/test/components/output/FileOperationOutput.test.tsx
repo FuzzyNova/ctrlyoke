@@ -29,6 +29,8 @@ import {
 import { GenericToolCallOutput } from "@components/output/ToolCallOutput";
 import { OPERATION_STATUS } from "@/types/cliEvents";
 import { UNDO_REDO_DIRECTIONS } from "@root/types/DashboardConstants";
+import { fireEvent } from "@testing-library/react";
+import { FakeDataTransfer } from "../../fixtures/fileDrag";
 
 describe("FileEditOutput", () => {
   beforeEach(() => {
@@ -204,4 +206,38 @@ describe("FileEditOutput", () => {
     expect(container.querySelector(".atomic-reference-chip")).toBeNull();
     expect(container).toHaveTextContent("src/ui/webview-react/File.tsx");
   });
+});
+
+describe("File operation drag sources", () => {
+  it.each([false, true])("drags a file header in atomic mode %s", (atomic) => {
+    render(
+      <FileReadOutput path="src/example.ts" atomicContextReferences={atomic} />
+    );
+    const header = screen.getByRole("button", { name: "Open src/example.ts" });
+    const transfer = new FakeDataTransfer({});
+    fireEvent.dragStart(header, { dataTransfer: transfer });
+    expect(transfer.getData("text/plain")).toBe("@src/example.ts");
+  });
+
+  it.each([false, true])(
+    "drags line-range read as a selection in mode %s",
+    (atomic) => {
+      render(
+        <FileReadOutput
+          path="src/example.ts"
+          lineStart={12}
+          lineEnd={24}
+          atomicContextReferences={atomic}
+        />
+      );
+      const header = screen.getByRole("button", {
+        name: "Open src/example.ts:12-24",
+      });
+      const transfer = new FakeDataTransfer({});
+      fireEvent.dragStart(header, { dataTransfer: transfer });
+      expect(transfer.getData("text/plain")).toBe(
+        "#selection:src/example.ts:12-24"
+      );
+    }
+  );
 });

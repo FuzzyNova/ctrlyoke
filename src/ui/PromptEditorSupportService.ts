@@ -1,7 +1,8 @@
 import { expandStepPresetReferences } from "../types/StepPresetLinks";
 import * as path from "path";
 import * as fs from "fs";
-import { getErrorMessage } from "../utils/ErrorUtils";
+import { fileURLToPath } from "url";
+import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import type {
   DashboardHostActions,
   FileWatcherFactory,
@@ -16,6 +17,7 @@ import {
   EXTERNAL_FILE_TRUST_RESULTS,
   PARENT_OUTPUT_PREVIEW_NOTE,
   MAX_PASTED_IMAGE_BYTES,
+  NODE_ERROR_CODES,
   mimeTypeToImageExtension,
   imageExtensionToMimeType,
   type AtomicReferenceKind,
@@ -41,9 +43,16 @@ import { CodexHarnessAdapter } from "../core/harness/codex/CodexHarnessAdapter";
 import { OpenCodeHarnessAdapter } from "../core/harness/opencode/OpenCodeHarnessAdapter";
 import { QwenHarnessAdapter } from "../core/harness/qwen/QwenHarnessAdapter";
 import { AntigravityHarnessAdapter } from "../core/harness/antigravity/AntigravityHarnessAdapter";
-import { TempFileManager } from "../utils/TempFileManager";
+import {
+  attachmentTooLargeMessage,
+  TempFileManager,
+} from "../utils/TempFileManager";
+import { sanitizeFileName } from "../utils/SafePathSegment";
 import { buildPromptFileReferenceValue } from "../utils/ContextReferenceBuilder";
-import { isPathWithinAnyDirectory } from "../utils/PathSecurity";
+import {
+  isPathWithinAnyDirectory,
+  RealpathContainmentChecker,
+} from "../utils/PathSecurity";
 import { isValidLineRange } from "../utils/LineRangeUtils";
 import { splitLines } from "../utils/TextLines";
 import { createUserFileAccessCheck } from "../utils/UserFileAccess";
@@ -79,7 +88,12 @@ import {
   type CompletionCore,
 } from "../completions/CompletionCore";
 import { getCtrlYokeSlashCompletions } from "../completions/SlashTokenCompletionHelpers";
-import { fromViewerPath, toViewerPath } from "../platform/WorkspaceViewerPath";
+import {
+  fromViewerPath,
+  toLexicalRootPath,
+  toViewerPath,
+  viewerRootPaths,
+} from "../platform/WorkspaceViewerPath";
 import { savePendingOutputCapture } from "./OutputCaptureAttachments";
 import {
   getScriptCommandCompletions,
@@ -245,6 +259,37 @@ function filterHarnessFlagCompletions(
   );
 }
 
+/**
+ * The local path a dropped `file:` or `vscode-remote:` URI names. For
+ * `vscode-remote:` the extension host runs on that remote, so the URI's path
+ * is already local to it. Throws for anything else.
+ */
+export function droppedUriToPath(uri: string): string {
+  const refuse = (reason: string) =>
+    new Error(`Cannot attach "${uri}": ${reason}`);
+  let url: URL;
+  try {
+    url = new URL(uri);
+  } catch {
+    throw refuse("it is not a valid file address.");
+  }
+  if (url.protocol !== "file:" && url.protocol !== "vscode-remote:") {
+    throw refuse("only files can be dropped, not links.");
+  }
+  // An unencoded `?` or `#` would silently cut the file name short.
+  if (url.search || url.hash) throw refuse("it is not a valid file address.");
+  let filePath: string;
+  try {
+    filePath = fileURLToPath(
+      url.protocol === "file:" ? url : new URL(`file://${url.pathname}`)
+    );
+  } catch {
+    throw refuse("it is not a valid file address.");
+  }
+  if (filePath.includes("\0")) throw refuse("it is not a valid file address.");
+  return filePath;
+}
+
 /** What reference validation reads; positions in the text are not needed. */
 type ContextReferenceToValidate = Omit<
   IdentifiedContextReference,
@@ -332,6 +377,22 @@ export class PromptEditorSupportService {
     if (result.status === DASHBOARD_ACTION_RESULT_STATUSES.FAILED) {
       throw new Error(result.message);
     }
+  }
+
+  /**
+   * External folders agents may read: the viewed workflow's when `viewer` is
+   * given, else the workspace default.
+   */
+  private getAgentRoots(
+    viewer: DashboardClientContext | undefined,
+    workspaceRoot: string
+  ): string[] {
+    const orchestrator = this.getOrchestrator();
+    return viewer && orchestrator
+      ? orchestrator.getAgentExternalRootsForClient(viewer.clientId)
+      : ConfigurationUtils.getAgentExternalRoots(
+          ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
+        );
   }
 
   private getOwnStateRoots(workspaceRoot: string): string[] {
@@ -871,8 +932,14 @@ export class PromptEditorSupportService {
     }
   }
 
-  private getTempFileManager(): TempFileManager {
+  /** A seam for tests. */
+  protected createTempFileManager(): TempFileManager {
     return new TempFileManager(this.getWorkspaceRoot());
+  }
+
+  /** The size limit for bytes a client uploads; a seam for tests. */
+  protected getMaxUploadBytes(): number {
+    return MAX_PASTED_IMAGE_BYTES;
   }
 
   /**
@@ -890,54 +957,219 @@ export class PromptEditorSupportService {
       mimeType?: string;
     }
   ): Promise<void> {
-    const { seq } = message;
+    await this.replyToAttachmentRequest(
+      ctx,
+      MESSAGE_TYPES.PASTED_IMAGE_SAVED,
+      message.seq,
+      "save pasted image",
+      async () => {
+        this.requireWorkspaceRoot();
+        const extension = mimeTypeToImageExtension(message.mimeType);
+        if (!extension) {
+          throw new Error(
+            `Unsupported image type: ${message.mimeType ?? "unknown"}`
+          );
+        }
+        const buffer = this.decodeUpload(message.dataBase64, {
+          missing: "Missing pasted image data",
+          empty: "Pasted image is empty",
+          tooLarge: "Pasted image exceeds the maximum allowed size",
+        });
+        const tempFileManager = this.createTempFileManager();
+        const absolutePath = await tempFileManager.createPastedImageFile(
+          buffer,
+          extension,
+          tempFileManager.getAttachmentsDir()
+        );
+        return {
+          relativePath: this.toAttachmentPath(tempFileManager, absolutePath),
+        };
+      }
+    );
+  }
+
+  /** Save one file a client read from a drop, keeping its (sanitized) name. */
+  async handleSaveDroppedFile(
+    ctx: DashboardClientContext,
+    message: { seq?: number; name?: string; dataBase64?: string }
+  ): Promise<void> {
+    await this.replyToAttachmentRequest(
+      ctx,
+      MESSAGE_TYPES.DROPPED_FILE_SAVED,
+      message.seq,
+      "save dropped file",
+      async () => {
+        this.requireWorkspaceRoot();
+        if (typeof message.name !== "string" || !message.name) {
+          throw new Error("Missing dropped file name");
+        }
+        const name = sanitizeFileName(message.name);
+        const buffer = this.decodeUpload(message.dataBase64, {
+          missing: `Cannot attach "${name}": its contents are missing.`,
+          empty: `Cannot attach "${name}": the file is empty.`,
+          tooLarge: attachmentTooLargeMessage(
+            "attach",
+            name,
+            this.getMaxUploadBytes()
+          ),
+        });
+        const tempFileManager = this.createTempFileManager();
+        const absolutePath = await tempFileManager.createAttachmentFile(
+          buffer,
+          name
+        );
+        return {
+          relativePath: this.toAttachmentPath(tempFileManager, absolutePath),
+        };
+      }
+    );
+  }
+
+  /**
+   * Turn one dropped URI into a path the editor can reference: the workspace
+   * file or folder itself, or a copy of an outside file (panel only).
+   */
+  async handleResolveDroppedUri(
+    ctx: DashboardClientContext,
+    message: { seq?: number; uri?: string }
+  ): Promise<void> {
+    await this.replyToAttachmentRequest(
+      ctx,
+      MESSAGE_TYPES.DROPPED_URI_RESOLVED,
+      message.seq,
+      "resolve dropped file",
+      () => this.resolveDroppedUri(ctx, message.uri)
+    );
+  }
+
+  private async resolveDroppedUri(
+    ctx: DashboardClientContext,
+    uri: string | undefined
+  ): Promise<{ relativePath: string; isDirectory: boolean }> {
+    const primaryRoot = this.requireWorkspaceRoot();
+    if (typeof uri !== "string" || !uri) {
+      throw new Error("Missing dropped file address");
+    }
+    const droppedPath = droppedUriToPath(uri);
+    const name = path.basename(droppedPath) || droppedPath;
+    const roots = { primaryRoot, namedRoots: this.getNamedRoots() };
+    const rootPaths = viewerRootPaths(roots);
+    const lexicalPath = path.resolve(toLexicalRootPath(droppedPath, roots));
+    const inWorkspace = isPathWithinAnyDirectory(lexicalPath, rootPaths);
+
+    // SECURITY: only the VS Code panel may have the host copy a file from
+    // outside the workspace. A web page can put a `file:` URI of its choice
+    // into a drag, so a browser client must not be able to pull an arbitrary
+    // file into the workspace, directly or through a link inside it. Its one
+    // error for every refusal also keeps it from probing which paths exist.
+    const isPanel = ctx.clientId === PANEL_CLIENT_ID;
+    const unavailable = () =>
+      new Error(
+        `Cannot attach "${name}": it is not a file or folder in the workspace.`
+      );
+    if (!inWorkspace && !isPanel) throw unavailable();
+
+    const viewerPath = inWorkspace ? toViewerPath(lexicalPath, roots) : "";
+    if (inWorkspace && !viewerPath) {
+      throw new Error(
+        `Cannot attach "${name}": drop files or folders inside the workspace, not the workspace folder itself.`
+      );
+    }
+
     try {
-      const workspaceRoot = this.getWorkspaceRoot();
-      if (!workspaceRoot) {
-        throw new Error("No workspace folder open");
+      if (inWorkspace) {
+        // The rule `@` references are expanded under: a link may only lead
+        // to a folder agents can read.
+        const { allowed } = await new RealpathContainmentChecker([
+          ...rootPaths,
+          ...this.getTrustedWorkspaceRoots(),
+          ...this.getAgentRoots(ctx, primaryRoot),
+        ]).check(lexicalPath);
+        if (allowed) {
+          const stat = await fs.promises.stat(lexicalPath);
+          return {
+            relativePath: viewerPath,
+            isDirectory: stat.isDirectory(),
+          };
+        }
+        if (!isPanel) throw unavailable();
       }
 
-      const extension = mimeTypeToImageExtension(message.mimeType);
-      if (!extension) {
+      // Only the panel gets here, with a file that is outside the workspace.
+      const realPath = await fs.promises.realpath(lexicalPath);
+      if ((await fs.promises.stat(realPath)).isDirectory()) {
         throw new Error(
-          `Unsupported image type: ${message.mimeType ?? "unknown"}`
+          `Cannot attach "${name}": folders outside the workspace are not supported.`
         );
       }
-      if (!message.dataBase64) {
-        throw new Error("Missing pasted image data");
+      const tempFileManager = this.createTempFileManager();
+      const copy = await tempFileManager.copyAttachmentFile(realPath, name);
+      return {
+        relativePath: this.toAttachmentPath(tempFileManager, copy),
+        isDirectory: false,
+      };
+    } catch (error) {
+      if (!isPanel) throw unavailable();
+      if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) {
+        throw new Error(`Cannot attach "${name}": it does not exist.`);
       }
-
-      const buffer = Buffer.from(message.dataBase64, "base64");
-      if (buffer.length === 0) {
-        throw new Error("Pasted image is empty");
-      }
-      if (buffer.length > MAX_PASTED_IMAGE_BYTES) {
-        throw new Error("Pasted image exceeds the maximum allowed size");
-      }
-
-      const tempFileManager = this.getTempFileManager();
-      const absolutePath = await tempFileManager.createPastedImageFile(
-        buffer,
-        extension,
-        tempFileManager.getAttachmentsDir()
+      if (getErrorMessage(error).startsWith("Cannot ")) throw error;
+      Log.warn(
+        `[PromptEditorSupportService] Failed to read dropped path: ${getErrorMessage(error)}`
       );
-      const relativePath = tempFileManager.getRelativePath(absolutePath);
+      throw new Error(`Cannot attach "${name}": it could not be read.`);
+    }
+  }
 
-      ctx.emit({
-        type: MESSAGE_TYPES.PASTED_IMAGE_SAVED,
-        seq,
-        relativePath,
-      });
+  private requireWorkspaceRoot(): string {
+    const workspaceRoot = this.getWorkspaceRoot();
+    if (!workspaceRoot) throw new Error("No workspace folder open");
+    return workspaceRoot;
+  }
+
+  private decodeUpload(
+    dataBase64: string | undefined,
+    errors: { missing: string; empty: string; tooLarge: string }
+  ): Buffer {
+    if (typeof dataBase64 !== "string") throw new Error(errors.missing);
+    const buffer = Buffer.from(dataBase64, "base64");
+    if (buffer.length === 0) throw new Error(errors.empty);
+    if (buffer.length > this.getMaxUploadBytes()) {
+      throw new Error(errors.tooLarge);
+    }
+    return buffer;
+  }
+
+  /** Workspace-relative with forward slashes, as references are written. */
+  private toAttachmentPath(
+    tempFileManager: TempFileManager,
+    absolutePath: string
+  ): string {
+    return tempFileManager
+      .getRelativePath(absolutePath)
+      .split(path.sep)
+      .join("/");
+  }
+
+  /** Reply to a request that yields one reference, or the reason it cannot. */
+  private async replyToAttachmentRequest(
+    ctx: DashboardClientContext,
+    type:
+      | typeof MESSAGE_TYPES.PASTED_IMAGE_SAVED
+      | typeof MESSAGE_TYPES.DROPPED_FILE_SAVED
+      | typeof MESSAGE_TYPES.DROPPED_URI_RESOLVED,
+    seq: number | undefined,
+    action: string,
+    run: () => Promise<{ relativePath: string; isDirectory?: boolean }>
+  ): Promise<void> {
+    try {
+      ctx.emit({ type, seq, ...(await run()) });
     } catch (error) {
       const errorMessage = getErrorMessage(error);
       Log.error(
-        `[PromptEditorSupportService] Failed to save pasted image: ${errorMessage}`
+        `[PromptEditorSupportService] Failed to ${action}: ${errorMessage}`
       );
-      ctx.emit({
-        type: MESSAGE_TYPES.PASTED_IMAGE_SAVED,
-        seq,
-        error: errorMessage,
-      });
+      ctx.emit({ type, seq, error: errorMessage });
     }
   }
 
@@ -1727,13 +1959,10 @@ export class PromptEditorSupportService {
       requestedReferences.map((ref) => [ref, 0])
     );
     try {
-      const workspaceIdentity =
-        ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot);
-      const orchestrator = this.getOrchestrator();
-      const agentRoots =
-        sourceDefinitionPath === undefined && orchestrator
-          ? orchestrator.getAgentExternalRootsForClient(ctx.clientId)
-          : ConfigurationUtils.getAgentExternalRoots(workspaceIdentity);
+      const agentRoots = this.getAgentRoots(
+        sourceDefinitionPath === undefined ? ctx : undefined,
+        workspaceRoot
+      );
       const trustedRoots = [...this.getTrustedWorkspaceRoots(), ...agentRoots];
       const namedRoots = [...this.getNamedRoots()];
       // A requested base outside the trusted roots yields no base at all (its

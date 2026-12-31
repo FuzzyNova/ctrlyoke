@@ -181,6 +181,34 @@ See the [compatibility matrix](/harnesses/compatibility).
 
 <!-- SHOT D10: pasting a screenshot into the prompt editor, the "Pasting image…" chip turning into an @pasted-image reference -->
 
+## Dropping files {#dropping-files}
+
+In the VS Code panel, hold `Shift` while dragging files or folders from the
+Explorer or Finder / File Explorer. Without `Shift`, VS Code handles the drag.
+In the browser dashboard, drag files without holding a key.
+
+In the dashboard, drag a file link in the Output pane into the prompt editor.
+Drag a reference chip to move it within the editor; hold `Alt` on macOS or
+`Ctrl` elsewhere to copy it. These drags do not need `Shift`. Dragging inside
+the dashboard needs a mouse or trackpad.
+
+A file or folder dragged from the VS Code Explorer that is inside the workspace
+becomes an `@` reference to its path. A file dragged from Finder / File Explorer
+does not include its path, so ctrlyoke saves a copy, even when the file is in
+the workspace. For a workspace file, drag it from the VS Code Explorer or type
+`@` and its path.
+
+Copies go in `.ctrlyoke/attachments/<hash>/<original name>`. The folder is
+git-ignored, and ctrlyoke stores the same file only once.
+
+Files dragged from Finder / File Explorer or into the browser dashboard can be
+up to 15 MB. A file outside the workspace dragged from the VS Code Explorer can
+be up to 32 MB. Empty files and folders outside the workspace are refused. Any
+file type is accepted, though whether the agent can read it depends on the
+harness and model.
+
+Dragging a VS Code editor tab or text from a VS Code editor is not supported.
+
 ## Keyboard shortcuts
 
 | Keys                      | Action                                |

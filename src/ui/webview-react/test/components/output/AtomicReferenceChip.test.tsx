@@ -5,6 +5,7 @@ import { writeClipboardText } from "@utils/clipboard";
 import { REFERENCE_CHIP_MENU_LABELS } from "@utils/referenceChipMenu";
 import { AtomicReferenceChip } from "@components/output/AtomicReferenceChip";
 import { findAtomicReferences } from "@utils/atomicReferences";
+import { FakeDataTransfer } from "../../fixtures/fileDrag";
 
 function renderReference(
   token: string,
@@ -51,6 +52,46 @@ vi.mock("@utils/clipboard", () => ({
 }));
 
 describe("AtomicReferenceChip", () => {
+  it.each([
+    "@src/file.ts",
+    "#selection:src/file.ts:2-4",
+    "#sym:src/file.ts:Thing:2-4",
+  ])("drags file reference %s", (token) => {
+    renderReference(token);
+    const transfer = new FakeDataTransfer({});
+    fireEvent.dragStart(screen.getByRole("button"), { dataTransfer: transfer });
+    expect(transfer.getData("application/vnd.ctrlyoke.file-ref")).toBe(
+      JSON.stringify([token])
+    );
+    expect(transfer.getData("text/plain")).toBe(token);
+    expect(transfer.effectAllowed).toBe("copy");
+  });
+
+  it("does not drag git references", () => {
+    const descriptor = {
+      from: 0,
+      to: 7,
+      icon: "git-commit",
+      label: "abcdef",
+      title: "~abcdef",
+      attrs: { "data-type": "git", "data-git-ref": "abcdef" },
+    };
+    render(
+      <AtomicReferenceChip
+        descriptor={descriptor}
+        presentation={{
+          sourceText: "~abcdef",
+          rowRange: { from: 0, to: 7 },
+          compactRanges: [],
+          compactLabel: "abcdef",
+          selectionText: "~abcdef",
+        }}
+        onOpen={vi.fn()}
+      />
+    );
+    expect(screen.getByRole("button")).not.toHaveAttribute("draggable", "true");
+  });
+
   it("uses native button semantics for pointer, Enter, and Space activation", async () => {
     const user = userEvent.setup();
     const { onOpen } = renderReference("@src/file.ts");

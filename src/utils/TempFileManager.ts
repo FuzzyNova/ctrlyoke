@@ -1,14 +1,29 @@
 import * as path from "path";
 import * as fs from "fs";
 import * as crypto from "crypto";
+import { pipeline } from "stream/promises";
+import { Transform } from "stream";
 import { Log } from "./Log";
 import { PATH_CONSTANTS } from "./ConfigurationUtils";
 import {
   MAX_OUTPUT_SNAPSHOT_BYTES,
+  MAX_DROPPED_FILE_COPY_BYTES,
+  MAX_PASTED_IMAGE_BYTES,
   TempFileCategory,
   NODE_ERROR_CODES,
 } from "../types/DashboardConstants";
 import { hasErrnoCode } from "./ErrorUtils";
+import { sanitizeFileName } from "./SafePathSegment";
+import { formatBytes } from "./ByteFormat";
+
+/** The user-facing refusal for a file over an attachment size limit. */
+export function attachmentTooLargeMessage(
+  action: "attach" | "copy",
+  name: string,
+  maxBytes: number
+): string {
+  return `Cannot ${action} "${name}": the file is larger than the ${formatBytes(maxBytes)} limit.`;
+}
 
 /**
  * TempFileManager - Manages temporary prompt files in .ctrlyoke/temp/
@@ -52,14 +67,11 @@ export class TempFileManager {
   }
 
   /**
-   * The single, flat directory all pasted images are written to:
+   * The persistent directory for pasted images and dropped-file attachments:
    * `.ctrlyoke/attachments/`.
    *
-   * Deliberately flat (not grouped per workflow) and used for *every* paste,
-   * saved or unsaved. Combined with content-addressed filenames from
-   * `createPastedImageFile()`, this makes the folder a content store: identical
-   * bytes always resolve to the same path, so a given image is stored **once**
-   * and deduped across every workflow that references it.
+   * It is not grouped per workflow. Pasted images remain flat, while dropped
+   * files use a content-hash subdirectory and retain a sanitized original name.
    *
    * A sibling of `temp/`, and like it **gitignored** — but for a different
    * reason. `temp/` is swept per turn; this store persists. It is ignored
@@ -175,27 +187,149 @@ export class TempFileManager {
     const filename = `${this.PASTED_IMAGE_PREFIX}${hash}.${extension}`;
     const filePath = path.join(targetDir, filename);
 
+    return this.writeOrRefreshFile(filePath, "pasted image", async () =>
+      fs.promises.writeFile(filePath, data)
+    );
+  }
+
+  /** Store browser-provided bytes as a named, content-addressed attachment. */
+  async createAttachmentFile(data: Buffer, name: string): Promise<string> {
+    const safeName = sanitizeFileName(name);
+    if (data.length === 0)
+      throw new Error(`Cannot attach empty file "${safeName}"`);
+    if (data.length > MAX_PASTED_IMAGE_BYTES) {
+      throw new Error(
+        attachmentTooLargeMessage("attach", safeName, MAX_PASTED_IMAGE_BYTES)
+      );
+    }
+    const hash = crypto
+      .createHash("sha256")
+      .update(data)
+      .digest("hex")
+      .slice(0, 12);
+    const dir = path.resolve(this.getAttachmentsDir(), hash);
+    await fs.promises.mkdir(dir, { recursive: true });
+    const filePath = path.join(dir, safeName);
+    return this.writeOrRefreshFile(filePath, "attachment", async () =>
+      fs.promises.writeFile(filePath, data)
+    );
+  }
+
+  /** Stream a host-side file into the content-addressed attachment store. */
+  async copyAttachmentFile(sourcePath: string, name?: string): Promise<string> {
+    const safeName = sanitizeFileName(name ?? path.basename(sourcePath));
+    let stat: fs.Stats;
     try {
-      // Dedup hit: file already exists — skip the write, refresh mtime so a
-      // temp-fallback file isn't reaped by the orphan sweep while still referenced.
+      stat = await fs.promises.lstat(sourcePath);
+    } catch {
+      throw new Error(
+        `Cannot copy attachment "${safeName}": source file is unavailable`
+      );
+    }
+    if (!stat.isFile())
+      throw new Error(
+        `Cannot copy "${safeName}": source is not a regular file`
+      );
+    if (stat.size === 0)
+      throw new Error(`Cannot copy empty file "${safeName}"`);
+    const maxBytes = this.getMaxDroppedFileCopyBytes();
+    if (stat.size > maxBytes) {
+      throw new Error(attachmentTooLargeMessage("copy", safeName, maxBytes));
+    }
+
+    const attachmentsDir = path.resolve(this.getAttachmentsDir());
+    await fs.promises.mkdir(attachmentsDir, { recursive: true });
+    const tempPath = path.join(
+      attachmentsDir,
+      `.attachment-${crypto.randomBytes(8).toString("hex")}.tmp`
+    );
+    const hash = crypto.createHash("sha256");
+    let copiedBytes = 0;
+    const hashAndLimit = new Transform({
+      transform: (chunk: Buffer, _encoding, callback) => {
+        copiedBytes += chunk.length;
+        if (copiedBytes > maxBytes) {
+          callback(
+            new Error(attachmentTooLargeMessage("copy", safeName, maxBytes))
+          );
+          return;
+        }
+        hash.update(chunk);
+        callback(null, chunk);
+      },
+    });
+    try {
+      await pipeline(
+        fs.createReadStream(sourcePath),
+        hashAndLimit,
+        fs.createWriteStream(tempPath, { flags: "wx" })
+      );
+      if (copiedBytes === 0)
+        throw new Error(`Cannot copy empty file "${safeName}"`);
+      const hash12 = hash.digest("hex").slice(0, 12);
+      const targetDir = path.join(attachmentsDir, hash12);
+      await fs.promises.mkdir(targetDir, { recursive: true });
+      const filePath = path.join(targetDir, safeName);
+      try {
+        await fs.promises.access(filePath);
+        await fs.promises.unlink(tempPath);
+        return this.refreshFileMtime(filePath);
+      } catch {
+        try {
+          await fs.promises.rename(tempPath, filePath);
+          return filePath;
+        } catch (error) {
+          try {
+            await fs.promises.access(filePath);
+            await fs.promises.unlink(tempPath);
+            return this.refreshFileMtime(filePath);
+          } catch {
+            throw error;
+          }
+        }
+      }
+    } catch (error) {
+      await fs.promises.unlink(tempPath).catch(() => {});
+      if (error instanceof Error && error.message.startsWith("Cannot copy"))
+        throw error;
+      Log.warn(`[TempFileManager] Failed to copy attachment: ${error}`);
+      throw new Error(
+        `Cannot copy attachment "${safeName}": the file could not be copied.`
+      );
+    }
+  }
+
+  /** Test seam for exercising the copy ceiling without allocating 32 MiB. */
+  protected getMaxDroppedFileCopyBytes(): number {
+    return MAX_DROPPED_FILE_COPY_BYTES;
+  }
+
+  private async writeOrRefreshFile(
+    filePath: string,
+    description: string,
+    write: () => Promise<void>
+  ): Promise<string> {
+    try {
       await fs.promises.access(filePath);
-      const now = new Date();
-      await fs.promises.utimes(filePath, now, now).catch(() => {
-        // Best-effort mtime refresh; ignore failures.
-      });
+      await this.refreshFileMtime(filePath);
       return filePath;
     } catch {
-      // Not present — write raw bytes (no encoding).
       try {
-        await fs.promises.writeFile(filePath, data);
+        await write();
         return filePath;
       } catch (err) {
         Log.error(
-          `[TempFileManager] Failed to write pasted image file: ${err}`
+          `[TempFileManager] Failed to write ${description} file: ${err}`
         );
-        throw new Error(`Cannot write pasted image file: ${filePath}`);
+        throw new Error(`Cannot write ${description} file: ${filePath}`);
       }
     }
+  }
+
+  private async refreshFileMtime(filePath: string): Promise<string> {
+    const now = new Date();
+    await fs.promises.utimes(filePath, now, now).catch(() => {});
+    return filePath;
   }
 
   /**
@@ -243,25 +377,9 @@ export class TempFileManager {
     const filename = `output-${channel}-${rangePart}-${hash}.log`;
     const filePath = path.join(targetDir, filename);
 
-    try {
-      // Dedup hit: reuse the existing attachment and refresh its mtime.
-      await fs.promises.access(filePath);
-      const now = new Date();
-      await fs.promises.utimes(filePath, now, now).catch(() => {
-        // Best-effort mtime refresh; ignore failures.
-      });
-      return filePath;
-    } catch {
-      try {
-        await fs.promises.writeFile(filePath, finalText, "utf-8");
-        return filePath;
-      } catch (err) {
-        Log.error(
-          `[TempFileManager] Failed to write output snapshot file: ${err}`
-        );
-        throw new Error(`Cannot write output snapshot file: ${filePath}`);
-      }
-    }
+    return this.writeOrRefreshFile(filePath, "output snapshot", async () =>
+      fs.promises.writeFile(filePath, finalText, "utf-8")
+    );
   }
 
   /**

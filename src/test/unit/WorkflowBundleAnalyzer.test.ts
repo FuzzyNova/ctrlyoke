@@ -484,6 +484,48 @@ suite("WorkflowBundleAnalyzer", () => {
     }
   });
 
+  test("bundles nested non-image attachments with spaces and distinct same-name assets", async () => {
+    const workspace = await makeWorkspace(
+      "ctrlyoke-bundle-nested-attachments-"
+    );
+    try {
+      const first = path.join(
+        workspace,
+        ".ctrlyoke",
+        "attachments",
+        "0123456789ab",
+        "design notes.pdf"
+      );
+      const second = path.join(
+        workspace,
+        ".ctrlyoke",
+        "attachments",
+        "fedcba987654",
+        "design notes.pdf"
+      );
+      await fs.mkdir(path.dirname(first), { recursive: true });
+      await fs.mkdir(path.dirname(second), { recursive: true });
+      await fs.writeFile(first, Buffer.from([0, 1, 2, 255]));
+      await fs.writeFile(second, Buffer.from([3, 4, 5, 254]));
+      const result = await analyze(workspace, {
+        prompt:
+          'Review @".ctrlyoke/attachments/0123456789ab/design notes.pdf" and @".ctrlyoke/attachments/fedcba987654/design notes.pdf"',
+      });
+      assert.strictEqual(result.plan.copies.length, 2);
+      assert.notStrictEqual(
+        result.plan.copies[0].relativePath,
+        result.plan.copies[1].relativePath
+      );
+      assert.ok(
+        result.plan.copies.every((copy) =>
+          copy.relativePath.includes("design notes")
+        )
+      );
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+
   test("does not adopt an unmanifested pre-existing asset", async () => {
     const workspace = await makeWorkspace("ctrlyoke-bundle-owned-");
     try {
