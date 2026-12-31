@@ -324,6 +324,7 @@ export async function createNodeHostedServer(options: {
     hostDependencies: {
       fileWatcherFactory: services.fileWatcherFactory,
       completionCore: services.completionCore,
+      getExtensionPath: () => services.platform.getExtensionPath(),
     },
     onPanelReady: () => false,
     handleClearWorkflow: async () => undefined,

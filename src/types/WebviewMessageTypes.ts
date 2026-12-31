@@ -108,6 +108,7 @@ import type {
   OutputExecutionTarget,
 } from "./OutputHistoryTypes";
 import type { HarnessVersionAssessment } from "../utils/HarnessVersion";
+import type { DashboardAboutInfo } from "../utils/CliAboutInfo";
 import type { GitWorkingTreeCounts } from "../utils/GitUtils";
 import type {
   LanguageServerDefinition,
@@ -637,6 +638,16 @@ export interface DeactivateLicenseMessage {
 /** Webview → Extension: request the machines attached to the stored license. */
 export interface RequestLicenseMachinesMessage {
   type: typeof MESSAGE_TYPES.REQUEST_LICENSE_MACHINES;
+}
+
+/** Webview → host: request the current host and harness version facts. */
+export interface RequestAboutInfoMessage {
+  type: typeof MESSAGE_TYPES.REQUEST_ABOUT_INFO;
+}
+
+/** Host → requesting webview: current host and adapter-declared version facts. */
+export interface AboutInfoUpdatedMessage extends DashboardAboutInfo {
+  type: typeof MESSAGE_TYPES.ABOUT_INFO_UPDATED;
 }
 
 /** Webview → Extension: request the stored license's machine count and cap. */
@@ -5190,6 +5201,7 @@ export type IncomingMessage =
   | WorkspaceWorktreeOwnershipMessage
   | GlobalSettingUpdatedMessage
   | LicenseMachinesUpdatedMessage
+  | AboutInfoUpdatedMessage
   | LicenseSeatUsageUpdatedMessage
   | LicenseActionResultMessage
   | NotificationEventMessage

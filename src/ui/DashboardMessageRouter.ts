@@ -69,6 +69,8 @@ import { RunBundleImporter } from "../core/orchestration/RunBundleImporter";
 import { RunImportPreviewService } from "../core/orchestration/RunImportPreview";
 import { WorkflowLineageRepository } from "../core/orchestration/WorkflowLineageRepository";
 import { CTRLYOKE_VERSION } from "../utils/BuildConfig";
+import { HarnessCapabilityRegistry } from "../core/HarnessCapabilityRegistry";
+import { getCliDistribution } from "../utils/CliAboutInfo";
 import {
   isInlineCopyProvenance,
   parseInlineCopyProvenanceChange,
@@ -175,6 +177,7 @@ import type {
   ExtractInlineDefinitionMessage,
   LoadInlineCopySourceMessage,
   RunInlineTestMessage,
+  AboutInfoUpdatedMessage,
 } from "../types/WebviewMessageTypes";
 import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
 import type {
@@ -1081,6 +1084,24 @@ export class DashboardMessageRouter {
     table.set(MESSAGE_TYPES.REQUEST_LICENSE_MACHINES, (_message, ctx) =>
       this.licenseHandlers.handleRequestLicenseMachines(ctx)
     );
+    table.set(MESSAGE_TYPES.REQUEST_ABOUT_INFO, (_message, ctx) => {
+      const packageRoot = this.hostDependencies.getExtensionPath?.() ?? process.cwd();
+      const message: AboutInfoUpdatedMessage = {
+        type: MESSAGE_TYPES.ABOUT_INFO_UPDATED,
+        version: CTRLYOKE_VERSION,
+        distribution: getCliDistribution(packageRoot),
+        nodeVersion: process.version,
+        packageRoot,
+        harnesses: HarnessCapabilityRegistry.getDocumentationFacts().harnesses.map(
+          ({ harnessId, versionPolicy }) => ({
+            harnessId,
+            minimumVersion: versionPolicy.minimum,
+            testedWithVersion: versionPolicy.testedWith,
+          })
+        ),
+      };
+      ctx.postMessage(message);
+    });
     table.set(MESSAGE_TYPES.REQUEST_LICENSE_SEAT_USAGE, (_message, ctx) =>
       this.licenseHandlers.handleRequestLicenseSeatUsage(ctx)
     );
@@ -5007,6 +5028,8 @@ export interface WebviewRouterHostDependencies {
   readonly getNamedRoots: () => NamedRoot[];
   readonly getTrustedRoots?: () => readonly string[];
   readonly getWorkspaceRoot?: () => string | undefined;
+  /** Real package root: `context.extensionPath` or the bundled CLI install root. */
+  readonly getExtensionPath?: () => string;
   readonly serverControl?: import("../core/HostPorts").HostedServerControl;
   readonly fileWatcherFactory?: import("../core/HostPorts").FileWatcherFactory;
   readonly completionCore?: import("../completions/CompletionCore").CompletionCore;

@@ -561,6 +561,7 @@ export async function activate(context: vscode.ExtensionContext) {
       hostDependencies: {
         fileWatcherFactory,
         completionCore: getCompletionCore(),
+        getExtensionPath: () => platform.getExtensionPath(),
       },
       onPanelReady: (pageLoadId) =>
         webviewProvider.handlePanelReady(pageLoadId),

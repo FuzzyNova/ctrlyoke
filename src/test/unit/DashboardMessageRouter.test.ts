@@ -59,6 +59,7 @@ import { Log } from "../../utils/Log";
 import type { DashboardHostActions, NamedRoot } from "../../core/HostPorts";
 import { getVsCodeNamedWorkspaceRoots } from "../../platform/VsCodeWorkspaceRoot";
 import { WorkflowVariantService } from "../../core/orchestration/WorkflowVariantService";
+import { HarnessCapabilityRegistry } from "../../core/HarnessCapabilityRegistry";
 import {
   HistorySearchRegexTimeoutError,
   InvalidHistorySearchPatternError,
@@ -82,7 +83,8 @@ function buildRouter(
     openWorkspaceTarget: async () => ({ status: "unsupported" }),
   },
   getNamedRoots: () => NamedRoot[] = getVsCodeNamedWorkspaceRoots,
-  completionCore?: import("../../completions/CompletionCore").CompletionCore
+  completionCore?: import("../../completions/CompletionCore").CompletionCore,
+  getExtensionPath?: () => string
 ): DashboardMessageRouter {
   const settingsSync = {
     sendWorkflowPropertiesToSettings: async () => {},
@@ -96,9 +98,55 @@ function buildRouter(
     { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} },
     undefined,
     licenseService,
-    { actions, getNamedRoots, completionCore }
+    { actions, getNamedRoots, completionCore, getExtensionPath }
   );
 }
+
+suite("DashboardMessageRouter — About info", () => {
+  test("answers only the requesting client with adapter version policies", async () => {
+    const firstReplies: unknown[] = [];
+    const broadcastReplies: unknown[] = [];
+    const packageRoot = path.resolve("test-extension-root");
+    const router = buildRouter(
+      undefined,
+      (message) => broadcastReplies.push(message),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => packageRoot
+    );
+
+    await router.route(
+      { type: MESSAGE_TYPES.REQUEST_ABOUT_INFO },
+      {
+        clientTag: "browser:first",
+        postMessage: (message) => firstReplies.push(message),
+      }
+    );
+
+    assert.strictEqual(firstReplies.length, 1);
+    assert.deepStrictEqual(broadcastReplies, []);
+    const reply = firstReplies[0] as {
+      type: string;
+      harnesses: Array<{
+        harnessId: string;
+        minimumVersion: string;
+        testedWithVersion: string;
+      }>;
+    };
+    assert.strictEqual(reply.type, MESSAGE_TYPES.ABOUT_INFO_UPDATED);
+    const expected = HarnessCapabilityRegistry.getDocumentationFacts().harnesses.map(
+      ({ harnessId, versionPolicy }) => ({
+        harnessId,
+        minimumVersion: versionPolicy.minimum,
+        testedWithVersion: versionPolicy.testedWith,
+      })
+    );
+    assert.deepStrictEqual(reply.harnesses, expected);
+    assert.strictEqual(reply.harnesses.length, Object.keys(HARNESS_IDS).length);
+  });
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

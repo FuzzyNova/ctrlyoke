@@ -751,6 +751,25 @@ export const REMOTE_ACCESS_STATUSES = {
 export type RemoteAccessStatusKind =
   (typeof REMOTE_ACCESS_STATUSES)[keyof typeof REMOTE_ACCESS_STATUSES];
 
+/** How this copy of ctrlyoke was installed. */
+export const CLI_DISTRIBUTIONS = {
+  NPM: "npm",
+  VSCODE_EXTENSION: "vscode-extension",
+} as const;
+
+export type CliDistribution =
+  (typeof CLI_DISTRIBUTIONS)[keyof typeof CLI_DISTRIBUTIONS];
+
+export const CLI_DISTRIBUTION_LABELS: Record<CliDistribution, string> = {
+  [CLI_DISTRIBUTIONS.NPM]: "npm package",
+  [CLI_DISTRIBUTIONS.VSCODE_EXTENSION]: "bundled with the VS Code extension",
+};
+
+export const INSTALLATION_KIND_LABELS = {
+  cli: "CLI",
+  "vscode-extension": "VS Code extension",
+} as const;
+
 // ============================================================================
 // MESSAGE TYPES - Communication between extension and webview
 // ============================================================================
@@ -1117,6 +1136,8 @@ export const MESSAGE_TYPES = {
   IMPORT_LICENSE_FILE: "importLicenseFile",
   DEACTIVATE_LICENSE: "deactivateLicense",
   REQUEST_LICENSE_MACHINES: "requestLicenseMachines",
+  REQUEST_ABOUT_INFO: "requestAboutInfo",
+  ABOUT_INFO_UPDATED: "aboutInfoUpdated",
   REQUEST_LICENSE_SEAT_USAGE: "requestLicenseSeatUsage",
   DEACTIVATE_LICENSE_MACHINE: "deactivateLicenseMachine",
 
@@ -4130,6 +4151,7 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.IMPORT_LICENSE_FILE]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.DEACTIVATE_LICENSE]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.REQUEST_LICENSE_MACHINES]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_ABOUT_INFO]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.REQUEST_LICENSE_SEAT_USAGE]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.DEACTIVATE_LICENSE_MACHINE]: IP.WORKSPACE_GLOBAL,
 
