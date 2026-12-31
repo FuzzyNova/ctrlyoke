@@ -56,7 +56,13 @@ async function reclaimIfStale(
     if (
       current &&
       (hasNewerSchema(PERSISTED_STORES.RUNNER_LOCK, current) ||
-        !isOwnerStale(current.pid, current.lastHeartbeat))
+        !isOwnerStale(
+          current.pid,
+          current.lastHeartbeat,
+          Date.now(),
+          undefined,
+          current.hostInstanceId
+        ))
     ) {
       return false;
     }
