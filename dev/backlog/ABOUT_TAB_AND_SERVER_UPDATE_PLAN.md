@@ -1,7 +1,7 @@
 # About tab and in-app update for `ctrlyoke server`
 
 **Status:** started. Proposed 2026-12-28. Privacy Policy 1.10, which phase 2 needs, was
-adopted 2026-12-31. In progress: see [Progress](#progress).
+adopted 2026-12-31. Phases 1 and 2 are done: see [Progress](#progress).
 
 ## Problem
 
@@ -68,6 +68,9 @@ Runs only on the `ctrlyoke server` host. Gate it on `HOST_KINDS.STANDALONE`, **n
 webview's `isStandalone`, which is also true for a browser dashboard served by the VS Code
 extension.
 
+Only an npm install gets it (`getCliDistribution`). The CLI inside the VS Code extension and a source checkout can also
+run `ctrlyoke server`, but npm can't update them, so they show no update UI.
+
 ### The check
 
 - Read the `latest` release's version and `engines.node` from `registry.npmjs.org`. Send nothing
@@ -98,7 +101,9 @@ updates automatically.
 - An answer in one browser closes the question in the others.
 - Turning the setting on in About shows the same question first, so the user always sees the approved wording.
   Turning it off takes effect at once.
-- Save when the user agreed and which wording they saw.
+- Save when the user agreed and which wording they saw. Turning checks off later keeps that record.
+- Don't ask when the settings file can't be written because a newer ctrlyoke owns it.
+- An answer given in another server on the machine shows here within about an hour, or when a browser reconnects.
 - Use the approved wording below exactly. Don't change it without a new review.
 - Store the answer's time and a wording version in the same state file as the last check result. Settings
   hold only the on/off value.
@@ -189,22 +194,31 @@ A real exit hides these problems, because the kernel closes everything and syste
 `execve` they stay with the new server:
 
 - node-pty's terminal descriptors have no close-on-exec flag, so they leak into the new process.
-- A program that ignores HUP and TERM survives even a shutdown that finishes in time, and later becomes a
-  zombie. See [the bug](../bugs/backlog/pty-programs-ignoring-signals-outlive-shutdown.md).
+- Programs the server started can survive, and later become zombies. `PtyProcessManager.dispose()` now kills
+  terminal and harness programs that ignore HUP and TERM
+  ([fixed bug](../bugs/implemented/pty-programs-ignoring-signals-outlive-shutdown.md)), but not when the shutdown
+  deadline passes, because `dispose()` never runs then.
+- `execve` runs no `exit` handlers. `CliProcessManager` uses one to kill detached script and harness processes.
 
 So, before replacing the process:
 
 1. Once the restart begins, refuse new terminals and runs.
-2. Before `runtime.dispose()`, record the server's descendant processes with their start times.
+2. Before `runtime.dispose()`, record all of the server's descendant processes with their start times
+   (`src/utils/ProcessTable.ts`), not only those in terminals.
 3. After it, send SIGKILL to those still alive, then wait, with a limit, until they are reaped.
-4. Close leftover terminal descriptors. `PtyProcessManager` should keep each session until its descriptor is closed.
+4. Wait, with a limit, for `PtyProcessManager.waitForProcessExits()`. node-pty reports an exit after it has closed the
+   descriptor.
 
 A process that detached into its own session before the restart can survive. That is accepted.
 
 **If the shutdown deadline passes,** do the same cleanup, log that the shutdown didn't finish, and replace the
 process. Test this path first: it hasn't been tried. If it can't be made to work, exit with an error and print the
-command that starts the server. The new server must treat a run lock with its own PID and another host instance ID
-as stale, or the interrupted runs look active for 30 seconds.
+command that starts the server.
+
+**Interrupted runs' locks** still name this PID, which is alive, so they look active for 30 seconds. The old process
+passes its host instance ID to the new one in an environment variable, which the new one removes at startup before
+it starts any process. The new server treats a lock with that ID and its own PID as stale. A matching PID
+alone isn't enough: servers in two containers that share a state folder can both have PID 1.
 
 **A failed `execve` can't be caught:** Node.js aborts. Right before shutting down, check that `process.execPath` is
 executable and the entry script exists.
@@ -338,27 +352,26 @@ Only the orchestrator edits this section, after reviewing each round.
 
 ### Done
 
-**Round 1** (reviewed 2026-12-31, `npm test` passing)
+**Round 1** (reviewed 2026-12-31): phase 1 complete (530c972e3, ab8cf32b7), the update check logic (7d2384269,
+42ec36c48), and the `process.execve` trials (87133865f).
 
-- **Phase 1, complete:** the About tab. Host side 530c972e3, tab and docs ab8cf32b7. Checked in a browser at
-  phone width.
-- **Update check logic**, not connected to anything yet: 7d2384269. The review (42ec36c48) made the daily schedule
-  hold across servers, stopped a clock set back from blocking checks, and made a manual check report its result
-  when the state file can't be written. Modules: `UpdateCheckTypes.ts` in `src/types/`, and
-  `UpdateCheckClient.ts`, `UpdateCheckEvaluation.ts`, `UpdateCheckState.ts` and `UpdateCheckService.ts` in `src/utils/`.
-- **`process.execve` trials:** 87133865f. The findings are now in phase 3.
+**Round 2** (reviewed 2026-12-31, `npm test` passing before the review fixes, targeted tests after): phase 2 complete.
+
+- Setting, wiring and messages 341f1f2a1; question and About controls 90b50373d; header button and dialog
+  9bcf1c688; docs 6e7f37aa1.
+- Terminal and harness programs that ignore signals are killed at shutdown: fec693210.
+- Review fixes d918d7f83: npm installs only, no question when the answer can't be saved, turning checks off keeps the
+  consent record, and the phone header's dot is no longer clipped. 532d782c6 repairs `check:a11y-names`, which crashed.
+- Checked in a browser with a production build: the question, the phone menu, the dialog, the wide header, and About.
 
 ### Next
 
-1. **Round 2: update check, visible.** All of phase 2 that is left: the setting, wiring in `NodeHostServices`, the
-   status message, the question, the About controls, the header button and mobile entry, the dialog, docs, and
-   changelog. Alongside it, the `PtyProcessManager` bug that phase 3's cleanup depends on.
-2. **Round 3: phase 3 host side.** Preflight, finding npm, install, smoke test, rebuilding the command line,
-   cleanup and process replacement, the stale-lock rule, and a Linux trial of the real code, including a missed
-   deadline.
-3. **Round 4: phase 3 dashboard side.** **Update and restart**, **Restart to finish updating**, **Update when
-   idle**, progress and errors, browser reload on a version change, docs, and the by-hand Linux checks.
-4. **Final pass.** The whole spec against the code.
+1. **Round 3: phase 3 host side.** Preflight, finding npm, install, smoke test, rebuilding the command line, cleanup
+   and process replacement, the stale-lock rule, the service that runs the sequence, and a trial of the real code on
+   Linux and macOS, including a missed deadline. No browser message can start it yet.
+2. **Round 4: phase 3 dashboard side.** The messages, **Update and restart**, **Restart to finish updating**, **Update
+   when idle**, progress and errors, browser reload on a version change, docs, and the by-hand Linux checks.
+3. **Final pass.** The whole spec against the code.
 
 ### Decisions
 
@@ -369,10 +382,13 @@ Only the orchestrator edits this section, after reviewing each round.
 - An update that needs a newer Node.js also shows the header button. Otherwise someone who never opens About
   wouldn't learn about it.
 - No parent process: the trials showed that `execve` works once the cleanup is in place.
+- Round 3 adds no browser message, so nobody can start an update until round 4. `main` stays releasable until then.
+- To see the update UI while developing, run a production bundle (`node esbuild.js --production`) from an npm-style
+  package (`scripts/build-npm-package.mjs`). Dev builds never ask.
 
 **Needs Nathan**
 
-- Phase 3 can't be released until the next Privacy Policy version is adopted. The reviewed sentence is in
-  the business Drive, and agents don't write legal text into this repository. Rounds 1 and 2 don't
-  depend on it.
-- The after-approval checklist for Privacy Policy 1.10 is also in Drive, so it isn't tracked here.
+- Once round 4 lands, don't release until the next Privacy Policy version is adopted. The reviewed sentence is in the
+  business Drive, and agents don't write legal text into this repository.
+- The after-approval checklist for Privacy Policy 1.10 is also in Drive, so it isn't tracked here. Phase 2 is ready to
+  release otherwise.
