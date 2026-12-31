@@ -37,6 +37,12 @@ import {
   PANEL_SHORTCUT_TARGETS,
 } from "@root/types/DashboardConstants";
 import { ButtonGroupButton } from "../shared/ButtonGroupButton";
+import { UpdateDialog } from "../shared/UpdateDialog";
+import { useUpdateCheckStore } from "@store/updateCheckStore";
+import {
+  getUpdateButtonLabel,
+  isActionableUpdate,
+} from "@utils/updateDialogText";
 
 let saveRequestSequence = 0;
 
@@ -51,7 +57,7 @@ function nextSaveRequestId(): string {
  * Button groups (left → right by role):
  *   [action controls] — Save · Undo/Redo (history chevron) — mutate the workflow; sit with WorkflowControls.
  *   [execution]       — Run · Pause/Resume · Stop — the primary controls, centered.
- *   [app navigation]  — Search · Workspace Explorer · Settings — each opens a view; Settings in the corner.
+ *   [app navigation]  — Update · Search · Workspace Explorer · Settings — each opens a view; Settings in the corner.
  *
  * Layout (three tiers):
  *   Wide (lg+):     ([WorkflowControls label][action] left) [spacer] [forward/back] [WorkflowSwitcher] [execution] [spacer] ([app nav] right)
@@ -84,6 +90,12 @@ export const Header: React.FC = () => {
     : HEADER_BUTTON_SIZES.default;
   const workspaceViewerOpen = useWorkspaceViewerStore((s) => s.isOpen);
   const toggleWorkspaceViewer = useWorkspaceViewerStore((s) => s.toggle);
+  const updateStatus = useUpdateCheckStore((state) => state.status);
+  const [updateDialogOpen, setUpdateDialogOpen] = React.useState(false);
+  const updateAvailable = isActionableUpdate(updateStatus?.evaluation);
+  const updateLabel = updateStatus
+    ? getUpdateButtonLabel(updateStatus.evaluation)
+    : "Update status";
   const { fileName, executionState } = useWorkflowStore(
     useShallow((state) => ({
       fileName: state.fileName,
@@ -349,6 +361,9 @@ export const Header: React.FC = () => {
             <HeaderOverflowMenu
               actionControls={actionControls}
               btnSize={btnSize}
+              updateAvailable={updateAvailable}
+              updateLabel={updateLabel}
+              onOpenUpdate={() => setUpdateDialogOpen(true)}
             />
           ) : (
             <div
@@ -356,6 +371,18 @@ export const Header: React.FC = () => {
               role="group"
               aria-label="App navigation controls"
             >
+              {updateAvailable && (
+                <>
+                  <ButtonGroupButton
+                    icon="cloud-download"
+                    label={updateLabel}
+                    title={updateLabel}
+                    onClick={() => setUpdateDialogOpen(true)}
+                    btnSize={btnSize}
+                  />
+                  <div className="cy-button-group-divider" />
+                </>
+              )}
               {/* Search */}
               <ButtonGroupButton
                 icon="search"
@@ -408,6 +435,10 @@ export const Header: React.FC = () => {
           )}
         </div>
       </header>
+      <UpdateDialog
+        isOpen={updateDialogOpen}
+        onClose={() => setUpdateDialogOpen(false)}
+      />
       <HeaderStatusBanner
         isPausing={isPausing}
         handleCancelPause={() => handleSlotAction(slot2.action)}

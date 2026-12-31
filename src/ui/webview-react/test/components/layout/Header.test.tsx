@@ -16,6 +16,12 @@ import { useExecutionPreviewStore } from "@store/executionPreviewStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { usePauseRequestStore } from "@store/pauseRequestStore";
 import { useTerminalStore } from "@store/terminalStore";
+import { useUpdateCheckStore } from "@store/updateCheckStore";
+import {
+  updateStatus,
+  resetUpdateCheckStore,
+} from "../../fixtures/updateCheck";
+import { UPDATE_CHECK_STATUSES } from "@root/types/UpdateCheckTypes";
 import { PAUSE_REQUEST_FEEDBACK_TIMEOUT_MS } from "@/constants";
 import {
   EXECUTION_STATES,
@@ -79,6 +85,7 @@ function resetViewportWidth() {
 
 describe("Header execution controls", () => {
   beforeEach(() => {
+    resetUpdateCheckStore();
     useWorkflowStore.getState().resetWorkflow();
     useUiStore.getState().resetUi();
     useExecutionPreviewStore.getState().reset();
@@ -122,6 +129,7 @@ describe("Header execution controls", () => {
 
   afterEach(() => {
     cleanup();
+    resetUpdateCheckStore();
     resetViewportWidth();
   });
 
@@ -1859,6 +1867,119 @@ describe("Header narrow layout", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /^Toggle steps panel/ })
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [UPDATE_CHECK_STATUSES.UPDATE_AVAILABLE, { latestVersion: "2.0.0" }],
+    [
+      UPDATE_CHECK_STATUSES.NODE_UNSUPPORTED,
+      { latestVersion: "2.0.0", requiredNodeRange: ">=22" },
+    ],
+    [
+      UPDATE_CHECK_STATUSES.INSTALLED_NOT_RUNNING,
+      { installedVersion: "2.0.0", runningVersion: "1.0.0" },
+    ],
+  ] as const)(
+    "shows the wide update button before Search for %s",
+    (status, details) => {
+      setViewportWidth(1200);
+      useUpdateCheckStore.getState().setStatus(
+        updateStatus({
+          runningVersion: "1.0.0",
+          evaluation: { status, ...details } as never,
+        })
+      );
+      render(<Header />);
+      const nav = screen.getByRole("group", {
+        name: "App navigation controls",
+      });
+      const labels = within(nav)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label"));
+      expect(labels[0]).toMatch(/2\.0\.0/);
+      expect(labels[1]).toBe("Search history");
+    }
+  );
+
+  it.each([
+    ["not checked", { status: UPDATE_CHECK_STATUSES.NOT_CHECKED }],
+    [
+      "up to date",
+      { status: UPDATE_CHECK_STATUSES.UP_TO_DATE, latestVersion: "1.0.0" },
+    ],
+  ] as const)("hides the update button when %s", (_name, evaluation) => {
+    setViewportWidth(1200);
+    useUpdateCheckStore.getState().setStatus(updateStatus({ evaluation }));
+    render(<Header />);
+    expect(
+      screen.queryByRole("button", { name: /update/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it("hides update UI before the host sends a status", () => {
+    setViewportWidth(1200);
+    render(<Header />);
+    expect(
+      screen.queryByRole("button", { name: /update/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the update row before Search history and marks the overflow trigger", () => {
+    useUpdateCheckStore.getState().setStatus(
+      updateStatus({
+        evaluation: {
+          status: UPDATE_CHECK_STATUSES.UPDATE_AVAILABLE,
+          latestVersion: "2.0.0",
+        },
+      })
+    );
+    render(<Header />);
+    const trigger = screen.getByRole("button", {
+      name: /More actions.*Update available: 2\.0\.0.*waiting/i,
+    });
+    expect(
+      trigger.querySelector("span[aria-hidden='true']")
+    ).toBeInTheDocument();
+    fireEvent.click(trigger);
+    const menu = screen.getByRole("dialog", { name: "More actions" });
+    const labels = within(menu)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+    expect(labels.indexOf("Update available: 2.0.0")).toBeLessThan(
+      labels.indexOf("Search history")
+    );
+  });
+
+  it("opens and updates the dialog from the header status", () => {
+    setViewportWidth(1200);
+    useUpdateCheckStore.getState().setStatus(
+      updateStatus({
+        evaluation: {
+          status: UPDATE_CHECK_STATUSES.UPDATE_AVAILABLE,
+          latestVersion: "2.0.0",
+        },
+      })
+    );
+    render(<Header />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Update available: 2.0.0" })
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Update ctrlyoke" })
+    ).toBeVisible();
+    act(() =>
+      useUpdateCheckStore.getState().setStatus(
+        updateStatus({
+          evaluation: {
+            status: UPDATE_CHECK_STATUSES.UP_TO_DATE,
+            latestVersion: "2.0.0",
+          },
+        })
+      )
+    );
+    expect(
+      screen.queryByRole("dialog", { name: "Update ctrlyoke" })
     ).not.toBeInTheDocument();
   });
 

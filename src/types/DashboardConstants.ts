@@ -503,6 +503,10 @@ export const DOCS_URLS = {
     "https://ctrlyoke.dev/docs/workflows/templates#community-templates",
 } as const;
 
+/** Public changelog for the release shown by the update check. */
+export const UPDATE_CHANGELOG_URL =
+  "https://github.com/FuzzyNova/ctrlyoke/blob/main/CHANGELOG.md";
+
 /**
  * Third-party services whose data the dashboard shows. The UI names the
  * source wherever that data appears, so users know who provides it.

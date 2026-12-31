@@ -31,6 +31,9 @@ interface HeaderOverflowMenuProps {
    */
   actionControls: React.ReactNode;
   btnSize: HeaderButtonSizes;
+  updateAvailable: boolean;
+  updateLabel: string;
+  onOpenUpdate: () => void;
 }
 
 /** Gap between the trigger and the popup, and the popup and the screen edge. */
@@ -86,7 +89,7 @@ const MenuRow: React.FC<MenuRowProps> = ({
  *
  *   [ Save │ Undo Redo │ Back Forward ]   ← the wide header's order; these keep the menu open
  *   ─────────────────────────────────
- *   Search history / Files and changes / Settings   ← each opens its view and closes the menu
+ *   Update / Search history / Files and changes / Settings   ← each opens its view and closes the menu
  *
  * Undo, Redo, Back and Forward leave the menu open because they are tapped
  * several times in a row.
@@ -94,6 +97,9 @@ const MenuRow: React.FC<MenuRowProps> = ({
 export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
   actionControls,
   btnSize,
+  updateAvailable,
+  updateLabel,
+  onOpenUpdate,
 }) => {
   // `isOpen` is the logical state (trigger, Escape, outside click). The popup
   // stays mounted through the exit transition, so `isMounted` outlives it and
@@ -220,19 +226,33 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
         <button
           ref={triggerRef}
           type="button"
-          className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
+          className={`control-button relative flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
             isOpen
               ? "cy-contrast-active bg-btn-bg text-btn-fg hover:bg-btn-hover"
               : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
           }`}
           onClick={() => setIsOpen((open) => !open)}
-          title="More actions"
-          aria-label="More actions"
+          title={
+            updateAvailable
+              ? `More actions. ${updateLabel} is waiting.`
+              : "More actions"
+          }
+          aria-label={
+            updateAvailable
+              ? `More actions. ${updateLabel} is waiting.`
+              : "More actions"
+          }
           aria-haspopup="dialog"
           aria-expanded={isOpen}
           aria-controls={isOpen ? popupId : undefined}
         >
           <Icon name="ellipsis" className={btnSize.icon} />
+          {updateAvailable && (
+            <span
+              aria-hidden="true"
+              className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-indicator-success"
+            />
+          )}
         </button>
       </div>
 
@@ -255,6 +275,14 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
           <NavHistoryControls />
         </div>
         <div role="separator" className="mx-1 my-0.5 h-px bg-panel-border" />
+        {updateAvailable && (
+          <MenuRow
+            icon="cloud-download"
+            label={updateLabel}
+            title={updateLabel}
+            onClick={runAndClose(onOpenUpdate)}
+          />
+        )}
         <MenuRow
           icon="search"
           label="Search history"
