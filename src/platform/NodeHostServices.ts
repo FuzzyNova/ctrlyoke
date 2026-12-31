@@ -71,6 +71,7 @@ import { createLanguageServerSettingsReaders } from "../server/lsp/LanguageServe
 import { ctrlyokeStateHome } from "../utils/ProjectStatePaths";
 import { LANGUAGE_SERVER_CATALOG } from "../server/lsp/LanguageServerCatalog";
 import { setRuntimeMode } from "../utils/RuntimeMode";
+import { assertNewWorkAllowed } from "../utils/ProcessReplacementGate";
 import { initializeModelRegistry } from "../utils/ModelRegistry";
 import { IS_DEV_MODE } from "../utils/BuildConfig";
 import { CLI_DISTRIBUTIONS, getCliDistribution } from "../utils/CliAboutInfo";
@@ -249,6 +250,16 @@ export interface NodeHostedServerRuntime {
   /** Restarts the server with the saved settings, as the dashboard does. */
   restart(): Promise<void>;
   dispose(): Promise<void>;
+  // For replacing the process (`ServerProcessReplacement`), where `dispose()`
+  // may be stuck halfway: each works on its own and may be repeated.
+  /** Stops the server listening. */
+  closeServer(): void;
+  /** Kills every terminal's processes. */
+  killTerminals(): void;
+  /** False if a terminal process has not exited within `timeoutMs`. */
+  waitForTerminalExits(timeoutMs: number): Promise<boolean>;
+  /** Closes the descriptors of terminals that never reported an exit. */
+  closeTerminalDescriptors(): void;
 }
 
 const SLOW_STARTUP_PHASE_MS = 3_000;
@@ -586,11 +597,11 @@ export async function createNodeHostedServer(options: {
       );
     }
   };
-  serverControl.restart = () => {
-    restarting ??= restartServer().finally(() => {
+  serverControl.restart = async () => {
+    assertNewWorkAllowed();
+    await (restarting ??= restartServer().finally(() => {
       restarting = undefined;
-    });
-    return restarting;
+    }));
   };
   serverControl.regenerateToken = async () => {
     await services.tokenStore.regenerate();
@@ -609,6 +620,11 @@ export async function createNodeHostedServer(options: {
       return runningUrl;
     },
     restart: () => serverControl.restart!(),
+    closeServer: () => server?.dispose(),
+    killTerminals: () => ptyManager.dispose(),
+    waitForTerminalExits: (timeoutMs) =>
+      ptyManager.waitForProcessExits(timeoutMs),
+    closeTerminalDescriptors: () => ptyManager.closeUnexitedDescriptors(),
     dispose: async () => {
       await restarting?.catch(() => undefined);
       updateCheck?.dispose();

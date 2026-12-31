@@ -44,6 +44,7 @@ import { PROCESS_SIGNALS } from "../types/DashboardConstants";
 import {
   defaultShutdownTimers,
   installTwoStageShutdown,
+  type BeginShutdown,
   type ShutdownSignal,
   type ShutdownSignalSource,
   type ShutdownTimers,
@@ -256,7 +257,7 @@ export interface ServerShutdownDependencies {
 export function installServerShutdown(
   runtime: { dispose(): void | Promise<void> },
   dependencies: ServerShutdownDependencies = {}
-): void {
+): BeginShutdown {
   const platform = process.platform;
   const signalNames = dependencies.signalNames ?? [
     PROCESS_SIGNALS.INTERRUPT,
@@ -264,7 +265,7 @@ export function installServerShutdown(
     PROCESS_SIGNALS.HANGUP,
     ...(platform === "win32" ? ([PROCESS_SIGNALS.BREAK] as const) : []),
   ];
-  installTwoStageShutdown({
+  return installTwoStageShutdown({
     signals: dependencies.signals ?? process,
     signalNames,
     exit: dependencies.exit ?? process.exit,

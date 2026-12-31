@@ -1,4 +1,4 @@
-import { execFileSync } from "child_process";
+import { spawnSync } from "child_process";
 import * as fs from "fs";
 
 /** One running process, as far as shutdown cleanup needs to know it. */
@@ -76,15 +76,35 @@ export function parsePsOutput(output: string): ProcessTableEntry[] {
  */
 export function readProcessTable(): ProcessTableEntry[] {
   if (process.platform === "linux") return readProcFs();
-  return parsePsOutput(
-    execFileSync("/bin/ps", ["-A", "-o", "pid=,ppid=,pgid=,tty=,lstart="], {
+  const ps = spawnSync(
+    "/bin/ps",
+    ["-A", "-o", "pid=,ppid=,pgid=,tty=,lstart="],
+    {
       encoding: "utf8",
       env: { ...process.env, LC_ALL: "C" },
       timeout: PS_TIMEOUT_MS,
       maxBuffer: PS_MAX_BUFFER_BYTES,
       stdio: ["ignore", "pipe", "ignore"],
-    })
+    }
   );
+  if (ps.error) throw ps.error;
+  if (ps.status !== 0) {
+    throw new Error(`ps exited with ${ps.signal ?? ps.status}`);
+  }
+  // `ps` lists itself, as a child of ours that is gone before anyone reads it.
+  return parsePsOutput(ps.stdout).filter((entry) => entry.pid !== ps.pid);
+}
+
+function childrenByParent(
+  table: readonly ProcessTableEntry[]
+): Map<number, ProcessTableEntry[]> {
+  const children = new Map<number, ProcessTableEntry[]>();
+  for (const entry of table) {
+    const siblings = children.get(entry.ppid);
+    if (siblings) siblings.push(entry);
+    else children.set(entry.ppid, [entry]);
+  }
+  return children;
 }
 
 export interface PtyProcessSelection {
@@ -129,12 +149,7 @@ export function selectPtyProcesses(
       .filter((entry) => byPid.get(entry.pid)?.startTime === entry.startTime)
       .map((entry) => entry.pid)
   );
-  const children = new Map<number, ProcessTableEntry[]>();
-  for (const entry of table) {
-    const siblings = children.get(entry.ppid);
-    if (siblings) siblings.push(entry);
-    else children.set(entry.ppid, [entry]);
-  }
+  const children = childrenByParent(table);
 
   const queue = table.filter(
     (entry) =>
@@ -152,4 +167,42 @@ export function selectPtyProcesses(
   }
 
   return { groupIds: [...groupIds], processes: [...picked.values()] };
+}
+
+/**
+ * Every process in `table` descended from `selfPid`, whatever its process group
+ * or terminal. `recorded` holds descendants picked from an earlier table: those
+ * still running are included with their own descendants, although they may have
+ * been reparented since. Nothing whose pid was reused is picked, and neither is
+ * `selfPid` or any of its ancestors.
+ */
+export function selectDescendants(
+  table: readonly ProcessTableEntry[],
+  recorded: readonly ProcessTableEntry[],
+  selfPid: number = process.pid
+): ProcessTableEntry[] {
+  const byPid = new Map(table.map((entry) => [entry.pid, entry]));
+  const children = childrenByParent(table);
+  const excluded = new Set([selfPid]);
+  for (
+    let parent = byPid.get(selfPid)?.ppid;
+    parent !== undefined && !excluded.has(parent);
+    parent = byPid.get(parent)?.ppid
+  ) {
+    excluded.add(parent);
+  }
+  const queue = [...(children.get(selfPid) ?? [])];
+  for (const entry of recorded) {
+    const current = byPid.get(entry.pid);
+    if (current?.startTime === entry.startTime) queue.push(current);
+  }
+  const picked = new Map<number, ProcessTableEntry>();
+  for (let next = queue.pop(); next; next = queue.pop()) {
+    if (next.pid <= 1 || excluded.has(next.pid) || picked.has(next.pid)) {
+      continue;
+    }
+    picked.set(next.pid, next);
+    queue.push(...(children.get(next.pid) ?? []));
+  }
+  return [...picked.values()];
 }

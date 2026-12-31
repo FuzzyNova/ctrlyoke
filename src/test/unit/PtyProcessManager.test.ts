@@ -23,6 +23,11 @@ import { pollUntil } from "../../utils/RetryUtils";
 import { isNoSuchProcessError } from "../../utils/ProcessGroup";
 import type { ProcessTableEntry } from "../../utils/ProcessTable";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import {
+  allowNewWork,
+  ProcessReplacingError,
+  refuseNewWork,
+} from "../../utils/ProcessReplacementGate";
 
 suite("PtyProcessManager spawn dimensions", () => {
   test("builds started messages from AI CLI and shell sessions", () => {
@@ -828,5 +833,74 @@ suite("PtyProcessManager terminal tabs", () => {
 
     assert.deepStrictEqual(tabIds(manager), [shell.id]);
     assert.deepStrictEqual(tabIds(manager, "wf-other"), [otherWorkflow.id]);
+  });
+});
+
+suite("PtyProcessManager while the process is replaced", () => {
+  teardown(() => allowNewWork());
+
+  test("refuses new terminals and keeps the shell a restart would end", () => {
+    const manager = new FakePtyProcessManager();
+    const callbacks = { onData: () => {}, onExit: () => {} };
+    const shell = manager.spawnShell({
+      workflowId: "wf",
+      cwd: process.cwd(),
+      ...callbacks,
+    });
+
+    refuseNewWork();
+
+    assert.throws(
+      () =>
+        manager.spawnShell({
+          workflowId: "wf",
+          cwd: process.cwd(),
+          ...callbacks,
+        }),
+      ProcessReplacingError
+    );
+    assert.throws(
+      () => manager.restartShellSession(shell.id, callbacks),
+      ProcessReplacingError
+    );
+    assert.strictEqual(manager.getSession(shell.id), shell);
+    assert.strictEqual(manager.ptys.length, 1);
+    manager.dispose();
+  });
+
+  test("closes the descriptors only of processes that have not exited", () => {
+    const destroyed: FakePty[] = [];
+    class DestroyableManager extends FakePtyProcessManager {
+      protected override loadNodePty(): Pick<
+        typeof import("node-pty"),
+        "spawn"
+      > {
+        const fake = super.loadNodePty();
+        return {
+          spawn: (command, args, options) => {
+            const pty = fake.spawn(command, args, options) as FakePty;
+            return Object.assign(pty, {
+              destroy: () => void destroyed.push(pty),
+            });
+          },
+        };
+      }
+    }
+    const manager = new DestroyableManager();
+    const spawn = () =>
+      manager.spawnShell({
+        workflowId: "wf",
+        cwd: process.cwd(),
+        onData: () => {},
+        onExit: () => {},
+      });
+    spawn();
+    spawn();
+    manager.ptys[0].exit(0);
+
+    manager.closeUnexitedDescriptors();
+
+    assert.deepStrictEqual(destroyed, [manager.ptys[1]]);
+    manager.dispose();
   });
 });

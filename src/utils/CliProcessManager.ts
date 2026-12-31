@@ -6,6 +6,7 @@ import { withWorkingDirectoryEnv } from "./SpawnEnvironment";
 import { attachStreamTextDecoder } from "./StreamTextDecoder";
 import { inheritedTerminalOwnership } from "./InheritedTerminalOwnership";
 import { signalProcessGroup } from "./ProcessGroup";
+import { assertNewWorkAllowed } from "./ProcessReplacementGate";
 import { PROCESS_SIGNALS } from "../types/DashboardConstants";
 
 /**
@@ -166,6 +167,7 @@ export class CliProcessManager {
     args: string[],
     options: SpawnOptions = {}
   ): Promise<SpawnResult> {
+    assertNewWorkAllowed();
     return new Promise((resolve, reject) => {
       let stdout = "";
       let stderr = "";
@@ -399,6 +401,7 @@ export class CliProcessManager {
     env?: NodeJS.ProcessEnv,
     windowsVerbatimArguments?: boolean
   ): Promise<InteractiveExitResult> {
+    assertNewWorkAllowed();
     return new Promise<InteractiveExitResult>((resolve) => {
       this.logger?.(`📤 Spawning interactive: ${command} ${args.join(" ")}`);
 

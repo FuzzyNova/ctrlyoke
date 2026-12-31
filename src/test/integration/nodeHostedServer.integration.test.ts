@@ -25,6 +25,11 @@ import {
   ptyPostMessage,
 } from "../../core/harness/PtyProcessManager";
 import { FakeUpdateCheckTimers } from "../helpers/fakeUpdateCheckTimers";
+import {
+  allowNewWork,
+  ProcessReplacingError,
+  refuseNewWork,
+} from "../../utils/ProcessReplacementGate";
 
 type ReceivedMessage = Record<string, unknown>;
 
@@ -189,6 +194,23 @@ suite("Node hosted server composition", function () {
       maxRetries: 30,
       retryDelay: 100,
     });
+  });
+
+  test("refuses restarts, and stops listening, for a process replacement", async () => {
+    assert.ok(runtime);
+    const { url } = runtime;
+    refuseNewWork();
+    try {
+      await assert.rejects(runtime.restart(), ProcessReplacingError);
+    } finally {
+      allowNewWork();
+    }
+
+    runtime.closeServer();
+    await assert.rejects(openSocket(url, "after-close"));
+    runtime.killTerminals();
+    assert.strictEqual(await runtime.waitForTerminalExits(1_000), true);
+    runtime.closeTerminalDescriptors();
   });
 
   test("boots from Node services, completes a fake-harness workflow, and scopes replies", async () => {

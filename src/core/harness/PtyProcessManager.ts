@@ -13,6 +13,7 @@ import {
   isNoSuchProcessError,
   signalProcessGroup,
 } from "../../utils/ProcessGroup";
+import { assertNewWorkAllowed } from "../../utils/ProcessReplacementGate";
 import {
   readProcessTable,
   selectPtyProcesses,
@@ -371,6 +372,15 @@ export function buildTerminalOpenTabsMessage(
     ...(workflowId !== undefined ? { workflowId } : {}),
     sessionIds: tabs.map((tab) => tab.id),
   };
+}
+
+/** node-pty's Unix terminal closes its descriptor here; `IPty` omits it. */
+export interface DestroyablePty extends IPty {
+  destroy(): void;
+}
+
+function isDestroyablePty(pty: IPty): pty is DestroyablePty {
+  return "destroy" in pty && typeof pty.destroy === "function";
 }
 
 /**
@@ -877,6 +887,7 @@ export class PtyProcessManager {
    * authoritative resize on mount.
    */
   spawnPty(options: SpawnPtyOptions): PtySession {
+    assertNewWorkAllowed();
     const nodePty = this.loadNodePty();
     const sessionId =
       options.sessionId ??
@@ -1249,6 +1260,8 @@ export class PtyProcessManager {
     if (!session || session.kind !== SESSION_KINDS.SHELL) {
       return undefined;
     }
+    // Before the old shell is killed, so a refused restart leaves it running.
+    assertNewWorkAllowed();
 
     const cwd = session.cwd ?? process.cwd();
     const workflowId = session.workflowId;
@@ -1347,6 +1360,25 @@ export class PtyProcessManager {
       intervalMs: EXIT_POLL_INTERVAL_MS,
     });
     return exited === true;
+  }
+
+  /**
+   * Close the terminal descriptors of processes node-pty has still not reported
+   * exited. For a host about to `execve`, which would carry them into the new
+   * image: node-pty opens them without close-on-exec. Closing is asynchronous,
+   * so give the event loop a turn afterwards.
+   */
+  closeUnexitedDescriptors(): void {
+    for (const session of this.unexited) {
+      try {
+        if (isDestroyablePty(session.pty)) session.pty.destroy();
+      } catch (error) {
+        Log.warn(
+          `[PtyProcessManager] Failed to close PTY session ${session.id}:`,
+          error
+        );
+      }
+    }
   }
 
   /**
