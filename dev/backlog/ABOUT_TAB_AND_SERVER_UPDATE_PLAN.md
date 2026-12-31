@@ -30,7 +30,7 @@ same user without `sudo`. One-click update must work there.
 | Decision                | Choice                                                                                 |
 | ----------------------- | -------------------------------------------------------------------------------------- |
 | Where version info goes | A new **About** tab, last in the list after License                                    |
-| Update check            | Automatic, once a day, with a setting to turn it off (approved by Nathan, 2026-12-28)  |
+| Update check            | Ask once, then check daily if the user agrees (Nathan, 2026-12-31)                     |
 | Header button           | Shown only when there is something to do; it opens a dialog and never updates directly |
 | How new code is loaded  | `process.execve`, which replaces the process and keeps its PID                         |
 
@@ -70,16 +70,30 @@ extension.
 
 - Read the `latest` release's version and `engines.node` from `registry.npmjs.org`. Send nothing
   about the user, project, or machine beyond what any HTTPS request reveals.
-- Check shortly after startup and then daily, without delaying startup. Store the last result and
+- Send nothing automatically until the user agrees (see [Asking first](#asking-first)). A manual
+  **Check for updates** works either way.
+- Once agreed, check shortly after startup and then daily, without delaying startup. Store the last result and
   time in ctrlyoke's state home, so restarts and several servers on one machine don't repeat it.
   The file needs a `schemaVersion` and a `PERSISTED_STORES` entry.
 - An automatic check that fails is logged and otherwise silent. A manual one shows the error.
 - Compare with `compareVersions` in `CtrlyokeInstallations.ts`. Never offer an older version.
 - If the running Node.js doesn't satisfy the new release's `engines.node`, say which version is
   needed and don't offer the update.
-- Setting: `updates.checkAutomatically`, default `true`. It should be user scope only, through
+- Keep the installed version number out of the request, including its `User-Agent`.
+- Setting: `updates.checkAutomatically`, unset by default. Unset means not asked yet, and counts as
+  off. It should be user scope only, through
   `WORKSPACE_FORBIDDEN_SETTING_ROOTS`, so a repository can't change it.
 - Skip the automatic check in dev builds. `package.json` on `main` holds an unreleased version.
+
+### Asking first
+
+The first time the `ctrlyoke server` dashboard opens with the setting unset, ask whether to check for
+updates automatically.
+
+- Give **Yes** and **No** equal prominence. Either answer is saved and the question doesn't return.
+- Closing the question without answering leaves the check off.
+- Save when the user agreed and which wording they saw.
+- Use the wording approved with the privacy policy update. Don't change it without a new review.
 
 ### Installed but not running
 
@@ -97,8 +111,7 @@ case show **Restart to finish updating**. It needs no install, only phase 3's re
 
 ### Privacy documents (required before release)
 
-This is ctrlyoke's first request to npm, and the first of its network requests to happen without a
-user action.
+This is ctrlyoke's first request to npm, and the first check that repeats on a schedule.
 
 - `docs/guide/privacy.md` says each listed request "happens only when you take the action in the
   first column". Reword that sentence and add a row for npm.
@@ -215,7 +228,7 @@ before replacing the process, so it is in the log.
 - **About:** each harness state (supported, below minimum, unknown, not installed), and no warning
   when newer than tested-with.
 - **Update check:** newer, equal, and older versions; registry failure; unsupported Node.js; setting
-  off; stored result reused; version on disk differs from the running one.
+  off; nothing sent before the user agrees or after they decline; stored result reused; version on disk differs from the running one.
 - **Visibility:** hidden in the VS Code panel and in a browser served by the extension.
 - **Preflight:** each row of the table, with injected paths and npm output.
 - **Command line:** each dropped flag, released flags, and flags that stay.
