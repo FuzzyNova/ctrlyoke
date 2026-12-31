@@ -3,6 +3,7 @@ import { suite, test } from "mocha";
 import {
   parsePsOutput,
   readProcessTable,
+  selectDescendants,
   selectPtyProcesses,
   type ProcessTableEntry,
 } from "../../utils/ProcessTable";
@@ -87,4 +88,27 @@ suite("ProcessTable", () => {
       assert.ok(own.startTime);
     }
   );
+
+  test("picks every descendant, whatever its group, but no ancestor", () => {
+    const table = [
+      entry(1, 0),
+      entry(50, 1),
+      entry(SELF, 50, 50),
+      entry(200, SELF, 50),
+      entry(201, 200, 201, "ttys001"),
+      entry(300, 1),
+      entry(900, 50, 50),
+    ];
+    const recorded = [
+      entry(300, SELF),
+      entry(50, 1),
+      { ...entry(900, SELF), startTime: "earlier" },
+    ];
+    assert.deepStrictEqual(
+      selectDescendants(table, recorded, SELF)
+        .map(({ pid }) => pid)
+        .sort((a, b) => a - b),
+      [200, 201, 300]
+    );
+  });
 });

@@ -81,6 +81,7 @@ import {
   parseInlineWrapperTarget,
 } from "../utils/InlineCopyProvenanceGuards";
 import { Log } from "../utils/Log";
+import { ProcessReplacingError } from "../utils/ProcessReplacementGate";
 import {
   inlineProjectionRefusal,
   messageNamesInlineAddress,
@@ -1031,6 +1032,7 @@ export class DashboardMessageRouter {
       // so the client was never handed the revisions its next mutation needs.
       // Left alone, one rejection wedges every later edit on that address.
       if (
+        error instanceof ProcessReplacingError ||
         message?.mutation ||
         message?.expectedDefinitionRevision !== undefined
       ) {

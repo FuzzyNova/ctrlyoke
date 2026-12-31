@@ -66,3 +66,11 @@ Standalone `ctrlyoke` CLI entrypoint plus terminal-only formatting. `src/cli.ts`
 - The POSIX shims must stay git mode `100755` and LF, and the `.cmd` shims CRLF (`.gitattributes`). A VSIX does not reliably preserve the executable bit, so activation re-applies it (`ensureCtrlyokeShimsExecutable`).
 
 </constraints>
+
+## Replacing the server process
+
+`replaceServerProcess` (`src/cli/ServerProcessReplacement.ts`) is the only way to `execve` the server. `execve` runs no `exit` handlers, so:
+
+- A new `process.on("exit")` cleanup reachable from the server must also run from its `runExitCleanup`.
+- A new way of starting a run or a process must call `assertNewWorkAllowed()` (`src/utils/ProcessReplacementGate.ts`), or it can start something after the descendants were recorded.
+- node-pty's descriptors lack close-on-exec, so a terminal that never reported its exit has to be closed by hand or it leaks into the new image.

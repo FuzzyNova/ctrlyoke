@@ -145,6 +145,7 @@ import {
   readRunLaunch,
 } from "./orchestration/RunLaunchContextReader";
 import { resolveReportedScriptProperties } from "../utils/ScriptComparison";
+import { assertNewWorkAllowed } from "../utils/ProcessReplacementGate";
 import { pathsEqual } from "../utils/PathCasing";
 import { VarSubstitutor } from "../utils/VarSubstitutor";
 import { generateWorkflowNameFromPrompt } from "../utils/workflowNaming";
@@ -3582,6 +3583,7 @@ export class WorkflowInstance
     harnessOverride?: HarnessId,
     onPrepared?: () => Promise<void>
   ): Promise<void> {
+    assertNewWorkAllowed();
     // A seeded re-run is a new top-level execution, even when its source was a child.
     this.loadedParentRun = undefined;
     this.loadedLaunchContext = undefined;
@@ -3767,6 +3769,7 @@ export class WorkflowInstance
     subWorkflowOptions?: ContinuationSubWorkflowOptions,
     childContinuation?: ChildContinuationOptions
   ): Promise<void> {
+    assertNewWorkAllowed();
     if (
       address.child
         ? !subWorkflowOptions === !childContinuation
@@ -3921,6 +3924,7 @@ export class WorkflowInstance
     onPrepared?: () => Promise<void>,
     existingStartup?: NonNullable<WorkflowInstance["preDispatchStartup"]>
   ): Promise<void> {
+    assertNewWorkAllowed();
     const startup = existingStartup ?? (await this.beginPreDispatchStartup());
     try {
       const pipeline = new WorkflowStartupPipeline({
@@ -4211,6 +4215,7 @@ export class WorkflowInstance
     targetRunIndices?: Map<string, number>,
     options: { automatic?: boolean } = {}
   ): Promise<void> {
+    assertNewWorkAllowed();
     if (this.needsTreeReentryToResume()) {
       await this.resumeDirectChildContinuation(() =>
         this.resume(historyFilePath, targetRunIndices, options)

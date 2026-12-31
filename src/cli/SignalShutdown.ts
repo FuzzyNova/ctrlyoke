@@ -44,6 +44,38 @@ export interface TwoStageShutdownOptions {
   onShutdownStarted?: () => void;
 }
 
+/**
+ * Something else to do once `dispose` has ended, in place of exiting, such as
+ * replacing the process. The signals stay armed: the first one calls it off, so
+ * the shutdown ends in an ordinary exit, and a second forces the exit.
+ */
+export interface ShutdownHandoff {
+  /** Replaces `shutdownMessage`. */
+  message: string;
+  /** Printed when a signal calls the handoff off. */
+  calledOffMessage: string;
+  /** Replaces `timeoutMessage`. */
+  timeoutMessage: string;
+  /** Runs before a second signal forces the exit. Must be synchronous. */
+  onForcedExit(): void;
+  /**
+   * Runs when `dispose` has finished, failed, or missed its deadline, also when
+   * the handoff has been called off by then. Resolves the exit code, or
+   * nothing to exit as the shutdown itself would have.
+   *
+   * `releaseSignals` puts the signals back to their default action, so one
+   * arriving later ends the process at once. It returns false, releasing
+   * nothing, if a signal has already called the handoff off.
+   */
+  complete(releaseSignals: () => boolean): Promise<number | undefined>;
+}
+
+/**
+ * Starts the shutdown, as a signal would. False if it had already started, and
+ * then `handoff` is ignored.
+ */
+export type BeginShutdown = (handoff?: ShutdownHandoff) => boolean;
+
 const DEFAULT_TIMERS: ShutdownTimers = {
   setTimeout: (callback, delayMs) => setTimeout(callback, delayMs),
   clearTimeout: (timer) => clearTimeout(timer),
@@ -51,12 +83,15 @@ const DEFAULT_TIMERS: ShutdownTimers = {
 
 export function installTwoStageShutdown(
   options: TwoStageShutdownOptions
-): () => void {
+): BeginShutdown {
   let shuttingDown = false;
   let exitRequested = false;
   let confirmationTimer: ReturnType<typeof setTimeout> | undefined;
   let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
   let activeListeners: Array<() => void> = [];
+  let handoff: ShutdownHandoff | undefined;
+  let completing = false;
+  let calledOff = false;
 
   const removeListeners = (): void => {
     for (let index = 0; index < activeListeners.length; index += 1) {
@@ -88,8 +123,37 @@ export function installTwoStageShutdown(
     });
   };
 
-  const beginShutdown = (): void => {
-    if (shuttingDown || exitRequested) return;
+  const clearDeadline = (): void => {
+    if (deadlineTimer === undefined) return;
+    options.timers.clearTimeout(deadlineTimer);
+    deadlineTimer = undefined;
+  };
+
+  /** Exit, or let the handoff take over. Only the first caller does either. */
+  const finish = (code: number): void => {
+    if (!handoff) {
+      requestExit(code);
+      return;
+    }
+    if (completing || exitRequested) return;
+    completing = true;
+    clearDeadline();
+    void handoff
+      .complete(() => {
+        if (exitRequested || calledOff) return false;
+        removeListeners();
+        return true;
+      })
+      .then((handoffCode) => requestExit(handoffCode ?? code))
+      .catch((error: unknown) => {
+        options.onMessage(`Shutdown failed: ${getErrorMessage(error)}`);
+        requestExit(options.timeoutExitCode);
+      });
+  };
+
+  const beginShutdown = (next?: ShutdownHandoff): boolean => {
+    if (shuttingDown || exitRequested) return false;
+    handoff = next;
     removeListeners();
     shuttingDown = true;
     options.onShutdownStarted?.();
@@ -98,12 +162,12 @@ export function installTwoStageShutdown(
       confirmationTimer = undefined;
     }
     const count = options.countRunningWorkflows();
-    options.onMessage(options.shutdownMessage(count));
+    options.onMessage(handoff?.message ?? options.shutdownMessage(count));
     armListeners();
     deadlineTimer = options.timers.setTimeout(() => {
       if (!exitRequested) {
-        options.onMessage(options.timeoutMessage());
-        requestExit(options.timeoutExitCode);
+        options.onMessage(handoff?.timeoutMessage ?? options.timeoutMessage());
+        finish(options.timeoutExitCode);
       }
     }, options.deadlineMs);
 
@@ -111,19 +175,32 @@ export function installTwoStageShutdown(
       .then(() => options.dispose())
       .then(() => {
         if (options.exitOnSuccess !== false) {
-          requestExit(options.successExitCode);
+          finish(options.successExitCode);
         }
       })
       .catch((error: unknown) => {
         options.onMessage(`Shutdown failed: ${getErrorMessage(error)}`);
-        requestExit(options.timeoutExitCode);
+        finish(options.timeoutExitCode);
       });
+    return true;
   };
 
   function handleSignal(signal: ShutdownSignal): void {
     removeListeners();
     if (shuttingDown) {
+      // The first signal of a handoff is the first request to stop.
+      if (handoff && !calledOff) {
+        calledOff = true;
+        options.onMessage(handoff.calledOffMessage);
+        armListeners();
+        return;
+      }
       options.onMessage(options.forceMessage);
+      try {
+        handoff?.onForcedExit();
+      } catch (error) {
+        options.onMessage(`Cleanup failed: ${getErrorMessage(error)}`);
+      }
       requestExit(options.exitCodeForSignal(signal));
       return;
     }

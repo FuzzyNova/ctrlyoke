@@ -9236,3 +9236,17 @@ export const RUNNING_ROW_KIND_LABELS = {
     `Sub-workflow of ${workflowName}, running on its own`,
   subWorkflowOfUnknown: "Sub-workflow, running on its own",
 } as const;
+
+/** What a request to replace the `ctrlyoke server` process came to. */
+export const PROCESS_REPLACEMENT_STATUSES = {
+  /** This Node.js or platform has no `process.execve`. Nothing was stopped. */
+  NOT_SUPPORTED: "not-supported",
+  /** The check failed before the shutdown. The server is still running. */
+  CHECK_FAILED: "check-failed",
+  /** The server was already shutting down. */
+  SHUTTING_DOWN: "shutting-down",
+  /** `execve` returned, which only a test's stand-in does. */
+  REPLACED: "replaced",
+  /** The server has stopped and the process exits without being replaced. */
+  STOPPED: "stopped",
+} as const;

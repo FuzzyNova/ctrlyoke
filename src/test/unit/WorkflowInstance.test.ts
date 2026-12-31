@@ -7,6 +7,11 @@ import * as path from "path";
 import { setup, suite, teardown, test } from "mocha";
 import type { IEvent, IPty } from "node-pty";
 import { WorkflowInstance } from "../../core/WorkflowInstance";
+import {
+  allowNewWork,
+  ProcessReplacingError,
+  refuseNewWork,
+} from "../../utils/ProcessReplacementGate";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 import type { WorkflowExecutionContext } from "../../core/WorkflowExecutor";
 import { PromptFileResolver } from "../../core/PromptFileResolver";
@@ -7134,6 +7139,26 @@ suite("WorkflowInstance per-target awaiting input", () => {
       instance?.dispose();
       await instance?.outputHistoryManager.flushPendingIndexRefresh();
       await fs.rm(tempWorkspace, { recursive: true, force: true });
+    }
+  });
+});
+
+suite("WorkflowInstance while the process is replaced", () => {
+  teardown(() => allowNewWork());
+
+  test("refuses every way of starting a run", async () => {
+    const instance = createSummaryTestInstance();
+    const address = { workflowKey: "wf" as never, runRef: "run" as never };
+    refuseNewWork();
+
+    for (const start of [
+      () => instance.executeLoadedPromptFile(),
+      () => instance.resume(),
+      () =>
+        instance.executeContinuationAtRun(address.workflowKey, "r" as never, 1),
+      () => instance.executeSeededRun({} as never, address.workflowKey),
+    ]) {
+      await assert.rejects(start, ProcessReplacingError);
     }
   });
 });
