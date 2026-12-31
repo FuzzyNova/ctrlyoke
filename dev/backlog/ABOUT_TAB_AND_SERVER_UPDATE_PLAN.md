@@ -1,6 +1,7 @@
 # About tab and in-app update for `ctrlyoke server`
 
-**Status:** backlog, not started. Proposed 2026-12-28.
+**Status:** backlog, ready to start. Proposed 2026-12-28. Privacy Policy 1.10, which phase 2 needs, was
+adopted 2026-12-31. No feature code is written yet.
 
 ## Problem
 
@@ -93,7 +94,17 @@ updates automatically.
 - Give **Yes** and **No** equal prominence. Either answer is saved and the question doesn't return.
 - Closing the question without answering leaves the check off.
 - Save when the user agreed and which wording they saw.
-- Use the wording approved with the privacy policy update. Don't change it without a new review.
+- Use the approved wording below exactly. Don't change it without a new review.
+- Store the answer's time and a wording version in the same state file as the last check result. Settings
+  hold only the on/off value.
+
+> **Check for updates automatically?**
+>
+> ctrlyoke can contact the npm registry about once a day to see whether a new version is available. npm, Inc. (United States) receives this machine's IP address and the request for the ctrlyoke package. Fuzzy Nova LLC, the maker of ctrlyoke, receives nothing. You can change this at any time in Settings → About. [Privacy Policy]
+>
+> **[Yes, check automatically]** **[No]**
+
+`[Privacy Policy]` links to `https://ctrlyoke.dev/privacy/`.
 
 ### Installed but not running
 
@@ -109,16 +120,25 @@ case show **Restart to finish updating**. It needs no install, only phase 3's re
   `npm install -g ctrlyoke@<version>`. Phase 3 adds the **Update and restart** button.
 - **About tab:** the same status, the time of the last check, **Check for updates**, and the setting.
 
-### Privacy documents (required before release)
+### Privacy documents
 
-This is ctrlyoke's first request to npm, and the first check that repeats on a schedule.
+Done 2026-12-31: `PRIVACY.md` 1.10 and `docs/guide/privacy.md` describe the check. The feature must match
+them:
 
-- `docs/guide/privacy.md` says each listed request "happens only when you take the action in the
-  first column". Reword that sentence and add a row for npm.
-- `PRIVACY.md` lists the services ctrlyoke contacts, and npm isn't one of them. Adopt a new version
-  through `legal/README.md`; never edit the published one in place.
+- Automatic checks run only in `ctrlyoke server`, shortly after startup and then about once a day.
+- Nothing is sent before the user agrees or after they turn it off in Settings → About.
+- A manual check contacts npm once.
+- The request contains nothing beyond the package name and what any HTTPS request reveals.
+
+Still to do with the feature: mention the check in `docs/cli/index.md` and `docs/cli/server.md`, which also
+list what `ctrlyoke server` contacts, and work through the after-approval checklist in the business Drive
+folder for Privacy Policy 1.10.
 
 ## Phase 3: Update and restart
+
+**Needs another Privacy Policy version before release.** `npm install` sends npm more than the version
+check that 1.10 describes. The sentence to add was reviewed with 1.10 and is in the same Drive folder. Adopt
+it through `legal/README.md`, and add a row for the install to `docs/guide/privacy.md`.
 
 ### Why the existing restart isn't enough
 
@@ -135,8 +155,14 @@ replaces the running program in place:
 - It also works in a plain terminal, which keeps its foreground process.
 
 Tried on macOS with Node 26.14.0: same PID, a listening port left open by the old image could be
-bound again, arguments and environment carried over, and SIGTERM was handled afterwards. **Not yet
-tried on Linux, under systemd, or with the real server.** Do that first.
+bound again, arguments and environment carried over, and SIGTERM was handled afterwards.
+
+Tried 2026-12-31 on Debian 12 under systemd (in a container) with Node 22.24.0 and the published
+ctrlyoke 0.15.1, installed by a normal user under its own npm prefix. A preloaded script called
+`execve` after the server's own clean shutdown. With `Restart=no` and with `Restart=on-failure`, two
+replacements in a row kept the PID, systemd counted no restarts, the server answered on the same port,
+open file descriptors didn't accumulate, and `systemctl stop` still worked. **Not yet tried:** with a
+workflow or terminal running, with an nvm install, or with a newer version installed in between.
 
 Node added `process.execve` in 22.15.0, and it isn't available on Windows. ctrlyoke supports Node
 22.12, so check that the function exists.
@@ -243,17 +269,16 @@ before replacing the process, so it is in the log.
 - `docs/cli/server.md`: updating from the dashboard, when it isn't available, and an example systemd
   unit. No page has one today.
 - `docs/guide/installation.md`: the update check and its setting.
-- `docs/guide/privacy.md` and `PRIVACY.md`, as described in phase 2.
+- `docs/guide/privacy.md` and `PRIVACY.md`: done for phase 2; phase 3 needs its own update.
 - Settings schema description, then `npm run schema:update`.
 - **Added** entries in `CHANGELOG.md`.
 
 ## Order of work
 
 1. Phase 1 can ship alone.
-2. Try `process.execve` with the real server under systemd. If it fails, reconsider the parent
-   process before building phase 3's UI.
-3. Phase 2, with the privacy documents. It is useful without phase 3.
-4. Phase 3.
+2. Phase 2. It is useful without phase 3.
+3. Phase 3. First try `process.execve` in the cases not yet covered. If they fail, reconsider the parent
+   process before building the UI.
 
 ## Open questions
 
