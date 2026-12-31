@@ -53,7 +53,10 @@ suite("HistoryRunDocumentBuilder", () => {
     assert.strictEqual(documentsFromRun[1]?.attemptIndex, 3);
     assert.strictEqual(documentsFromRun[1]?.runIndex, 0);
     assert.strictEqual(Object.hasOwn(documentsFromRun[2], "runIndex"), false);
-    assert.strictEqual(Object.hasOwn(documentsFromRun[2], "attemptIndex"), false);
+    assert.strictEqual(
+      Object.hasOwn(documentsFromRun[2], "attemptIndex"),
+      false
+    );
     assert.strictEqual(documentsFromRun[0]?.harness, undefined);
     assert.strictEqual(documentsFromRun[0]?.sessionId, undefined);
     assert.strictEqual(

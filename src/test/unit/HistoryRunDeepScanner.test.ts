@@ -125,14 +125,13 @@ suite("HistoryRunDeepScanner", () => {
   });
 
   test("projects attempt identity from a deep-scanned document", async () => {
-    const run = await createRun(
-      `${"x".repeat(2400)} deep-attempt-term`,
-      3,
-      2
-    );
+    const run = await createRun(`${"x".repeat(2400)} deep-attempt-term`, 3, 2);
     const documents = await collect(run, "deep-attempt-term");
     assert.strictEqual(documents.length, 1);
-    const result = projectHistorySearchResult(documents[0], "deep-attempt-term");
+    const result = projectHistorySearchResult(
+      documents[0],
+      "deep-attempt-term"
+    );
     assert.strictEqual(result.runIndex, 3);
     assert.strictEqual(result.attemptIndex, 2);
   });

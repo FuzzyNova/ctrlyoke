@@ -41,9 +41,7 @@ export function projectHistorySearchResult(
     startedAt: document.startedAt,
     executionState: document.executionState,
     target: document.target,
-    ...(document.runIndex !== undefined
-      ? { runIndex: document.runIndex }
-      : {}),
+    ...(document.runIndex !== undefined ? { runIndex: document.runIndex } : {}),
     ...(document.attemptIndex !== undefined
       ? { attemptIndex: document.attemptIndex }
       : {}),
