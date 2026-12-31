@@ -253,7 +253,15 @@ async function readLiveLeases(scope: LeaseScope): Promise<ExecutionLease[]> {
     const leasePath = path.join(scope.leasesRoot, entry.name);
     const lease = await readLeaseTolerantly(leasePath, true);
     if (!lease) continue;
-    if (isOwnerStale(lease.pid, lease.lastHeartbeat)) {
+    if (
+      isOwnerStale(
+        lease.pid,
+        lease.lastHeartbeat,
+        Date.now(),
+        isProcessAlive,
+        lease.instanceId
+      )
+    ) {
       await fs.unlink(leasePath).catch((error: unknown) => {
         if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw error;
       });
@@ -441,13 +449,15 @@ export class ExecutionRootLeaseManager {
 
   /** Shared stale-owner predicate for callers inspecting persisted leases. */
   static isLeaseStale(
-    lease: Pick<ExecutionLease, "pid" | "lastHeartbeat">
+    lease: Pick<ExecutionLease, "pid" | "lastHeartbeat"> &
+      Partial<Pick<ExecutionLease, "instanceId">>
   ): boolean {
     return isOwnerStale(
       lease.pid,
       lease.lastHeartbeat,
       Date.now(),
-      isProcessAlive
+      isProcessAlive,
+      lease.instanceId
     );
   }
 }

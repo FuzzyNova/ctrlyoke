@@ -266,6 +266,11 @@ export class CtrlYokeConfigService {
     return paths;
   }
 
+  /** Seed paths still in force; a dashboard write releases its matching path. */
+  getCliOverlaySeedPaths(): string[] {
+    return [...this.cliOverlaySeedPaths];
+  }
+
   /** Replace the trust-decision source (tests only; defaults to the user store). */
   setWorkspaceSettingsTrust(trust: WorkspaceSettingsTrustDecisions): void {
     this.workspaceSettingsTrust = trust;

@@ -22,6 +22,12 @@ import {
   lockCovers,
   type WorkflowLockInspection,
 } from "../../utils/WorkflowLockInspector";
+import {
+  isOwnerStale,
+  parseReplacedHostInstanceId,
+  REPLACED_HOST_INSTANCE_ID_ENV,
+  takeReplacedHostInstanceId,
+} from "../../utils/LockSafetyPrimitives";
 
 const NOW = 100_000;
 
@@ -79,6 +85,73 @@ function inspect(
 }
 
 suite("WorkflowLockInspector ownership classification", () => {
+  test("without a replacement identity, same-process locks keep existing liveness", () => {
+    assert.strictEqual(
+      isOwnerStale(process.pid, NOW, NOW, () => true, "replaced-host"),
+      false
+    );
+  });
+
+  test("reads the replacement identity once and removes it from the environment", () => {
+    const replacedHost = "6e4e49a1-671a-42d4-8f03-5309415ec948";
+    const environment: NodeJS.ProcessEnv = {
+      [REPLACED_HOST_INSTANCE_ID_ENV]: replacedHost,
+    };
+    assert.strictEqual(takeReplacedHostInstanceId(environment), replacedHost);
+    assert.strictEqual(environment[REPLACED_HOST_INSTANCE_ID_ENV], undefined);
+    environment[REPLACED_HOST_INSTANCE_ID_ENV] = "later-host";
+    assert.strictEqual(takeReplacedHostInstanceId(environment), replacedHost);
+    assert.strictEqual(
+      environment[REPLACED_HOST_INSTANCE_ID_ENV],
+      "later-host"
+    );
+  });
+
+  test("treats malformed inherited host IDs as absent", () => {
+    assert.strictEqual(parseReplacedHostInstanceId("not-a-host-id"), undefined);
+    assert.strictEqual(parseReplacedHostInstanceId("  "), undefined);
+  });
+
+  test("only the matching old host and this PID is stale", () => {
+    const replacedHost = "6e4e49a1-671a-42d4-8f03-5309415ec948";
+    const observer = makeObserver(RUNNER_IDS.CLI, {
+      hostInstanceId: "new-host",
+      pid: process.pid,
+    });
+    const replaced = makeLock({
+      runner: RUNNER_IDS.CLI,
+      hostInstanceId: replacedHost,
+      pid: process.pid,
+    });
+    assert.strictEqual(
+      inspect(replaced, observer).liveness,
+      WORKFLOW_LOCK_LIVENESS.STALE
+    );
+    assert.strictEqual(
+      inspect({ ...replaced, hostInstanceId: "other-host" }, observer).liveness,
+      WORKFLOW_LOCK_LIVENESS.ACTIVE
+    );
+    assert.strictEqual(
+      inspect({ ...replaced, pid: process.pid + 1 }, observer).liveness,
+      WORKFLOW_LOCK_LIVENESS.ACTIVE
+    );
+  });
+
+  test("does not reclaim a lock written by a newer ctrlyoke", () => {
+    const newer = {
+      ...makeLock({
+        pid: process.pid,
+        hostInstanceId: "6e4e49a1-671a-42d4-8f03-5309415ec948",
+      }),
+      schemaVersion: 999,
+    };
+    assert.strictEqual(
+      inspect(newer, makeObserver(RUNNER_IDS.CLI, { pid: process.pid }))
+        .liveness,
+      WORKFLOW_LOCK_LIVENESS.ACTIVE
+    );
+  });
+
   const cases: LockCase[] = [
     {
       name: "no file",

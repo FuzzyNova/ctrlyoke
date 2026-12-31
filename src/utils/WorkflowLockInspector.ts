@@ -129,7 +129,15 @@ export function inspectWorkflowLockOwnership(
 
   const now = options.now ?? Date.now;
   const processAlive = options.isProcessAlive ?? isProcessAlive;
-  if (isOwnerStale(rawLock.pid, rawLock.lastHeartbeat, now(), processAlive)) {
+  if (
+    isOwnerStale(
+      rawLock.pid,
+      rawLock.lastHeartbeat,
+      now(),
+      processAlive,
+      rawLock.hostInstanceId
+    )
+  ) {
     return { liveness: WORKFLOW_LOCK_LIVENESS.STALE, lock: rawLock };
   }
 
