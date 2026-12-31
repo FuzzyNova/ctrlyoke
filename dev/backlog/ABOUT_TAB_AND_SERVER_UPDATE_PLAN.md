@@ -74,7 +74,8 @@ extension.
   about the user, project, or machine beyond what any HTTPS request reveals.
 - Send nothing automatically until the user agrees (see [Asking first](#asking-first)). A manual
   **Check for updates** works either way.
-- Once agreed, check shortly after startup and then daily, without delaying startup. Store the last result and
+- Once agreed, check shortly after startup and then daily, without delaying startup. Read the setting again
+  right before each automatic request, so turning it off in one server stops the others too. Store the last result and
   time in ctrlyoke's state home, so restarts and several servers on one machine don't repeat it.
   The file needs a `schemaVersion` and a `PERSISTED_STORES` entry.
 - An automatic check that fails is logged and otherwise silent. A manual one shows the error.
@@ -85,7 +86,7 @@ extension.
 - Setting: `updates.checkAutomatically`, unset by default. Unset means not asked yet, and counts as
   off. It should be user scope only, through
   `WORKSPACE_FORBIDDEN_SETTING_ROOTS`, so a repository can't change it.
-- Skip the automatic check in dev builds. `package.json` on `main` holds an unreleased version.
+- Skip the automatic check, and the question below, in dev builds. `package.json` on `main` holds an unreleased version.
 
 ### Asking first
 
@@ -93,7 +94,10 @@ The first time the `ctrlyoke server` dashboard opens with the setting unset, ask
 updates automatically.
 
 - Give **Yes** and **No** equal prominence. Either answer is saved and the question doesn't return.
-- Closing the question without answering leaves the check off.
+- Closing the question without answering leaves the check off. The page doesn't ask again until it is reloaded.
+- An answer in one browser closes the question in the others.
+- Turning the setting on in About shows the same question first, so the user always sees the approved wording.
+  Turning it off takes effect at once.
 - Save when the user agreed and which wording they saw.
 - Use the approved wording below exactly. Don't change it without a new review.
 - Store the answer's time and a wording version in the same state file as the last check result. Settings
@@ -113,11 +117,20 @@ Also compare the running `CTRLYOKE_VERSION` with the `package.json` on disk. The
 manual `npm install -g`, or after another server on the machine updated the shared install. In that
 case show **Restart to finish updating**. It needs no install, only phase 3's restart.
 
+Only a newer version on disk counts, and it takes priority over a newer release on npm. This check is
+local, so it runs even when update checks are off: at startup, when a browser connects, and about hourly.
+
+Until phase 3, the dialog says to stop `ctrlyoke server` and start it again, or to restart its service. It must
+not point to **Restart server** in Settings, which keeps the old code loaded.
+
 ### UI
 
-- **Header:** a button in the app navigation group, before Search. On mobile it goes in
+- The host pushes one status message to every browser. Other hosts never send it, and without it the dashboard
+  shows none of this.
+- **Header:** shown for an available update, an update that needs a newer Node.js, and an installed update that
+  isn't running. The button is in the app navigation group, before Search. On mobile it goes in
   `HeaderOverflowMenu`, with an indicator on the `…` button.
-- **Dialog:** current and new versions, a link to the changelog, and the command to copy:
+- **Dialog:** current and new versions, a link to `CHANGELOG.md` on GitHub, and the command to copy:
   `npm install -g ctrlyoke@<version>`. Phase 3 adds the **Update and restart** button.
 - **About tab:** the same status, the time of the last check, **Check for updates**, and the setting.
 
@@ -149,7 +162,7 @@ image.
 
 ### Restart with `process.execve`
 
-After a clean shutdown, call `process.execve` with the same Node.js binary and arguments. It
+After a clean shutdown and [the cleanup before it](#cleanup-before-replacing), call `process.execve` with the same Node.js binary and arguments. It
 replaces the running program in place:
 
 - The PID doesn't change, so systemd sees no exit. The unit needs no particular `Restart=` value.
@@ -162,8 +175,39 @@ Tried 2026-12-31 on Debian 12 under systemd (in a container) with Node 22.24.0 a
 ctrlyoke 0.15.1, installed by a normal user under its own npm prefix. A preloaded script called
 `execve` after the server's own clean shutdown. With `Restart=no` and with `Restart=on-failure`, two
 replacements in a row kept the PID, systemd counted no restarts, the server answered on the same port,
-open file descriptors didn't accumulate, and `systemctl stop` still worked. **Not yet tried:** with a
-workflow or terminal running, with an nvm install, or with a newer version installed in between.
+and `systemctl stop` still worked.
+
+A second set of trials the same day covered running workflows, terminals, a missed shutdown deadline, nvm,
+and a newer version installed in between. The report is
+[SERVER_EXECVE_RESTART_TRIALS.md](../research/SERVER_EXECVE_RESTART_TRIALS.md). `execve` is safe to build on, but
+not directly after today's `runtime.dispose()`. **Not yet tried:** macOS with terminals open, real harnesses,
+and an open browser.
+
+### Cleanup before replacing
+
+A real exit hides these problems, because the kernel closes everything and systemd kills what is left. After
+`execve` they stay with the new server:
+
+- node-pty's terminal descriptors have no close-on-exec flag, so they leak into the new process.
+- A program that ignores HUP and TERM survives even a shutdown that finishes in time, and later becomes a
+  zombie. See [the bug](../bugs/backlog/pty-programs-ignoring-signals-outlive-shutdown.md).
+
+So, before replacing the process:
+
+1. Once the restart begins, refuse new terminals and runs.
+2. Before `runtime.dispose()`, record the server's descendant processes with their start times.
+3. After it, send SIGKILL to those still alive, then wait, with a limit, until they are reaped.
+4. Close leftover terminal descriptors. `PtyProcessManager` should keep each session until its descriptor is closed.
+
+A process that detached into its own session before the restart can survive. That is accepted.
+
+**If the shutdown deadline passes,** do the same cleanup, log that the shutdown didn't finish, and replace the
+process. Test this path first: it hasn't been tried. If it can't be made to work, exit with an error and print the
+command that starts the server. The new server must treat a run lock with its own PID and another host instance ID
+as stale, or the interrupted runs look active for 30 seconds.
+
+**A failed `execve` can't be caught:** Node.js aborts. Right before shutting down, check that `process.execPath` is
+executable and the entry script exists.
 
 Node added `process.execve` in 22.15.0, and it isn't available on Windows. ctrlyoke supports Node
 22.12, so check that the function exists.
@@ -191,9 +235,9 @@ Node added `process.execve` in 22.15.0, and it isn't available on Windows. ctrly
    reinstalls the old version.
 5. **Announce.** Tell every browser through the existing `SERVER_RESTARTING` flow, with text saying
    the server is updating.
-6. **Shut down.** Run `runtime.dispose()`, which stops harness sessions and saves workflow state.
-   Keep a deadline, as `installServerShutdown` does. Decide what happens if it passes: child
-   processes that survive `execve` would still belong to the new server.
+6. **Shut down.** Check the Node.js binary and entry script, then run `runtime.dispose()`, which stops harness
+   sessions and saves workflow state, with a deadline as in `installServerShutdown`. Then do
+   [the cleanup](#cleanup-before-replacing).
 7. **Replace the process.**
 8. **Reload browsers.** Add the server version to what a client receives on connect. A page built
    from a different version reloads itself once. Check that the service worker doesn't serve the old
@@ -229,6 +273,8 @@ All of these must hold. Otherwise the dialog gives the reason and the command to
 | npm can be found                                         | Minimal containers                                      |
 | `npm root -g` contains this running package (real paths) | `npx`, project installs, pnpm, a different Node version |
 | The package folder and npm's global folders are writable | Installs made with `sudo`                               |
+
+Compare real paths, because `process.argv[1]` may be the link in npm's `bin` folder.
 
 Finding npm: systemd services get a minimal `PATH` that usually lacks nvm's folder. Look next to
 `process.execPath` first, then on `PATH`, and put that Node.js folder first on the `PATH` npm runs
@@ -268,7 +314,7 @@ before replacing the process, so it is in the log.
 ## Docs
 
 - `docs/cli/server.md`: updating from the dashboard, when it isn't available, and an example systemd
-  unit. No page has one today.
+  unit with `Restart=on-failure`, which also recovers from a failed `execve`. No page has one today.
 - `docs/guide/installation.md`: the update check and its setting.
 - `docs/guide/privacy.md` and `PRIVACY.md`: done for phase 2; phase 3 needs its own update.
 - Settings schema description, then `npm run schema:update`.
@@ -278,8 +324,7 @@ before replacing the process, so it is in the log.
 
 1. Phase 1 can ship alone.
 2. Phase 2. It is useful without phase 3.
-3. Phase 3. First try `process.execve` in the cases not yet covered. If they fail, reconsider the parent
-   process before building the UI.
+3. Phase 3. Build the cleanup and the replacement first, and try them on Linux before building the UI.
 
 ## Open questions
 
@@ -293,30 +338,37 @@ Only the orchestrator edits this section, after reviewing each round.
 
 ### Done
 
-Nothing yet. The first pass (2026-12-31) read the code and staged round 1.
+**Round 1** (reviewed 2026-12-31, `npm test` passing)
+
+- **Phase 1, complete:** the About tab. Host side 530c972e3, tab and docs ab8cf32b7. Checked in a browser at
+  phone width.
+- **Update check logic**, not connected to anything yet: 7d2384269. The review (42ec36c48) made the daily schedule
+  hold across servers, stopped a clock set back from blocking checks, and made a manual check report its result
+  when the state file can't be written. Modules: `UpdateCheckTypes.ts` in `src/types/`, and
+  `UpdateCheckClient.ts`, `UpdateCheckEvaluation.ts`, `UpdateCheckState.ts` and `UpdateCheckService.ts` in `src/utils/`.
+- **`process.execve` trials:** 87133865f. The findings are now in phase 3.
 
 ### Next
 
-1. **Round 1: About tab and groundwork.** Phase 1 in full. The update check's logic (state file, npm
-   request, daily schedule, comparison) with injected dependencies and not connected to anything. The
-   `process.execve` cases not yet tried, run on Linux in Docker, with a written report.
-2. **Round 2: update check, visible.** The `updates.checkAutomatically` setting, wiring in
-   `NodeHostServices` only, dashboard messages, the first-open question, the header button and mobile
-   menu entry, the dialog, the About tab controls, "installed but not running", docs, and changelog.
-3. **Round 3: phase 3 host side.** Settle the shutdown-deadline question from the round 1 report, then
-   preflight, finding npm, install, smoke test, rebuilding the command line, and replacing the process.
-4. **Round 4: phase 3 dashboard side.** **Update and restart**, **Update when idle**, progress and errors,
-   browser reload on a version change, docs, and the by-hand Linux checks.
-5. **Final pass.** The whole spec against the code.
+1. **Round 2: update check, visible.** All of phase 2 that is left: the setting, wiring in `NodeHostServices`, the
+   status message, the question, the About controls, the header button and mobile entry, the dialog, docs, and
+   changelog. Alongside it, the `PtyProcessManager` bug that phase 3's cleanup depends on.
+2. **Round 3: phase 3 host side.** Preflight, finding npm, install, smoke test, rebuilding the command line,
+   cleanup and process replacement, the stale-lock rule, and a Linux trial of the real code, including a missed
+   deadline.
+3. **Round 4: phase 3 dashboard side.** **Update and restart**, **Restart to finish updating**, **Update when
+   idle**, progress and errors, browser reload on a version change, docs, and the by-hand Linux checks.
+4. **Final pass.** The whole spec against the code.
 
 ### Decisions
 
 - About sits before the Developer tab, which only dev builds show.
-- The `updates.checkAutomatically` setting waits for round 2. A setting with no control yet would be
-  visible in the schema and do nothing.
 - The About facts are requested when the tab opens. They aren't part of the startup payload.
 - **Update when idle** doesn't survive a server restart, and the dialog links to the changelog. These are the
   suggested answers to both open questions; Nathan can overrule them before round 4.
+- An update that needs a newer Node.js also shows the header button. Otherwise someone who never opens About
+  wouldn't learn about it.
+- No parent process: the trials showed that `execve` works once the cleanup is in place.
 
 **Needs Nathan**
 
