@@ -24,6 +24,7 @@ test("detects unnamed Icon-only native and role buttons", async () => {
         <>
           <button title="Only a tooltip"><Icon /></button>
           <div role="button"><i className="codicon codicon-add" /></div>
+          <button>{/* a comment is not a name */}<Icon /></button>
         </>
       );
     `,
@@ -31,6 +32,7 @@ test("detects unnamed Icon-only native and role buttons", async () => {
       assert.deepEqual(findA11yNameViolations({ srcRoot: root }), [
         { location: "Fixture.tsx:5", element: "button" },
         { location: "Fixture.tsx:6", element: 'role="button"' },
+        { location: "Fixture.tsx:7", element: "button" },
       ]);
     }
   );

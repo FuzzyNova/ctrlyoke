@@ -109,10 +109,8 @@ function isWhitespaceOnly(node) {
 }
 
 function isEmptyJsxExpression(node) {
-  return (
-    ts.isJsxExpression(node) &&
-    node.expression.kind === ts.SyntaxKind.JsxEmptyExpression
-  );
+  // `{/* comment */}` parses with no expression at all.
+  return ts.isJsxExpression(node) && node.expression === undefined;
 }
 
 function isIconOnly(element) {
