@@ -32,7 +32,7 @@ import {
   MCP_APPEND_STEP_TOOL_NAME,
   MCP_WORKFLOW_STATUS_TOOL_NAME,
 } from "./McpToolDefinitions";
-import { hasErrnoCode } from "./ErrorUtils";
+import { getErrorMessage, hasErrnoCode } from "./ErrorUtils";
 import { isStringArray, isStringRecord } from "./JsonTypeGuards";
 import { isUserHomeWorkspace } from "./ProjectStatePaths";
 
@@ -84,15 +84,6 @@ function getManagedDisplayName(server: McpServerConfig): string {
   return server.id;
 }
 
-async function readJsonFile(filePath: string): Promise<unknown> {
-  try {
-    const content = await fs.promises.readFile(filePath, "utf-8");
-    return JSON.parse(stripLeadingBom(content));
-  } catch {
-    return null;
-  }
-}
-
 async function writeJsonFileAtomic(
   filePath: string,
   data: unknown
@@ -125,7 +116,15 @@ async function serializeMutation<T>(
   }
 }
 
-async function readRawArrayForMutation(filePath: string): Promise<unknown[]> {
+/** A registry file whose content isn't a JSON array. */
+class McpRegistryFormatError extends Error {}
+
+/**
+ * Read a registry file's raw entries. A missing file is an empty registry;
+ * any other problem throws. The parser's own message is left out because it
+ * quotes the file, which can hold credentials.
+ */
+async function readRawArray(filePath: string): Promise<unknown[]> {
   let content: string;
   try {
     content = await fs.promises.readFile(filePath, "utf-8");
@@ -138,16 +137,23 @@ async function readRawArrayForMutation(filePath: string): Promise<unknown[]> {
   try {
     parsed = JSON.parse(stripLeadingBom(content));
   } catch {
-    throw new Error(
-      `Cannot modify MCP registry "${filePath}": file contains invalid JSON. Fix the file before saving.`
-    );
+    throw new McpRegistryFormatError("file contains invalid JSON");
   }
   if (!Array.isArray(parsed)) {
-    throw new Error(
-      `Cannot modify MCP registry "${filePath}": expected a JSON array. Fix the file before saving.`
-    );
+    throw new McpRegistryFormatError("expected a JSON array");
   }
   return parsed;
+}
+
+async function readRawArrayForMutation(filePath: string): Promise<unknown[]> {
+  try {
+    return await readRawArray(filePath);
+  } catch (error) {
+    if (!(error instanceof McpRegistryFormatError)) throw error;
+    throw new Error(
+      `Cannot modify MCP registry "${filePath}": ${error.message}. Fix the file before saving.`
+    );
+  }
 }
 
 function hasServerId(entry: unknown, id: string): boolean {
@@ -166,6 +172,11 @@ export interface McpRegistryReadOptions {
    * manager); anything that attaches servers must leave this off.
    */
   includeUntrustedWorkspaceServers?: boolean;
+  /**
+   * Called for each registry file that exists but can't be read. Its servers
+   * are left out of the result; the other scope's are still returned.
+   */
+  onReadError?: (message: string) => void;
 }
 
 export class McpRegistryFileManager {
@@ -180,8 +191,8 @@ export class McpRegistryFileManager {
     const workspacePath = this.getScopePath(SETTING_SCOPES.WORKSPACE);
     const userPath = this.getScopePath(SETTING_SCOPES.USER);
     const [requestedWorkspaceServers, userServers] = await Promise.all([
-      this.readScope(SETTING_SCOPES.WORKSPACE),
-      this.readScope(SETTING_SCOPES.USER),
+      this.readScope(SETTING_SCOPES.WORKSPACE, options.onReadError),
+      this.readScope(SETTING_SCOPES.USER, options.onReadError),
     ]);
     const workspaceServers = options.includeUntrustedWorkspaceServers
       ? requestedWorkspaceServers
@@ -245,12 +256,22 @@ export class McpRegistryFileManager {
     );
   }
 
-  async readScope(scope: SettingWriteScope): Promise<McpServerConfig[]> {
+  async readScope(
+    scope: SettingWriteScope,
+    onReadError?: McpRegistryReadOptions["onReadError"]
+  ): Promise<McpServerConfig[]> {
     const filePath = this.getScopePath(scope);
     if (!filePath) return [];
 
-    const parsed = await readJsonFile(filePath);
-    if (!Array.isArray(parsed)) return [];
+    let parsed: unknown[];
+    try {
+      parsed = await readRawArray(filePath);
+    } catch (error) {
+      const message = `Couldn't read MCP registry "${filePath}": ${getErrorMessage(error)}`;
+      Log.warn(`[McpRegistryFileManager] ${message}`);
+      onReadError?.(message);
+      return [];
+    }
 
     const servers: McpServerConfig[] = [];
     for (const entry of parsed) {

@@ -82,4 +82,48 @@ describe("useMcpManagerStore", () => {
       expect.objectContaining({ query: "github", cursor: "next", requestId: 2 })
     );
   });
+
+  it("resends only the lists still loading", () => {
+    useMcpManagerStore.getState().resendPendingRequests();
+    expect(sendMessageMock).not.toHaveBeenCalled();
+
+    useMcpManagerStore.getState().requestServers();
+    useMcpManagerStore.getState().requestLocalScan();
+    useMcpManagerStore.getState().setLocalScanResult([]);
+    sendMessageMock.mockClear();
+
+    useMcpManagerStore.getState().resendPendingRequests();
+    expect(sendMessageMock.mock.calls).toEqual([
+      [MESSAGE_TYPES.REQUEST_MCP_REGISTRY_SERVERS],
+    ]);
+  });
+
+  it("resends a lost registry search for the page it was on", () => {
+    useMcpManagerStore.getState().searchRemoteRegistry("github");
+    useMcpManagerStore
+      .getState()
+      .setRemoteSearchResult(1, [], undefined, "next");
+    useMcpManagerStore.getState().goNextPage();
+    sendMessageMock.mockClear();
+
+    useMcpManagerStore.getState().resendPendingRequests();
+    expect(sendMessageMock.mock.calls).toEqual([
+      [
+        MESSAGE_TYPES.REQUEST_MCP_REGISTRY_SEARCH,
+        { query: "github", cursor: "next", requestId: 3 },
+      ],
+    ]);
+  });
+
+  it("reloads the list, without repeating the write, after a lost save", () => {
+    useMcpManagerStore
+      .getState()
+      .addOrUpdateServer({ id: "playwright" }, SETTING_SCOPES.USER);
+    sendMessageMock.mockClear();
+
+    useMcpManagerStore.getState().resendPendingRequests();
+    expect(sendMessageMock.mock.calls).toEqual([
+      [MESSAGE_TYPES.REQUEST_MCP_REGISTRY_SERVERS],
+    ]);
+  });
 });

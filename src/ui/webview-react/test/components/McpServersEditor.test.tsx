@@ -87,7 +87,39 @@ describe("McpServersEditor installed-server rows", () => {
     useMcpManagerStore.setState({
       managedServers: undefined,
       isLoadingRegistry: false,
+      registryErrors: [],
     });
+  });
+
+  it("shows why the list couldn't be read, with a refresh, not an empty list", async () => {
+    const user = userEvent.setup();
+    const requestServers = vi.fn();
+    useMcpManagerStore.setState({
+      managedServers: [],
+      isLoadingRegistry: false,
+      registryErrors: ["Couldn't read MCP registry: invalid JSON"],
+      requestServers,
+    });
+    const { rerender } = render(
+      <McpServersEditor value={[]} onChange={vi.fn()} showDefault={false} />
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/invalid JSON/);
+    expect(screen.queryByText(/no servers installed/i)).toBeNull();
+
+    await user.click(
+      screen.getByRole("button", { name: "Refresh MCP servers" })
+    );
+    expect(requestServers).toHaveBeenCalledOnce();
+
+    // Whether a selected server is installed is unknown until the read works.
+    rerender(
+      <McpServersEditor
+        value={["playwright"]}
+        onChange={vi.fn()}
+        showDefault={false}
+      />
+    );
+    expect(screen.queryByText(/not installed in MCP Manager/i)).toBeNull();
   });
 
   it("shows the install scope once, below the title, both collapsed and expanded", async () => {

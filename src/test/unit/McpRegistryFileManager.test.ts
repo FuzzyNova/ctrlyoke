@@ -96,6 +96,35 @@ suite("McpRegistryFileManager", () => {
     );
   });
 
+  test("reports an unreadable registry file and still returns the other scope", async () => {
+    const manager = new McpRegistryFileManager(workspaceRoot);
+    await manager.addOrUpdate(
+      { id: "from-user", command: "node" },
+      SETTING_SCOPES.USER
+    );
+    const errors: string[] = [];
+    const read = () =>
+      manager.readAll({ onReadError: (message) => errors.push(message) });
+
+    // A missing workspace file is an empty registry, not an error.
+    await read();
+    assert.strictEqual(errors.length, 0);
+
+    const registryPath = getCtrlYokeWorkspaceMcpRegistryPath(workspaceRoot);
+    await fs.mkdir(path.dirname(registryPath), { recursive: true });
+    await fs.writeFile(registryPath, '[{"env":{"TOKEN":"hunter2"}');
+
+    const servers = await read();
+    assert.deepStrictEqual(
+      servers.map((server) => server.id),
+      ["from-user"]
+    );
+    assert.strictEqual(errors.length, 1);
+    assert.ok(errors[0].includes(registryPath));
+    assert.match(errors[0], /invalid JSON/);
+    assert.ok(!errors[0].includes("hunter2"));
+  });
+
   test("rejects MCP entries that provide both command and URL", async () => {
     const manager = new McpRegistryFileManager(workspaceRoot);
     await assert.rejects(

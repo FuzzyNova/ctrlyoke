@@ -8,6 +8,7 @@ import type {
   DeleteMcpRegistryServerMessage,
   ExportMcpToHarnessMessage,
   RequestMcpConfigPreviewMessage,
+  ManagedMcpServer,
   RequestMcpRegistrySearchMessage,
   SaveMcpRegistryServerMessage,
 } from "../types/WebviewMessageTypes";
@@ -78,12 +79,23 @@ export class McpManagerService {
   ): Promise<void> {
     // The manager edits the registry files as written, including workspace
     // entries still awaiting approval; execution paths read them gated.
-    const servers = await this.getRegistryFileManager().readAll({
-      includeUntrustedWorkspaceServers: true,
-    });
+    // Always replies: a client shows its list as loading until this arrives.
+    const errors: string[] = [];
+    let servers: ManagedMcpServer[] = [];
+    try {
+      servers = await this.getRegistryFileManager().readAll({
+        includeUntrustedWorkspaceServers: true,
+        onReadError: (message) => errors.push(message),
+      });
+    } catch (error) {
+      errors.push(
+        `Failed to load MCP registry servers: ${getErrorMessage(error)}`
+      );
+    }
     ctx.emit({
       type: MESSAGE_TYPES.MCP_REGISTRY_SERVERS_UPDATE,
       servers,
+      ...(errors.length > 0 ? { errors } : {}),
     });
   }
 
@@ -112,12 +124,7 @@ export class McpManagerService {
   async handleRequestRegistryServers(
     ctx: DashboardClientContext
   ): Promise<void> {
-    try {
-      await this.emitManagedRegistryServers(ctx);
-    } catch (error) {
-      const message = `Failed to load MCP registry servers: ${getErrorMessage(error)}`;
-      this.emitActionFailure(ctx, "load MCP registry servers", message);
-    }
+    await this.emitManagedRegistryServers(ctx);
   }
 
   async handleSaveRegistryServer(
@@ -133,11 +140,11 @@ export class McpManagerService {
       } else {
         await manager.addOrUpdate(message.server, message.scope);
       }
-      await this.emitManagedRegistryServers(ctx);
     } catch (error) {
       const errorMessage = `Failed to save MCP registry server: ${getErrorMessage(error)}`;
       this.emitActionFailure(ctx, "save MCP registry server", errorMessage);
     }
+    await this.emitManagedRegistryServers(ctx);
   }
 
   async handleDeleteRegistryServer(
@@ -146,11 +153,11 @@ export class McpManagerService {
   ): Promise<void> {
     try {
       await this.getRegistryFileManager().remove(message.id, message.scope);
-      await this.emitManagedRegistryServers(ctx);
     } catch (error) {
       const errorMessage = `Failed to delete MCP registry server: ${getErrorMessage(error)}`;
       this.emitActionFailure(ctx, "delete MCP registry server", errorMessage);
     }
+    await this.emitManagedRegistryServers(ctx);
   }
 
   async handleRequestLocalScan(ctx: DashboardClientContext): Promise<void> {

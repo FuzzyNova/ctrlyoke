@@ -27,6 +27,10 @@ import { findLiteralCredentialEnvKeys } from "./KeyValueMapHelpers";
 import { FieldDiagnostic } from "./FieldDiagnostic";
 import { toFieldDiagnostic } from "@utils/compatibilityDiagnostics";
 import { Icon } from "./Icon";
+import {
+  McpRegistryErrors,
+  McpRegistryRefreshButton,
+} from "./McpRegistryStatus";
 import { FullWidthButton } from "./Button";
 import { SettingSourceBadge } from "./SettingSourceBadge";
 import {
@@ -43,6 +47,7 @@ interface ListedServer {
   config: McpServerConfig;
   enabled: boolean;
   managed?: ManagedMcpServer;
+  /** Selected but known not to be installed; false while that is unknown. */
   isLegacy: boolean;
 }
 
@@ -200,7 +205,8 @@ function buildArray(
 
 function buildListedServers(
   value: McpServersValue,
-  managedServers: ManagedMcpServer[] | undefined
+  managedServers: ManagedMcpServer[] | undefined,
+  hasRegistryErrors: boolean
 ): ListedServer[] {
   const entries = Array.isArray(value) ? value : [];
   const enabledIds = new Set<string>();
@@ -233,7 +239,7 @@ function buildListedServers(
       id,
       config: configuredServers.get(id) ?? { id },
       enabled: true,
-      isLegacy: true,
+      isLegacy: managedServers !== undefined && !hasRegistryErrors,
     }));
 
   return [...installedRows, ...legacyRows];
@@ -309,12 +315,12 @@ function ServerDetails({ server }: { server: ListedServer }) {
           <div className={COLUMN_HEADING_CLASS}>Installed In</div>
           <ServerScopeBadges server={server} />
         </div>
-      ) : (
+      ) : server.isLegacy ? (
         <div className="text-xs text-description-fg">
           This server is currently configured but is not installed in MCP
           Manager.
         </div>
-      )}
+      ) : null}
       {findLiteralCredentialEnvKeys(server.config.env).length > 0 && (
         <p
           className="flex items-start gap-1 text-xxs text-warning-fg"
@@ -365,6 +371,9 @@ function McpServersPanel({
   builtInFootnote?: React.ReactNode;
 }) {
   const arr = Array.isArray(value) ? value : [];
+  const hasRegistryErrors = useMcpManagerStore(
+    (state) => state.registryErrors.length > 0
+  );
   const hasLegacyRows = rows.some((row) => row.isLegacy);
   const showEmptyHint =
     rows.length === 0 && (managedServers?.length ?? 0) === 0;
@@ -470,7 +479,11 @@ function McpServersPanel({
       <div
         className={`flex flex-col gap-1${fillHeight ? " flex-1 min-h-0" : ""}`}
       >
-        <div className={COLUMN_HEADING_CLASS}>Installed Servers</div>
+        <div className="flex items-center gap-2">
+          <div className={COLUMN_HEADING_CLASS}>Installed Servers</div>
+          <McpRegistryRefreshButton />
+        </div>
+        <McpRegistryErrors />
 
         {isLoadingManagedServers && managedServers === undefined && (
           <div className="flex items-center gap-1.5 px-1 text-xs text-description-fg">
@@ -479,7 +492,7 @@ function McpServersPanel({
           </div>
         )}
 
-        {!isLoadingManagedServers && showEmptyHint && (
+        {!isLoadingManagedServers && !hasRegistryErrors && showEmptyHint && (
           <div className="px-1 text-xs text-description-fg italic">
             No servers installed. Add servers in Settings → MCP Manager.
           </div>
@@ -660,6 +673,9 @@ export const McpServersEditor: React.FC<{
     (state) => state.isLoadingRegistry
   );
   const requestServers = useMcpManagerStore((state) => state.requestServers);
+  const hasRegistryErrors = useMcpManagerStore(
+    (state) => state.registryErrors.length > 0
+  );
 
   const globalSettingsOpen = useUiStore((state) => state.globalSettingsOpen);
   const toggleGlobalSettings = useUiStore(
@@ -700,12 +716,12 @@ export const McpServersEditor: React.FC<{
   );
 
   const currentRows = useMemo(
-    () => buildListedServers(currentArray, managedServers),
-    [currentArray, managedServers]
+    () => buildListedServers(currentArray, managedServers, hasRegistryErrors),
+    [currentArray, managedServers, hasRegistryErrors]
   );
   const inheritedRows = useMemo(
-    () => buildListedServers(inheritedArray, managedServers),
-    [inheritedArray, managedServers]
+    () => buildListedServers(inheritedArray, managedServers, hasRegistryErrors),
+    [inheritedArray, managedServers, hasRegistryErrors]
   );
 
   useEffect(() => {

@@ -33,6 +33,8 @@ export type McpManagerRemoteSort =
 export interface McpManagerState {
   managedServers: ManagedMcpServer[] | undefined;
   isLoadingRegistry: boolean;
+  /** One message per registry file the host couldn't read. */
+  registryErrors: string[];
 
   activeScope: SettingWriteScope;
 
@@ -53,7 +55,7 @@ export interface McpManagerState {
 
   discoveryTab: McpManagerDiscoveryTab;
 
-  setManagedServers: (servers: ManagedMcpServer[]) => void;
+  setManagedServers: (servers: ManagedMcpServer[], errors?: string[]) => void;
   setLocalScanResult: (
     servers: LocalMcpServerEntry[],
     error?: string,
@@ -67,6 +69,11 @@ export interface McpManagerState {
   ) => void;
 
   requestServers: () => void;
+  /**
+   * Ask again for every list still loading. The hosted transport drops messages
+   * sent while its socket is down, so their replies would never arrive.
+   */
+  resendPendingRequests: () => void;
   addOrUpdateServer: (
     server: McpServerConfig,
     scope: SettingWriteScope,
@@ -117,6 +124,7 @@ function getUpdatedSinceForSort(
 export const useMcpManagerStore = create<McpManagerState>((set, get) => ({
   managedServers: undefined,
   isLoadingRegistry: false,
+  registryErrors: [],
 
   activeScope: SETTING_SCOPES.WORKSPACE,
 
@@ -136,9 +144,10 @@ export const useMcpManagerStore = create<McpManagerState>((set, get) => ({
 
   discoveryTab: MCP_MANAGER_DISCOVERY_TABS.LOCAL,
 
-  setManagedServers: (servers) =>
+  setManagedServers: (servers, errors = []) =>
     set({
       managedServers: servers,
+      registryErrors: errors,
       isLoadingRegistry: false,
     }),
 
@@ -165,6 +174,20 @@ export const useMcpManagerStore = create<McpManagerState>((set, get) => ({
   requestServers: () => {
     set({ isLoadingRegistry: true });
     sendMessage(MESSAGE_TYPES.REQUEST_MCP_REGISTRY_SERVERS);
+  },
+
+  resendPendingRequests: () => {
+    const state = get();
+    // A lost save or delete also leaves this set. Only the list is asked for
+    // again, never the write: it shows what the host really has.
+    if (state.isLoadingRegistry) state.requestServers();
+    if (state.isLoadingLocal) state.requestLocalScan();
+    if (state.isLoadingRemote) {
+      state.searchRemoteRegistry(
+        state.remoteQuery,
+        state.remotePageCursors[state.remotePageCursors.length - 1]
+      );
+    }
   },
 
   addOrUpdateServer: (server, scope, previousId) => {

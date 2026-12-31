@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opening a history search result now lands on the attempt it came from, such as a retry or a re-run, instead of the first match in the step.
 - On an iPhone, the installed dashboard app no longer hides its header under the status bar after you reopen it. Before, the header could stay there, blurred and hard to tap, until you force-quit the app.
 - Editing the first step of a finished run now works. The edit goes into a new run that doesn't start until you run it, the same as **Set Start Position** on that step. Before, the edit was dropped without a message. If an update to a single step in the queue can't be saved, the dashboard now shows an error.
+- After a dropped connection, the MCP servers list in Workflow Properties no longer stays on "Loading installed servers…" forever. It now loads once the dashboard reconnects, and so do the lists in Settings → MCP Manager.
+- When a ctrlyoke MCP servers file can't be read, for example because it isn't valid JSON, Workflow Properties and Settings → MCP Manager now show an error that names the file. Before, they said no servers were installed. A new refresh button in both places reads the files again.
 
 ## [0.15.1] - 2026-12-27
 

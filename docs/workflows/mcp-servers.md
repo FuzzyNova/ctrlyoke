@@ -36,6 +36,10 @@ new servers. Existing servers can be edited or deleted where they are installed.
   server's command or URL and a badge for every place it is installed: the
   ctrlyoke registry and any harness config files that also have it. Expand a
   row for details, or use **Edit** and **Delete**.
+- The refresh button above the list reads the registry files again, for example
+  after you edit one by hand. If a file can't be read, an error above the list
+  names the file and the problem. Fix it, then refresh. The same button and
+  error appear on the **MCP** page of Workflow Properties.
 - **Add MCP server** creates a stdio server (a command, arguments and
   environment variables) or a remote server (a URL, a transport and HTTP
   headers).

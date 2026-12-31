@@ -46,6 +46,10 @@ import type {
   ManagedMcpServer,
   RegistryMcpEntry,
 } from "@root/types/WebviewMessageTypes";
+import {
+  McpRegistryErrors,
+  McpRegistryRefreshButton,
+} from "../shared/McpRegistryStatus";
 import { Icon } from "../shared/Icon";
 import { newItemsGoToScope } from "./scopeWording";
 import { settingsSearchSection } from "./settingsSearchAnchors";
@@ -433,6 +437,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
     (state) => state.isLoadingRegistry
   );
   const requestServers = useMcpManagerStore((state) => state.requestServers);
+  const registryErrors = useMcpManagerStore((state) => state.registryErrors);
   const addOrUpdateServer = useMcpManagerStore(
     (state) => state.addOrUpdateServer
   );
@@ -862,7 +867,9 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
           >
             {managedServers?.length ?? 0} total
           </span>
+          <McpRegistryRefreshButton />
         </div>
+        <McpRegistryErrors />
 
         <div className="rounded-sm border border-panel-border bg-editor-bg px-3 py-2">
           <BulkSelectionActionsBar
@@ -899,6 +906,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
           {!isLoadingManagedServers &&
             managedServers !== undefined &&
             managedServers.length === 0 &&
+            registryErrors.length === 0 &&
             !showAddForm && (
               <div className="px-3 py-4 text-center text-xs text-description-fg">
                 No managed MCP servers yet.

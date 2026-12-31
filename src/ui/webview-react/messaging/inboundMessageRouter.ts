@@ -2247,7 +2247,9 @@ export function createMessageHandlers(
   // MCP_REGISTRY_SERVERS_UPDATE - Managed MCP registry list for the manager UI
   // --------------------------------------------------------------------------
   handlers[MESSAGE_TYPES.MCP_REGISTRY_SERVERS_UPDATE] = (message) => {
-    useMcpManagerStore.getState().setManagedServers(message.servers ?? []);
+    useMcpManagerStore
+      .getState()
+      .setManagedServers(message.servers ?? [], message.errors);
   };
 
   // --------------------------------------------------------------------------
@@ -2558,6 +2560,7 @@ export function createMessageHandlers(
     resendPendingSnapshotContentRequests();
     resendPendingAttachments();
     resendPendingExternalFileAccessRequests();
+    useMcpManagerStore.getState().resendPendingRequests();
     // If startup completed with no session and no persisted target workflow,
     // auto-create a blank workflow so the user lands on "New Workflow" rather
     // than the "No workflow loaded" empty state.

@@ -69,6 +69,7 @@ import { useTerminalStore } from "@store/terminalStore";
 import { useWorkspaceStatsStore } from "@store/workspaceStatsStore";
 import { useHarnessCapabilityStore } from "@store/harnessCapabilityStore";
 import { useHistoryTrashStore } from "@store/historyTrashStore";
+import { useMcpManagerStore } from "@store/mcpManagerStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { useWorkspaceSnapshotContent } from "@hooks/useWorkspaceSnapshotContent";
@@ -1378,6 +1379,28 @@ describe("STARTUP_COMPLETE", () => {
         requestId: resent[0].requestId,
       });
     });
+  });
+
+  it("recovers an installed MCP server list that a dropped connection lost", () => {
+    const postMessageMock = (window as any).vscodeApi.postMessage as ReturnType<
+      typeof vi.fn
+    >;
+    useMcpManagerStore.setState({ managedServers: undefined });
+    renderHook(() => useInboundMessageRouter());
+    useMcpManagerStore.getState().requestServers();
+    postMessageMock.mockClear();
+
+    act(() => {
+      dispatch(MESSAGE_TYPES.STARTUP_COMPLETE);
+    });
+    expect(postMessageMock).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.REQUEST_MCP_REGISTRY_SERVERS,
+    });
+
+    act(() => {
+      dispatch(MESSAGE_TYPES.MCP_REGISTRY_SERVERS_UPDATE, { servers: [] });
+    });
+    expect(useMcpManagerStore.getState().isLoadingRegistry).toBe(false);
   });
 
   it("keeps the host's time zone from the recent-workflows list", () => {

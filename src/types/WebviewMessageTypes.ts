@@ -4405,6 +4405,8 @@ export interface DeleteMcpFromHarnessMessage {
 export interface McpRegistryServersUpdateMessage {
   type: typeof MESSAGE_TYPES.MCP_REGISTRY_SERVERS_UPDATE;
   servers: ManagedMcpServer[];
+  /** One message per registry file that couldn't be read. */
+  errors?: string[];
 }
 
 export interface McpLocalScanResultMessage {
