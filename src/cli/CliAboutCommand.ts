@@ -1,6 +1,4 @@
-import {
-  readLiveInstallations,
-} from "../utils/CtrlyokeInstallations";
+import { readLiveInstallations } from "../utils/CtrlyokeInstallations";
 import { ctrlyokeStateHome } from "../utils/ProjectStatePaths";
 import {
   buildCliAboutInfo as buildAboutInfo,
@@ -14,7 +12,6 @@ export {
   formatCliAboutInfo,
   INSTALLATION_KIND_LABELS,
 } from "../utils/CliAboutInfo";
-export { buildCliAboutInfo };
 export type { CliAboutInfo, CliDistribution } from "../utils/CliAboutInfo";
 
 /**
@@ -22,7 +19,7 @@ export type { CliAboutInfo, CliDistribution } from "../utils/CliAboutInfo";
  * because scripts compare it; this is where support tells the npm copy from
  * the one bundled in the VS Code extension (CLI_DISTRIBUTION_PLAN.md §3.4).
  */
-const buildCliAboutInfo = (
+export const buildCliAboutInfo = (
   version: string,
   packageRoot: string,
   installations: Parameters<typeof buildAboutInfo>[2]

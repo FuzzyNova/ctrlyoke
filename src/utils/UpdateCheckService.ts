@@ -1,10 +1,25 @@
 import { Log } from "./Log";
-import { UPDATE_CHECK_STATUSES, type UpdateCheckEvaluation } from "../types/UpdateCheckTypes";
-import { evaluateUpdateCheck, type UpdateCheckVersions } from "./UpdateCheckEvaluation";
-import { UPDATE_CHECK_INTERVAL_MS, type UpdateCheckStateStore } from "./UpdateCheckState";
-import type { UpdateCheckClient, UpdateCheckRelease } from "./UpdateCheckClient";
+import {
+  UPDATE_CHECK_STATUSES,
+  type UpdateCheckEvaluation,
+} from "../types/UpdateCheckTypes";
+import {
+  evaluateUpdateCheck,
+  type UpdateCheckVersions,
+} from "./UpdateCheckEvaluation";
+import type { UpdateCheckStateStore } from "./UpdateCheckState";
+import type {
+  UpdateCheckClient,
+  UpdateCheckRelease,
+} from "./UpdateCheckClient";
 
 const START_DELAY_MS = 1_000;
+/**
+ * How often to ask the state store whether a check is due. The store allows one
+ * a day across restarts and servers, so a timer of a full day could leave
+ * almost two days between checks when the last one came from another server.
+ */
+const DUE_POLL_INTERVAL_MS = 60 * 60 * 1000;
 export type UpdateCheckTimer = ReturnType<typeof setTimeout>;
 export interface UpdateCheckTimerApi {
   setTimeout(callback: () => void, delayMs: number): UpdateCheckTimer;
@@ -30,16 +45,25 @@ export class UpdateCheckService {
   private inFlight?: Promise<UpdateCheckEvaluation>;
   private requestController?: AbortController;
   private disposed = false;
-  private current: UpdateCheckEvaluation = { status: UPDATE_CHECK_STATUSES.NOT_CHECKED };
+  private current: UpdateCheckEvaluation = {
+    status: UPDATE_CHECK_STATUSES.NOT_CHECKED,
+  };
   private readonly listeners = new Set<UpdateCheckListener>();
   private readonly log: Pick<typeof Log, "warn">;
 
   constructor(private readonly options: UpdateCheckServiceOptions) {
     this.log = options.log ?? Log;
-    void options.stateStore.read().then((state) => this.publish(evaluateUpdateCheck(options.versions(), state))).catch(() => undefined);
+    void options.stateStore
+      .read()
+      .then((state) =>
+        this.publish(evaluateUpdateCheck(options.versions(), state))
+      )
+      .catch(() => undefined);
   }
 
-  getStatus(): UpdateCheckEvaluation { return this.current; }
+  getStatus(): UpdateCheckEvaluation {
+    return this.current;
+  }
 
   subscribe(listener: UpdateCheckListener): () => void {
     this.listeners.add(listener);
@@ -47,7 +71,9 @@ export class UpdateCheckService {
     return () => this.listeners.delete(listener);
   }
 
-  start(): void { this.schedule(START_DELAY_MS); }
+  start(): void {
+    this.schedule(START_DELAY_MS);
+  }
 
   /** Called when the user enables automatic checks while this service is alive. */
   automaticSettingChanged(): void {
@@ -61,7 +87,8 @@ export class UpdateCheckService {
   }
 
   async checkManually(): Promise<UpdateCheckEvaluation> {
-    if (this.disposed) throw new Error("The update check service has been disposed");
+    if (this.disposed)
+      throw new Error("The update check service has been disposed");
     if (this.inFlight) return this.inFlight;
     return this.runCheck();
   }
@@ -87,7 +114,9 @@ export class UpdateCheckService {
     if (this.disposed) return;
     if (!this.options.isDevBuild && this.options.isAutomaticEnabled()) {
       try {
-        const claimed = await this.options.stateStore.claimAutomaticAttempt(this.options.clock());
+        const claimed = await this.options.stateStore.claimAutomaticAttempt(
+          this.options.clock()
+        );
         if (claimed) await this.runCheck();
         else {
           const state = await this.options.stateStore.read();
@@ -97,8 +126,12 @@ export class UpdateCheckService {
         this.log.warn("Automatic npm update check failed", error);
       }
     }
-    if (!this.disposed && !this.options.isDevBuild && this.options.isAutomaticEnabled()) {
-      this.schedule(UPDATE_CHECK_INTERVAL_MS);
+    if (
+      !this.disposed &&
+      !this.options.isDevBuild &&
+      this.options.isAutomaticEnabled()
+    ) {
+      this.schedule(DUE_POLL_INTERVAL_MS);
     }
   }
 
@@ -106,17 +139,30 @@ export class UpdateCheckService {
     if (this.inFlight) return this.inFlight;
     const controller = new AbortController();
     this.requestController = controller;
-    const operation = this.options.client.fetchLatest(controller.signal).then(async (release: UpdateCheckRelease) => {
-      if (this.disposed) throw new Error("The update check service has been disposed");
-      const checkedAt = this.options.clock();
-      const state = await this.options.stateStore.update({ lastSuccessfulCheck: { checkedAt, version: release.version, nodeEngine: release.nodeEngine } });
-      const evaluated = evaluateUpdateCheck(this.options.versions(), state);
-      this.publish(evaluated);
-      return evaluated;
-    }).finally(() => {
-      if (this.inFlight === operation) this.inFlight = undefined;
-      if (this.requestController === controller) this.requestController = undefined;
-    });
+    const operation = this.options.client
+      .fetchLatest(controller.signal)
+      .then(async (release: UpdateCheckRelease) => {
+        if (this.disposed)
+          throw new Error("The update check service has been disposed");
+        const checkedAt = this.options.clock();
+        const lastSuccessfulCheck = {
+          checkedAt,
+          version: release.version,
+          nodeEngine: release.nodeEngine,
+        };
+        await this.options.stateStore.update({ lastSuccessfulCheck });
+        // Not the stored state: a file owned by a newer ctrlyoke stays unwritten.
+        const evaluated = evaluateUpdateCheck(this.options.versions(), {
+          lastSuccessfulCheck,
+        });
+        this.publish(evaluated);
+        return evaluated;
+      })
+      .finally(() => {
+        if (this.inFlight === operation) this.inFlight = undefined;
+        if (this.requestController === controller)
+          this.requestController = undefined;
+      });
     this.inFlight = operation;
     return operation;
   }

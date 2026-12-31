@@ -1,6 +1,9 @@
 import { compareVersions } from "./CtrlyokeInstallations";
 import { versionSatisfies } from "./HarnessVersion";
-import { UPDATE_CHECK_STATUSES, type UpdateCheckEvaluation } from "../types/UpdateCheckTypes";
+import {
+  UPDATE_CHECK_STATUSES,
+  type UpdateCheckEvaluation,
+} from "../types/UpdateCheckTypes";
 import type { UpdateCheckState } from "./UpdateCheckState";
 
 export interface UpdateCheckVersions {
@@ -24,7 +27,11 @@ export function evaluateUpdateCheck(
   const release = state.lastSuccessfulCheck;
   if (!release) return { status: UPDATE_CHECK_STATUSES.NOT_CHECKED };
   const difference = compareVersions(release.version, versions.runningVersion);
-  if (difference <= 0) return { status: UPDATE_CHECK_STATUSES.UP_TO_DATE, latestVersion: release.version };
+  if (difference <= 0)
+    return {
+      status: UPDATE_CHECK_STATUSES.UP_TO_DATE,
+      latestVersion: release.version,
+    };
   if (!versionSatisfies(versions.runningNodeVersion, release.nodeEngine)) {
     return {
       status: UPDATE_CHECK_STATUSES.NODE_UNSUPPORTED,
@@ -32,5 +39,8 @@ export function evaluateUpdateCheck(
       requiredNodeRange: release.nodeEngine,
     };
   }
-  return { status: UPDATE_CHECK_STATUSES.UPDATE_AVAILABLE, latestVersion: release.version };
+  return {
+    status: UPDATE_CHECK_STATUSES.UPDATE_AVAILABLE,
+    latestVersion: release.version,
+  };
 }

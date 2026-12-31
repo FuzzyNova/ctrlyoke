@@ -190,7 +190,9 @@ export function AboutSection() {
                       data-settings-search-ignore
                     >
                       <Icon name="warning" />
-                      <span className="min-w-0 wrap-break-word">{row.warning}</span>
+                      <span className="min-w-0 wrap-break-word">
+                        {row.warning}
+                      </span>
                     </p>
                   )}
                 </li>

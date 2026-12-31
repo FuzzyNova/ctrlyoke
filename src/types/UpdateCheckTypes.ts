@@ -13,7 +13,10 @@ export type UpdateCheckStatus =
 export type UpdateCheckEvaluation =
   | { status: typeof UPDATE_CHECK_STATUSES.NOT_CHECKED }
   | { status: typeof UPDATE_CHECK_STATUSES.UP_TO_DATE; latestVersion: string }
-  | { status: typeof UPDATE_CHECK_STATUSES.UPDATE_AVAILABLE; latestVersion: string }
+  | {
+      status: typeof UPDATE_CHECK_STATUSES.UPDATE_AVAILABLE;
+      latestVersion: string;
+    }
   | {
       status: typeof UPDATE_CHECK_STATUSES.NODE_UNSUPPORTED;
       latestVersion: string;

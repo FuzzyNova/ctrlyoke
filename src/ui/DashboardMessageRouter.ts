@@ -1085,20 +1085,22 @@ export class DashboardMessageRouter {
       this.licenseHandlers.handleRequestLicenseMachines(ctx)
     );
     table.set(MESSAGE_TYPES.REQUEST_ABOUT_INFO, (_message, ctx) => {
-      const packageRoot = this.hostDependencies.getExtensionPath?.() ?? process.cwd();
+      const packageRoot =
+        this.hostDependencies.getExtensionPath?.() ?? process.cwd();
       const message: AboutInfoUpdatedMessage = {
         type: MESSAGE_TYPES.ABOUT_INFO_UPDATED,
         version: CTRLYOKE_VERSION,
         distribution: getCliDistribution(packageRoot),
         nodeVersion: process.version,
         packageRoot,
-        harnesses: HarnessCapabilityRegistry.getDocumentationFacts().harnesses.map(
-          ({ harnessId, versionPolicy }) => ({
-            harnessId,
-            minimumVersion: versionPolicy.minimum,
-            testedWithVersion: versionPolicy.testedWith,
-          })
-        ),
+        harnesses:
+          HarnessCapabilityRegistry.getDocumentationFacts().harnesses.map(
+            ({ harnessId, versionPolicy }) => ({
+              harnessId,
+              minimumVersion: versionPolicy.minimum,
+              testedWithVersion: versionPolicy.testedWith,
+            })
+          ),
       };
       ctx.postMessage(message);
     });

@@ -136,13 +136,14 @@ suite("DashboardMessageRouter — About info", () => {
       }>;
     };
     assert.strictEqual(reply.type, MESSAGE_TYPES.ABOUT_INFO_UPDATED);
-    const expected = HarnessCapabilityRegistry.getDocumentationFacts().harnesses.map(
-      ({ harnessId, versionPolicy }) => ({
-        harnessId,
-        minimumVersion: versionPolicy.minimum,
-        testedWithVersion: versionPolicy.testedWith,
-      })
-    );
+    const expected =
+      HarnessCapabilityRegistry.getDocumentationFacts().harnesses.map(
+        ({ harnessId, versionPolicy }) => ({
+          harnessId,
+          minimumVersion: versionPolicy.minimum,
+          testedWithVersion: versionPolicy.testedWith,
+        })
+      );
     assert.deepStrictEqual(reply.harnesses, expected);
     assert.strictEqual(reply.harnesses.length, Object.keys(HARNESS_IDS).length);
   });
