@@ -2,12 +2,16 @@ import { Log } from "./Log";
 import {
   UPDATE_CHECK_STATUSES,
   type UpdateCheckEvaluation,
+  type UpdateCheckSnapshot,
 } from "../types/UpdateCheckTypes";
 import {
   evaluateUpdateCheck,
   type UpdateCheckVersions,
 } from "./UpdateCheckEvaluation";
-import type { UpdateCheckStateStore } from "./UpdateCheckState";
+import type {
+  UpdateCheckState,
+  UpdateCheckStateStore,
+} from "./UpdateCheckState";
 import type {
   UpdateCheckClient,
   UpdateCheckRelease,
@@ -15,7 +19,8 @@ import type {
 
 const START_DELAY_MS = 1_000;
 /**
- * How often to ask the state store whether a check is due. The store allows one
+ * How often to re-read local versions and ask the state store whether a check is
+ * due. The store allows one
  * a day across restarts and servers, so a timer of a full day could leave
  * almost two days between checks when the last one came from another server.
  */
@@ -34,10 +39,12 @@ export interface UpdateCheckServiceOptions {
   isAutomaticEnabled: () => boolean;
   isDevBuild: boolean;
   versions: () => UpdateCheckVersions;
+  /** Runs after every local re-evaluation, whether or not anything changed. */
+  onRefreshed?: () => void;
   log?: Pick<typeof Log, "warn">;
 }
 
-export type UpdateCheckListener = (status: UpdateCheckEvaluation) => void;
+export type UpdateCheckListener = (snapshot: UpdateCheckSnapshot) => void;
 
 /** Schedules consent-gated checks and exposes a single manual request path. */
 export class UpdateCheckService {
@@ -45,23 +52,24 @@ export class UpdateCheckService {
   private inFlight?: Promise<UpdateCheckEvaluation>;
   private requestController?: AbortController;
   private disposed = false;
-  private current: UpdateCheckEvaluation = {
-    status: UPDATE_CHECK_STATUSES.NOT_CHECKED,
+  private lastCheck?: UpdateCheckState["lastSuccessfulCheck"];
+  private current: UpdateCheckSnapshot = {
+    evaluation: { status: UPDATE_CHECK_STATUSES.NOT_CHECKED },
+    checking: false,
   };
   private readonly listeners = new Set<UpdateCheckListener>();
   private readonly log: Pick<typeof Log, "warn">;
 
   constructor(private readonly options: UpdateCheckServiceOptions) {
     this.log = options.log ?? Log;
-    void options.stateStore
-      .read()
-      .then((state) =>
-        this.publish(evaluateUpdateCheck(options.versions(), state))
-      )
-      .catch(() => undefined);
+    void this.refresh();
   }
 
   getStatus(): UpdateCheckEvaluation {
+    return this.current.evaluation;
+  }
+
+  getSnapshot(): UpdateCheckSnapshot {
     return this.current;
   }
 
@@ -75,15 +83,31 @@ export class UpdateCheckService {
     this.schedule(START_DELAY_MS);
   }
 
-  /** Called when the user enables automatic checks while this service is alive. */
+  /**
+   * Called when settings change. Turning checks off needs nothing here: every
+   * request reads the setting first, and the timer keeps re-reading the
+   * installed version.
+   */
   automaticSettingChanged(): void {
-    if (this.disposed) return;
-    if (!this.options.isAutomaticEnabled()) {
-      if (this.timer) this.options.timers.clearTimeout(this.timer);
-      this.timer = undefined;
-      return;
-    }
+    if (this.disposed || !this.isAutomaticCheckAllowed()) return;
+    this.clearTimer();
     this.schedule(START_DELAY_MS);
+  }
+
+  /** Re-evaluates the stored result and installed version, without a request. */
+  async refresh(): Promise<void> {
+    if (this.disposed) return;
+    try {
+      const stored = (await this.options.stateStore.read()).lastSuccessfulCheck;
+      // A file that can't be written must not undo this process's own result.
+      if (stored && stored.checkedAt >= (this.lastCheck?.checkedAt ?? 0)) {
+        this.lastCheck = stored;
+      }
+      this.publish();
+      if (!this.disposed) this.options.onRefreshed?.();
+    } catch (error) {
+      this.log.warn("Could not read the update check state", error);
+    }
   }
 
   async checkManually(): Promise<UpdateCheckEvaluation> {
@@ -95,44 +119,46 @@ export class UpdateCheckService {
 
   dispose(): void {
     this.disposed = true;
-    if (this.timer) this.options.timers.clearTimeout(this.timer);
-    this.timer = undefined;
+    this.clearTimer();
     this.requestController?.abort();
     this.listeners.clear();
+  }
+
+  private isAutomaticCheckAllowed(): boolean {
+    return !this.options.isDevBuild && this.options.isAutomaticEnabled();
+  }
+
+  private clearTimer(): void {
+    if (this.timer) this.options.timers.clearTimeout(this.timer);
+    this.timer = undefined;
   }
 
   private schedule(delayMs: number): void {
     if (this.disposed || this.timer) return;
     this.timer = this.options.timers.setTimeout(() => {
       this.timer = undefined;
-      void this.runAutomaticCheck();
+      void this.tick();
     }, delayMs);
     (this.timer as unknown as { unref?: () => void }).unref?.();
   }
 
-  private async runAutomaticCheck(): Promise<void> {
+  private async tick(): Promise<void> {
     if (this.disposed) return;
-    if (!this.options.isDevBuild && this.options.isAutomaticEnabled()) {
+    if (this.isAutomaticCheckAllowed()) {
       try {
         const claimed = await this.options.stateStore.claimAutomaticAttempt(
           this.options.clock()
         );
-        if (claimed) await this.runCheck();
-        else {
-          const state = await this.options.stateStore.read();
-          this.publish(evaluateUpdateCheck(this.options.versions(), state));
+        // Read again: claiming can wait on another server's lock.
+        if (claimed && !this.disposed && this.isAutomaticCheckAllowed()) {
+          await this.runCheck();
         }
       } catch (error) {
         this.log.warn("Automatic npm update check failed", error);
       }
     }
-    if (
-      !this.disposed &&
-      !this.options.isDevBuild &&
-      this.options.isAutomaticEnabled()
-    ) {
-      this.schedule(DUE_POLL_INTERVAL_MS);
-    }
+    await this.refresh();
+    this.schedule(DUE_POLL_INTERVAL_MS);
   }
 
   private runCheck(): Promise<UpdateCheckEvaluation> {
@@ -144,32 +170,40 @@ export class UpdateCheckService {
       .then(async (release: UpdateCheckRelease) => {
         if (this.disposed)
           throw new Error("The update check service has been disposed");
-        const checkedAt = this.options.clock();
         const lastSuccessfulCheck = {
-          checkedAt,
+          checkedAt: this.options.clock(),
           version: release.version,
           nodeEngine: release.nodeEngine,
         };
         await this.options.stateStore.update({ lastSuccessfulCheck });
         // Not the stored state: a file owned by a newer ctrlyoke stays unwritten.
-        const evaluated = evaluateUpdateCheck(this.options.versions(), {
+        this.lastCheck = lastSuccessfulCheck;
+        return evaluateUpdateCheck(this.options.versions(), {
           lastSuccessfulCheck,
         });
-        this.publish(evaluated);
-        return evaluated;
       })
       .finally(() => {
         if (this.inFlight === operation) this.inFlight = undefined;
         if (this.requestController === controller)
           this.requestController = undefined;
+        this.publish();
       });
     this.inFlight = operation;
+    this.publish();
     return operation;
   }
 
-  private publish(status: UpdateCheckEvaluation): void {
-    const changed = JSON.stringify(status) !== JSON.stringify(this.current);
-    this.current = status;
-    if (changed) for (const listener of this.listeners) listener(status);
+  private publish(): void {
+    if (this.disposed) return;
+    const next: UpdateCheckSnapshot = {
+      evaluation: evaluateUpdateCheck(this.options.versions(), {
+        lastSuccessfulCheck: this.lastCheck,
+      }),
+      ...(this.lastCheck ? { lastCheckedAt: this.lastCheck.checkedAt } : {}),
+      checking: this.inFlight !== undefined,
+    };
+    const changed = JSON.stringify(next) !== JSON.stringify(this.current);
+    this.current = next;
+    if (changed) for (const listener of this.listeners) listener(next);
   }
 }

@@ -109,6 +109,11 @@ import type {
 } from "./OutputHistoryTypes";
 import type { HarnessVersionAssessment } from "../utils/HarnessVersion";
 import type { DashboardAboutInfo } from "../utils/CliAboutInfo";
+import type {
+  UpdateAutomaticSetting,
+  UpdateCheckAction,
+  UpdateCheckSnapshot,
+} from "./UpdateCheckTypes";
 import type { GitWorkingTreeCounts } from "../utils/GitUtils";
 import type {
   LanguageServerDefinition,
@@ -648,6 +653,35 @@ export interface RequestAboutInfoMessage {
 /** Host → requesting webview: current host and adapter-declared version facts. */
 export interface AboutInfoUpdatedMessage extends DashboardAboutInfo {
   type: typeof MESSAGE_TYPES.ABOUT_INFO_UPDATED;
+}
+
+/** Webview → `ctrlyoke server`: contact npm now, even with checks off. */
+export interface CheckForUpdatesMessage {
+  type: typeof MESSAGE_TYPES.CHECK_FOR_UPDATES;
+}
+
+/** Webview → `ctrlyoke server`: the user's answer to the update question. */
+export interface AnswerUpdateCheckConsentMessage {
+  type: typeof MESSAGE_TYPES.ANSWER_UPDATE_CHECK_CONSENT;
+  enabled: boolean;
+}
+
+/**
+ * `ctrlyoke server` → every browser, on connect and on change. Other hosts
+ * never send it.
+ */
+export interface UpdateCheckStatusMessage extends UpdateCheckSnapshot {
+  type: typeof MESSAGE_TYPES.UPDATE_CHECK_STATUS_UPDATED;
+  runningVersion: string;
+  automaticSetting: UpdateAutomaticSetting;
+  askConsent: boolean;
+}
+
+/** `ctrlyoke server` → requesting webview: its update request failed. */
+export interface UpdateCheckActionFailedMessage {
+  type: typeof MESSAGE_TYPES.UPDATE_CHECK_ACTION_FAILED;
+  action: UpdateCheckAction;
+  error: string;
 }
 
 /** Webview → Extension: request the stored license's machine count and cap. */
@@ -5202,6 +5236,8 @@ export type IncomingMessage =
   | GlobalSettingUpdatedMessage
   | LicenseMachinesUpdatedMessage
   | AboutInfoUpdatedMessage
+  | UpdateCheckStatusMessage
+  | UpdateCheckActionFailedMessage
   | LicenseSeatUsageUpdatedMessage
   | LicenseActionResultMessage
   | NotificationEventMessage

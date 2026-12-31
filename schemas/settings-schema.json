@@ -480,6 +480,17 @@
         }
       }
     },
+    "updates": {
+      "type": "object",
+      "description": "Checks for newer versions of ctrlyoke in `ctrlyoke server`. User settings only.",
+      "additionalProperties": false,
+      "properties": {
+        "checkAutomatically": {
+          "type": "boolean",
+          "description": "Contact the npm registry about once a day to see whether a newer ctrlyoke is available. Unset until you answer the question in the dashboard, and nothing is checked automatically while unset."
+        }
+      }
+    },
     "storage": {
       "type": "object",
       "description": "User-only storage location configuration.",

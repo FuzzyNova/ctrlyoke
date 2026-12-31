@@ -27,3 +27,30 @@ export type UpdateCheckEvaluation =
       installedVersion: string;
       runningVersion: string;
     };
+
+/** The `updates.checkAutomatically` setting; unset means not asked yet. */
+export const UPDATE_AUTOMATIC_SETTINGS = {
+  ON: "on",
+  OFF: "off",
+  UNSET: "unset",
+} as const;
+
+export type UpdateAutomaticSetting =
+  (typeof UPDATE_AUTOMATIC_SETTINGS)[keyof typeof UPDATE_AUTOMATIC_SETTINGS];
+
+/** The dashboard request an `updateCheckActionFailed` message answers. */
+export const UPDATE_CHECK_ACTIONS = {
+  CHECK: "check",
+  CONSENT: "consent",
+} as const;
+
+export type UpdateCheckAction =
+  (typeof UPDATE_CHECK_ACTIONS)[keyof typeof UPDATE_CHECK_ACTIONS];
+
+/** What the checker knows, apart from the setting. */
+export interface UpdateCheckSnapshot {
+  evaluation: UpdateCheckEvaluation;
+  /** When the npm registry last answered, in epoch milliseconds. */
+  lastCheckedAt?: number;
+  checking: boolean;
+}

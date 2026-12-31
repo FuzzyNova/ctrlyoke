@@ -72,6 +72,11 @@ import { ctrlyokeStateHome } from "../utils/ProjectStatePaths";
 import { LANGUAGE_SERVER_CATALOG } from "../server/lsp/LanguageServerCatalog";
 import { setRuntimeMode } from "../utils/RuntimeMode";
 import { initializeModelRegistry } from "../utils/ModelRegistry";
+import { IS_DEV_MODE } from "../utils/BuildConfig";
+import {
+  HostedUpdateCheck,
+  type HostedUpdateCheckOptions,
+} from "./HostedUpdateCheck";
 
 export interface NodeHostServices {
   cwd: string;
@@ -275,6 +280,8 @@ export async function createNodeHostedServer(options: {
    * `ctrlyoke server` can report it in its own startup output instead.
    */
   onRemoteAccessBlocked?: () => void;
+  /** Replaces parts of the update check (tests only). */
+  updateCheckOverrides?: Partial<HostedUpdateCheckOptions>;
   /** Runs before a restart reads the saved settings, e.g. to make a certificate. */
   beforeRestart?: () => Promise<void>;
   /** After a restart, with the runtime's new `server` and `url`. */
@@ -302,7 +309,16 @@ export async function createNodeHostedServer(options: {
     services.platform,
     (scope) => configService.getScoped("templates", scope)?.variableDefaults
   );
+  // One per process: a restart replaces only the server object.
+  const updateCheck = new HostedUpdateCheck({
+    packageRoot: services.platform.getExtensionPath(),
+    isDevBuild: IS_DEV_MODE,
+    postMessage: (message) => hub.postMessage(message),
+    ...options.updateCheckOverrides,
+  });
+  services.disposableRegistry.add(updateCheck);
   const dashboardApplication = new DashboardApplication({
+    updateCheck,
     templateManager,
     postMessage,
     isPanelReady: () => false,
@@ -500,6 +516,7 @@ export async function createNodeHostedServer(options: {
     await startDetectedLanguageServers(started.languageIntelligenceHost);
     server = started.server;
     runningUrl = started.url;
+    updateCheck.start();
     const completionBuildTimer = setTimeout(
       () => services.startCompletionIndexBuild(),
       2000
@@ -588,6 +605,7 @@ export async function createNodeHostedServer(options: {
     restart: () => serverControl.restart!(),
     dispose: async () => {
       await restarting?.catch(() => undefined);
+      updateCheck.dispose();
       server?.dispose();
       dashboardApplication.dispose();
       // Concurrent, as in the extension's deactivate(): Ctrl+C every AI CLI

@@ -198,7 +198,9 @@ suite("UpdateCheckService", () => {
       },
     });
     const changes: string[] = [];
-    service.subscribe((status) => changes.push(status.status));
+    service.subscribe(({ evaluation, checking }) =>
+      changes.push(`${evaluation.status}:${checking}`)
+    );
     service.start();
     assert.strictEqual(timers.callbacks.size, 1);
     const request = service.checkManually();
@@ -207,7 +209,7 @@ suite("UpdateCheckService", () => {
     assert.strictEqual(timers.callbacks.size, 0);
     assert.strictEqual(requestSignal?.aborted, true);
     await assert.rejects(request, /aborted/);
-    assert.deepStrictEqual(changes, ["not-checked"]);
+    assert.deepStrictEqual(changes, ["not-checked:false", "not-checked:true"]);
   });
 
   test("two services sharing one state store make a single automatic request", async () => {

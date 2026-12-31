@@ -69,6 +69,10 @@ import { RunBundleImporter } from "../core/orchestration/RunBundleImporter";
 import { RunImportPreviewService } from "../core/orchestration/RunImportPreview";
 import { WorkflowLineageRepository } from "../core/orchestration/WorkflowLineageRepository";
 import { CTRLYOKE_VERSION } from "../utils/BuildConfig";
+import {
+  UPDATE_CHECK_ACTIONS,
+  type UpdateCheckAction,
+} from "../types/UpdateCheckTypes";
 import { HarnessCapabilityRegistry } from "../core/HarnessCapabilityRegistry";
 import { getCliDistribution } from "../utils/CliAboutInfo";
 import {
@@ -178,6 +182,7 @@ import type {
   LoadInlineCopySourceMessage,
   RunInlineTestMessage,
   AboutInfoUpdatedMessage,
+  UpdateCheckActionFailedMessage,
 } from "../types/WebviewMessageTypes";
 import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
 import type {
@@ -1071,6 +1076,22 @@ export class DashboardMessageRouter {
     return table;
   }
 
+  private reportUpdateCheckFailure(
+    ctx: DashboardClientContext,
+    action: UpdateCheckAction,
+    error: unknown
+  ): void {
+    Log.warn(
+      `[DashboardMessageRouter] Update check ${action} failed: ${getErrorMessage(error)}`
+    );
+    const message: UpdateCheckActionFailedMessage = {
+      type: MESSAGE_TYPES.UPDATE_CHECK_ACTION_FAILED,
+      action,
+      error: getErrorMessage(error),
+    };
+    ctx.postMessage(message);
+  }
+
   private registerLicense(table: DispatchTable): void {
     table.set(MESSAGE_TYPES.ACTIVATE_LICENSE_KEY, (message, ctx) =>
       this.licenseHandlers.handleActivateLicenseKey(message, ctx)
@@ -1104,6 +1125,31 @@ export class DashboardMessageRouter {
       };
       ctx.postMessage(message);
     });
+    table.set(MESSAGE_TYPES.CHECK_FOR_UPDATES, (_message, ctx) => {
+      const updateCheck = this.hostDependencies.updateCheck;
+      // Not awaited: the request must not hold up the shared route queue.
+      void updateCheck
+        ?.checkNow()
+        .catch((error: unknown) =>
+          this.reportUpdateCheckFailure(ctx, UPDATE_CHECK_ACTIONS.CHECK, error)
+        );
+    });
+    table.set(
+      MESSAGE_TYPES.ANSWER_UPDATE_CHECK_CONSENT,
+      async (message, ctx) => {
+        const updateCheck = this.hostDependencies.updateCheck;
+        if (!updateCheck || typeof message.enabled !== "boolean") return;
+        try {
+          await updateCheck.answerConsent(message.enabled);
+        } catch (error) {
+          this.reportUpdateCheckFailure(
+            ctx,
+            UPDATE_CHECK_ACTIONS.CONSENT,
+            error
+          );
+        }
+      }
+    );
     table.set(MESSAGE_TYPES.REQUEST_LICENSE_SEAT_USAGE, (_message, ctx) =>
       this.licenseHandlers.handleRequestLicenseSeatUsage(ctx)
     );
@@ -1205,6 +1251,11 @@ export class DashboardMessageRouter {
         type: MESSAGE_TYPES.CLIENT_ID_ASSIGNED,
         clientId: ctx.clientId,
       });
+      const updateCheck = this.hostDependencies.updateCheck;
+      if (updateCheck) {
+        ctx.postMessage(updateCheck.getStatusMessage());
+        void updateCheck.refresh();
+      }
       const orchestrator = this.getOrchestrator();
 
       if (orchestrator) {
@@ -5033,6 +5084,7 @@ export interface WebviewRouterHostDependencies {
   /** Real package root: `context.extensionPath` or the bundled CLI install root. */
   readonly getExtensionPath?: () => string;
   readonly serverControl?: import("../core/HostPorts").HostedServerControl;
+  readonly updateCheck?: import("../core/HostPorts").UpdateCheckControl;
   readonly fileWatcherFactory?: import("../core/HostPorts").FileWatcherFactory;
   readonly completionCore?: import("../completions/CompletionCore").CompletionCore;
 }

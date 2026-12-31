@@ -519,6 +519,11 @@ export class CtrlYokeConfigService {
         "The storage.runHistoryLocation setting is user-scope only and cannot be written at workspace scope."
       );
     }
+    if (forbiddenRoot === SETTING_PATHS.UPDATES) {
+      throw new Error(
+        `The ${path} setting is user-scope only and cannot be written at workspace scope.`
+      );
+    }
     if (
       forbiddenRoot === SETTING_PATHS.STATUS_LINE ||
       forbiddenRoot === SETTING_PATHS.USAGE_TRACKING_ENABLED ||
@@ -813,6 +818,7 @@ export class CtrlYokeConfigService {
 
       const scopeDescription =
         forbiddenPath === SETTING_PATHS.STORAGE ||
+        forbiddenPath === SETTING_PATHS.UPDATES ||
         forbiddenPath === SETTING_PATHS.WORKTREES
           ? "user-only"
           : "machine-scoped";

@@ -1,3 +1,4 @@
+import type { UpdateCheckStatusMessage } from "../types/WebviewMessageTypes";
 import type { HarnessStatus } from "./HarnessIntegration";
 import type { RunRef, WorkflowKey } from "../types/CtrlYokeTypes";
 import {
@@ -101,6 +102,17 @@ export interface HostedServerControl {
   /** Stops and starts the server with the saved settings and token. */
   restart?(): Promise<void>;
   regenerateToken?(): Promise<void>;
+}
+
+/** The update check of `ctrlyoke server`; other hosts have none. */
+export interface UpdateCheckControl {
+  getStatusMessage(): UpdateCheckStatusMessage;
+  /** Re-reads the installed version and stored result, without a request. */
+  refresh(): Promise<void>;
+  /** Contacts npm, or joins a check already running. Rejects if it fails. */
+  checkNow(): Promise<void>;
+  /** Saves the answer to the update question. Rejects if it can't be saved. */
+  answerConsent(enabled: boolean): Promise<void>;
 }
 
 export interface HarnessDetailedStatus {
