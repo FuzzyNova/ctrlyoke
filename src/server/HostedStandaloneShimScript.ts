@@ -3,6 +3,8 @@ import * as path from "path";
 import {
   HOSTED_CONNECTION_LIVENESS,
   HOSTED_PAGE_LIFECYCLE,
+  HOSTED_TRANSPORT_STATE_EVENT,
+  HOSTED_TRANSPORT_STATES,
   LOG_LEVELS,
   MESSAGE_TYPES,
   STEP_KEY_FORMAT,
@@ -58,6 +60,8 @@ export function renderHostedStandaloneShimScript(
         warn: LOG_LEVELS.WARN,
       },
       ...HOSTED_CONNECTION_LIVENESS,
+      transportStates: HOSTED_TRANSPORT_STATES,
+      transportStateEvent: HOSTED_TRANSPORT_STATE_EVENT,
       pageLifecycle: HOSTED_PAGE_LIFECYCLE,
     })
   );

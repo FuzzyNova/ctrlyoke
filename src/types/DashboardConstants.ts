@@ -1451,7 +1451,32 @@ export const HOSTED_CONNECTION_LIVENESS = {
   CLIENT_WATCHDOG_INTERVAL_MS: 5_000,
   FOREGROUND_PROBE_TIMEOUT_MS: 8_000,
   BACKGROUND_REVALIDATE_MS: 30_000,
+  /**
+   * How long one connection attempt may take before the shim abandons it, by
+   * how many attempts have timed out since the last successful open; the last
+   * value repeats. The first is short because iOS can leave a socket stuck in
+   * CONNECTING; the later ones let a high-latency link finish its handshake.
+   */
+  CONNECT_TIMEOUT_STEPS_MS: [1_800, 4_000, 8_000, 15_000],
+  /** Timed-out attempts after which the dashboard calls the connection slow. */
+  SLOW_CONNECTION_TIMEOUTS: 2,
 } as const;
+
+/** The hosted browser's socket, as the standalone shim reports it to React. */
+export const HOSTED_TRANSPORT_STATES = {
+  CONNECTING: "connecting",
+  /** Still connecting, after `SLOW_CONNECTION_TIMEOUTS` timed-out attempts. */
+  SLOW: "slow",
+  CONNECTED: "connected",
+  /** Gave up; the shim's connection banner offers a retry. */
+  FAILED: "failed",
+} as const;
+
+export type HostedTransportState =
+  (typeof HOSTED_TRANSPORT_STATES)[keyof typeof HOSTED_TRANSPORT_STATES];
+
+/** Window event the shim fires after `window.__ctrlyokeTransportState` changes. */
+export const HOSTED_TRANSPORT_STATE_EVENT = "cy-hosted-transport-state";
 
 /**
  * Diagnostics for the hosted browser page itself (not the socket): the shim

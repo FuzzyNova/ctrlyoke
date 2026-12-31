@@ -5,11 +5,21 @@ import { useUiStore } from "@store/uiStore";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import {
   DASHBOARD_HOST_CAPABILITIES,
+  HOSTED_TRANSPORT_STATE_EVENT,
+  HOSTED_TRANSPORT_STATES,
+  type HostedTransportState,
   MESSAGE_TYPES,
   WORKSPACE_FOLDER_PICKERS,
 } from "@root/types/DashboardConstants";
 
 const SLOW_HINT = /Still starting up/;
+const SLOW_CONNECTION_HINT = /Slow connection, still trying/;
+
+/** Stands in for `standalone-shim.js`, which owns this state in a browser. */
+function setTransportState(state: HostedTransportState): void {
+  window.__ctrlyokeTransportState = state;
+  window.dispatchEvent(new Event(HOSTED_TRANSPORT_STATE_EVENT));
+}
 
 describe("StartupOverlay", () => {
   beforeEach(() => {
@@ -29,6 +39,7 @@ describe("StartupOverlay", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    window.__ctrlyokeTransportState = undefined;
   });
 
   it("blocks the dashboard until startup completes", () => {
@@ -101,6 +112,54 @@ describe("StartupOverlay", () => {
     ).toBeInTheDocument();
     // The init prompt owns the overlay; the slow-startup hint would contradict it.
     expect(screen.queryByText(SLOW_HINT)).toBeNull();
+  });
+
+  describe("in a browser whose socket has not opened", () => {
+    it("never reveals the empty dashboard, however long connecting takes", () => {
+      vi.useFakeTimers();
+      setTransportState(HOSTED_TRANSPORT_STATES.CONNECTING);
+      render(<StartupOverlay />);
+
+      act(() => {
+        vi.advanceTimersByTime(120000);
+      });
+
+      expect(useUiStore.getState().startupReady).toBe(false);
+      expect(screen.getByText("Connecting to ctrlyoke…")).toBeInTheDocument();
+      expect(screen.queryByText(SLOW_HINT)).toBeNull();
+      expect(screen.queryByText(SLOW_CONNECTION_HINT)).toBeNull();
+    });
+
+    it("says when the connection is slow, then starts the startup timers once it opens", () => {
+      vi.useFakeTimers();
+      setTransportState(HOSTED_TRANSPORT_STATES.SLOW);
+      render(<StartupOverlay />);
+      expect(screen.getByText(SLOW_CONNECTION_HINT)).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(60000);
+        setTransportState(HOSTED_TRANSPORT_STATES.CONNECTED);
+      });
+      expect(screen.queryByText(SLOW_CONNECTION_HINT)).toBeNull();
+      expect(screen.getByLabelText("Loading ctrlyoke…")).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(44000);
+      });
+      expect(useUiStore.getState().startupReady).toBe(false);
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(useUiStore.getState().startupReady).toBe(true);
+    });
+
+    it("says it is not connected once the shim has given up", () => {
+      setTransportState(HOSTED_TRANSPORT_STATES.FAILED);
+      render(<StartupOverlay />);
+
+      expect(screen.getByText("Not connected to ctrlyoke")).toBeInTheDocument();
+    });
   });
 
   describe("with no folder open", () => {

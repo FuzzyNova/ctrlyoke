@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Editing the first step of a finished run now works. The edit goes into a new run that doesn't start until you run it, the same as **Set Start Position** on that step. Before, the edit was dropped without a message. If an update to a single step in the queue can't be saved, the dashboard now shows an error.
 - After a dropped connection, the MCP servers list in Workflow Properties no longer stays on "Loading installed servers…" forever. It now loads once the dashboard reconnects, and so do the lists in Settings → MCP Manager.
 - When a ctrlyoke MCP servers file can't be read, for example because it isn't valid JSON, Workflow Properties and Settings → MCP Manager now show an error that names the file. Before, they said no servers were installed. A new refresh button in both places reads the files again.
+- The browser dashboard now connects over slow, high-latency networks, such as airplane Wi-Fi through a VPN. Before, it gave up on each connection attempt after 1.8 seconds and started over, so it could retry forever without connecting.
+- While the browser dashboard is still connecting, it now shows "Connecting to ctrlyoke…", and says so when the connection is slow. Before, after 45 seconds it showed an empty workflow, no saved workflows, and default settings.
 
 ## [0.15.1] - 2026-12-27
 

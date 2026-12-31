@@ -229,6 +229,7 @@ function loadShim(options: LoadShimOptions = {}) {
     Math: { min: Math.min, random: () => 0.123456789 },
     Date: { now: () => clock.now },
     WebSocket: FakeWebSocket,
+    Event,
     setInterval: (callback: TimerCallback, intervalMs?: number) =>
       clock.setInterval(callback, intervalMs),
     clearInterval: (id: number) => clock.clearTimer(id),

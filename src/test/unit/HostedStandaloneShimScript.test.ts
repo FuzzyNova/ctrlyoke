@@ -3,6 +3,8 @@ import * as vm from "vm";
 import { suite, test } from "mocha";
 import {
   HOSTED_CONNECTION_LIVENESS,
+  HOSTED_TRANSPORT_STATE_EVENT,
+  HOSTED_TRANSPORT_STATES,
   MESSAGE_TYPES,
   THEME_KINDS,
   THEME_KIND_CSS_VAR,
@@ -32,6 +34,12 @@ interface FakeSocket {
   emit(event: string, payload?: any): void;
 }
 
+interface FakeTimer {
+  id: number;
+  fn: () => void;
+  ms: number;
+}
+
 type WebSocketEventListener = Parameters<WebSocket["addEventListener"]>[1];
 type WebSocketEventListenerOptions = Parameters<
   WebSocket["addEventListener"]
@@ -46,9 +54,16 @@ function loadShim(body: FakeBody | null = null): {
   api: any;
   sockets: FakeSocket[];
   dispatched: any[];
+  /** Pending `setTimeout` calls; nothing runs one unless the test does. */
+  timers: FakeTimer[];
+  /** Every state the shim announced to React, in order. */
+  transportStates: string[];
 } {
   const sockets: FakeSocket[] = [];
   const dispatched: any[] = [];
+  const timers: FakeTimer[] = [];
+  const transportStates: string[] = [];
+  let nextTimerId = 1;
 
   class FakeWebSocket
     implements
@@ -99,6 +114,9 @@ function loadShim(body: FakeBody | null = null): {
     Date,
     URLSearchParams,
     WebSocket: FakeWebSocket,
+    Event: class {
+      constructor(public type: string) {}
+    },
     MessageEvent: class {
       constructor(
         public type: string,
@@ -123,9 +141,16 @@ function loadShim(body: FakeBody | null = null): {
       documentElement: { style: { setProperty: noop } },
       querySelector: () => null,
     },
-    // Timers are inert: every test drives the socket lifecycle explicitly.
-    setTimeout: () => 0,
-    clearTimeout: noop,
+    // Timers never fire by themselves: every test drives the lifecycle.
+    setTimeout: (fn: () => void, ms: number) => {
+      const id = nextTimerId++;
+      timers.push({ id, fn, ms });
+      return id;
+    },
+    clearTimeout: (id: number) => {
+      const index = timers.findIndex((timer) => timer.id === id);
+      if (index >= 0) timers.splice(index, 1);
+    },
     setInterval: () => 0,
     clearInterval: noop,
     queueMicrotask: (fn: () => void) => fn(),
@@ -133,6 +158,10 @@ function loadShim(body: FakeBody | null = null): {
   context.window = context;
   context.window.addEventListener = noop;
   context.window.dispatchEvent = (event: { type: string; data: unknown }) => {
+    if (event.type === HOSTED_TRANSPORT_STATE_EVENT) {
+      transportStates.push(context.__ctrlyokeTransportState);
+      return true;
+    }
     dispatched.push({ type: event.type, data: event.data });
     return true;
   };
@@ -144,7 +173,21 @@ function loadShim(body: FakeBody | null = null): {
     buildHostedStandaloneShimScript("test-workspace"),
     context
   );
-  return { api: context.window.vscodeApi, sockets, dispatched };
+  return {
+    api: context.window.vscodeApi,
+    sockets,
+    dispatched,
+    timers,
+    transportStates,
+  };
+}
+
+/** Fires the only pending timer, the connect watchdog, and returns its delay. */
+function fireConnectWatchdog(timers: FakeTimer[]): number {
+  assert.strictEqual(timers.length, 1, "only the connect watchdog is pending");
+  const [timer] = timers.splice(0, 1);
+  timer.fn();
+  return timer.ms;
 }
 
 /** Set-backed stand-in for `document.body`, enough for theme class replay. */
@@ -238,6 +281,67 @@ suite("HostedStandaloneShimScript", () => {
       sockets[0].sent.some(
         (message) => message.type === MESSAGE_TYPES.SEED_NEW_RUN
       )
+    );
+  });
+
+  // A fixed 1.8s limit abandoned every handshake on a high-latency link just
+  // before it finished, so the dashboard retried forever and never connected.
+  test("gives each timed-out connection attempt longer, up to a cap", () => {
+    const { sockets, timers } = loadShim();
+    const steps = HOSTED_CONNECTION_LIVENESS.CONNECT_TIMEOUT_STEPS_MS;
+
+    const waits = [...steps, "past the end"].map(() =>
+      fireConnectWatchdog(timers)
+    );
+
+    assert.deepStrictEqual(waits, [...steps, steps[steps.length - 1]]);
+    assert.strictEqual(sockets.length, waits.length + 1);
+  });
+
+  test("a slow connection that finally opens reports its timeouts and resets the allowance", () => {
+    const { sockets, timers, transportStates } = loadShim();
+    fireConnectWatchdog(timers);
+    fireConnectWatchdog(timers);
+    openSocket(sockets[2]);
+
+    assert.deepStrictEqual(transportStates, [
+      HOSTED_TRANSPORT_STATES.CONNECTING,
+      HOSTED_TRANSPORT_STATES.SLOW,
+      HOSTED_TRANSPORT_STATES.CONNECTED,
+    ]);
+    assert.ok(
+      sockets[2].sent.some((message) => message.type === MESSAGE_TYPES.READY)
+    );
+    const openedLog = sockets[2].sent.find((message) =>
+      message.message?.includes("socket opened")
+    );
+    assert.match(
+      openedLog.message,
+      /connectMs=\d+ totalConnectMs=\d+ timeouts=2/
+    );
+
+    sockets[2].readyState = 3;
+    sockets[2].emit("close", { code: 1006 });
+    const [reconnect] = timers.splice(0, 1);
+    reconnect.fn();
+    assert.strictEqual(
+      fireConnectWatchdog(timers),
+      HOSTED_CONNECTION_LIVENESS.CONNECT_TIMEOUT_STEPS_MS[0]
+    );
+  });
+
+  test("reports a failed connection once refused attempts reach the limit", () => {
+    const { sockets, timers, transportStates } = loadShim();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      sockets[attempt].readyState = 3;
+      sockets[attempt].emit("close", { code: 1006 });
+      timers.splice(0, 1)[0]?.fn();
+    }
+
+    assert.strictEqual(sockets.length, 5, "no retry after giving up");
+    assert.strictEqual(
+      transportStates[transportStates.length - 1],
+      HOSTED_TRANSPORT_STATES.FAILED
     );
   });
 

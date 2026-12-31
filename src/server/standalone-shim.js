@@ -205,7 +205,7 @@
     _state = { storageVersion: STORAGE_VERSION };
   }
   let ws;
-  window.__ctrlyokeTransportConnected = false;
+  setTransportState(CONNECTION_CONFIG.transportStates.CONNECTING);
   let reconnectTimer;
   let connectWatchdogTimer;
   let reconnectAttempt = 0;
@@ -229,12 +229,39 @@
   // stop reconnecting and show an actionable error banner.
   let consecutiveConnectFailures = 0;
   const MAX_CONNECT_FAILURES = 5;
+  // Attempts the connect watchdog abandoned since the last successful open. Each
+  // one lengthens the next attempt's allowance: with a fixed limit, a link whose
+  // handshake takes longer than it could never connect, however often it retried.
+  let connectTimeouts = 0;
+  // When the current run of attempts began; undefined while connected.
+  let connectingSince;
   let connectionBannerShown = false;
   const pendingInbound = [];
   // Millisecond timestamp until which an expected server restart is in progress.
   // While active, connection failures don't count toward the banner threshold.
   // Set by window.__cyExpectServerRestart() called from DEV_RESTARTING handler.
   let serverRestartExpectedUntil = 0;
+
+  function setTransportState(state) {
+    if (window.__ctrlyokeTransportState === state) return;
+    window.__ctrlyokeTransportState = state;
+    window.__ctrlyokeTransportConnected =
+      state === CONNECTION_CONFIG.transportStates.CONNECTED;
+    window.dispatchEvent(new Event(CONNECTION_CONFIG.transportStateEvent));
+  }
+
+  function markConnecting() {
+    setTransportState(
+      connectTimeouts >= CONNECTION_CONFIG.SLOW_CONNECTION_TIMEOUTS
+        ? CONNECTION_CONFIG.transportStates.SLOW
+        : CONNECTION_CONFIG.transportStates.CONNECTING
+    );
+  }
+
+  function connectTimeoutMs() {
+    const steps = CONNECTION_CONFIG.CONNECT_TIMEOUT_STEPS_MS;
+    return steps[Math.min(connectTimeouts, steps.length - 1)];
+  }
 
   function getWebSocketUrl() {
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -638,6 +665,9 @@
     // Track whether THIS socket instance ever reached OPEN. Closed without ever
     // opening counts as a connection failure (cert rejection, server unreachable).
     let socketOpened = false;
+    const attemptStartedAt = Date.now();
+    connectingSince ??= attemptStartedAt;
+    markConnecting();
     const socket = new WebSocket(getWebSocketUrl());
     ws = socket;
     connectionLog(
@@ -647,16 +677,18 @@
 
     // iOS Safari can leave a WebSocket stuck in CONNECTING indefinitely — the
     // server sees a brief connect/close but the browser fires neither open nor
-    // close. After 1800ms still CONNECTING, abandon the socket and force a fresh
-    // connect so queued READY can actually reach the server.
+    // close. Abandon a socket still CONNECTING after its allowance and force a
+    // fresh connect so queued READY can actually reach the server.
     clearConnectWatchdog();
+    const timeoutMs = connectTimeoutMs();
     connectWatchdogTimer = window.setTimeout(() => {
       connectWatchdogTimer = undefined;
       if (ws !== socket || socket.readyState !== WebSocket.CONNECTING) return;
       ws = undefined;
+      connectTimeouts += 1;
       connectionLog(
         CONNECTION_CONFIG.logLevels.warn,
-        "connect watchdog abandoned socket stuck in CONNECTING",
+        `connect watchdog abandoned socket stuck in CONNECTING timeoutMs=${timeoutMs} timeouts=${connectTimeouts}`,
         true
       );
       try {
@@ -665,12 +697,18 @@
         /* best-effort */
       }
       connect();
-    }, 1800);
+    }, timeoutMs);
 
     socket.addEventListener("open", () => {
       clearConnectWatchdog();
       socketOpened = true;
-      window.__ctrlyokeTransportConnected = true;
+      const openedAt = Date.now();
+      const connectSummary =
+        `connectMs=${openedAt - attemptStartedAt} ` +
+        `totalConnectMs=${openedAt - connectingSince} timeouts=${connectTimeouts}`;
+      connectTimeouts = 0;
+      connectingSince = undefined;
+      setTransportState(CONNECTION_CONFIG.transportStates.CONNECTED);
       consecutiveConnectFailures = 0;
       hideConnectionErrorBanner();
       reconnectAttempt = 0;
@@ -685,7 +723,7 @@
       flushOutbound();
       connectionLog(
         CONNECTION_CONFIG.logLevels.info,
-        `socket opened pageLoad=${PAGE_LOAD_ID} visibility=${document.visibilityState}`
+        `socket opened pageLoad=${PAGE_LOAD_ID} visibility=${document.visibilityState} ${connectSummary}`
       );
     });
 
@@ -699,7 +737,7 @@
       if (wasCurrentSocket) {
         clearConnectWatchdog();
         ws = undefined;
-        window.__ctrlyokeTransportConnected = false;
+        markConnecting();
       }
       clearForegroundProbe(socket);
       connectionLog(
@@ -731,6 +769,7 @@
               }
               ws = undefined;
             }
+            setTransportState(CONNECTION_CONFIG.transportStates.FAILED);
             showConnectionErrorBanner();
             return;
           }

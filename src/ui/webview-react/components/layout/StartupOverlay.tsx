@@ -3,11 +3,13 @@ import { useUiStore } from "@store/uiStore";
 import { WebviewLog } from "@utils/logger";
 import {
   DASHBOARD_HOST_CAPABILITIES,
+  HOSTED_TRANSPORT_STATES,
   MESSAGE_TYPES,
   WORKSPACE_FOLDER_PICKERS,
   type WorkspaceFolderPicker,
 } from "@root/types/DashboardConstants";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
+import { useHostedTransportState } from "@hooks/useHostedTransportState";
 import { Icon } from "../shared/Icon";
 
 /**
@@ -34,6 +36,8 @@ const STARTUP_SLOW_HINT_MS = 12000;
  * - Normal startup: shows a spinner until STARTUP_COMPLETE arrives (or the
  *   safety timeout above). A slow-startup hint appears after
  *   STARTUP_SLOW_HINT_MS so a long-but-healthy startup doesn't read as a hang.
+ * - Browser not connected yet: says so, and holds both timers until the socket
+ *   opens. Dismissing here would show an empty dashboard with default settings.
  * - No folder open: shows an "Open a folder" prompt instead of the spinner. Startup
  *   never completes in this state; opening a folder restarts the extension host.
  * - Uninitialized workspace: shows an "Initialize ctrlyoke" prompt instead of the spinner.
@@ -62,7 +66,15 @@ export const StartupOverlay: React.FC = () => {
 
   const promptActive =
     workspaceFolderRequired || workspaceInitRequired || showLayoutPreference;
-  const suppressTimeout = promptActive;
+  const transportState = useHostedTransportState();
+  const disconnected = transportState !== HOSTED_TRANSPORT_STATES.CONNECTED;
+  const connectionFailed = transportState === HOSTED_TRANSPORT_STATES.FAILED;
+  const suppressTimeout = promptActive || disconnected;
+  const loadingLabel = connectionFailed
+    ? "Not connected to ctrlyoke"
+    : disconnected
+      ? "Connecting to ctrlyoke…"
+      : "Loading ctrlyoke…";
 
   // A healthy cold start can run well past ten seconds on a large workspace.
   // Say so rather than leaving a bare spinner that looks wedged — the overlay
@@ -78,7 +90,8 @@ export const StartupOverlay: React.FC = () => {
 
   // Safety timeout: dismiss overlay if STARTUP_COMPLETE never arrives.
   // Suppressed while a prompt (open a folder, workspace initialization, layout
-  // preference) is pending — those must stay visible until the user acts.
+  // preference) is pending — those must stay visible until the user acts — and
+  // while a browser has no connection, when STARTUP_COMPLETE cannot arrive.
   // devRestarting must NOT bypass this — if the DEV panel triggered a reload
   // but the extension host restart left the webview stuck, the timeout is
   // the only recovery path until RECONNECT arrives and clears devRestarting.
@@ -112,7 +125,7 @@ export const StartupOverlay: React.FC = () => {
             ? "Initialize ctrlyoke in this workspace"
             : showLayoutPreference
               ? "Choose where to dock the ctrlyoke panel"
-              : "Loading ctrlyoke…"
+              : loadingLabel
       }
     >
       {workspaceFolderRequired ? (
@@ -147,12 +160,24 @@ export const StartupOverlay: React.FC = () => {
         <LayoutPreferenceStep onChoose={setShowLayoutPreference} />
       ) : (
         <div className="flex flex-col items-center gap-3 max-w-xs text-center px-4">
-          <div className="w-6 h-6 border-2 border-description-fg border-t-transparent rounded-full animate-spin" />
+          {!connectionFailed && (
+            <div className="w-6 h-6 border-2 border-description-fg border-t-transparent rounded-full animate-spin" />
+          )}
           <span className="text-xs text-description-fg select-none">
             {devRestarting
               ? "VS Code is reloading. Active workflows have been stopped. Reconnecting..."
-              : "Loading..."}
+              : disconnected
+                ? loadingLabel
+                : "Loading..."}
           </span>
+          {!devRestarting &&
+            transportState === HOSTED_TRANSPORT_STATES.SLOW && (
+              <span className="text-xs text-description-fg opacity-70 select-none leading-relaxed">
+                Slow connection, still trying… If this doesn&apos;t change,
+                check that the computer running ctrlyoke is awake and that you
+                can reach it from this network.
+              </span>
+            )}
           {!devRestarting && slowStartup && (
             <span className="text-xs text-description-fg opacity-70 select-none leading-relaxed">
               Still starting up — checking installed harnesses and scanning

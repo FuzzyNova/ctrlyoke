@@ -176,10 +176,11 @@ install the app. With your own VPN server, the LAN address is that address.
 
 ## Troubleshooting
 
-| Symptom                                                  | Check                                                                                                                                                     |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Works at home, times out away from home                  | The phone's VPN is connected; the computer is awake; the link or app uses the Tailscale address or hostname, not a LAN address.                           |
-| Stopped working after a while                            | The computer went to sleep, or the VS Code window closed. Use [`ctrlyoke server`](/cli/server) for a long-running server.                                 |
-| Certificate warning on the Tailscale address or hostname | The certificate was generated before Tailscale was running or the hostname was set. Generate it again, restart the server, and reinstall it on the phone. |
-| The Tailscale address isn't under Connect via            | Tailscale wasn't connected when the server started. Restart the server.                                                                                   |
-| Push notifications arrive, but the app won't open runs   | Notifications travel through your browser's push service and reach the phone anywhere; opening the dashboard still needs the VPN connection.              |
+| Symptom                                                  | Check                                                                                                                                                                              |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Works at home, times out away from home                  | The phone's VPN is connected; the computer is awake; the link or app uses the Tailscale address or hostname, not a LAN address.                                                    |
+| Stays on "Connecting to ctrlyoke…"                       | On a slow network, such as airplane Wi-Fi, the first connection can take up to a minute. If it doesn't connect, check that the computer is awake and the phone's VPN is connected. |
+| Stopped working after a while                            | The computer went to sleep, or the VS Code window closed. Use [`ctrlyoke server`](/cli/server) for a long-running server.                                                          |
+| Certificate warning on the Tailscale address or hostname | The certificate was generated before Tailscale was running or the hostname was set. Generate it again, restart the server, and reinstall it on the phone.                          |
+| The Tailscale address isn't under Connect via            | Tailscale wasn't connected when the server started. Restart the server.                                                                                                            |
+| Push notifications arrive, but the app won't open runs   | Notifications travel through your browser's push service and reach the phone anywhere; opening the dashboard still needs the VPN connection.                                       |
