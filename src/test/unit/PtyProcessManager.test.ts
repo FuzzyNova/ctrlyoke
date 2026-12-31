@@ -2,7 +2,7 @@ import * as assert from "assert";
 import * as os from "os";
 import * as fs from "fs";
 import * as path from "path";
-import { suite, test } from "mocha";
+import { setup, suite, teardown, test } from "mocha";
 import type { IEvent, IPty } from "node-pty";
 import {
   PtyProcessManager,
@@ -11,6 +11,7 @@ import {
   buildTerminalStartedMessage,
   resolveEndedTerminalStatus,
   type PtyDimensionsPersistence,
+  type SessionKind,
 } from "../../core/harness/PtyProcessManager";
 import {
   MESSAGE_TYPES,
@@ -20,6 +21,7 @@ import {
 } from "../../types/DashboardConstants";
 import { pollUntil } from "../../utils/RetryUtils";
 import { isNoSuchProcessError } from "../../utils/ProcessGroup";
+import type { ProcessTableEntry } from "../../utils/ProcessTable";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 
 suite("PtyProcessManager spawn dimensions", () => {
@@ -231,7 +233,9 @@ suite("PtyProcessManager terminal end status", () => {
  * exit code when killed or interrupted with Ctrl+C.
  */
 class FakePty implements IPty {
-  readonly pid = 1;
+  /** Set to make the process outlive Ctrl+C and the hangup. */
+  ignoresSignals = false;
+  constructor(readonly pid = 1) {}
   readonly cols = 80;
   readonly rows = 24;
   readonly process = "fake";
@@ -260,10 +264,10 @@ class FakePty implements IPty {
   write(data: string | Buffer): void {
     this.written.push(data.toString());
     // A CLI usually exits on the Ctrl+C itself, before any hard kill.
-    if (data === "\x03") this.exit(130);
+    if (data === "\x03" && !this.ignoresSignals) this.exit(130);
   }
   kill(): void {
-    this.exit(1);
+    if (!this.ignoresSignals) this.exit(1);
   }
   pause(): void {}
   resume(): void {}
@@ -277,11 +281,15 @@ class FakePtyProcessManager extends PtyProcessManager {
     super(signalGroup);
   }
 
+  protected nextPid(): number {
+    return 1;
+  }
+
   protected override loadNodePty(): Pick<typeof import("node-pty"), "spawn"> {
     return {
       spawn: (_command, _args, options) => {
         this.spawnCwds.push(options?.cwd);
-        const pty = new FakePty();
+        const pty = new FakePty(this.nextPid());
         this.ptys.push(pty);
         return pty;
       },
@@ -400,6 +408,226 @@ suite("PtyProcessManager intentional kills", () => {
     assert.strictEqual(manager.spawnCwds.length, 2);
     assert.strictEqual(manager.spawnCwds[1], manager.spawnCwds[0]);
     assert.strictEqual(restarted?.cwd, manager.spawnCwds[0]);
+  });
+});
+
+/** Far above any real pid, so a signal that escaped a fake reaches nothing. */
+const ROOT_PID = 900_000_000;
+const SHELL_JOB_PID = ROOT_PID + 1;
+const OTHER_GROUP_PID = ROOT_PID + 2;
+
+/** PTYs that ignore signals, over a process table the test controls. */
+class LeftoverPtyProcessManager extends FakePtyProcessManager {
+  table: ProcessTableEntry[] = [];
+  tableReads = 0;
+  readonly signalled: number[] = [];
+  readonly groupSignals: Array<[number, NodeJS.Signals]>;
+
+  constructor() {
+    const groupSignals: Array<[number, NodeJS.Signals]> = [];
+    super((pid, signal) => groupSignals.push([pid, signal]));
+    this.groupSignals = groupSignals;
+  }
+
+  protected override nextPid(): number {
+    return ROOT_PID;
+  }
+
+  protected override readProcessTable(): ProcessTableEntry[] {
+    this.tableReads += 1;
+    return this.table;
+  }
+
+  protected override signalProcess(pid: number): void {
+    this.signalled.push(pid);
+  }
+
+  spawnStubborn(kind: SessionKind = SESSION_KINDS.SHELL): PtySession {
+    const session = this.spawnPty({
+      workflowId: "wf-leftover",
+      stepName: "stubborn",
+      stepIndex: -1,
+      kind,
+      command: "fake-shell",
+      args: [],
+      cwd: process.cwd(),
+      onData: () => {},
+      onExit: () => {},
+    });
+    this.ptys[this.ptys.length - 1].ignoresSignals = true;
+    return session;
+  }
+
+  killedGroups(): number[] {
+    return this.groupSignals
+      .filter(([, signal]) => signal === "SIGKILL")
+      .map(([pid]) => pid);
+  }
+}
+
+function entry(
+  pid: number,
+  ppid: number,
+  pgid = pid,
+  startTime = "t0"
+): ProcessTableEntry {
+  return { pid, ppid, pgid, startTime };
+}
+
+(process.platform === "win32" ? suite.skip : suite)(
+  "PtyProcessManager shutdown leftovers",
+  () => {
+    const shell = entry(ROOT_PID, process.pid);
+    const job = entry(SHELL_JOB_PID, ROOT_PID);
+    /** The job after its shell died. */
+    const orphanedJob = entry(SHELL_JOB_PID, 1);
+
+    test("sends SIGKILL at shutdown while a stop is still waiting to", () => {
+      const manager = new LeftoverPtyProcessManager();
+      const session = manager.spawnStubborn(SESSION_KINDS.AI_CLI);
+      manager.table = [shell];
+      manager.killSession(session.id, TERMINAL_END_REASONS.STOPPED);
+      assert.deepStrictEqual(manager.killedGroups(), []);
+
+      manager.dispose();
+
+      assert.deepStrictEqual(manager.killedGroups(), [ROOT_PID]);
+      assert.deepStrictEqual(manager.signalled, [ROOT_PID]);
+    });
+
+    test("kills the group of an exited process that still has members", () => {
+      const manager = new LeftoverPtyProcessManager();
+      const session = manager.spawnStubborn(SESSION_KINDS.AI_CLI);
+      manager.killSession(session.id, TERMINAL_END_REASONS.STOPPED);
+      manager.ptys[0].exit(1);
+      manager.table = [entry(SHELL_JOB_PID, 1, ROOT_PID)];
+
+      manager.dispose();
+
+      assert.deepStrictEqual(manager.killedGroups(), [ROOT_PID]);
+      assert.deepStrictEqual(manager.signalled, [SHELL_JOB_PID]);
+    });
+
+    test("kills a descendant in another process group", () => {
+      const manager = new LeftoverPtyProcessManager();
+      manager.spawnStubborn();
+      manager.table = [shell, job, entry(OTHER_GROUP_PID, SHELL_JOB_PID)];
+
+      manager.dispose();
+
+      assert.deepStrictEqual(manager.killedGroups(), [ROOT_PID]);
+      assert.deepStrictEqual(manager.signalled.sort(), [
+        ROOT_PID,
+        SHELL_JOB_PID,
+        OTHER_GROUP_PID,
+      ]);
+    });
+
+    test("kills a job reparented after graceful shutdown began", async () => {
+      const manager = new LeftoverPtyProcessManager();
+      manager.spawnStubborn();
+      manager.table = [shell, job];
+      await manager.gracefulShutdownAllAiCliSessions();
+      manager.ptys[0].exit(0);
+      manager.table = [orphanedJob];
+
+      manager.dispose();
+
+      assert.deepStrictEqual(manager.signalled, [SHELL_JOB_PID]);
+    });
+
+    test("leaves a process that already exited alone", () => {
+      const manager = new LeftoverPtyProcessManager();
+      manager.spawnStubborn();
+      manager.ptys[0].exit(0);
+
+      manager.dispose();
+
+      assert.strictEqual(manager.tableReads, 0);
+      assert.deepStrictEqual(manager.groupSignals, []);
+      assert.deepStrictEqual(manager.signalled, []);
+    });
+
+    test("never signals a reused process id", async () => {
+      const manager = new LeftoverPtyProcessManager();
+      manager.spawnStubborn();
+      manager.table = [shell, job];
+      await manager.gracefulShutdownAllAiCliSessions();
+      // Both pids now belong to unrelated processes.
+      manager.table = [
+        entry(ROOT_PID, 1, ROOT_PID, "t1"),
+        entry(SHELL_JOB_PID, 1, SHELL_JOB_PID, "t1"),
+      ];
+
+      manager.dispose();
+
+      assert.deepStrictEqual(manager.killedGroups(), []);
+      assert.deepStrictEqual(manager.signalled, []);
+    });
+
+    test("still kills the PTY's group when processes cannot be listed", () => {
+      class NoTableManager extends LeftoverPtyProcessManager {
+        protected override readProcessTable(): ProcessTableEntry[] {
+          throw new Error("ps is unavailable");
+        }
+      }
+      const manager = new NoTableManager();
+      manager.spawnStubborn();
+
+      manager.dispose();
+
+      assert.deepStrictEqual(manager.killedGroups(), [ROOT_PID]);
+      assert.deepStrictEqual(manager.signalled, []);
+    });
+
+    test("a failing signal does not stop the others", () => {
+      class FailingManager extends LeftoverPtyProcessManager {
+        protected override signalProcess(pid: number): void {
+          super.signalProcess(pid);
+          throw new Error("operation not permitted");
+        }
+      }
+      const manager = new FailingManager();
+      manager.spawnStubborn();
+      manager.table = [shell, job];
+
+      assert.doesNotThrow(() => manager.dispose());
+      assert.strictEqual(manager.signalled.length, 2);
+    });
+
+    test("waits for node-pty to report every process exited", async () => {
+      const manager = new LeftoverPtyProcessManager();
+      const session = manager.spawnStubborn();
+      manager.killSession(session.id, TERMINAL_END_REASONS.STOPPED);
+      assert.strictEqual(await manager.waitForProcessExits(30), false);
+
+      const waiting = manager.waitForProcessExits(5000);
+      manager.ptys[0].exit(1);
+
+      assert.strictEqual(await waiting, true);
+    });
+  }
+);
+
+suite("PtyProcessManager shutdown on Windows", () => {
+  let platform: PropertyDescriptor;
+  setup(() => {
+    platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "win32" });
+  });
+  teardown(() => Object.defineProperty(process, "platform", platform));
+
+  test("neither lists processes nor signals retired sessions", async () => {
+    const manager = new LeftoverPtyProcessManager();
+    const session = manager.spawnStubborn(SESSION_KINDS.AI_CLI);
+    manager.killSession(session.id, TERMINAL_END_REASONS.STOPPED);
+
+    await manager.gracefulShutdownAllAiCliSessions();
+    manager.dispose();
+
+    assert.strictEqual(manager.tableReads, 0);
+    assert.deepStrictEqual(manager.groupSignals, []);
+    assert.deepStrictEqual(manager.signalled, []);
   });
 });
 

@@ -3,7 +3,7 @@
 - **Found:** 2026-12-31 by the `process.execve` restart trials
   ([report](../../research/SERVER_EXECVE_RESTART_TRIALS.md))
 - **Area:** `src/core/harness/PtyProcessManager.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

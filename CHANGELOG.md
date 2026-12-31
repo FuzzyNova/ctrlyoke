@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On macOS and Linux, shutting down ctrlyoke now force-stops programs in dashboard terminals and harness runs that ignore the request to quit, along with the processes they started. Before, stopping a `ctrlyoke server` service could take 90 seconds and leave the service failed, and without systemd a program could keep running after the server exited. A program that has fully detached itself, for example with `setsid`, can still keep running.
 - In a narrow Output panel, a subagent card's title no longer breaks into one word per line and overlaps the agent type and status. The agent type, status, and **Hide output** button now move below the title when they don't fit beside it.
 - In a narrow Output panel, the line for a subagent's hidden events no longer cuts off the hidden count. The subagent's name now has its own line, with the counts and **Show** below it.
 - Identical history search matches from a step's initial run and its re-run now remain separate results.

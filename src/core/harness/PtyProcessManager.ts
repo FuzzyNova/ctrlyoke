@@ -9,7 +9,17 @@ import {
   StreamingSecretRedactor,
 } from "../../utils/SecretRedactionService";
 import { canonicalizeDriveLetter } from "../../utils/PathCasing";
-import { signalProcessGroup } from "../../utils/ProcessGroup";
+import {
+  isNoSuchProcessError,
+  signalProcessGroup,
+} from "../../utils/ProcessGroup";
+import {
+  readProcessTable,
+  selectPtyProcesses,
+  type ProcessTableEntry,
+  type PtyProcessSelection,
+} from "../../utils/ProcessTable";
+import { pollUntil } from "../../utils/RetryUtils";
 import { KILL_ESCALATION_DELAY_MS } from "../../utils/CliProcessManager";
 import { withWorkingDirectoryEnv } from "../../utils/SpawnEnvironment";
 import { withCtrlyokeBinOnPath } from "../../utils/CtrlyokeCliPath";
@@ -300,6 +310,7 @@ const DEFAULT_ROWS = 50;
  * their stored output; the tabs themselves are never dropped for space.
  */
 const ENDED_TAB_OUTPUT_BUDGET = 100 * 1024 * 1024;
+const EXIT_POLL_INTERVAL_MS = 25;
 let nextPtySessionSeq = 0;
 
 /**
@@ -554,6 +565,18 @@ export class PtyProcessManager {
   ) {}
   /** Live PTYs only — input, resize, claims and steering all read this map. */
   private sessions = new Map<string, PtySession>();
+  /**
+   * Every session whose process node-pty has not reported exited, including
+   * ones already retired from `sessions`. Shutdown kills what is left here.
+   */
+  private unexited = new Set<PtySession>();
+  /** Process groups whose delayed SIGKILL has not been sent yet. */
+  private pendingEscalations = new Set<number>();
+  /**
+   * PTY descendants seen before shutdown began ending sessions. Once their
+   * parent exits they are reparented and no process walk can find them.
+   */
+  private recordedProcesses: ProcessTableEntry[] = [];
   /**
    * Exited sessions whose terminal tab is still open, so every client shows the
    * same tabs: replay re-sends them with their end status and scrollback until
@@ -917,6 +940,7 @@ export class PtyProcessManager {
     }
 
     this.sessions.set(sessionId, session);
+    this.unexited.add(session);
     const streamingRedactor = options.streamingSecretRedaction
       ? new StreamingSecretRedactor()
       : undefined;
@@ -948,6 +972,7 @@ export class PtyProcessManager {
 
     ptyInstance.onExit(
       ({ exitCode, signal }: { exitCode: number; signal?: number }) => {
+        this.unexited.delete(session);
         flushStream();
         session.status = resolveEndedTerminalStatus(
           exitCode,
@@ -1288,6 +1313,9 @@ export class PtyProcessManager {
    * Hard-killing is left to dispose() (called via context.subscriptions).
    */
   async gracefulShutdownAllAiCliSessions(): Promise<void> {
+    // Before the first await, and so before the hosts' concurrent workflow
+    // shutdown ends any process.
+    this.recordPtyProcesses();
     const aiSessions = Array.from(this.sessions.values()).filter(
       (s) => s.kind === SESSION_KINDS.AI_CLI
     );
@@ -1310,6 +1338,18 @@ export class PtyProcessManager {
   }
 
   /**
+   * Resolve true once node-pty has reported every PTY process exited, which it
+   * does after closing the terminal's descriptor, or false after `timeoutMs`.
+   */
+  async waitForProcessExits(timeoutMs: number): Promise<boolean> {
+    const exited = await pollUntil(async () => this.unexited.size === 0, {
+      timeoutMs,
+      intervalMs: EXIT_POLL_INTERVAL_MS,
+    });
+    return exited === true;
+  }
+
+  /**
    * Implements vscode.Disposable. Kills all PTY processes when the host shuts
    * down, and unregisters this manager if it is the module singleton so no
    * caller reaches a disposed manager through `getPtyProcessManager()`.
@@ -1322,11 +1362,13 @@ export class PtyProcessManager {
     for (const session of this.sessions.values()) {
       session.markEnding(TERMINAL_END_REASONS.CLOSED);
       this.streamingFlushes.get(session.id)?.();
+    }
+    // Before pty.kill(): its hangup can end a shell, orphaning the shell's jobs.
+    if (process.platform !== "win32") this.killLeftoverProcesses();
+    for (const session of this.sessions.values()) {
       const pid = session.pty.pid;
       try {
-        if (pid && process.platform !== "win32") {
-          signalProcessGroup(pid, "SIGKILL");
-        } else if (pid) {
+        if (pid && process.platform === "win32") {
           kill(pid, "SIGKILL", () => {});
         }
         session.pty.kill();
@@ -1341,6 +1383,80 @@ export class PtyProcessManager {
     this.workflowRunControllers.clear();
     this.disconnectedControllers.clear();
     Log.debug("[PtyProcessManager] disposed — all PTY sessions killed");
+  }
+
+  /** Process table source; a test subclass substitutes a fake. */
+  protected readProcessTable(): ProcessTableEntry[] {
+    return readProcessTable();
+  }
+
+  /** Single-process signal; a test subclass records it instead. */
+  protected signalProcess(pid: number, signal: NodeJS.Signals): void {
+    process.kill(pid, signal);
+  }
+
+  /** Leading pids of the PTYs that may still have processes running. */
+  private leftoverRootPids(): number[] {
+    const pids = [...this.unexited].map((session) => session.pty.pid);
+    return [...new Set([...pids, ...this.pendingEscalations])].filter(Boolean);
+  }
+
+  /** The PTYs' current processes, or undefined if they cannot be listed. */
+  private findPtyProcesses(
+    rootPids: readonly number[]
+  ): PtyProcessSelection | undefined {
+    try {
+      return selectPtyProcesses(
+        this.readProcessTable(),
+        rootPids,
+        this.recordedProcesses
+      );
+    } catch (error) {
+      Log.warn("[PtyProcessManager] Failed to list processes:", error);
+      return undefined;
+    }
+  }
+
+  private recordPtyProcesses(): void {
+    if (process.platform === "win32") return;
+    const rootPids = this.leftoverRootPids();
+    if (rootPids.length === 0) return;
+    this.recordedProcesses =
+      this.findPtyProcesses(rootPids)?.processes ?? this.recordedProcesses;
+  }
+
+  /**
+   * SIGKILL everything the PTYs still have running, because nothing will once
+   * the host has exited. POSIX only. A program that already left the tree and
+   * the terminal (`setsid`) is not found.
+   */
+  private killLeftoverProcesses(): void {
+    const rootPids = this.leftoverRootPids();
+    if (rootPids.length === 0 && this.recordedProcesses.length === 0) return;
+    const found = this.findPtyProcesses(rootPids);
+    // Without a process list, the PTYs' own groups are all that can be named.
+    for (const groupId of found?.groupIds ?? rootPids) {
+      try {
+        this.signalGroup(groupId, "SIGKILL");
+      } catch (error) {
+        Log.warn(
+          `[PtyProcessManager] Failed to signal process group ${groupId} with SIGKILL:`,
+          error
+        );
+      }
+    }
+    for (const { pid } of found?.processes ?? []) {
+      try {
+        this.signalProcess(pid, "SIGKILL");
+      } catch (error) {
+        if (isNoSuchProcessError(error)) continue;
+        Log.warn(
+          `[PtyProcessManager] Failed to signal process ${pid} with SIGKILL:`,
+          error
+        );
+      }
+    }
+    this.recordedProcesses = [];
   }
 
   /**
@@ -1364,7 +1480,9 @@ export class PtyProcessManager {
         error
       );
     }
+    this.pendingEscalations.add(pid);
     const escalation = setTimeout(() => {
+      this.pendingEscalations.delete(pid);
       try {
         this.signalGroup(pid, "SIGKILL");
       } catch (error) {
