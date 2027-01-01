@@ -187,6 +187,8 @@ import {
   formatScriptOutputTailToggleLabel,
 } from "@utils/outputTruncation";
 import { Icon } from "../shared/Icon";
+import type { OutputBookmark } from "@root/types/OutputBookmarkTypes";
+import { OutputBookmarkOutline } from "./OutputBookmarkOutline";
 import { PromptChangesButton } from "../shared/PromptChangesButton";
 import { ErrorBoundary } from "../shared/ErrorBoundary";
 import {
@@ -256,6 +258,8 @@ function getLoadedSnapshotContentKey(
 
 interface OutputRowProps {
   row: OutputRenderRow;
+  /** This row's resolved bookmark, if it has one. */
+  bookmark?: OutputBookmark;
   /**
    * This message's place among its step's when the step has several. Two
    * numbers, not an object, so a streaming rebuild doesn't re-render the row.
@@ -1957,6 +1961,7 @@ function OutputSectionLabel({ children }: { children: React.ReactNode }) {
 
 function OutputRowComponent({
   row,
+  bookmark,
   findDecorations,
   findQuery,
   findCaseSensitive,
@@ -2002,6 +2007,7 @@ function OutputRowComponent({
       : [];
   };
   const isActiveRow = activeFindMatch?.rowKey === row.key;
+  const visibleBookmark = isStickyCopy ? undefined : bookmark;
   let content: React.ReactNode;
   switch (row.rowKind) {
     case OUTPUT_ROW_KINDS.STEP_ANCHOR:
@@ -2336,10 +2342,14 @@ function OutputRowComponent({
         ]
           .filter(Boolean)
           .join(" ")}
-        style={stepColorBarStyle}
+        style={{
+          ...stepColorBarStyle,
+          position: visibleBookmark ? "relative" : undefined,
+        }}
         data-step-color-bar={row.stepColor ? "true" : undefined}
       >
         {content}
+        {visibleBookmark && <OutputBookmarkOutline bookmark={visibleBookmark} />}
       </div>
     );
   }
@@ -2397,10 +2407,14 @@ function OutputRowComponent({
       ]
         .filter(Boolean)
         .join(" ")}
-      style={stepColorBarStyle}
+      style={{
+        ...stepColorBarStyle,
+        position: visibleBookmark ? "relative" : undefined,
+      }}
       data-step-color-bar={row.stepColor ? "true" : undefined}
     >
       {content}
+      {visibleBookmark && <OutputBookmarkOutline bookmark={visibleBookmark} />}
     </div>
   );
 }

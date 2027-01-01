@@ -39,6 +39,7 @@ import {
   type ResponsePosition,
 } from "@utils/outputAccessibility";
 import type { ToolCallExpansionSection } from "@utils/toolCallLayout";
+import type { OutputBookmark } from "@root/types/OutputBookmarkTypes";
 import {
   OutputScrollSeekPlaceholder,
   SCROLL_SEEK_PLACEHOLDER_REASONS,
@@ -88,6 +89,8 @@ interface OutputPaneProps {
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
   renderedScrollSeekIndices: ReadonlySet<number>;
   rows: OutputRenderRow[];
+  /** Resolved bookmarks keyed by row, so each row receives only its own value. */
+  bookmarksByRowKey?: ReadonlyMap<string, OutputBookmark>;
   showVirtualizationOverlay: boolean;
   virtualRows: VirtualItem[];
   virtualizedTotalSize: number;
@@ -196,6 +199,7 @@ function renderOutputRow(
     | "onToolCallExpansionChange"
     | "activeMatch"
     | "hiddenActivityKeys"
+    | "bookmarksByRowKey"
   >,
   isStickyCopy = false,
   responsePosition?: ResponsePosition
@@ -203,6 +207,9 @@ function renderOutputRow(
   return (
     <OutputRow
       row={row}
+      bookmark={
+        isStickyCopy ? undefined : props.bookmarksByRowKey?.get(row.key)
+      }
       responseNumber={responsePosition?.position}
       responseCount={responsePosition?.count}
       isStickyCopy={isStickyCopy}
@@ -526,6 +533,7 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
                           {renderScrollSeekPlaceholder ? (
                             <OutputScrollSeekPlaceholder
                               row={row}
+                              bookmark={props.bookmarksByRowKey?.get(row.key)}
                               height={virtualRow.size}
                               reason={
                                 isBodyUnloaded
@@ -568,6 +576,7 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
                           {isBodyUnloaded ? (
                             <OutputScrollSeekPlaceholder
                               row={row}
+                              bookmark={props.bookmarksByRowKey?.get(row.key)}
                               height={row.estimateSize}
                               reason={SCROLL_SEEK_PLACEHOLDER_REASONS.LOADING}
                             />

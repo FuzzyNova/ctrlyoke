@@ -7,6 +7,8 @@ import {
 } from "@root/types/DashboardConstants";
 import { CLI_EVENT_TYPES } from "@/types/messages";
 import { getStepIdentityBarStyle } from "@components/output/outputStyles";
+import type { OutputBookmark } from "@root/types/OutputBookmarkTypes";
+import { OutputBookmarkOutline } from "@components/output/OutputBookmarkOutline";
 
 const OUTPUT_SCROLL_SEEK_TEXT_PLACEHOLDER_MIN_CHARS = 1200;
 
@@ -133,9 +135,15 @@ export function shouldRenderScrollSeekPlaceholder(
 
 export const OutputScrollSeekPlaceholder: React.FC<{
   row: OutputRenderRow;
+  bookmark?: OutputBookmark;
   height: number;
   reason?: ScrollSeekPlaceholderReason;
-}> = ({ row, height, reason = SCROLL_SEEK_PLACEHOLDER_REASONS.RENDERING }) => (
+}> = ({
+  row,
+  bookmark,
+  height,
+  reason = SCROLL_SEEK_PLACEHOLDER_REASONS.RENDERING,
+}) => (
   <div
     className="px-2 py-1 text-(length:--cy-output-font-size-xs) text-description-fg"
     data-step-color-bar={row.stepColor ? "true" : undefined}
@@ -143,6 +151,7 @@ export const OutputScrollSeekPlaceholder: React.FC<{
     style={{
       height: `${Math.max(1, height)}px`,
       contain: "layout paint style",
+      position: bookmark ? "relative" : undefined,
       ...(row.stepColor ? getStepIdentityBarStyle(row.stepColor) : undefined),
     }}
   >
@@ -151,5 +160,6 @@ export const OutputScrollSeekPlaceholder: React.FC<{
         {SCROLL_SEEK_PLACEHOLDER_VERBS[reason]} {getScrollSeekRowLabel(row)}...
       </span>
     </div>
+    {bookmark && <OutputBookmarkOutline bookmark={bookmark} />}
   </div>
 );

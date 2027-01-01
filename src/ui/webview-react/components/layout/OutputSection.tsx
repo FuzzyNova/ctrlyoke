@@ -2185,6 +2185,7 @@ const OutputSectionInner: React.FC = () => {
               scrollContainerRef={outputRef}
               renderedScrollSeekIndices={renderedScrollSeekIndices}
               rows={rows}
+              bookmarksByRowKey={outputBookmarks.byRowKey}
               showVirtualizationOverlay={showVirtualizationOverlay}
               virtualRows={virtualRows}
               virtualizedTotalSize={rowVirtualizer.getTotalSize()}

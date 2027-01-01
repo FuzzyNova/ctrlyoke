@@ -5,6 +5,7 @@ import { getStepIdentityBarStyle } from "@components/output/outputStyles";
 import type { PlainResponseRow } from "@utils/outputRows";
 import { OUTPUT_ROW_KINDS } from "@root/types/DashboardConstants";
 import { FINAL_STEP_PHASES } from "@/types/messages";
+import type { OutputBookmark } from "@root/types/OutputBookmarkTypes";
 
 const TARGET = { kind: FINAL_STEP_PHASES.QUEUE, index: 0 } as const;
 
@@ -42,5 +43,30 @@ describe("OutputScrollSeekPlaceholder step identity bar", () => {
     );
 
     expect(container.querySelector("[data-step-color-bar]")).toBeNull();
+  });
+});
+
+describe("OutputScrollSeekPlaceholder bookmark outline", () => {
+  const bookmark: OutputBookmark = {
+    id: "bookmark-placeholder",
+    anchor: { sequence: 1, eventIndex: 0, eventType: "text" },
+    name: "Long response",
+    color: "magenta",
+    createdAt: 1,
+  };
+
+  it("keeps the outline and accessible name on a placeholder", () => {
+    const { container } = render(
+      <OutputScrollSeekPlaceholder
+        row={buildPlainResponseRow()}
+        bookmark={bookmark}
+        height={40}
+      />
+    );
+    const outline = container.querySelector<HTMLElement>(
+      "[data-output-bookmark-outline]"
+    );
+    expect(outline?.style.border).toBe("2px solid var(--vscode-terminal-ansiMagenta)");
+    expect(container).toHaveTextContent("Bookmarked: Long response");
   });
 });

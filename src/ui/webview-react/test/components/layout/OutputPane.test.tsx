@@ -24,6 +24,8 @@ import { useRunViewPagesStore } from "@store/runViewPagesStore";
 import { useUiStore } from "@store/uiStore";
 import { getTargetKey } from "@utils/outputProjection";
 import type { OutputRenderRow } from "@utils/outputRows";
+import type { OutputBookmark } from "@root/types/OutputBookmarkTypes";
+import * as outputFind from "@utils/outputFind";
 
 type OutputPaneProps = ComponentProps<typeof OutputPane>;
 
@@ -136,6 +138,56 @@ describe("OutputPane focus", () => {
   });
 });
 
+describe("OutputPane bookmark row memoization", () => {
+  it("re-renders only the row whose bookmark reference changed", () => {
+    const first: OutputRenderRow = {
+      key: "memo-first",
+      rowKind: OUTPUT_ROW_KINDS.PLAIN_RESPONSE,
+      target: { kind: FINAL_STEP_PHASES.QUEUE, index: 0 },
+      estimateSize: 40,
+      text: "First response",
+      rawTextOutput: false,
+      animated: false,
+    };
+    const second: OutputRenderRow = {
+      ...first,
+      key: "memo-second",
+      text: "Second response",
+    };
+    const bookmark: OutputBookmark = {
+      id: "bookmark-first",
+      anchor: { sequence: 1, eventIndex: 0, eventType: CLI_EVENT_TYPES.TEXT },
+      name: "First",
+      color: "orange",
+      createdAt: 1,
+    };
+    const renderSegments = vi.spyOn(outputFind, "getOutputRowSearchSegments");
+    const scrollContainerRef: { current: HTMLDivElement | null } = {
+      current: null,
+    };
+    const props = buildProps(scrollContainerRef, {
+      hasOutput: true,
+      rows: [first, second],
+      nonVirtualRows: [first, second],
+      runBanner: undefined,
+      bookmarksByRowKey: new Map(),
+    });
+    const view = render(<OutputPane {...props} />);
+    const renderedKeys = () =>
+      renderSegments.mock.calls.map(([row]) => row.key);
+    expect(renderedKeys()).toEqual([first.key, second.key]);
+
+    renderSegments.mockClear();
+    view.rerender(
+      <OutputPane
+        {...props}
+        bookmarksByRowKey={new Map([[first.key, bookmark]])}
+      />
+    );
+    expect(renderedKeys()).toEqual([first.key]);
+  });
+});
+
 describe("OutputPane sticky step header", () => {
   const TARGET = { kind: FINAL_STEP_PHASES.QUEUE, index: 0 } as const;
   const ROWS: OutputRenderRow[] = [
@@ -170,6 +222,13 @@ describe("OutputPane sticky step header", () => {
       animated: false,
     },
   ];
+  const bookmark: OutputBookmark = {
+    id: "bookmark-sticky-test",
+    anchor: { sequence: 4, eventIndex: 0, eventType: CLI_EVENT_TYPES.TEXT },
+    name: "Should not stick",
+    color: "orange",
+    createdAt: 1,
+  };
 
   function stubRect(element: Element, top: number, bottom: number): void {
     vi.spyOn(element, "getBoundingClientRect").mockReturnValue(
@@ -203,6 +262,10 @@ describe("OutputPane sticky step header", () => {
           rowStarts: [0, 40, 80],
           contentHeight: 1080,
           runBanner: undefined,
+          bookmarksByRowKey: new Map([
+            ["header", bookmark],
+            ["prompt", bookmark],
+          ]),
           ...overrides,
         })}
       />
@@ -223,6 +286,7 @@ describe("OutputPane sticky step header", () => {
     const sticky = getByTestId("output-sticky-step");
     expect(sticky).toHaveTextContent("Make interpreter probe async");
     expect(sticky).toHaveTextContent("Replace the synchronous probes");
+    expect(sticky.querySelector("[data-output-bookmark-outline]")).toBeNull();
     // One header line plus one prompt line, never more.
     const previewClip = sticky.lastElementChild as HTMLElement;
     expect(previewClip.style.maxHeight).toContain("1lh");
@@ -280,6 +344,17 @@ describe("OutputPane stub rows of a paged run view", () => {
     animated: false,
   };
   const ROWS = [TEXT_ROW, STUB_ROW];
+  const bookmark: OutputBookmark = {
+    id: "bookmark-stub",
+    anchor: {
+      sequence: 8,
+      eventIndex: 0,
+      eventType: CLI_EVENT_TYPES.BASH_COMMAND,
+    },
+    name: "Install tools",
+    color: "cyan",
+    createdAt: 1,
+  };
 
   afterEach(() => {
     useRunViewPagesStore.getState().clear();
@@ -344,6 +419,7 @@ describe("OutputPane stub rows of a paged run view", () => {
     const measureRowElement = vi.fn();
     const { rowElement } = renderPane({
       isOutputVirtualized: true,
+      bookmarksByRowKey: new Map([["stub", bookmark]]),
       isOutputScrollSeeking: false,
       virtualRows,
       virtualizedTotalSize: 200,
@@ -355,6 +431,11 @@ describe("OutputPane stub rows of a paged run view", () => {
     expect(placeholder?.dataset.placeholderReason).toBe("loading");
     expect(placeholder?.textContent).toContain("Loading");
     expect(placeholder?.style.height).toBe("77px");
+    expect(
+      rowElement("stub")
+        .querySelector("[data-output-bookmark-outline]")
+        ?.getAttribute("style")
+    ).toContain("border: 2px solid var(--vscode-terminal-ansiCyan)");
     expect(
       rowElement("text").querySelector("[data-placeholder-reason]")
     ).toBeNull();
@@ -383,12 +464,18 @@ describe("OutputPane stub rows of a paged run view", () => {
       isOutputScrollSeeking: true,
       virtualRows,
       virtualizedTotalSize: 200,
+      bookmarksByRowKey: new Map([["stub", bookmark]]),
     });
     const placeholder = rowElement("stub").querySelector<HTMLElement>(
       "[data-placeholder-reason]"
     );
     expect(placeholder?.dataset.placeholderReason).toBe("rendering");
     expect(placeholder?.textContent).toContain("Rendering");
+    expect(
+      rowElement("stub")
+        .querySelector("[data-output-bookmark-outline]")
+        ?.getAttribute("style")
+    ).toContain("border: 2px solid var(--vscode-terminal-ansiCyan)");
   });
 
   it("renders stub rows the same way on the non-virtualized path", () => {
@@ -396,6 +483,7 @@ describe("OutputPane stub rows of a paged run view", () => {
     const { rowElement } = renderPane({
       isOutputVirtualized: false,
       nonVirtualRows: ROWS,
+      bookmarksByRowKey: new Map([["stub", bookmark]]),
       measureStaticRowElement,
     });
     const placeholder = rowElement("stub").querySelector<HTMLElement>(
@@ -404,6 +492,11 @@ describe("OutputPane stub rows of a paged run view", () => {
     expect(placeholder?.dataset.placeholderReason).toBe("loading");
     // No virtual item here: the row's own estimate sizes it.
     expect(placeholder?.style.height).toBe("123px");
+    expect(
+      rowElement("stub")
+        .querySelector("[data-output-bookmark-outline]")
+        ?.getAttribute("style")
+    ).toContain("border: 2px solid var(--vscode-terminal-ansiCyan)");
     expect(measuredKeys(measureStaticRowElement)).toEqual(["text"]);
   });
 });

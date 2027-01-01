@@ -38,6 +38,7 @@ import {
 import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
+import type { OutputBookmark } from "@root/types/OutputBookmarkTypes";
 
 afterEach(() => {
   useSettingsStore.setState({ fullGlobalSettings: null });
@@ -1081,6 +1082,131 @@ describe("OutputRow step identity bar", () => {
     expect(container.querySelector("[data-step-color-bar]")).toBeNull();
     expect(container.children).toHaveLength(1);
     expect(container.firstElementChild).toHaveClass("border-l-severity-info");
+  });
+});
+
+describe("OutputRow bookmark outline", () => {
+  const row: OutputRenderRow = {
+    key: "bookmark-row",
+    target: TARGET,
+    estimateSize: 80,
+    rowKind: OUTPUT_ROW_KINDS.PLAIN_RESPONSE,
+    text: "Run these commands",
+    rawTextOutput: false,
+    animated: false,
+  };
+  const bookmark: OutputBookmark = {
+    id: "bookmark-1",
+    anchor: { sequence: 4, eventIndex: 0, eventType: CLI_EVENT_TYPES.TEXT },
+    name: "Useful commands",
+    color: "purple",
+    createdAt: 1,
+  };
+  const activeMatch: OutputFindMatch = {
+    matchId: "match-1",
+    rowKey: row.key,
+    rowIndex: 0,
+    rowKind: row.rowKind,
+    field: "response",
+    start: 0,
+    end: 3,
+    preview: "Run",
+  };
+
+  it.each([undefined, "#123456"])(
+    "draws the bookmark color with step color %s",
+    (stepColor) => {
+      const { container } = render(
+        <OutputRow
+          row={{ ...row, stepColor }}
+          bookmark={bookmark}
+          isExecutionActive={false}
+        />
+      );
+      const outline = container.querySelector<HTMLElement>(
+        "[data-output-bookmark-outline]"
+      );
+      expect(outline).not.toBeNull();
+      expect(outline?.style.border).toBe("2px solid var(--vscode-charts-purple)");
+      expect(outline?.style.top).toBe("4px");
+      expect(outline?.style.right).toBe("4px");
+      expect(outline?.style.bottom).toBe("4px");
+      expect(outline?.style.left).toBe("5px");
+      expect(outline).toHaveClass("pointer-events-none");
+      expect(outline).toHaveAttribute("aria-hidden", "true");
+      expect(container.querySelector(".codicon-bookmark")).not.toBeNull();
+      expect(container).toHaveTextContent("Bookmarked: Useful commands");
+    }
+  );
+
+  it("keeps the find ring and the same inset outline together", () => {
+    const { container, rerender } = render(
+      <OutputRow row={row} bookmark={bookmark} isExecutionActive={false} />
+    );
+    const initial = container.querySelector<HTMLElement>(
+      "[data-output-bookmark-outline]"
+    )!;
+    const inset = [
+      initial.style.top,
+      initial.style.right,
+      initial.style.bottom,
+      initial.style.left,
+    ];
+
+    rerender(
+      <OutputRow
+        row={row}
+        bookmark={bookmark}
+        activeFindMatch={activeMatch}
+        isExecutionActive={false}
+      />
+    );
+    const outline = container.querySelector<HTMLElement>(
+      "[data-output-bookmark-outline]"
+    )!;
+    expect(outline.parentElement).toHaveClass("ring-1", "ring-focus-border");
+    expect([outline.style.top, outline.style.right, outline.style.bottom, outline.style.left]).toEqual(inset);
+  });
+
+  it("does not change row classes or estimated height, and omits the overlay when unbookmarked", () => {
+    const plain = render(<OutputRow row={row} isExecutionActive={false} />);
+    const plainRoot = plain.container.querySelector(".flow-root");
+    const plainClasses = plainRoot?.getAttribute("class");
+    const bookmarked = render(
+      <OutputRow row={row} bookmark={bookmark} isExecutionActive={false} />
+    );
+    const bookmarkedRoot = bookmarked.container.querySelector(
+      "[data-output-bookmark-outline]"
+    )?.parentElement;
+    expect(plain.container.querySelector("[data-output-bookmark-outline]")).toBeNull();
+    expect(bookmarkedRoot?.getAttribute("class")).toBe(plainClasses);
+    expect(estimateOutputRowHeight(row, 13)).toBe(
+      estimateOutputRowHeight({ ...row }, 13)
+    );
+  });
+
+  it("does not decorate the sticky header copy", () => {
+    const header: OutputRenderRow = {
+      key: "bookmark-header",
+      target: TARGET,
+      estimateSize: 40,
+      rowKind: OUTPUT_ROW_KINDS.CLI_HEADER,
+      output: { elapsed: 0, isStreaming: false },
+      stepIndex: 0,
+      isFinalStep: false,
+      stepLabel: "Step 1",
+      attemptIndex: 0,
+      runIndex: 0,
+    };
+    const { container } = render(
+      <OutputRow
+        row={header}
+        bookmark={bookmark}
+        isStickyCopy
+        isExecutionActive={false}
+      />
+    );
+    expect(container.querySelector("[data-output-bookmark-outline]")).toBeNull();
   });
 });
 
