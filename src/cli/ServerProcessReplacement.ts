@@ -16,6 +16,7 @@ import type { NodeHostedServerRuntime } from "../platform/NodeHostServices";
 import type { ProcessReplacementResult } from "../types/ServerUpdateTypes";
 import { killLiveProcessGroupsOnExit } from "../utils/CliProcessManager";
 import { getErrorMessage } from "../utils/ErrorUtils";
+import { releaseHeldFileLocks } from "../utils/FileLockUtils";
 import { Log } from "../utils/Log";
 import { isNoSuchProcessError } from "../utils/ProcessGroup";
 import { refuseNewWork } from "../utils/ProcessReplacementGate";
@@ -92,6 +93,8 @@ export interface ProcessReplacementDependencies {
   selfPid: number;
   /** The cleanup the process's `exit` handlers would do. */
   runExitCleanup(): void;
+  /** Deletes the file locks still held. Must be synchronous. */
+  releaseFileLocks(): void;
   sleep?: (ms: number) => Promise<unknown>;
   now?: () => number;
   /** Lets the event loop run whatever is waiting, delivered signals included. */
@@ -109,6 +112,7 @@ const defaultDependencies: ProcessReplacementDependencies = {
   // The only `exit` handler in ctrlyoke: it kills detached harness and script
   // process groups, including any whose leader is already gone.
   runExitCleanup: killLiveProcessGroupsOnExit,
+  releaseFileLocks: releaseHeldFileLocks,
   nextTurn: () =>
     new Promise((resolve) => setTimeout(() => setImmediate(resolve), 0)),
   report: (message) => {
@@ -128,8 +132,8 @@ const underway = new WeakMap<
  *
  * In order: check, refuse new work, record this process's descendants, shut the
  * runtime down (with the signal shutdown's deadline), SIGKILL what is left,
- * wait for it to be reaped and for the terminals to close, check again, and
- * `execve`. A missed deadline still ends in `execve`.
+ * wait for it to be reaped and for the terminals to close, check again,
+ * release the file locks still held, and `execve`. A missed deadline still ends in `execve`.
  *
  * In production this resolves only when nothing was stopped (`not-supported`,
  * `check-failed`, `shutting-down`) or when the process is about to exit
@@ -193,8 +197,12 @@ export function replaceServerProcess(
         settle(stopped);
         return undefined;
       }
-      const failure =
-        runCheck(request) ?? execute(execve, request.command, settle);
+      let failure = runCheck(request);
+      if (failure === undefined) {
+        // Last, with no await before `execve`, so none can be taken again.
+        dependencies.releaseFileLocks();
+        failure = execute(execve, request.command, settle);
+      }
       if (failure === undefined) return undefined;
       dependencies.report(
         `ctrlyoke could not restart: ${failure}\nStart the server again with:\n  ${formatCommandLine(request.command)}`

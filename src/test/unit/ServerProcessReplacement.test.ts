@@ -1,4 +1,7 @@
 import * as assert from "assert";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import { setup, suite, teardown, test } from "mocha";
 import { installServerShutdown } from "../../cli/ServerCommand";
 import {
@@ -20,6 +23,7 @@ import {
   PROCESS_SIGNALS,
 } from "../../types/DashboardConstants";
 import { CliProcessManager } from "../../utils/CliProcessManager";
+import { lockFilePath, withFileLock } from "../../utils/FileLockUtils";
 import {
   allowNewWork,
   ProcessReplacingError,
@@ -238,6 +242,37 @@ suite("Server process replacement", () => {
       ],
     ]);
     assert.strictEqual(harness.signals.armed, false);
+  });
+
+  test("releases the file locks a hung shutdown still holds before execve", async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "cy-replace-lock-"));
+    const target = path.join(folder, "manifest.json");
+    const finish = gate();
+    const held = gate();
+    const holder = withFileLock(target, () => {
+      held.open();
+      return finish.promise;
+    });
+    try {
+      await held.promise;
+      harness.dispose = () => new Promise<never>(() => {});
+      let lockedAtExecve: boolean | undefined;
+
+      const result = harness.replace({
+        findExecve: () => () => {
+          lockedAtExecve = fs.existsSync(lockFilePath(target));
+        },
+      });
+      await flush();
+      harness.deadline?.();
+      await result;
+
+      assert.strictEqual(lockedAtExecve, false);
+    } finally {
+      finish.open();
+      await holder;
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   test("stops nothing when execve is missing", async () => {

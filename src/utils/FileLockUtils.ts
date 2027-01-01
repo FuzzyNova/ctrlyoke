@@ -1,4 +1,5 @@
 import * as crypto from "crypto";
+import { readFileSync, unlinkSync } from "fs";
 import * as fs from "fs/promises";
 import { isTransientSharingError } from "./AtomicFileUtils";
 import { Log } from "./Log";
@@ -90,6 +91,28 @@ interface LockFileOperations {
   utimes: NonNullable<FileLockOptions["utimes"]>;
 }
 
+/** Lock files this process has created and not yet released, by owner token. */
+const heldLocks = new Map<string, string>();
+
+/**
+ * Delete every lock file this process still holds. For a host about to
+ * `execve`: the action holding one never finishes, and the new image has the
+ * same PID, so nothing there could tell the lock from a live one until its
+ * heartbeat went stale. Synchronous, so that no lock can be taken in between.
+ */
+export function releaseHeldFileLocks(): void {
+  for (const [lockPath, ownerToken] of heldLocks) {
+    try {
+      // Empty while the token is still being written.
+      const current = readFileSync(lockPath, "utf8");
+      if (current === ownerToken || current === "") unlinkSync(lockPath);
+    } catch {
+      // Already gone, or left to go stale.
+    }
+  }
+  heldLocks.clear();
+}
+
 /** The lock file {@link withFileLock} uses for `targetPath`. */
 export function lockFilePath(targetPath: string): string {
   return `${targetPath}${LOCK_FILE_EXTENSION}`;
@@ -132,6 +155,7 @@ async function acquireLock(
     try {
       const handle = await ops.open(lockPath, "wx");
       const ownerToken = `${process.pid} ${crypto.randomUUID()}`;
+      heldLocks.set(lockPath, ownerToken);
       try {
         await handle.writeFile(ownerToken, "utf8");
       } finally {
@@ -322,5 +346,7 @@ export async function withFileLock<T>(
   } finally {
     clearInterval(heartbeat);
     await releaseLock(lockPath, ownerToken, ops);
+    // A waiter here may hold it by now, under its own token.
+    if (heldLocks.get(lockPath) === ownerToken) heldLocks.delete(lockPath);
   }
 }

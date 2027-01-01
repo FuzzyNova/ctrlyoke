@@ -7,6 +7,7 @@ import {
   FileLockAbortedError,
   FileLockTimeoutError,
   FileLockUnavailableError,
+  releaseHeldFileLocks,
   withFileLock,
 } from "../../utils/FileLockUtils";
 import { errorWithCode } from "../helpers/errnoError";
@@ -600,5 +601,23 @@ suite("FileLockUtils", () => {
       assert.strictEqual(result, "finished");
       await assert.rejects(fs.stat(`${target}.lock`), /ENOENT/);
     });
+  });
+
+  test("releaseHeldFileLocks deletes held locks, but not another owner's", async () => {
+    const own = tempTarget("own");
+    const taken = tempTarget("taken");
+    await withFileLock(own, () =>
+      withFileLock(taken, async () => {
+        await fs.writeFile(`${taken}.lock`, "999 someone-else");
+
+        releaseHeldFileLocks();
+
+        await assert.rejects(fs.stat(`${own}.lock`), { code: "ENOENT" });
+        assert.strictEqual(
+          await fs.readFile(`${taken}.lock`, "utf8"),
+          "999 someone-else"
+        );
+      })
+    );
   });
 });
