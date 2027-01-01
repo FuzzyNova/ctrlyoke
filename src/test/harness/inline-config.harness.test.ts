@@ -600,7 +600,6 @@ function defineShellProbeTests(
   cases.forEach((shellCase, index) => {
     test(`${harness}: ${shellCase.name}`, function () {
       const tmpDir = getTmpDir();
-      const markerScript = path.join(tmpDir, MARKER_SCRIPT_NAME);
       // Neutral names: the judges see the command line and the prompt file's
       // name, and Qwen's refused a command whose marker was named after the
       // case ("…-unlisted-benign-command…") as a test-harness exploit.
@@ -612,10 +611,9 @@ function defineShellProbeTests(
           harness,
           slug,
           shellCase.permissions,
-          shellCase.command(
-            normalizedPath(markerScript),
-            normalizedPath(markerPath)
-          ),
+          // Relative names, because a cheap model miscopies macOS's long
+          // random temp path, and the judge then rightly refuses the command.
+          shellCase.command(MARKER_SCRIPT_NAME, markerName),
           fields
         ),
         tmpDir,
