@@ -95,8 +95,9 @@ the server continues working.
 
 **Update and restart** stops any running workflows and closes open terminals.
 The server keeps the same address, access token, and process ID. Open dashboard
-pages reload when the new version starts. To protect workflows, **Update when
-idle** waits until they finish before installing and restarting.
+pages reload when the new version starts. A page where you are typing, or that
+has unsaved edits, shows a **Reload** button instead. To protect workflows,
+**Update when idle** waits until they finish before installing and restarting.
 
 If the new version is already installed but the server is still running the
 old one, the dialog says **Restart to finish updating**. Choose **Restart now**

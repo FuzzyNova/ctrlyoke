@@ -511,6 +511,22 @@ function applyExecutionState(state: ExecutionState, workflowId?: string): void {
 // ============================================================================
 
 /**
+ * Whether reloading could lose what is being typed into the focused element.
+ * Not in an empty field, which a fresh page focuses by itself, or in a
+ * terminal, which a server restart closes.
+ */
+function isTypingAtRisk(element: Element | null): boolean {
+  if (!element || element.closest(".xterm")) return false;
+  if (
+    element instanceof HTMLInputElement ||
+    element instanceof HTMLTextAreaElement
+  ) {
+    return element.value !== "";
+  }
+  return element.matches('[contenteditable="true"]');
+}
+
+/**
  * Create all message handlers
  * Uses getState() pattern to access stores outside React render cycle
  */
@@ -3968,10 +3984,6 @@ export function createMessageHandlers(
     const workspaceViewer = useWorkspaceViewerStore.getState();
     const newStepDraft =
       editor.selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT;
-    const activeElement = document.activeElement;
-    const focusedInput =
-      activeElement instanceof HTMLElement &&
-      activeElement.matches('input, textarea, [contenteditable="true"]');
     const hasUnsavedEdits =
       (!newStepDraft && editor.isDirty) ||
       workspaceViewer.fileDirty ||
@@ -3980,7 +3992,7 @@ export function createMessageHandlers(
       hasPendingAttachmentPlaceholders(
         editor.savedNewPromptState?.promptText ?? ""
       ) ||
-      focusedInput;
+      isTypingAtRisk(document.activeElement);
 
     if (hasUnsavedEdits) {
       useSettingsStore.getState().setServerUpdateVersion(message.serverVersion);

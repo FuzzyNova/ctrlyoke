@@ -6987,6 +6987,36 @@ describe("HOSTED_CLIENT_INFO version reload", () => {
     expect(useSettingsStore.getState().serverUpdateVersion).toBe("2.0.0");
   });
 
+  it.each([
+    ["an empty field, as on an untouched page", `<input autofocus />`],
+    [
+      "a terminal, which the restart closed",
+      `<div class="xterm"><textarea autofocus>ls</textarea></div>`,
+    ],
+  ])("reloads with the keyboard in %s", (_name, html) => {
+    document.body.innerHTML = html;
+    document.querySelector<HTMLElement>("input, textarea")!.focus();
+    createMessageHandlers(true)[MESSAGE_TYPES.HOSTED_CLIENT_INFO](
+      hostedInfo("2.0.0")
+    );
+    expect(window.__cyReload).toHaveBeenCalledOnce();
+    document.body.innerHTML = "";
+  });
+
+  it.each([
+    ["a field with text", `<input value="half-typed name" />`],
+    ["an editor", `<div contenteditable="true" tabindex="0"></div>`],
+  ])("shows the update notice with the keyboard in %s", (_name, html) => {
+    document.body.innerHTML = html;
+    (document.body.firstElementChild as HTMLElement).focus();
+    createMessageHandlers(true)[MESSAGE_TYPES.HOSTED_CLIENT_INFO](
+      hostedInfo("2.0.0")
+    );
+    expect(window.__cyReload).not.toHaveBeenCalled();
+    expect(useSettingsStore.getState().serverUpdateVersion).toBe("2.0.0");
+    document.body.innerHTML = "";
+  });
+
   it("shows the update notice while an attachment is still pending", () => {
     useEditorStore.setState({
       promptText: `${PASTING_IMAGE_PLACEHOLDER.slice(0, -1)} 1234567890]`,
