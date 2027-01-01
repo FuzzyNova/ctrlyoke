@@ -96,6 +96,36 @@ scrollbar.
 - `Alt+Click` a marker to show only that step's output.
 - File edits appear as red and green marks: a thin line for a collapsed diff, or
   bands lined up with the rows of an expanded one.
+- [Bookmarks](#bookmarks) appear as small colored flags.
+
+## Bookmarks {#bookmarks}
+
+Bookmark a part of the output to get back to it with one click. For example, an
+AI step lists commands for you to run by hand. While you work through the first
+one, the conversation grows and the list scrolls away.
+
+Right-click the reply, command, or other item (press and hold on a touch
+screen), and choose **Bookmark**. It is saved at once, in orange, and named
+after its first line, command, file path, or tool name. It gets a colored
+outline in the output and a flag on the minimap.
+
+- **Go back:** click the flag. Hover it to see the name. If the item is hidden
+  or filtered out, its flag is dimmed, and clicking it shows the item first.
+  Flags that are close together merge into one. Click it for a list of names.
+- **Change it:** right-click the item and open **Bookmark**, or click **…** in
+  the flag's popup. Choose **Rename**, **Color**, or **Remove**.
+
+You can bookmark replies, thinking, commands, tool calls, file operations, and
+questions from the AI. You can't bookmark other lines, such as step headers,
+prompts, your steer messages, status messages, script results, or stats. Text
+that is still arriving may have to wait; the disabled menu item's tooltip says
+why. To bookmark something in a
+[sub-workflow's](/workflows/sub-workflow-steps) output, open the child run
+first.
+
+Bookmarks are saved with the run, up to 500 for each. Continuing the run keeps
+them. Running the workflow again starts with none. They are included when you
+[export the run](/guide/export-import#share-a-run).
 
 ## Finding text {#finding-text}
 
@@ -239,6 +269,8 @@ Each command below is named after the step it copies from. On a script step,
   step menu offers **Copy Response** and **Copy Transcript**.
 - Right-click the output for:
   - **Copy**: the selected text.
+  - **Bookmark**: saves a [bookmark](#bookmarks) on the item under the pointer,
+    or changes the one it has.
   - **Copy All Responses**: every step's prompt and response, in order, so the
     responses read in context. Tool calls, thinking and diffs are left out.
     Script steps contribute their command and output. Hidden steps are

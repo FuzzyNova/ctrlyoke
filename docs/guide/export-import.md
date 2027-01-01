@@ -16,6 +16,12 @@ When the run launched [sub-workflow](/workflows/sub-workflow-steps) child runs,
 the bundle also holds each child run's timeline and run state under `children/`,
 redacted like the run itself, and importing restores them under the imported run.
 
+[Bookmarks](/guide/output#bookmarks) travel with the run and its child runs.
+Their names and saved text are redacted like the rest of the bundle. To leave
+them out, clear **Include bookmarks** in the export dialog (shown when there are
+any), or pass `--no-bookmarks` to `ctrlyoke export`. Importing puts each
+bookmark back where it was, and warns about any it has to leave out.
+
 Paths inside the workspace (including a managed or named worktree) use the
 `${workspaceFolder}/…` token. Paths under your home folder use `~/…`. Paths
 outside both locations are left as written and appear in the export report.

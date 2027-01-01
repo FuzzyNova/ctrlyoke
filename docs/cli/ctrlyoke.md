@@ -27,7 +27,7 @@ ctrlyoke history show --workflow <key-or-name> [--run <ref|runId>] [--child <sel
 ctrlyoke history search <query> [filters] [--json]
 ctrlyoke history delete --workflow <key-or-name> [--run <ref|runId>] [--cwd <path>] [--json]
 ctrlyoke history trash list|restore <id>|purge <id>|empty [--yes]
-ctrlyoke export --workflow <key-or-name> [--run <ref|runId>] --out <dir> [--with-snapshots] [--with-stream-deltas] [--no-changes] [--force] [--cwd <path>] [--json]
+ctrlyoke export --workflow <key-or-name> [--run <ref|runId>] --out <dir> [--with-snapshots] [--with-stream-deltas] [--no-changes] [--no-bookmarks] [--force] [--cwd <path>] [--json]
 ctrlyoke import <bundleDir> [--name <name>] [--again] [--continue] [--changes <worktree|checkout|skip>] [--cwd <path>] [--json]
 ctrlyoke step edit [file] --workflow <key-or-name> --run <ref|runId> [--child <selector>] --index <index> [--prompt <text>]
 ctrlyoke step remove --workflow <key-or-name> --run <ref|runId> [--child <selector>] --index <index>
@@ -1308,6 +1308,7 @@ ctrlyoke export --workflow release --out release-run
 ctrlyoke export --workflow release --run 7 --out release-run --with-snapshots --force
 ctrlyoke export --workflow release --run 7 --out replay-run --with-stream-deltas
 ctrlyoke export --workflow release --run 7 --out release-run --no-changes
+ctrlyoke export --workflow release --run 7 --out release-run --no-bookmarks
 ```
 
 `--run` defaults to the lineage's latest run, and `.ctrlyokerun` is appended to
@@ -1341,6 +1342,9 @@ Runs in `stopped`, `paused`, or `error` state with pending work also include
 after import. Completed runs stay history-only. `--no-changes` omits the patch
 while retaining the runtime state. The export summary lists every patched file
 for review; the `--json` result includes `continuable` and `continuation`.
+
+The run's [output bookmarks](/guide/output#bookmarks), and those of its child
+runs, are included with the same redaction. `--no-bookmarks` leaves them out.
 
 The summary lists how many values were redacted and, when multiple bundle files
 had removals, the per-file counts. It also lists every path outside the

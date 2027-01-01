@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Settings → About** shows ctrlyoke's version, how it was installed, the Node.js version, the package folder, and each harness's installed, minimum, and tested-with versions. One button copies it all for a bug report.
 - `ctrlyoke server` can check npm for a newer version shortly after startup and about once a day, after you agree. **Check for updates** in Settings → About runs a one-time check. When there is one, the dashboard can install it and restart the server, now or once no workflow is running. Where that isn't possible, it says why and how to update by hand. See [Update ctrlyoke](https://ctrlyoke.dev/docs/cli/server#update-ctrlyoke).
 - You can drop files into the prompt editor. In the VS Code panel, hold `Shift` while dragging; in the browser dashboard, just drag. You can also drag file links from the Output pane and files or folders from the workspace viewer's explorer into an open editor. See [Dropping files](https://ctrlyoke.dev/docs/guide/prompt-editor#dropping-files).
+- You can bookmark replies, commands, tool calls, and other items in the Output pane, and get back to one by clicking its flag on the minimap, even when it is hidden or filtered out. Bookmarks can be renamed and recolored. They are saved with the run and included when you export it. To leave them out, clear **Include bookmarks** or pass `ctrlyoke export --no-bookmarks`. See [Bookmarks](https://ctrlyoke.dev/docs/guide/output#bookmarks).
 
 ### Changed
 
