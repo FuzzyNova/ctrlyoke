@@ -105,14 +105,14 @@ AI step lists commands for you to run by hand. While you work through the first
 one, the conversation grows and the list scrolls away.
 
 Right-click the reply, command, or other item (press and hold on a touch
-screen), and choose **Bookmark**. It is saved at once, in orange, and named
+screen), and choose **Bookmark Event**. It is saved at once, in orange, and named
 after its first line, command, file path, or tool name. It gets a colored
 outline in the output and a flag on the minimap.
 
 - **Go back:** click the flag. Hover it to see the name. If the item is hidden
   or filtered out, its flag is dimmed, and clicking it shows the item first.
   Flags that are close together merge into one. Click it for a list of names.
-- **Change it:** right-click the item and open **Bookmark**, or click **…** in
+- **Change it:** right-click the item and open **Bookmark Event**, or click **…** in
   the flag's popup. Choose **Rename**, **Color**, or **Remove**.
 
 You can bookmark replies, thinking, commands, tool calls, file operations, and
@@ -221,6 +221,21 @@ to reveal those events in place, and **Hide** to fold them away again.
 Opening a [history search](/guide/history) result that is hidden opens only the
 hidden line that holds it. Your filters stay as they are.
 
+### Hiding one event {#hiding-one-event}
+
+Right-click an event (press and hold on a touch screen) to hide it without
+opening the drawer:
+
+- **Hide Event** hides only that event, in the run you are viewing. It leaves a
+  line such as **Hidden Bash event**, with a **Show** button. Events you hide
+  this way each keep their own line, even next to each other.
+- **Hide All Bash Events** (named after the event's type) clears that type under
+  **Event types**, so it applies to every run.
+
+On a hidden line, the menu has **Show Event** or **Show Events** instead. On an
+event you revealed from a filtered line, **Show All Bash Events** turns its type
+back on.
+
 ### Hiding a subagent {#hiding-a-subagent}
 
 Each subagent has a **Hide output** button on its [spawn card](#tool-calls) and a
@@ -246,7 +261,7 @@ run, where each run has its own filters.
 Event types apply to every run, and they are saved as the
 `ui.outputHiddenEventKinds` setting, so they stay after a reload and in the
 browser dashboard too. You can also change it in **Settings → General**. Hidden
-steps, subagents and sub-workflow output apply to the run you are viewing and
+steps, subagents, single events, and sub-workflow output apply to the run you are viewing and
 are forgotten when you switch to another run. **Clear all** clears both.
 [Copying and exporting](#copying-and-exporting) follows these filters.
 
@@ -272,8 +287,13 @@ Each command below is named after the step it copies from. On a script step,
   step menu offers **Copy Response** and **Copy Transcript**.
 - Right-click the output for:
   - **Copy**: the selected text.
-  - **Bookmark**: saves a [bookmark](#bookmarks) on the item under the pointer,
-    or changes the one it has.
+  - **Copy Event**: the full text of the event under the pointer, including
+    output that is collapsed. A command copies with all of its output, a file
+    edit as a diff, and a tool call with its parameters and result.
+  - **Bookmark Event**: saves a [bookmark](#bookmarks) on the item under the
+    pointer, or changes the one it has.
+  - **Hide Event** and **Hide All … Events**: see
+    [Hiding one event](#hiding-one-event).
   - **Copy All Responses**: every step's prompt and response, in order, so the
     responses read in context. Tool calls, thinking and diffs are left out.
     Script steps contribute their command and output. Hidden steps are
@@ -281,7 +301,7 @@ Each command below is named after the step it copies from. On a script step,
     that isn't hidden.
   - **Copy All (filtered)**: replaces **Copy All Responses** while an
     [event type, subagent or sub-workflow filter](#filtering-output) is on,
-    or while some of a step's [attempts are hidden](#hiding-steps). It copies only what the output shows, so anything the filters hide is left
+    while an [event is hidden](#hiding-one-event), or while some of a step's [attempts are hidden](#hiding-steps). It copies only what the output shows, so anything the filters hide is left
     out. Events you revealed with **Show** are copied.
   - **Copy Step Response** and **Copy Step Transcript**: the step under the
     pointer, taken from its last attempt that isn't hidden.
@@ -297,8 +317,8 @@ Each command below is named after the step it copies from. On a script step,
   - **Step range**: for example `1,3,5-10`. Leave it blank to export every step.
     When steps are hidden, the range starts with the visible steps.
   - **Apply output filters**: appears when an
-    [event type, subagent or sub-workflow filter](#filtering-output) is on or
-    an attempt is hidden, and is checked by default. It leaves hidden events out
+    [event type, subagent or sub-workflow filter](#filtering-output) is on, or
+    an event or attempt is hidden, and is checked by default. It leaves hidden events out
     of the export. A hidden attempt is left out with its condition scripts and
     the status messages about it. Events you
     revealed with **Show** are still left out, because **Show** only changes

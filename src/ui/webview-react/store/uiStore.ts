@@ -107,6 +107,7 @@ import {
   type DateRangeFilter,
 } from "@utils/dateRangeFilter";
 import { isMultiFilterActive } from "@utils/filterLabels";
+import { eventKeyOfHiddenStub } from "@utils/hiddenEventKeys";
 import { isAttemptKeyOfTarget } from "@utils/outputAttemptKeys";
 
 let runViewRequestSequence = 0;
@@ -496,6 +497,8 @@ export interface OutputFilterEntry {
   subagentScope: OutputSubagentScope;
   hiddenSubagentKeys: readonly string[];
   hiddenChildOutputKeys: readonly string[];
+  /** Events hidden one at a time, by `outputEventKey`. */
+  hiddenEventKeys: readonly string[];
   expandedHiddenRunKeys: readonly string[];
 }
 
@@ -506,6 +509,7 @@ const EMPTY_OUTPUT_FILTER: OutputFilterEntry = {
   subagentScope: OUTPUT_SUBAGENT_SCOPES.ALL,
   hiddenSubagentKeys: [],
   hiddenChildOutputKeys: [],
+  hiddenEventKeys: [],
   expandedHiddenRunKeys: [],
 };
 
@@ -531,13 +535,14 @@ export function hasActiveOutputFilters(entry: OutputFilterEntry): boolean {
     hasHiddenSteps(entry) ||
     entry.subagentScope !== OUTPUT_SUBAGENT_SCOPES.ALL ||
     entry.hiddenSubagentKeys.length > 0 ||
-    entry.hiddenChildOutputKeys.length > 0
+    entry.hiddenChildOutputKeys.length > 0 ||
+    entry.hiddenEventKeys.length > 0
   );
 }
 
 /**
  * How many filter dimensions are active: hidden steps or attempts, subagent
- * scope, hidden subagents, hidden child outputs, and the kind
+ * scope, hidden subagents, hidden child outputs, single hidden events, and the kind
  * setting (`hiddenKindCount`, passed in because it is not per address) as one
  * each. Expanded stubs are not a filter and never count.
  */
@@ -550,6 +555,7 @@ export function countActiveOutputFilterDimensions(
     entry.subagentScope !== OUTPUT_SUBAGENT_SCOPES.ALL,
     entry.hiddenSubagentKeys.length > 0,
     entry.hiddenChildOutputKeys.length > 0,
+    entry.hiddenEventKeys.length > 0,
     hiddenKindCount > 0,
   ].filter(Boolean).length;
 }
@@ -1380,6 +1386,12 @@ interface UiActions {
     keys: readonly string[],
     hidden: boolean
   ) => void;
+  /** Hide one event, by its `outputEventKey`. */
+  hideOutputEvent: (address: string, eventKey: string) => void;
+  /**
+   * Show what a stub row stands for, or fold it away again. The stub of a
+   * single hidden event un-hides that event instead of expanding.
+   */
   toggleExpandedHiddenRun: (address: string, key: string) => void;
   clearOutputFilters: (address: string) => void;
   setOutputHiddenKindsDraft: (kinds: HistoryEventKind[] | null) => void;
@@ -2322,12 +2334,31 @@ export const useUiStore = create<UiState & UiActions>()(
             ),
           })
         ),
+      hideOutputEvent: (address, eventKey) =>
+        set((state) =>
+          withOutputFilter(state, address, {
+            hiddenEventKeys: updateFilterKeys(
+              getOutputFilterEntry(state.outputFilters, address)
+                .hiddenEventKeys,
+              [eventKey],
+              true
+            ),
+          })
+        ),
       toggleExpandedHiddenRun: (address, key) =>
         set((state) => {
-          const keys = getOutputFilterEntry(
-            state.outputFilters,
-            address
-          ).expandedHiddenRunKeys;
+          const entry = getOutputFilterEntry(state.outputFilters, address);
+          const eventKey = eventKeyOfHiddenStub(key);
+          if (eventKey !== undefined) {
+            return withOutputFilter(state, address, {
+              hiddenEventKeys: updateFilterKeys(
+                entry.hiddenEventKeys,
+                [eventKey],
+                false
+              ),
+            });
+          }
+          const keys = entry.expandedHiddenRunKeys;
           return withOutputFilter(state, address, {
             expandedHiddenRunKeys: updateFilterKeys(
               keys,
@@ -2400,11 +2431,18 @@ export const useUiStore = create<UiState & UiActions>()(
                 presentChildOutputKeys.has(key)
               )
             : current.hiddenChildOutputKeys;
+          // An event of a hidden step has no row, so only its step is checked.
+          const hiddenEventKeys = current.hiddenEventKeys.filter((key) =>
+            [...presentTargetKeys].some((targetKey) =>
+              isAttemptKeyOfTarget(key, targetKey)
+            )
+          );
           if (
             !hasForeignEntries &&
             hiddenTargetKeys.length === current.hiddenTargetKeys.length &&
             hiddenAttemptKeys.length === current.hiddenAttemptKeys.length &&
             hiddenSubagentKeys.length === current.hiddenSubagentKeys.length &&
+            hiddenEventKeys.length === current.hiddenEventKeys.length &&
             hiddenChildOutputKeys.length ===
               current.hiddenChildOutputKeys.length
           )
@@ -2414,6 +2452,7 @@ export const useUiStore = create<UiState & UiActions>()(
             hiddenAttemptKeys,
             hiddenSubagentKeys,
             hiddenChildOutputKeys,
+            hiddenEventKeys,
           });
         }),
 

@@ -2,14 +2,16 @@ import {
   CLI_EVENT_TYPES,
   OUTPUT_ROW_KINDS,
   OUTPUT_SUBAGENT_SCOPES,
+  type OutputRowKind,
   type OutputSubagentScope,
+  type ScriptOutputSource,
 } from "@root/types/DashboardConstants";
 import type { CliEvent, ToolCall } from "@root/types/CliOutputTypes";
 import type { CliOutput as CliOutputType } from "../types/cliEvents";
 import type { HistoryEventKind } from "@root/types/WorkflowTimelineTypes";
 import { indexSubagentSpawns } from "@root/utils/SubagentAttribution";
 import { normalizeCliEvents } from "@root/utils/CliEventNormalizer";
-import type { OutputMessage } from "./outputProjection";
+import { getTargetKey, type OutputMessage } from "./outputProjection";
 import {
   createSubagentResolver,
   decideOutputFilter,
@@ -33,9 +35,11 @@ export interface OutputContentFilters {
   subagentScope: OutputSubagentScope;
   hiddenSubagentKeys: ReadonlySet<string>;
   hiddenChildOutputKeys: ReadonlySet<string>;
+  /** The rows of events the user hid one at a time. */
+  hiddenEventRows?: readonly OutputRenderRow[];
 }
 
-/** True when a kind, scope, subagent or child-output filter is on. */
+/** True when a kind, scope, subagent, child-output or single-event hide is on. */
 export function hasActiveContentFilters(
   filters: OutputContentFilters | undefined
 ): filters is OutputContentFilters {
@@ -44,7 +48,38 @@ export function hasActiveContentFilters(
     (filters.hiddenEventKinds.size > 0 ||
       filters.subagentScope !== OUTPUT_SUBAGENT_SCOPES.ALL ||
       filters.hiddenSubagentKeys.size > 0 ||
-      filters.hiddenChildOutputKeys.size > 0)
+      filters.hiddenChildOutputKeys.size > 0 ||
+      !!filters.hiddenEventRows?.length)
+  );
+}
+
+/** The attempt a message or row belongs to, for comparing the two. */
+type AttemptOwner = Pick<OutputMessage, "target" | "runIndex" | "attemptIndex">;
+
+function isSameAttempt(left: AttemptOwner, right: AttemptOwner): boolean {
+  return (
+    getTargetKey(left.target) === getTargetKey(right.target) &&
+    (left.runIndex ?? 0) === (right.runIndex ?? 0) &&
+    (left.attemptIndex ?? 0) === (right.attemptIndex ?? 0)
+  );
+}
+
+/**
+ * Whether the user hid, by itself, the row of a given kind that draws part of
+ * `message` (its prompt, or output that has no events). `scriptSource` tells a
+ * step's script apart from its conditions, which can share an attempt.
+ */
+export function isOutputRowHiddenByHand(
+  rowKind: OutputRowKind,
+  message: AttemptOwner,
+  filters: OutputContentFilters | undefined,
+  scriptSource?: ScriptOutputSource
+): boolean {
+  return !!filters?.hiddenEventRows?.some(
+    (row) =>
+      row.rowKind === rowKind &&
+      isSameAttempt(row, message) &&
+      (!("scriptSource" in row) || row.scriptSource === scriptSource)
   );
 }
 
@@ -80,7 +115,41 @@ function eventSignature(event: CliEvent): string | undefined {
   return name === undefined ? undefined : `${event.type}:${String(name)}`;
 }
 
-export type OutputMessageEventFilter = (output: CliOutputType) => CliOutputType;
+/**
+ * The events in `events` that `hiddenRows` stand for. A row's own event object
+ * is not always in the list (an attempt's aggregate repeats its slices'
+ * events), so the same signature counts, preferring an equal timestamp. Each
+ * row takes one event: a repeated text hidden once stays in once.
+ */
+function findEventsHiddenByHand(
+  events: readonly CliEvent[],
+  hiddenRows: readonly OutputRenderRow[]
+): ReadonlySet<CliEvent> {
+  const found = new Set<CliEvent>();
+  for (const row of hiddenRows) {
+    if (row.rowKind !== OUTPUT_ROW_KINDS.STRUCTURED_EVENT) continue;
+    if (events.includes(row.event)) {
+      found.add(row.event);
+      continue;
+    }
+    const signature = eventSignature(row.event);
+    if (signature === undefined) continue;
+    const twins = events.filter(
+      (event) => !found.has(event) && eventSignature(event) === signature
+    );
+    const twin =
+      twins.find((event) => event.timestamp === row.event.timestamp) ??
+      twins[0];
+    if (twin) found.add(twin);
+  }
+  return found;
+}
+
+/** `message` is the one `output` belongs to, whose single hides apply. */
+export type OutputMessageEventFilter = (
+  output: CliOutputType,
+  message?: AttemptOwner
+) => CliOutputType;
 
 /**
  * Builds a function that drops the structured events the filters hide from a
@@ -134,11 +203,20 @@ export function createOutputMessageFilter(
     if (signature) expandedSignatures.add(signature);
   }
 
-  return (output) => {
+  return (output, message) => {
     const events = output.structured?.events;
     if (!events?.length) return output;
     const normalized = normalizeCliEvents(events);
+    const hiddenByHand = findEventsHiddenByHand(
+      normalized,
+      message
+        ? (filters.hiddenEventRows ?? []).filter((row) =>
+            isSameAttempt(row, message)
+          )
+        : []
+    );
     const kept = normalized.filter((event) => {
+      if (hiddenByHand.has(event)) return false;
       if (!isHidden(event)) return true;
       const signature = eventSignature(event);
       return (

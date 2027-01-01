@@ -250,6 +250,10 @@ export function useOutputRowsModel({
     () => new Set(filterEntry.hiddenChildOutputKeys),
     [filterEntry.hiddenChildOutputKeys]
   );
+  const hiddenEventKeys = useMemo(
+    () => new Set(filterEntry.hiddenEventKeys),
+    [filterEntry.hiddenEventKeys]
+  );
   const expandedHiddenRunKeys = useMemo(
     () => new Set(filterEntry.expandedHiddenRunKeys),
     [filterEntry.expandedHiddenRunKeys]
@@ -384,6 +388,7 @@ export function useOutputRowsModel({
             hiddenEventKinds,
             subagentScope,
             hiddenSubagentKeys,
+            hiddenEventKeys,
             expandedHiddenRunKeys,
             defaultDiffCollapsed: diffsCollapsed,
             diffViewType: outputDiffViewType,
@@ -443,6 +448,7 @@ export function useOutputRowsModel({
       hiddenEventKinds,
       subagentScope,
       hiddenSubagentKeys,
+      hiddenEventKeys,
       expandedHiddenRunKeys,
       diffsCollapsed,
       outputDiffViewType,

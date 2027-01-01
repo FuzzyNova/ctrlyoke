@@ -175,6 +175,7 @@ import {
   isSubagentSpawnRow,
   outputRowEventKind,
 } from "./outputRowEventKind";
+import { hiddenEventStubKey, outputEventKey } from "./hiddenEventKeys";
 import { getStepCopyLabels } from "./outputCopyMenuLabels";
 
 export interface OutputRowPromptUndoMeta {
@@ -481,6 +482,10 @@ export interface FilteredRunSubagent {
  * key plus `:filtered`, so it holds while the run grows at its tail. Expanded,
  * it stays as the header of the rows it hid, which follow it with their usual
  * keys.
+ *
+ * With the `EVENT` reason it stands for one event the user hid by itself: its
+ * key is `hiddenEventStubKey`, it always has `hiddenRows`, and it never expands
+ * (showing the event removes the hide).
  */
 export interface FilteredRunRow extends OutputRowBase<
   typeof OUTPUT_ROW_KINDS.FILTERED_RUN
@@ -650,6 +655,8 @@ export interface ScriptOutputRow extends OutputRowBase<
 > {
   target: OutputMessageTarget;
   text: string;
+  /** The whole output this is a slice of, withheld lines included. */
+  fullText: string;
   /** Picks the row's history kind (script, pre- or end-condition). */
   scriptSource?: ScriptOutputSource;
   /** Position within the emitted slices; only the ends carry block padding. */
@@ -776,6 +783,8 @@ export interface BuildOutputRowsInput {
   subagentScope?: OutputSubagentScope;
   /** `subagentGroupKey`s; hiding one hides its descendants too. */
   hiddenSubagentKeys?: ReadonlySet<string>;
+  /** `outputEventKey`s of events the user hid one at a time. */
+  hiddenEventKeys?: ReadonlySet<string>;
   /** `FilteredRunRow` keys whose hidden rows are shown under the stub. */
   expandedHiddenRunKeys?: ReadonlySet<string>;
   defaultDiffCollapsed: boolean;
@@ -2791,6 +2800,7 @@ function pushScriptOutputRows({
       rowKind: OUTPUT_ROW_KINDS.SCRIPT_OUTPUT,
       target,
       text: segment,
+      fullText: sanitizedText,
       scriptSource,
       isFirstSegment: index === 0,
       isLastSegment,
@@ -3526,6 +3536,23 @@ interface OpenFilteredRun {
   mixedGroups: boolean;
 }
 
+/** The slice label a stub draws in place of the row it stands for. */
+function pickSliceLabel(
+  row: OutputRenderRow
+): Pick<
+  OutputRowBase,
+  "activityFirst" | "activityLabel" | "activityName" | "activityStepType"
+> {
+  return row.activityFirst
+    ? {
+        activityFirst: row.activityFirst,
+        activityLabel: row.activityLabel,
+        activityName: row.activityName,
+        activityStepType: row.activityStepType,
+      }
+    : {};
+}
+
 interface FilteredOutputRows {
   rows: OutputRenderRow[];
   /** Only filled when `rows` is a new array. */
@@ -3547,6 +3574,10 @@ interface FilteredOutputRows {
  * change, at a row opening an activity slice, and where the reason changes.
  * Filter-hidden rows merge across subagent groups; subagent-hidden rows group
  * by their hidden root.
+ *
+ * An event the user hid by itself gets its own stub wherever it would have
+ * rendered, in a run the user expanded too. Inside a collapsed run it is just
+ * one of the run's rows.
  */
 function applyOutputRowFilters(
   rows: OutputRenderRow[],
@@ -3564,7 +3595,10 @@ function applyOutputRowFilters(
   const hiddenSubagents = input.hiddenSubagentKeys?.size
     ? input.hiddenSubagentKeys
     : undefined;
-  const active = !!(hiddenKinds || scope || hiddenSubagents);
+  const hiddenEvents = input.hiddenEventKeys?.size
+    ? input.hiddenEventKeys
+    : undefined;
+  const active = !!(hiddenKinds || scope || hiddenSubagents || hiddenEvents);
 
   let toolCallKinds: ReadonlyMap<string, HistoryEventKind> | undefined;
   const toolCallKind = (id: string) =>
@@ -3608,6 +3642,55 @@ function applyOutputRowFilters(
       out.push(row);
     }
   };
+  /** The kind of a row the user hid by itself; undefined when they did not. */
+  const handHiddenKind = (row: OutputRenderRow) =>
+    hiddenEvents &&
+    !row.isChildLatestEvent &&
+    hiddenEvents.has(outputEventKey(row.key))
+      ? outputRowEventKind(row, toolCallKind)
+      : undefined;
+  const emitHiddenEvent = (row: OutputRenderRow, kind: HistoryEventKind) => {
+    const key = hiddenEventStubKey(outputEventKey(row.key));
+    const previous = out[out.length - 1];
+    if (
+      previous?.rowKind === OUTPUT_ROW_KINDS.FILTERED_RUN &&
+      previous.key === key
+    ) {
+      // Another slice of the same script output.
+      previous.hiddenRows?.push(row);
+      if (row.groupEnd) previous.groupEnd = true;
+      return;
+    }
+    const isEventRow = row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT;
+    const subagent = isEventRow ? row.subagent : undefined;
+    const startsGroup = !!subagent && subagent.groupKey !== previousGroup;
+    if (isEventRow) previousGroup = subagent?.groupKey;
+    out.push({
+      key,
+      rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+      target: row.target,
+      ...pickOutputAttempt(row),
+      reason: OUTPUT_FILTERED_RUN_REASONS.EVENT,
+      hiddenCount: 1,
+      kindCounts: { [kind]: 1 },
+      expanded: false,
+      hiddenRows: [row],
+      hiddenDiffRows: isEventRow && row.diff ? [row] : undefined,
+      depth: subagent?.depth ?? 0,
+      // It takes over the strip only where the event would have drawn one.
+      subagent: startsGroup
+        ? {
+            groupKey: subagent.groupKey,
+            label: subagent.label,
+            ordinal: subagent.ordinal,
+          }
+        : undefined,
+      ...pickSliceLabel(row),
+      groupStart: row.groupStart,
+      groupEnd: row.groupEnd,
+      estimateSize: 0,
+    });
+  };
   const closeRun = () => {
     if (!run) return;
     const { row } = run;
@@ -3642,6 +3725,11 @@ function applyOutputRowFilters(
     const decision = active ? decide(row) : undefined;
     if (!decision) {
       closeRun();
+      const hiddenKind = handHiddenKind(row);
+      if (hiddenKind) {
+        emitHiddenEvent(row, hiddenKind);
+        continue;
+      }
       emit(row, index);
       if (isContent) visibleContentRowCount += 1;
       continue;
@@ -3676,14 +3764,7 @@ function applyOutputRowFilters(
           ? subagents.identity(decision.root, targetKey)
           : undefined,
         // Collapsed, the stub takes the place of its first row's slice label.
-        ...(!expanded && row.activityFirst
-          ? {
-              activityFirst: row.activityFirst,
-              activityLabel: row.activityLabel,
-              activityName: row.activityName,
-              activityStepType: row.activityStepType,
-            }
-          : {}),
+        ...(expanded ? {} : pickSliceLabel(row)),
         groupStart: !expanded && row.groupStart ? true : undefined,
         estimateSize: 0,
       };
@@ -3726,8 +3807,13 @@ function applyOutputRowFilters(
       }
     }
     if (stub.expanded) {
-      emit(row, index);
-      if (isContent) visibleContentRowCount += 1;
+      const hiddenKind = handHiddenKind(row);
+      if (hiddenKind) {
+        emitHiddenEvent(row, hiddenKind);
+      } else {
+        emit(row, index);
+        if (isContent) visibleContentRowCount += 1;
+      }
     }
     if (row.groupEnd) {
       if (!stub.expanded) stub.groupEnd = true;

@@ -89,6 +89,12 @@ const timedRow: StructuredEventRow = {
   hideDiff: false,
 };
 
+const eventActions = {
+  hideEvent: vi.fn(),
+  toggleStub: vi.fn(),
+  toggleEventKind: vi.fn(),
+};
+
 function TestHarness({
   allMessages = messages,
   hiddenTargetKeys = ["queue:1"],
@@ -131,6 +137,8 @@ function TestHarness({
     steps,
     finalStep: null,
     filters,
+    hiddenEventKinds: [],
+    eventActions,
     onOpenFind: vi.fn(),
   });
 
@@ -303,6 +311,31 @@ describe("useOutputContextMenu", () => {
       );
       expect(copied).toContain("main words");
       expect(copied).not.toContain("child words");
+    });
+
+    it("leaves out a prompt and a reply that were hidden one at a time", () => {
+      const allMessages = mixed();
+      const { target } = allMessages[0];
+      const events = (allMessages[0].data as CliOutput).structured!
+        .events as CliEvent[];
+      const copied = copyAll(
+        allMessages,
+        filterOf({
+          hiddenEventRows: [
+            {
+              key: "prompt",
+              rowKind: OUTPUT_ROW_KINDS.PROMPT,
+              target,
+              estimateSize: 1,
+              text: "the prompt",
+            },
+            { ...timedRow, target, event: events[0] },
+          ],
+        })
+      );
+      expect(copied).not.toContain("the prompt");
+      expect(copied).not.toContain("main words");
+      expect(copied).toContain("child words");
     });
 
     it("never serves the cached unfiltered text for a filtered copy", () => {
@@ -603,6 +636,18 @@ describe("useOutputContextMenu", () => {
       expect(writeText.mock.calls[0][0]).toContain("FULL-COMMAND-OUTPUT");
     });
 
+    it("copies the filled output of a single event whose body is stubbed", async () => {
+      seedPage(true);
+      const events = (pagedMessage().data as CliOutput).structured!
+        .events as CliEvent[];
+      const event = events.find(({ body }) => body)!;
+      render(<TestHarness rows={[{ ...timedRow, event }]} />);
+      fireEvent.click(screen.getByRole("button", { name: "Open menu on row" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Copy Event" }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(writeText.mock.calls[0][0]).toContain("FULL-COMMAND-OUTPUT");
+    });
+
     it("starts the clipboard write inside the click, before bodies resolve", async () => {
       class FakeClipboardItem {
         constructor(public readonly items: Record<string, Promise<Blob>>) {}
@@ -709,7 +754,7 @@ describe("useOutputContextMenu Bookmark entry", () => {
 
   it("adds a bookmark at once with the row's anchor and default name", () => {
     openMenu(onRow({}));
-    fireEvent.click(item("Bookmark"));
+    fireEvent.click(item("Bookmark Event"));
     expect(post()).toHaveBeenCalledWith({
       type: MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK,
       run,
@@ -723,7 +768,7 @@ describe("useOutputContextMenu Bookmark entry", () => {
     const openBookmark = () => {
       useWorkflowStore.getState().setOutputBookmarks(run, [bookmark]);
       openMenu(onRow({}));
-      fireEvent.click(item("Bookmark"));
+      fireEvent.click(item("Bookmark Event"));
     };
 
     it("shows Rename, Color, and Remove", () => {
@@ -780,14 +825,18 @@ describe("useOutputContextMenu Bookmark entry", () => {
   });
 
   const expectDisabled = (title: string) => {
-    expect(item("Bookmark")).toBeDisabled();
-    expect(item("Bookmark").getAttribute("title")).toBe(title);
+    expect(item("Bookmark Event")).toBeDisabled();
+    expect(item("Bookmark Event").getAttribute("title")).toBe(title);
   };
 
   it.each([
     [
       "a live status message",
-      { rowKind: OUTPUT_ROW_KINDS.STATUS, localSequence: true },
+      {
+        rowKind: OUTPUT_ROW_KINDS.STATUS,
+        localSequence: true,
+        status: { message: "Working", severity: "info" },
+      } as Partial<OutputRenderRow>,
       "Live status messages can't be bookmarked",
     ],
     [

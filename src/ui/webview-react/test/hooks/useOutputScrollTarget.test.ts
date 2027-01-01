@@ -1,3 +1,4 @@
+import { hiddenEventStubKey } from "@utils/hiddenEventKeys";
 import { act, renderHook } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -709,6 +710,43 @@ describe("useOutputScrollTarget", () => {
     expect(
       newAnchorFor(content(1).key, visible, [anchor, hiddenRow(0)])
     ).not.toMatchObject({ rowKey: hiddenRow(0).key });
+  });
+
+  it("keeps the anchor on one event as it trades places with its stub", () => {
+    const target = { kind: "queue" as const, index: 0 };
+    const row = (key: string, rowKind: OutputRowKind) => ({
+      key,
+      rowKind,
+      target,
+    });
+    const before = row("queue:0:anchor", OUTPUT_ROW_KINDS.STEP_ANCHOR);
+    const event = row("queue:0:event:1", OUTPUT_ROW_KINDS.STRUCTURED_EVENT);
+    const stub = row(
+      hiddenEventStubKey(event.key),
+      OUTPUT_ROW_KINDS.FILTERED_RUN
+    );
+    for (const [from, to] of [
+      [event, stub],
+      [stub, event],
+    ]) {
+      const scrollTargetRef: { current: OutputScrollTarget } = {
+        current: { kind: "row", rowKey: from.key, viewportOffsetPx: 80 },
+      };
+      const rowsRef = { current: [before, from] };
+      const { rerender } = renderHook(
+        ({ rows }: { rows: (typeof before)[] }) => {
+          rowsRef.current = rows;
+          return renderScrollTarget(rows, rowsRef, scrollTargetRef);
+        },
+        { initialProps: { rows: [before, from] } }
+      );
+      rerender({ rows: [before, to] });
+      expect(scrollTargetRef.current).toEqual({
+        kind: "row",
+        rowKey: to.key,
+        viewportOffsetPx: 80,
+      });
+    }
   });
 
   it("re-anchors a row inside a filtered run to the stub that now holds it", () => {

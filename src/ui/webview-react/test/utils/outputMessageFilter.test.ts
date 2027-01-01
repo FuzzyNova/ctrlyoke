@@ -156,6 +156,29 @@ describe("outputMessageFilter", () => {
     expect(eventsOf(kept)).toHaveLength(2);
   });
 
+  it("drops an event hidden by itself once, and only in its own attempt", () => {
+    const msg = message([text("Done."), bash, text("Done.")]);
+    const retry = { ...message([text("Done.")]), attemptIndex: 1 };
+    const row = {
+      key: "text-row",
+      rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+      target: msg.target,
+      estimateSize: 1,
+      // A copy, as an attempt's aggregate holds of its slices' events.
+      event: text("Done."),
+      eventIndex: 0,
+      rawTextOutput: false,
+      hideDiff: false,
+    } as StructuredEventRow;
+    const filters = { ...none(), hiddenEventRows: [row] };
+    expect(hasActiveContentFilters(filters)).toBe(true);
+    const filter = createOutputMessageFilter([msg, retry], filters);
+    expect(
+      eventsOf(filter(msg.data as CliOutput, msg)).map((event) => event.type)
+    ).toEqual([CLI_EVENT_TYPES.BASH_COMMAND, CLI_EVENT_TYPES.TEXT]);
+    expect(filter(retry.data as CliOutput, retry)).toBe(retry.data);
+  });
+
   it("decides prompts and plain text by kind and scope", () => {
     expect(isOutputPartHidden(HISTORY_EVENT_KINDS.PROMPT, undefined)).toBe(
       false

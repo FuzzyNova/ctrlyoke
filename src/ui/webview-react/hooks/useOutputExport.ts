@@ -53,7 +53,7 @@ interface UseOutputExportInput {
   /** Attempts hidden on their own; a content filter, like `filters`. */
   hiddenAttemptKeys: readonly string[];
   attemptKeyOf: AttemptKeyResolver;
-  /** The kind, scope, subagent and child-output filters; absent when none. */
+  /** The kind, scope, subagent, child-output and single-event filters; absent when none. */
   filters?: OutputContentFilters;
   steps: WorkflowStep[];
   totalSteps: number;
@@ -188,7 +188,7 @@ export function useOutputExport({
       sequence: msg.sequence,
       data:
         msg.type === OUTPUT_MESSAGE_TYPES.CLI
-          ? filterOutput(msg.data as CliOutputType)
+          ? filterOutput(msg.data as CliOutputType, msg)
           : msg.data,
       prompt: msg.prompt,
       attemptIndex: msg.attemptIndex,

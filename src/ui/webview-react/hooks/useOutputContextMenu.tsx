@@ -5,14 +5,27 @@ import {
   type ContextMenuState,
 } from "../components/shared/ContextMenu";
 import { findOutputRowKey } from "@utils/outputDom";
-import type { AttemptKeyResolver, OutputRenderRow } from "@utils/outputRows";
+import {
+  messageEvents,
+  type AttemptKeyResolver,
+  type OutputRenderRow,
+} from "@utils/outputRows";
+import {
+  buildOutputEventEntries,
+  type OutputEventMenuActions,
+} from "@utils/outputEventMenu";
+import { indexToolCallKinds } from "@utils/outputRowEventKind";
 import { describeRowDetails } from "@utils/outputRowDetails";
 import { writeClipboardText } from "@utils/clipboard";
 import { getStepAssistantTextForCopy } from "@utils/outputUtils";
 import type { OutputMessage } from "@utils/outputProjection";
 import type { CliOutput as CliOutputType } from "../types/cliEvents";
 import { FINAL_STEP_PHASES } from "../types/messages";
-import { OUTPUT_MESSAGE_TYPES } from "@root/types/DashboardConstants";
+import {
+  OUTPUT_MESSAGE_TYPES,
+  OUTPUT_ROW_KINDS,
+} from "@root/types/DashboardConstants";
+import type { HistoryEventKind } from "@root/types/WorkflowTimelineTypes";
 import { getOutputTargetStepName, getTargetKey } from "@utils/outputProjection";
 import { formatStepTargetLabel } from "@root/utils/FinalStepLabels";
 import { generateSingleStepMarkdownExport } from "@utils/markdownExport";
@@ -27,6 +40,7 @@ import {
   createOutputMessageFilter,
   hasActiveContentFilters,
   isOutputPartHidden,
+  isOutputRowHiddenByHand,
   type OutputContentFilters,
   type OutputMessageEventFilter,
 } from "@utils/outputMessageFilter";
@@ -99,7 +113,7 @@ function buildCopyAllText(
     const resolved = resolveOutput(msg.data as CliOutputType);
     // A filtered copy is a new object, so the copy-text cache keyed by the
     // output never hands back the unfiltered text.
-    const output = filtering ? filtering.filterOutput(resolved) : resolved;
+    const output = filtering ? filtering.filterOutput(resolved, msg) : resolved;
     const isFinalStep = target.kind === FINAL_STEP_PHASES.FINAL_STEP;
 
     if (hiddenKeys.has(key)) continue;
@@ -111,18 +125,33 @@ function buildCopyAllText(
     const partKind = output.source
       ? SCRIPT_EVENT_KIND_BY_SOURCE[output.source]
       : undefined;
-    const inputHidden = isOutputPartHidden(
-      partKind ?? HISTORY_EVENT_KINDS.PROMPT,
-      filtering?.filters
-    );
+    const inputHidden =
+      isOutputPartHidden(
+        partKind ?? HISTORY_EVENT_KINDS.PROMPT,
+        filtering?.filters
+      ) ||
+      isOutputRowHiddenByHand(
+        partKind ? OUTPUT_ROW_KINDS.SCRIPT_COMMAND : OUTPUT_ROW_KINDS.PROMPT,
+        msg,
+        filtering?.filters,
+        output.source
+      );
     // Events were filtered one by one above. What is left to decide here is
     // text with no structured events: a script's output or a plain response.
     const outputHidden =
       !output.structured?.events?.length &&
-      isOutputPartHidden(
+      (isOutputPartHidden(
         partKind ?? HISTORY_EVENT_KINDS.RESPONSE,
         filtering?.filters
-      );
+      ) ||
+        isOutputRowHiddenByHand(
+          partKind
+            ? OUTPUT_ROW_KINDS.SCRIPT_OUTPUT
+            : OUTPUT_ROW_KINDS.PLAIN_RESPONSE,
+          msg,
+          filtering?.filters,
+          output.source
+        ));
     const input = inputHidden ? undefined : getCopyAllInput(msg, output);
     const outputText = outputHidden
       ? undefined
@@ -243,8 +272,12 @@ interface UseOutputContextMenuOptions {
   /** Workflow steps, used to name each section of Copy All Responses. */
   steps: readonly WorkflowStep[];
   finalStep: WorkflowStep | null;
-  /** The kind, scope, subagent and child-output filters; absent when none. */
+  /** The kind, scope, subagent, child-output and single-event filters; absent when none. */
   filters?: OutputContentFilters;
+  /** Kinds the event type filter hides. */
+  hiddenEventKinds: readonly HistoryEventKind[];
+  /** Hides and shows events for the event under the pointer. */
+  eventActions: OutputEventMenuActions;
   onOpenFind: () => void;
 }
 
@@ -261,6 +294,8 @@ export function useOutputContextMenu({
   steps,
   finalStep,
   filters,
+  hiddenEventKinds,
+  eventActions,
   onOpenFind,
 }: UseOutputContextMenuOptions) {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -359,6 +394,17 @@ export function useOutputContextMenu({
       const hoveredCopyLabels = getStepCopyLabels(
         !!hoveredOutput && isScriptOutput(hoveredOutput)
       );
+      let toolCallKinds: ReadonlyMap<string, HistoryEventKind> | undefined;
+      const eventEntries = buildOutputEventEntries({
+        row: hoveredRow,
+        hiddenEventKinds,
+        // Only a tool result drawn apart from its call needs the index.
+        toolCallKind: (id) =>
+          (toolCallKinds ??= indexToolCallKinds(
+            allMessages.flatMap((message) => messageEvents(message))
+          )).get(id),
+        actions: eventActions,
+      });
 
       setContextMenu({
         x,
@@ -373,6 +419,7 @@ export function useOutputContextMenu({
             },
           },
           { type: "divider" },
+          eventEntries.copy,
           {
             label: formatCopyAllResponsesLabel(hiddenStepCount, isCopyFiltered),
             icon: "codicon-copy",
@@ -440,6 +487,9 @@ export function useOutputContextMenu({
             readOnly: bookmarksReadOnly,
             actions: { addBookmark, recolorBookmark, removeBookmark },
           }),
+          eventEntries.visibility,
+          eventEntries.kind,
+          { type: "divider" },
           {
             label: "Find in Output",
             icon: "codicon-search",
@@ -465,6 +515,8 @@ export function useOutputContextMenu({
       steps,
       finalStep,
       filters,
+      hiddenEventKinds,
+      eventActions,
       onOpenFind,
       bookmarks,
       hasBookmarkRun,

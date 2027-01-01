@@ -25,6 +25,11 @@ import {
   getAttemptRowKeyBase,
 } from "@utils/outputRows";
 import {
+  eventKeyOfHiddenStub,
+  hiddenEventStubKey,
+  outputEventKey,
+} from "@utils/hiddenEventKeys";
+import {
   isProfilingEnabled,
   logProfilerEvent,
 } from "@utils/performanceProfiler";
@@ -714,11 +719,21 @@ export function useOutputScrollTarget({
       const placeholder = findHiddenPlaceholder(rows, previousAnchor);
       if (placeholder) return { ...target, rowKey: placeholder.key };
 
+      const renderedKeys = new Set(rows.map((row) => row.key));
+      // One event hidden or shown by itself trades places with its stub.
+      const shownEventKey = eventKeyOfHiddenStub(target.rowKey);
+      const swappedKey =
+        shownEventKey === undefined
+          ? hiddenEventStubKey(outputEventKey(target.rowKey))
+          : rows.find((row) => outputEventKey(row.key) === shownEventKey)?.key;
+      if (swappedKey !== undefined && renderedKeys.has(swappedKey)) {
+        return { ...target, rowKey: swappedKey };
+      }
+
       // A kind or subagent filter replaced the anchor with a stub keyed by the
       // first row of its run. Walk back through the rows that used to precede
       // the anchor to the one that opened the run; stop at any row still
       // rendered, since the run cannot reach past a visible row.
-      const renderedKeys = new Set(rows.map((row) => row.key));
       const previousRows = previousRowsRef.current;
       const anchorIndex = previousRows.indexOf(previousAnchor);
       for (let index = anchorIndex; index >= 0; index -= 1) {
@@ -728,7 +743,7 @@ export function useOutputScrollTarget({
             ? (holdAtRenderedRow(key) ?? target)
             : target;
         }
-        const stubKey = filteredRunRowKey(key);
+        const stubKey = filteredRunRowKey(eventKeyOfHiddenStub(key) ?? key);
         if (renderedKeys.has(stubKey)) return { ...target, rowKey: stubKey };
       }
       return target;

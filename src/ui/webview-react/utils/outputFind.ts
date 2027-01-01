@@ -170,7 +170,8 @@ function createSegments(
   return segments;
 }
 
-function getBaseOutputRowSearchSegments(
+/** A row's searchable text, without the subagent label drawn above it. */
+export function getBaseOutputRowSearchSegments(
   row: OutputRenderRow
 ): OutputRowSearchSegment[] {
   switch (row.rowKind) {

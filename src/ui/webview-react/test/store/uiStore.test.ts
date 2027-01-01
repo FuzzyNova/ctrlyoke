@@ -1,3 +1,4 @@
+import { hiddenEventStubKey } from "@utils/hiddenEventKeys";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   DEFAULT_HISTORY_SEARCH_FILTERS,
@@ -338,6 +339,25 @@ describe("hidden output targets", () => {
     expect(store().outputFilters).toEqual({});
   });
 
+  it("hides one event, and shows it again from its stub", () => {
+    const key = "queue:1:run0:attempt0:event:3";
+    store().hideOutputEvent(runKey, key);
+    const entry = getOutputFilterEntry(store().outputFilters, runKey);
+    expect(entry.hiddenEventKeys).toEqual([key]);
+    expect(hasActiveOutputFilters(entry)).toBe(true);
+    expect(countActiveOutputFilterDimensions(entry)).toBe(1);
+
+    // `queue:10` must not keep a hide that belongs to `queue:1`.
+    store().pruneHiddenOutputTargets(runKey, new Set(["queue:1"]));
+    expect(store().outputFilters[runKey].hiddenEventKeys).toEqual([key]);
+    store().pruneHiddenOutputTargets(runKey, new Set(["queue:10"]));
+    expect(store().outputFilters).toEqual({});
+
+    store().hideOutputEvent(runKey, key);
+    store().toggleExpandedHiddenRun(runKey, hiddenEventStubKey(key));
+    expect(store().outputFilters).toEqual({});
+  });
+
   it("counts active filter dimensions without expanded stubs", () => {
     const empty = getOutputFilterEntry(store().outputFilters, runKey);
     expect(countActiveOutputFilterDimensions(empty)).toBe(0);
@@ -437,6 +457,7 @@ describe("hidden output targets", () => {
       subagentScope: OUTPUT_SUBAGENT_SCOPES.ALL,
       hiddenSubagentKeys: [],
       hiddenChildOutputKeys: [],
+      hiddenEventKeys: [],
       expandedHiddenRunKeys: [],
       hiddenAtMs: { "queue:0": expect.any(Number) },
     });
@@ -519,6 +540,7 @@ describe("hidden output targets", () => {
         subagentScope: OUTPUT_SUBAGENT_SCOPES.ALL,
         hiddenSubagentKeys: [],
         hiddenChildOutputKeys: [],
+        hiddenEventKeys: [],
         expandedHiddenRunKeys: [],
         hiddenAtMs: { "queue:1": expect.any(Number) },
       },

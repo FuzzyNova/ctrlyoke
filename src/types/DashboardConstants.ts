@@ -6578,6 +6578,8 @@ export type OutputSubagentScope =
 export const OUTPUT_FILTERED_RUN_REASONS = {
   FILTER: "filter",
   SUBAGENT: "subagent",
+  /** One event the user hid by itself; never merged with its neighbors. */
+  EVENT: "event",
 } as const;
 export type OutputFilteredRunReason =
   (typeof OUTPUT_FILTERED_RUN_REASONS)[keyof typeof OUTPUT_FILTERED_RUN_REASONS];

@@ -100,7 +100,7 @@ interface OutputBookmarkEntryOptions {
 }
 
 /**
- * The output menu's **Bookmark** item: it adds one at once, opens the edit
+ * The output menu's **Bookmark Event** item: it adds one at once, opens the edit
  * entries for an existing one, or says why neither is possible.
  */
 export function buildOutputBookmarkEntry({
@@ -110,7 +110,7 @@ export function buildOutputBookmarkEntry({
   readOnly,
   actions,
 }: OutputBookmarkEntryOptions): ContextMenuEntry {
-  const item = { label: "Bookmark", icon: "codicon-bookmark" };
+  const item = { label: "Bookmark Event", icon: "codicon-bookmark" };
   const unavailable = (disabledTitle: string): ContextMenuEntry => ({
     ...item,
     disabled: true,

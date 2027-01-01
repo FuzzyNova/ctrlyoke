@@ -679,7 +679,10 @@ const OutputSectionInner: React.FC = () => {
     onDiffViewReset: handleDiffViewReset,
   });
 
-  const outputContentFilters = useOutputContentFilters(outputFilterAddressKey);
+  const outputContentFilters = useOutputContentFilters(
+    outputFilterAddressKey,
+    rows
+  );
   const outputExport = useOutputExport({
     filters: outputContentFilters,
     hiddenAttemptKeys:
@@ -1710,8 +1713,11 @@ const OutputSectionInner: React.FC = () => {
   // The kind filter is a setting, so it counts toward the badge on a run that
   // was just opened. Clearing writes `[]` to it and clears every address
   // dimension too.
-  const { hiddenEventKinds, clearAll: clearAllOutputFilters } =
-    useOutputEventKindFilter();
+  const {
+    hiddenEventKinds,
+    toggle: toggleEventKind,
+    clearAll: clearAllOutputFilters,
+  } = useOutputEventKindFilter();
   const outputFilterEntry = getOutputFilterEntry(
     outputFilters,
     outputFilterAddressKey
@@ -1920,7 +1926,24 @@ const OutputSectionInner: React.FC = () => {
     [goToBookmark]
   );
 
+  const hideOutputEvent = useUiStore((s) => s.hideOutputEvent);
+  const outputEventActions = useMemo(
+    () => ({
+      hideEvent: (eventKey: string) =>
+        hideOutputEvent(outputFilterAddressKey, eventKey),
+      toggleStub: handleFilteredRunToggle,
+      toggleEventKind,
+    }),
+    [
+      handleFilteredRunToggle,
+      hideOutputEvent,
+      outputFilterAddressKey,
+      toggleEventKind,
+    ]
+  );
   const { openContextMenu, outputContextMenuPortal } = useOutputContextMenu({
+    hiddenEventKinds,
+    eventActions: outputEventActions,
     bookmarks: outputBookmarks,
     filters: outputContentFilters,
     hiddenAttemptKeys:

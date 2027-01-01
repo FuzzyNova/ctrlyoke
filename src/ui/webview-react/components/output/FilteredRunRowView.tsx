@@ -39,7 +39,8 @@ function sortedKindCounts(
 }
 
 /**
- * Stands in for a run of rows the output filters hide. It is one line, or two
+ * Stands in for a run of rows the output filters hide, or for one event the
+ * user hid by itself (`Hidden [Bash] event`). It is one line, or two
  * when it has a subagent strip and is narrower than 40em: the strip, then the
  * breakdown. `filteredRunRowHeight` applies the same rule, so change both
  * together. Neither line wraps: trailing kinds that don't fit are clipped.
@@ -56,6 +57,7 @@ export const FilteredRunRowView: React.FC<FilteredRunRowViewProps> = ({
     [onToggleExpanded, row.key]
   );
   const isSubagentStub = row.reason === OUTPUT_FILTERED_RUN_REASONS.SUBAGENT;
+  const isEventStub = row.reason === OUTPUT_FILTERED_RUN_REASONS.EVENT;
   const subagent = row.subagent;
   const subagentHidden =
     !!subagent &&
@@ -68,10 +70,22 @@ export const FilteredRunRowView: React.FC<FilteredRunRowViewProps> = ({
     [onSubagentHiddenChange, row.key, subagent]
   );
   const hiddenEvents = `${row.hiddenCount} hidden ${row.hiddenCount === 1 ? "event" : "events"}`;
-  const toggleLabel = `${row.expanded ? "Hide" : "Show"} ${hiddenEvents}`;
+  let toggleLabel = `${row.expanded ? "Hide" : "Show"} ${hiddenEvents}`;
 
   let summary: React.ReactNode;
-  if (row.expanded) {
+  if (isEventStub) {
+    const [[kind]] = sortedKindCounts(row.kindCounts);
+    toggleLabel = `Show hidden ${EVENT_KIND_LABELS[kind]} event`;
+    summary = (
+      <>
+        <span>Hidden</span>
+        <span className={`rounded-sm px-1 ${EVENT_KIND_BADGES[kind]}`}>
+          {EVENT_KIND_LABELS[kind]}
+        </span>
+        <span>event</span>
+      </>
+    );
+  } else if (row.expanded) {
     summary = <span>{hiddenEvents} shown</span>;
   } else if (isSubagentStub) {
     summary = <span>{eventCountLabel(row.hiddenCount)}</span>;
@@ -131,7 +145,8 @@ export const FilteredRunRowView: React.FC<FilteredRunRowViewProps> = ({
           {onToggleExpanded && !isStickyCopy && (
             <OutputVisibilityButton
               aria-label={toggleLabel}
-              aria-expanded={row.expanded}
+              // Showing a single event removes this row, so nothing expands.
+              aria-expanded={isEventStub ? undefined : row.expanded}
               onClick={handleToggle}
             >
               {row.expanded ? "Hide" : "Show"}

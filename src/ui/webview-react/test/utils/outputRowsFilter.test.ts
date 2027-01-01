@@ -8,9 +8,11 @@ import {
   type BuildOutputRowsInput,
   type FilteredRunRow,
   type OutputRenderRow,
+  type ScriptOutputRow,
   type StructuredEventRow,
 } from "@utils/outputRows";
 import type { OutputMessage } from "@utils/outputProjection";
+import { outputEventKey } from "@utils/hiddenEventKeys";
 import { CLI_EVENT_TYPES } from "@/types/cliEvents";
 import { FINAL_STEP_PHASES, MESSAGE_TYPES } from "@/types/messages";
 import {
@@ -19,6 +21,7 @@ import {
   OUTPUT_FILTERED_RUN_REASONS,
   OUTPUT_ROW_KINDS,
   OUTPUT_SUBAGENT_SCOPES,
+  SCRIPT_OUTPUT_SOURCES,
   SUBAGENT_SPAWN_STATES,
 } from "@root/types/DashboardConstants";
 import type { CliEvent } from "@root/types/CliOutputTypes";
@@ -677,5 +680,134 @@ describe("filteredRunRowHeight", () => {
   it("keeps one line without a strip, or before the pane is measured", () => {
     expect(filteredRunRowHeight({ depth: 0 }, 13, 300)).toBe(28);
     expect(filteredRunRowHeight({ depth: 0, subagent }, 13)).toBe(28);
+  });
+});
+
+describe("buildOutputRows single hidden events", () => {
+  const keyOf = (rows: readonly OutputRenderRow[], label: string) =>
+    rows[describeRows(rows).indexOf(label)].key;
+  const run = () => [
+    cliMessage([text("Plan"), bash("one"), bash("two"), text("Done")]),
+  ];
+  const middle = (rows: readonly OutputRenderRow[]) =>
+    describeRows(rows).slice(2, -1);
+
+  it("gives each event its own stub, even side by side", () => {
+    const { rows } = build(run());
+    const hiddenEventKeys = new Set([
+      keyOf(rows, "bashCommand:one"),
+      keyOf(rows, "bashCommand:two"),
+    ]);
+    const result = build(run(), { hiddenEventKeys });
+    expect(middle(result.rows)).toEqual([
+      "text:Plan",
+      "stub(event:1)",
+      "stub(event:1)",
+      "text:Done",
+    ]);
+    expect(result.contentRowCount - result.visibleContentRowCount).toBe(2);
+    const stubs = result.rows.filter(isStub);
+    expect(stubs[0].kindCounts).toEqual({ [HISTORY_EVENT_KINDS.BASH]: 1 });
+    expect(stubs[0].hiddenRows).toHaveLength(1);
+    expect(new Set(result.rows.map((row) => row.key)).size).toBe(
+      result.rows.length
+    );
+  });
+
+  it("folds into a filtered run, and stays hidden when that run is expanded", () => {
+    const { rows } = build(run());
+    const filters = {
+      hiddenEventKeys: new Set([keyOf(rows, "bashCommand:two")]),
+      hiddenEventKinds: new Set<HistoryEventKind>([HISTORY_EVENT_KINDS.BASH]),
+    };
+    const folded = build(run(), filters).rows;
+    expect(middle(folded)).toEqual([
+      "text:Plan",
+      "stub(filter:2)",
+      "text:Done",
+    ]);
+    const expanded = build(run(), {
+      ...filters,
+      expandedHiddenRunKeys: new Set([folded.find(isStub)!.key]),
+    }).rows;
+    expect(middle(expanded)).toEqual([
+      "text:Plan",
+      "stub(filter:2)",
+      "bashCommand:one",
+      "stub(event:1)",
+      "text:Done",
+    ]);
+  });
+
+  it("carries the subagent strip only where the event would have drawn it", () => {
+    const messages = () => [
+      cliMessage([spawn(), bash("a1", A), bash("a2", A), text("a3", A)]),
+    ];
+    const { rows } = build(messages());
+    const hidden = build(messages(), {
+      hiddenEventKeys: new Set([
+        keyOf(rows, "bashCommand:a1"),
+        keyOf(rows, "bashCommand:a2"),
+      ]),
+    }).rows;
+    const stubs = hidden.filter(isStub);
+    expect(stubs.map((row) => row.subagent?.groupKey)).toEqual([
+      A_KEY,
+      undefined,
+    ]);
+    expect(stubs.map((row) => row.depth)).toEqual([1, 1]);
+    const last = hidden.find(
+      (row) =>
+        row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
+        (row.event.data as { text?: string }).text === "a3"
+    ) as StructuredEventRow;
+    expect(last.subagent?.showLabel).toBe(false);
+  });
+
+  it("ignores a hide on a row that is never hidden", () => {
+    const messages = () => [cliMessage([text("x")], { errorMessage: "boom" })];
+    const { rows } = build(messages());
+    const error = rows.find((row) => row.rowKind === OUTPUT_ROW_KINDS.ERROR)!;
+    expect(
+      describeRows(
+        build(messages(), { hiddenEventKeys: new Set([error.key]) }).rows
+      )
+    ).toEqual(describeRows(rows));
+  });
+
+  it("hides a script's output as one event, whatever slices it is drawn in", () => {
+    const messages = (): OutputMessage[] => {
+      const message = cliMessage([], { cliCommand: "npm test" });
+      const lines = Array.from({ length: 2000 }, (_, i) => `line ${i}`);
+      return [
+        {
+          ...message,
+          data: {
+            elapsed: 1,
+            isStreaming: false,
+            source: SCRIPT_OUTPUT_SOURCES.SCRIPT_STEP,
+            cliCommand: "npm test",
+            scriptOutput: { stdout: lines.join("\n"), stderr: "" },
+          },
+        } as unknown as OutputMessage,
+      ];
+    };
+    const isScriptOutput = (row: OutputRenderRow) =>
+      row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_OUTPUT;
+    const tail = build(messages()).rows.find(isScriptOutput) as ScriptOutputRow;
+    expect(tail.fullText).toContain("line 0\n");
+    const expansion = {
+      scriptOutputExpansionState: new Map([[tail.tailToggle!.key, true]]),
+    };
+    expect(
+      build(messages(), expansion).rows.filter(isScriptOutput).length
+    ).toBeGreaterThan(1);
+
+    const hiddenEventKeys = new Set([outputEventKey(tail.key)]);
+    for (const state of [{}, expansion]) {
+      const { rows } = build(messages(), { ...state, hiddenEventKeys });
+      expect(rows.some(isScriptOutput)).toBe(false);
+      expect(rows.filter(isStub)).toHaveLength(1);
+    }
   });
 });

@@ -48,6 +48,25 @@ describe("FilteredRunRowView", () => {
     expect(line).not.toHaveClass("@max-[40em]:flex-col");
   });
 
+  it("names the kind of a single hidden event and offers Show", () => {
+    const onToggleExpanded = vi.fn();
+    const row = stub({
+      reason: OUTPUT_FILTERED_RUN_REASONS.EVENT,
+      hiddenCount: 1,
+      kindCounts: { [HISTORY_EVENT_KINDS.BASH]: 1 },
+    });
+    const { container } = render(
+      <FilteredRunRowView row={row} onToggleExpanded={onToggleExpanded} />
+    );
+    expect(container.textContent).toBe("HiddenBasheventShow");
+    const show = screen.getByRole("button", {
+      name: "Show hidden Bash event",
+    });
+    expect(show).not.toHaveAttribute("aria-expanded");
+    fireEvent.click(show);
+    expect(onToggleExpanded).toHaveBeenCalledWith(row.key);
+  });
+
   it("shows the strip in the hidden state on a subagent stub, with Show subagent", () => {
     const onSubagentHiddenChange = vi.fn();
     const row = stub({
