@@ -38,6 +38,7 @@ export const TIMELINE_STORAGE_FILES = {
   EVENTS: "events.jsonl",
   /** Live per-attempt usage readings for the running host (not part of the timeline). */
   LIVE_USAGE: "live-usage.json",
+  BOOKMARKS: "bookmarks.json",
 } as const;
 
 export const TIMELINE_STORAGE_KIND = "timeline" as const;

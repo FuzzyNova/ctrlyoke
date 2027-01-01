@@ -47,6 +47,7 @@ export const PERSISTED_STORES = {
   RUN_DEFINITION_ANCHOR: "run-definition-anchor",
   RUN_DEFINITION_BASELINE: "run-definition-baseline",
   LIVE_USAGE: "live-usage",
+  OUTPUT_BOOKMARKS: "output-bookmarks",
   REMOTE_ACCESS_TRIAL: "remote-access-trial",
   UPDATE_CHECK: "update-check",
 } as const;
@@ -83,6 +84,7 @@ export const CURRENT_SCHEMA_VERSIONS = {
   [PERSISTED_STORES.RUN_DEFINITION_ANCHOR]: 1,
   [PERSISTED_STORES.RUN_DEFINITION_BASELINE]: 1,
   [PERSISTED_STORES.LIVE_USAGE]: 1,
+  [PERSISTED_STORES.OUTPUT_BOOKMARKS]: 1,
   [PERSISTED_STORES.REMOTE_ACCESS_TRIAL]: 1,
   [PERSISTED_STORES.UPDATE_CHECK]: 1,
 } as const satisfies Record<PersistedStore, number>;
@@ -112,6 +114,7 @@ const STORE_LABELS: Record<PersistedStore, string> = {
   [PERSISTED_STORES.RUN_DEFINITION_ANCHOR]: "run definition anchor",
   [PERSISTED_STORES.RUN_DEFINITION_BASELINE]: "run definition baseline",
   [PERSISTED_STORES.LIVE_USAGE]: "live usage readings",
+  [PERSISTED_STORES.OUTPUT_BOOKMARKS]: "output bookmarks",
   [PERSISTED_STORES.REMOTE_ACCESS_TRIAL]: "remote-access trial record",
   [PERSISTED_STORES.UPDATE_CHECK]: "update check state",
 };

@@ -392,6 +392,15 @@ export function liveUsagePath(
   );
 }
 
+/** A root run's `bookmarks.json`. */
+export function bookmarksPath(
+  workspaceRoot: string,
+  workflowKey: WorkflowKey,
+  runRef: RunRef
+): string {
+  return path.join(runDir(workspaceRoot, workflowKey, runRef), TIMELINE_STORAGE_FILES.BOOKMARKS);
+}
+
 /** Hidden staging directory for a run being created, promoted via atomic rename. */
 export function stagingRunDir(
   workspaceRoot: string,
@@ -736,6 +745,15 @@ export function childLiveUsagePath(
     TIMELINE_STORAGE_FILES.LIVE_USAGE
   );
 }
+/** A child run's `bookmarks.json`. */
+export function childBookmarksPath(
+  root: string,
+  key: WorkflowKey,
+  ref: RunRef,
+  childPath: ChildRunPath
+): string {
+  return path.join(childRunDir(root, key, ref, childPath), TIMELINE_STORAGE_FILES.BOOKMARKS);
+}
 
 function parseChildParts(parts: string[]): ChildRunPath | undefined {
   if (parts.length % 3 !== 0) return undefined;
@@ -984,6 +1002,13 @@ export function runAddressLiveUsagePath(
         address.child
       )
     : liveUsagePath(root, address.workflowKey, address.runRef);
+}
+/** The run or child run's `bookmarks.json`. */
+export function runAddressBookmarksPath(
+  root: string,
+  address: RunAddress
+): string {
+  return path.join(runAddressDir(root, address), TIMELINE_STORAGE_FILES.BOOKMARKS);
 }
 export function parseRunAddressFromWorkingFile(
   root: string,

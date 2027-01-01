@@ -59,6 +59,22 @@ suite("WorkflowPaths", () => {
     await validateBranchName(identity.runRef);
   });
 
+  test("bookmarks resolve inside the addressed root or child run directory", () => {
+    const root = {
+      workflowKey: "root" as WorkflowKey,
+      runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+    };
+    const child = WorkflowPaths.childAddressOf(root, [
+      { segment: "step", attempt: 1 },
+    ]);
+    const rootPath = WorkflowPaths.runAddressBookmarksPath("/state", root);
+    const childPath = WorkflowPaths.runAddressBookmarksPath("/state", child);
+    assert.ok(rootPath.endsWith(path.join("run-2026-01-01T00-00-00-000Z", "bookmarks.json")));
+    assert.ok(childPath.includes(path.join("children", "step")));
+    assert.ok(childPath.endsWith("bookmarks.json"));
+    assert.notStrictEqual(path.dirname(rootPath), path.dirname(childPath));
+  });
+
   suite("assertValidWorkflowKey / assertValidRunRef", () => {
     test("accepts a well-formed workflowKey", () => {
       assert.doesNotThrow(() =>
