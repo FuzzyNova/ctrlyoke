@@ -20,11 +20,18 @@ name: Release
 #
 # Finally publishes the same VSIX to Open VSX, for editors such as Grok Build
 # (Cursor), Devin (Windsurf), Antigravity IDE, Kiro, and VSCodium. Also trusted
-# publishing, so there is no OVSX_PAT.
+# publishing, so there is no OVSX_PAT. Running this workflow by hand with a tag
+# retries only that job.
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Released tag to publish to Open VSX again, such as v1.2.3. Nothing else is published."
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -34,14 +41,16 @@ jobs:
   # anything publishes. It runs with the read-only token, never the publish
   # job's write and OIDC permissions.
   ci:
+    if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
 
   release:
     needs: [ci]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write # npm and Open VSX trusted publishing
+      id-token: write # npm trusted publishing
     steps:
       - uses: actions/checkout@v7
 
@@ -102,12 +111,41 @@ jobs:
           npm install -g npm@11.21.0
           npm stage publish
 
+  # Its own job, after everything else has published, so an Open VSX outage
+  # never blocks the Marketplace, the GitHub Release or npm but still shows as
+  # a failure. Retry it with "Re-run failed jobs" or, for any released tag:
+  #   gh workflow run release.yml -f tag=vX.Y.Z
+  # It has to live in this file: Open VSX allows one trusted publisher per
+  # extension, and ours names this repo and release.yml. Renaming the file
+  # means registering it again on open-vsx.org.
+  open-vsx:
+    needs: [release]
+    # A manual run skips `ci` and `release`, which would skip this job too
+    # without a status function in the condition.
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.release.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Open VSX trusted publishing
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Download the released VSIX
+        # The exact file the Marketplace got, never a rebuild.
+        run: |
+          version="${TAG#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a release tag such as v1.2.3, got '$TAG'."
+            exit 1
+          fi
+          gh release download "v$version" --repo "$GITHUB_REPOSITORY" --pattern "ctrlyoke-$version.vsix" --output ctrlyoke.vsix
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+
       - name: Publish to Open VSX
-        # Last, and allowed to fail, so an Open VSX outage never blocks the
-        # Marketplace, the GitHub Release or npm. Uses trusted publishing
-        # (GitHub OIDC), so there is no token. The trusted publisher registered
-        # on open-vsx.org names this repo and this file: renaming release.yml
-        # means registering it again. Pinned to an exact version because it
-        # runs with the OIDC token.
-        continue-on-error: true
-        run: npx --yes ovsx@1.5.0 publish "${{ steps.vsix.outputs.path }}" --trusted-publishing --skip-duplicate
+        # No token: trusted publishing uses GitHub OIDC. Pinned to an exact
+        # version because it runs with the OIDC token.
+        run: npx --yes ovsx@1.5.0 publish ctrlyoke.vsix --trusted-publishing --skip-duplicate
