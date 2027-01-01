@@ -7,12 +7,96 @@ conclusion drawn from it or from the code.
 
 ## Result
 
-Update and restart works on Linux under systemd and (restart only) on macOS, after four fixes. One
-problem is open and needs a design decision:
-[stopping the service during the install](../bugs/implemented/server-update-install-interrupted-by-service-stop.md)
-can leave ctrlyoke unrunnable, and the printed repair command then fails.
+One-click update from a browser works on Linux under systemd, after one fix in the second round
+(below). Stopping the service during the install no longer breaks ctrlyoke: 40 of 40 tries passed
+since npm installs [to the side](../bugs/implemented/server-update-install-interrupted-by-service-stop.md).
+
+The sections from **Environment** to **Fixed** are the first round, which started the update from a
+signal and installed over the running package.
+
+## Second round: one click from a browser
+
+Also run 2026-12-31. Docker 29.10.1 on arm64, Debian 12 with systemd 252.39 (not privileged),
+Node.js 22.24.0 with npm 10.9.9, and 24.24.0 with npm 11.21.3 through nvm. Chromium 160 (full,
+not the headless shell), driven by Playwright on the Mac. ctrlyoke was built as 0.16.0 and updated
+to 0.16.1 from a local registry. Clients reached the server as loopback; no license server was
+reachable. The `Restart=no` and nvm runs used the build before the fix below; the rest used the
+final code.
+
+### Observed
+
+| Trial                                           | Result                                                  |
+| ----------------------------------------------- | ------------------------------------------------------- |
+| Update and restart, `Restart=no`                | Pass                                                    |
+| Update and restart, `Restart=on-failure`        | Pass                                                    |
+| Update and restart, nvm, no Node.js on `PATH`   | Pass                                                    |
+| Two pages; **Update when idle**                 | Pass: both followed and reloaded once                   |
+| Download fails; new version crashes; then retry | Pass: 0.16.0 stayed, both pages showed it, retry worked |
+| **Restart to finish updating**, checks off      | Pass: same PID, both pages reloaded, nothing sent       |
+| Install owned by root                           | Refused, with the reason and a command                  |
+| `npm install -g`, `uninstall -g` after updating | Pass: links and folders as usual                        |
+
+- **Update and restart**, with a script step, a harness, and a shell running: same PID and port,
+  `NRestarts=0`, reload 3.3 to 4.7 s after the click, exactly one document load, unsent prompt text
+  kept. Descriptors went from 35 to 30 and `ptmx` from 2 to 0. No other process, zombie, or staging
+  folder remained.
+- The new page ran the new `assets/index.js` (each build carried a marker). A service worker
+  controlled the page but served no request; it has no `fetch` handler.
+- **Update when idle**: canceling from the other page left nothing downloaded. A run started 8 s
+  into an install held open for 12 s made the server wait again with the new version staged, then
+  restart when the run ended.
+- The dialog refused a root install as "not writable by this user", or as "not in npm's global
+  folder" when the user had an npm prefix. The command it offered has no `sudo`.
+
+**Stopping during the install.** The swap came 1.0 to 1.3 s after the request. 20 kill moments from
+20 to 1330 ms each for `systemctl stop` and `systemctl kill -s KILL`, every fourth with an empty
+npm cache. After all 40, `ctrlyoke --version` worked and the service started: 38 still on 0.16.0,
+2 (killed after the swap) on 0.16.1.
+
+**Leftover staging folders.** After its 20 tries, `KILL` had left 18 (651 MB in `node_modules` with
+the install) and `systemctl stop` 16. A server start and `npm install -g` kept them. The next update
+removed those older than a day (ages set with `touch`) and left the recent ones, as planned.
+
+### Fixed
+
+Some open pages showed **Reload** instead of reloading. A page left untouched focuses the empty
+workflow name field, and a page used for a terminal keeps the keyboard there; both counted as
+unsaved typing. Now an empty field and a terminal don't. A unit test covers each, and both pages
+were checked again in Chromium.
+
+### Against the plan
+
+- "A page built from a different version reloads itself once" has an exception by design: a page
+  with the keyboard in a non-empty field or an editor, or with unsaved edits, shows **Reload**
+  instead. The text was still there after clicking it.
+- The printed command is no help for a root-owned install without `sudo`. `docs/cli/server.md`
+  says so; the dialog doesn't.
+
+### Not tried
+
+- Real harnesses and their MCP servers, language servers, managed worktrees.
+- x86-64, HTTPS, a phone, a remote (non-loopback) browser, an installed web app, an OS keyring, a
+  license, and macOS.
+- A reboot, and a signal between the two renames of the swap. **Inferred:** the renames are
+  synchronous, so `SIGTERM` can't split them, but `SIGKILL` or power loss could.
+- A release that renames dashboard chunks, and a failed `execve`.
+
+### Repeating it
+
+Use the earlier report's image, `docker run` flags, and `drive.js`, publishing one port. In a copy
+of the repository outside the checkout, point `UPDATE_CHECK_REGISTRY_URL` at the local registry and
+build as below; repack that tarball under higher version numbers. In the container:
+
+- A registry on `127.0.0.1` serving `/ctrlyoke/latest`, the packument, and the tarballs, and
+  redirecting everything else to npm. Set it in the user's `.npmrc`.
+- A TCP forwarder from the published port to `127.0.0.1:3000`, outside the server's unit, so the
+  browser counts as local.
+- The unit from the first round without a patch: the dashboard starts the update. For the kill
+  trial, send `startServerUpdate` over the WebSocket and kill after a set delay.
 
 ## Environment
+
+First round.
 
 | Item    | Version                                                                                  |
 | ------- | ---------------------------------------------------------------------------------------- |
@@ -46,7 +130,7 @@ harness ignoring signals, and three terminals (two with programs ignoring HUP an
 | License key file                     | same                   | not measured      | not measured          | Pass                                      |
 | "When idle", update and restart      | same, 0, 200           | 29                | nothing               | Pass: waited for the run to complete      |
 | `SIGTERM` or stop during replacement | service ended          | n/a               | nothing               | Pass                                      |
-| `systemctl stop` during the install  | service ended          | n/a               | nothing               | **Fail**: 2 of 5 broke the install        |
+| `systemctl stop` during the install  | service ended          | n/a               | nothing               | **Fail** then: 2 of 5 broke the install   |
 
 - A full update took 2.7 to 4.2 s from the signal to the new server. 0.15.1 recorded itself in
   `installations.json`, and opened a terminal after the nvm update.
@@ -96,25 +180,11 @@ Each has a unit test that fails without it.
   left signal-ignoring programs on macOS.
 - A script's `setsid` child that ignores TERM makes `systemctl stop` wait for it (57 s for a 62 s
   sleep), also on a server that was never replaced.
-
-## Against the plan
-
 - The plan's stale-lock rule covers runner locks and leases, not `withFileLock` files.
-- "A failed install ... check the version on disk again" assumes the old install can be repaired by
-  the printed command. After an interrupted install it cannot.
-- After a failed check, the broken version stays on disk: the old server keeps serving, but a service
-  restart would start the broken one. This matches the plan's "no automatic rollback".
+- After a failed check by **Restart to finish updating**, the broken version stays on disk, and a
+  service restart would start it. This matches the plan's "no automatic rollback".
 
-## Not tried
-
-- Real harnesses, their MCP servers, language servers, and managed worktrees.
-- An open browser: reload, service worker, unsent prompt text.
-- x86-64, HTTPS, an OS keyring, a real license activation, and `CTRLYOKE_LICENSE_KEY`.
-- A flag released by changing its setting in the dashboard, and canceling "when idle".
-- A failed `execve`, already covered by the earlier report.
-- The macOS trial was not repeated after fix 4.
-
-## Repeating the trials
+## Repeating the first round
 
 Use the earlier report's image (add `git` and `curl`), `docker run` flags, unit, `drive.js`, fake
 CLI, and workflows. Differences:
