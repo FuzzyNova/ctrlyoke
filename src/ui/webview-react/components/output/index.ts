@@ -22,7 +22,11 @@ export {
 } from "./SubagentSpawnOutput";
 export { BashOutput } from "./BashOutput";
 export { ToolCallExpandToggle } from "./ToolCallExpandToggle";
-export { ChildRunRowView, SubWorkflowHeaderRowView } from "./ChildRunRowView";
+export {
+  ChildRunRowView,
+  OpenChildRunButton,
+  SubWorkflowHeaderRowView,
+} from "./ChildRunRowView";
 export { ParallelGroupHeaderRowView } from "./ParallelGroupHeaderRowView";
 export { StatusMessage } from "./StatusMessage";
 export { ScriptVerdict } from "./ScriptVerdict";

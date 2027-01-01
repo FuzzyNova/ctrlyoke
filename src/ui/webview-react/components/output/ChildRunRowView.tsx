@@ -30,6 +30,7 @@ import { getHarnessModelDisplayName } from "@root/utils/ModelConstants";
 import { Icon } from "../shared/Icon";
 import { DrillInButton } from "../shared/DrillInButton";
 import { PromptChangesButton } from "../shared/PromptChangesButton";
+import { OutputVisibilityButton } from "./OutputVisibilityButton";
 import { StepHeaderLayout } from "./StepHeaderLayout";
 import { OUTPUT_STEP_LEAD_BLOCK_BASE } from "./outputStyles";
 
@@ -46,6 +47,34 @@ function useChildAttemptAddress(child: ChildRunPathEntry) {
     return shown ? childAddressBelow(shown, child) : undefined;
   }, [child, displayedViewAddress, inlineFrames]);
 }
+
+/** Opens the attempt in place of its parent. */
+function useOpenChildAttempt(child: ChildRunPathEntry) {
+  const attemptAddress = useChildAttemptAddress(child);
+  return useCallback(() => {
+    const run = attemptAddress();
+    if (run) openChildRunAddress(getVsCodeApi(), run);
+  }, [attemptAddress]);
+}
+
+/**
+ * The labelled twin of the header's drill-in chevron, beside Hide on the
+ * "Live output" / "Latest output" label, where there is room to name it.
+ */
+export const OpenChildRunButton: React.FC<{
+  child: ChildRunPathEntry;
+  childName: string;
+  className?: string;
+}> = ({ child, childName, className }) => (
+  <OutputVisibilityButton
+    className={className}
+    title={SUB_WORKFLOW_DASHBOARD_LABELS.openChildTitle}
+    aria-label={`${SUB_WORKFLOW_DASHBOARD_LABELS.openRun}: ${childName}`}
+    onClick={useOpenChildAttempt(child)}
+  >
+    {SUB_WORKFLOW_DASHBOARD_LABELS.openRun}
+  </OutputVisibilityButton>
+);
 
 export interface SubWorkflowHeaderRowViewProps {
   row: SubWorkflowHeaderRow;
@@ -65,10 +94,7 @@ export const SubWorkflowHeaderRowView: React.FC<
   const { child } = row;
   const attemptAddress = useChildAttemptAddress(child.child);
 
-  const handleOpen = useCallback(() => {
-    const run = attemptAddress();
-    if (run) openChildRunAddress(getVsCodeApi(), run);
-  }, [attemptAddress]);
+  const handleOpen = useOpenChildAttempt(child.child);
 
   const openChildChangesDialog = useUiStore((s) => s.openChildChangesDialog);
   const changeCount = child.changeCount;

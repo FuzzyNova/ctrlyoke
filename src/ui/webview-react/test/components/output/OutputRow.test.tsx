@@ -340,6 +340,7 @@ describe("OutputRow snapshot diffs", () => {
             rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
             label: SUB_WORKFLOW_DASHBOARD_LABELS.latestOutput,
             childKey: "child",
+            child: { segment: "child", attempt: 1 },
             childName: "child",
             hidden: false,
           }}
@@ -2604,6 +2605,7 @@ describe("child output label toggle", () => {
       target: TARGET,
       label: "Latest output",
       childKey: "child-key",
+      child: { segment: "lane", attempt: 2 },
       childName: "Lane workflow",
       hidden: false,
       estimateSize: 24,
@@ -2621,6 +2623,9 @@ describe("child output label toggle", () => {
       })
     );
     expect(toggle).toHaveBeenCalledWith("child-key");
+    expect(
+      screen.getByRole("button", { name: "Open child run: Lane workflow" })
+    ).toBeTruthy();
     view.rerender(
       <OutputRow
         row={{ ...row, hidden: true }}

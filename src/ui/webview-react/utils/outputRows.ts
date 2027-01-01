@@ -408,6 +408,8 @@ export interface SubWorkflowLatestLabelRow extends OutputRowBase<
   target: OutputMessageTarget;
   label: string;
   childKey: string;
+  /** The attempt, path relative to the run on screen. */
+  child: ChildRunRowData["child"];
   childName: string;
   hidden: boolean;
 }
@@ -3088,6 +3090,7 @@ function buildChildOutputRows(
     target,
     label,
     childKey,
+    child: child.child,
     childName: child.name,
     hidden: input.hiddenChildOutputKeys?.has(childKey) === true,
     estimateSize: 0,

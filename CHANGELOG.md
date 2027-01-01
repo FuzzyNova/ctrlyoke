@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a step has several attempts, the eye button on an output header now hides only that attempt, and you can show it again from its own hidden row. Hiding the whole step leaves one hidden row for each attempt, and the number on the **Filter** button counts each hidden step and attempt. Copy and **Apply output filters** in the export leave hidden attempts out. Opening a history search result or going to a subagent now shows only the attempt it is in, not the whole hidden step.
 - The arrow that sets a step as the start position now stays visible while the step is selected. Before, it only appeared on hover, which made it hard to find and use on a touchscreen.
 - The steps panel now follows the output: as you read, it scrolls by itself to keep the step you are reading in view. It stops when you scroll that step out of sight, and follows again once the step is visible.
+- A sub-workflow step's **Live output** and **Latest output** now have an **Open child run** button next to **Hide**. It opens the same run as the **›** button in the step's header, which was easy to miss.
 
 ### Fixed
 

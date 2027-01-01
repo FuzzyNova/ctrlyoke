@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import {
   ChildRunRowView,
+  OpenChildRunButton,
   SubWorkflowHeaderRowView,
 } from "@components/output/ChildRunRowView";
 import type {
@@ -223,6 +224,26 @@ describe("SubWorkflowHeaderRowView", () => {
         workflowKey: "wf",
         runRef: "run-root",
         child: [{ segment: "lane", attempt: 1 }],
+      },
+    });
+  });
+
+  it("opens the attempt from the labelled button too", () => {
+    render(
+      <OpenChildRunButton
+        child={{ segment: "lane", attempt: 2 }}
+        childName="Lane workflow"
+      />
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open child run: Lane workflow" })
+    );
+    expect(postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+      child: {
+        workflowKey: "wf",
+        runRef: "run-root",
+        child: [{ segment: "lane", attempt: 2 }],
       },
     });
   });

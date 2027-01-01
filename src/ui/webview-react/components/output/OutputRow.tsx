@@ -36,6 +36,7 @@ import {
   AskUserQuestionOutput,
   BashOutput,
   ChildRunRowView,
+  OpenChildRunButton,
   SubWorkflowHeaderRowView,
   HeadlessApprovalCard,
   FileDeleteOutput,
@@ -2033,8 +2034,11 @@ function OutputRowComponent({
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL:
       content = (
         <OutputSectionLabel>
-          {row.label}
-          {row.hidden && " · hidden"}
+          {/* One line at any width: the row's estimated height assumes it. */}
+          <span className="min-w-0 truncate">
+            {row.label}
+            {row.hidden && " · hidden"}
+          </span>
           {onToggleChildOutput && !isStickyCopy && (
             <OutputVisibilityButton
               className="ml-2"
@@ -2044,6 +2048,13 @@ function OutputRowComponent({
             >
               {row.hidden ? "Show" : "Hide"}
             </OutputVisibilityButton>
+          )}
+          {!isStickyCopy && (
+            <OpenChildRunButton
+              className="ml-2"
+              child={row.child}
+              childName={row.childName}
+            />
           )}
         </OutputSectionLabel>
       );
