@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawn } from "node:child_process";
 import { getCliDistribution } from "./CliAboutInfo";
+import { resolvePackageRootFromEntry } from "./CtrlyokeCliPath";
 import { pathsEqual } from "./PathCasing";
 import {
   CLI_DISTRIBUTIONS,
@@ -106,22 +107,25 @@ function npmCandidates(
   return candidates;
 }
 
+/** The package folder of the CLI script `entry`, which may be a link to it. */
+export function packageRootOfEntry(
+  entry: string,
+  realpathSync: (path: string) => string = fs.realpathSync
+): string {
+  try {
+    return resolvePackageRootFromEntry(realpathSync(entry));
+  } catch {
+    return path.dirname(entry);
+  }
+}
+
 /** Check every condition required before offering the server's one-click update. */
 export async function checkServerUpdatePreflight(
   overrides: Partial<ServerUpdatePreflightDependencies> = {}
 ): Promise<ServerUpdatePreflight> {
   const argvEntry = overrides.argvEntry ?? process.argv[1] ?? "";
   const realpathSync = overrides.realpathSync ?? fs.realpathSync;
-  const packageRoot = (() => {
-    try {
-      const resolved = realpathSync(argvEntry);
-      return path.basename(path.dirname(resolved)) === "out"
-        ? path.dirname(path.dirname(resolved))
-        : path.dirname(resolved);
-    } catch {
-      return path.dirname(argvEntry);
-    }
-  })();
+  const packageRoot = packageRootOfEntry(argvEntry, realpathSync);
   const deps: ServerUpdatePreflightDependencies = {
     execPath: process.execPath,
     argvEntry,
