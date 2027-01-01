@@ -74,4 +74,5 @@ Standalone `ctrlyoke` CLI entrypoint plus terminal-only formatting. `src/cli.ts`
 - A new `process.on("exit")` cleanup reachable from the server must also run from its `runExitCleanup`.
 - A new way of starting a run or a process must call `assertNewWorkAllowed()` (`src/utils/ProcessReplacementGate.ts`), or it can start something after the descendants were recorded.
 - A `withFileLock` lock survives `execve` under the same, live PID; `releaseHeldFileLocks` deletes them last. Any other kind of on-disk lock needs its own way out.
+- macOS `fs.watch` descriptors on files survive `execve` too, so `closeOpenFiles` closes every regular file the server opened, last.
 - node-pty's descriptors lack close-on-exec, so a terminal that never reported its exit has to be closed by hand or it leaks into the new image.

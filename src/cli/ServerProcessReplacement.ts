@@ -18,6 +18,7 @@ import { killLiveProcessGroupsOnExit } from "../utils/CliProcessManager";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import { releaseHeldFileLocks } from "../utils/FileLockUtils";
 import { Log } from "../utils/Log";
+import { closeOpenFiles, listOpenFiles } from "../utils/OpenFileDescriptors";
 import { isNoSuchProcessError } from "../utils/ProcessGroup";
 import { refuseNewWork } from "../utils/ProcessReplacementGate";
 import {
@@ -34,6 +35,8 @@ const REAP_TIMEOUT_MS = 3000;
 const TERMINAL_EXIT_TIMEOUT_MS = 2000;
 const POLL_INTERVAL_MS = 25;
 const FAILED_EXIT_CODE = 1;
+/** Read as the CLI loads, before ctrlyoke opens or watches anything. */
+const INHERITED_FILES: ReadonlySet<number> = new Set(listOpenFiles());
 
 /** What to run in this process's place. */
 export interface ReplacementCommand {
@@ -95,6 +98,8 @@ export interface ProcessReplacementDependencies {
   runExitCleanup(): void;
   /** Deletes the file locks still held. Must be synchronous. */
   releaseFileLocks(): void;
+  /** Closes the files this process opened. Must be synchronous. */
+  closeFiles(): void;
   sleep?: (ms: number) => Promise<unknown>;
   now?: () => number;
   /** Lets the event loop run whatever is waiting, delivered signals included. */
@@ -113,6 +118,7 @@ const defaultDependencies: ProcessReplacementDependencies = {
   // process groups, including any whose leader is already gone.
   runExitCleanup: killLiveProcessGroupsOnExit,
   releaseFileLocks: releaseHeldFileLocks,
+  closeFiles: () => closeOpenFiles(INHERITED_FILES),
   nextTurn: () =>
     new Promise((resolve) => setTimeout(() => setImmediate(resolve), 0)),
   report: (message) => {
@@ -133,7 +139,7 @@ const underway = new WeakMap<
  * In order: check, refuse new work, record this process's descendants, shut the
  * runtime down (with the signal shutdown's deadline), SIGKILL what is left,
  * wait for it to be reaped and for the terminals to close, check again,
- * release the file locks still held, and `execve`. A missed deadline still ends in `execve`.
+ * release the file locks still held, close the files still open, and `execve`. A missed deadline still ends in `execve`.
  *
  * In production this resolves only when nothing was stopped (`not-supported`,
  * `check-failed`, `shutting-down`) or when the process is about to exit
@@ -201,6 +207,7 @@ export function replaceServerProcess(
       if (failure === undefined) {
         // Last, with no await before `execve`, so none can be taken again.
         dependencies.releaseFileLocks();
+        dependencies.closeFiles();
         failure = execute(execve, request.command, settle);
       }
       if (failure === undefined) return undefined;

@@ -156,6 +156,8 @@ class Harness {
     },
     now: () => this.clock,
     nextTurn: async () => {},
+    // The real one would close the test host's own files.
+    closeFiles: () => this.events.push("close-files"),
     report: (message) => this.messages.push(message),
   };
 
@@ -232,6 +234,7 @@ suite("Server process replacement", () => {
       "list", // nothing left to reap
       "wait-terminals",
       "check",
+      "close-files",
       "execve",
     ]);
     assert.deepStrictEqual(harness.execves, [
