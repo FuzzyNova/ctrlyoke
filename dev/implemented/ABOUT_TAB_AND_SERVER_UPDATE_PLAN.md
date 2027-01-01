@@ -1,7 +1,8 @@
 # About tab and in-app update for `ctrlyoke server`
 
-**Status:** started. Proposed 2026-12-28. Privacy Policy 1.10, which phase 2 needs, was
-adopted 2026-12-31. Phases 1 and 2 are done, and so is the host side of phase 3: see [Progress](#progress).
+**Status:** implemented 2026-12-31, not released. Before a release, do the steps in
+[SERVER_UPDATE_PRIVACY_BEFORE_RELEASE.md](../backlog/SERVER_UPDATE_PRIVACY_BEFORE_RELEASE.md). Commits are under
+[Progress](#progress).
 
 ## Problem
 
@@ -125,8 +126,8 @@ case show **Restart to finish updating**. It needs no install, only phase 3's re
 Only a newer version on disk counts, and it takes priority over a newer release on npm. This check is
 local, so it runs even when update checks are off: at startup, when a browser connects, and about hourly.
 
-Until phase 3, the dialog says to stop `ctrlyoke server` and start it again, or to restart its service. It must
-not point to **Restart server** in Settings, which keeps the old code loaded.
+If the host can't restart itself, the dialog says to stop `ctrlyoke server` and start it again, or to restart its
+service. It must not point to **Restart server** in Settings, which keeps the old code loaded.
 
 ### UI
 
@@ -149,9 +150,7 @@ them:
 - A manual check contacts npm once.
 - The request contains nothing beyond the package name and what any HTTPS request reveals.
 
-Still to do with the feature: mention the check in `docs/cli/index.md` and `docs/cli/server.md`, which also
-list what `ctrlyoke server` contacts, and work through the after-approval checklist in the business Drive
-folder for Privacy Policy 1.10.
+`docs/cli/index.md` and `docs/cli/server.md`, which also list what `ctrlyoke server` contacts, mention the check.
 
 ## Phase 3: Update and restart
 
@@ -185,8 +184,8 @@ and `systemctl stop` still worked.
 A second set of trials the same day covered running workflows, terminals, a missed shutdown deadline, nvm,
 and a newer version installed in between: [SERVER_EXECVE_RESTART_TRIALS.md](../research/SERVER_EXECVE_RESTART_TRIALS.md).
 A third ran the real code, under systemd and on macOS with terminals open:
-[SERVER_SELF_UPDATE_TRIALS.md](../research/SERVER_SELF_UPDATE_TRIALS.md). **Not yet tried:** real harnesses and an
-open browser.
+[SERVER_SELF_UPDATE_TRIALS.md](../research/SERVER_SELF_UPDATE_TRIALS.md). The same report covers a fourth, which
+updated from open browser pages under systemd. **Not tried:** real harnesses, and the rest of its "Not tried" list.
 
 ### Cleanup before replacing
 
@@ -255,9 +254,10 @@ Node added `process.execve` in 22.15.0, and it isn't available on Windows. ctrly
    sessions and saves workflow state, with a deadline as in `installServerShutdown`. Then do
    [the cleanup](#cleanup-before-replacing).
 7. **Replace the process.**
-8. **Reload browsers.** Add the server version to what a client receives on connect. A page built
-   from a different version reloads itself once. Check that the service worker doesn't serve the old
-   bundle, and that unsent prompt text survives the reload.
+8. **Reload browsers.** The page and the connection both carry the server version. A page built from a different
+   version reloads itself once. The new-step draft is saved first. A page with text in the focused field, unsaved
+   edits, or an unfinished attachment shows a **Reload** notice instead. The service worker has no `fetch` handler, so
+   it can't serve an old bundle.
 
 After the swap, worker scripts, dynamic imports, and dashboard assets that the old process loads come from the new
 version, so the swap is the last thing before the shutdown. With **Update when idle**, wait first and install
@@ -269,7 +269,7 @@ second. If a run starts during the install, keep the staged copy, wait again, an
 
 Installing straight over the running package failed the trials: systemd signals npm together with the server, so
 `systemctl stop` or a reboot during the install could leave no usable ctrlyoke, and npm's own repair then failed with
-`ENOTEMPTY` ([bug](../bugs/backlog/server-update-install-interrupted-by-service-stop.md)). Instead:
+`ENOTEMPTY` ([bug](../bugs/implemented/server-update-install-interrupted-by-service-stop.md)). Instead:
 
 - The staging folder is `.ctrlyoke-update-<random>` inside npm's global `node_modules`. It is on the same filesystem,
   so a rename is enough, and npm ignores names that start with a dot. npm puts ctrlyoke and its dependencies in
@@ -279,8 +279,11 @@ Installing straight over the running package failed the trials: systemd signals 
 - The links in npm's `bin` folder are relative and keep working. Add a link for any command that only the new version
   has.
 - If the server is still running after the swap because the final check failed, swap back.
-- Remove leftover staging folders when a server starts after replacing itself, and before the next install. Another
-  server may be using a recent one, so leave those alone.
+- When a server starts after replacing itself, it removes the folder its predecessor left, which an `owner` file in the
+  folder identifies, and any older than a day. An install removes those older than a day first. Another server may be
+  using a recent one, so leave those alone.
+- `--prefix` also moves npm's global config file, which may name a registry or proxy. Pass the original one with
+  `--globalconfig`.
 - Run npm from the staging folder, not from the workspace.
 
 Tried 2026-12-31 on macOS with npm 11 in a temporary prefix: the moved package ran, node-pty opened a terminal,
@@ -303,7 +306,8 @@ Don't reuse `process.argv` unchanged:
 
 ### Where one-click update is offered
 
-All of these must hold. Otherwise the dialog gives the reason and the command to copy.
+All of these must hold. Otherwise the dialog gives the reason and the command to copy, with a hint when that command
+isn't the right one, such as after an install with `sudo`. **Restart to finish updating** needs only `process.execve`.
 
 | Check                                                    | Rules out                                               |
 | -------------------------------------------------------- | ------------------------------------------------------- |
@@ -370,12 +374,6 @@ service has the same problem, so this is accepted.
 2. Phase 2. It is useful without phase 3.
 3. Phase 3. Build the cleanup and the replacement first, and try them on Linux before building the UI.
 
-## Open questions
-
-- Should **Update when idle** survive a server restart? Suggested: no, it is forgotten.
-- Should the dialog show release notes instead of linking to them? Suggested: link only, which
-  avoids another network request.
-
 ## Progress
 
 Only the orchestrator edits this section, after reviewing each round.
@@ -403,18 +401,26 @@ Only the orchestrator edits this section, after reviewing each round.
 - `npm test`: the extension and UI suites passed. Packaging failed only its repeated-string check, which the review
   fixed in d62b5d2ac.
 
-### Next
+**Round 4** (reviewed 2026-12-31, full `npm test` passing before the review fixes, targeted tests after): phase 3
+complete.
 
-1. **Round 4: make it usable.** Installing to the side, browser reload on a version change, the messages, **Update and
-   restart**, **Restart to finish updating**, **Update when idle**, docs, and a trial on Linux with an open browser.
-2. **Final pass.** The whole spec against the code.
+- Installing to the side f564d9396; browser reload e7fcbcd9b; messages d0bd305ab; dialog 632d80912; docs f9459d332.
+- Browser trial under systemd a24ab5d46, with one fix: untouched pages and terminal pages now reload (14633417c). 40 of
+  40 stops during the install left a working ctrlyoke.
+- Review fixes b51ba66a8: a focused checkbox doesn't block the reload, hints for `sudo` and other kinds of install, and
+  `loginctl enable-linger` in the systemd example.
+
+**Final pass** (2026-12-31): the spec was checked against the code. Everything is in place except the privacy steps
+linked at the top.
 
 ### Decisions
 
 - About sits before the Developer tab, which only dev builds show.
 - The About facts are requested when the tab opens. They aren't part of the startup payload.
-- **Update when idle** doesn't survive a server restart, and the dialog links to the changelog. These are the
-  suggested answers to both open questions; Nathan can overrule them before round 4.
+- **Update when idle** doesn't survive a server restart, and the dialog links to the changelog instead of showing release
+  notes, which avoids another network request. Nathan can still overrule either.
+- **Try again** returns to the offer, which says again what a restart would stop. No command is offered when a new
+  version fails its check, because installing it by hand could break a working install.
 - An update that needs a newer Node.js also shows the header button. Otherwise someone who never opens About
   wouldn't learn about it.
 - No parent process: the trials showed that `execve` works once the cleanup is in place.
@@ -428,9 +434,6 @@ Only the orchestrator edits this section, after reviewing each round.
 - To see the update UI while developing, run a production bundle (`node esbuild.js --production`) from an npm-style
   package (`scripts/build-npm-package.mjs`). Dev builds never ask.
 
-**Needs Nathan**
-
-- Once round 4 lands, don't release from `main` until the next Privacy Policy version is adopted. The reviewed sentence is in the
-  business Drive, and agents don't write legal text into this repository.
-- The after-approval checklist for Privacy Policy 1.10 is also in Drive, so it isn't tracked here. Phase 2 is ready to
-  release otherwise.
+**Needs Nathan:** the steps in
+[SERVER_UPDATE_PRIVACY_BEFORE_RELEASE.md](../backlog/SERVER_UPDATE_PRIVACY_BEFORE_RELEASE.md), before any release from
+`main`.

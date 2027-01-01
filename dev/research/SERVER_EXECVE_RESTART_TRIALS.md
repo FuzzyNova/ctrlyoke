@@ -1,7 +1,7 @@
 # Trials: replacing `ctrlyoke server` with `process.execve`
 
 Run 2026-12-31 for phase 3 of
-[the About tab and server update plan](../backlog/ABOUT_TAB_AND_SERVER_UPDATE_PLAN.md).
+[the About tab and server update plan](../implemented/ABOUT_TAB_AND_SERVER_UPDATE_PLAN.md).
 Statements under **Observed** were measured in these trials. **Inferred** marks conclusions drawn
 from those measurements or from reading the code.
 

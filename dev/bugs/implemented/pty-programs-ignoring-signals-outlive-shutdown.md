@@ -34,5 +34,5 @@ Two separate gaps, both on macOS and Linux:
 
 Track sessions whose process has not exited yet, and have shutdown send SIGKILL to them and to
 their descendants, found before the shell is killed, because orphans move to PID 1. Phase 3 of
-[the About tab and server update plan](../../backlog/ABOUT_TAB_AND_SERVER_UPDATE_PLAN.md) needs the
+[the About tab and server update plan](../../implemented/ABOUT_TAB_AND_SERVER_UPDATE_PLAN.md) needs the
 same tracking to close terminal descriptors before it replaces the process.

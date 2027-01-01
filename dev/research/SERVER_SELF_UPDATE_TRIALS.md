@@ -1,7 +1,7 @@
 # Trials: `ctrlyoke server` self-update, real code
 
 Run 2026-12-31 for phase 3 of
-[the update plan](../backlog/ABOUT_TAB_AND_SERVER_UPDATE_PLAN.md), after the
+[the update plan](../implemented/ABOUT_TAB_AND_SERVER_UPDATE_PLAN.md), after the
 [stand-in trials](SERVER_EXECVE_RESTART_TRIALS.md). **Observed** was measured; **Inferred** is a
 conclusion drawn from it or from the code.
 
