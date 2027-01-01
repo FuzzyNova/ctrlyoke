@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a step has several attempts, the eye button on an output header now hides only that attempt, and you can show it again from its own hidden row. Hiding the whole step leaves one hidden row for each attempt, and the number on the **Filter** button counts each hidden step and attempt. Copy and **Apply output filters** in the export leave hidden attempts out. Opening a history search result or going to a subagent now shows only the attempt it is in, not the whole hidden step.
 - The arrow that sets a step as the start position now stays visible while the step is selected. Before, it only appeared on hover, which made it hard to find and use on a touchscreen.
 - The steps panel now follows the output: as you read, it scrolls by itself to keep the step you are reading in view. It stops when you scroll that step out of sight, and follows again once the step is visible.
+- A sub-workflow step's **Live output** and **Latest output** now have an **Open child run** button next to **Hide**. It opens the same run as the **›** button in the step's header, which was easy to miss.
 
 ### Fixed
 
@@ -45,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a ctrlyoke MCP servers file can't be read, for example because it isn't valid JSON, Workflow Properties and Settings → MCP Manager now show an error that names the file. Before, they said no servers were installed. A new refresh button in both places reads the files again.
 - The browser dashboard now connects over slow, high-latency networks, such as airplane Wi-Fi through a VPN. Before, it gave up on each connection attempt after 1.8 seconds and started over, so it could retry forever without connecting.
 - While the browser dashboard is still connecting, it now shows "Connecting to ctrlyoke…", and says so when the connection is slow. Before, after 45 seconds it showed an empty workflow, no saved workflows, and default settings.
+- The step color bar beside a running sub-workflow's **Live output** now runs the full height of the output. Before, it faded out near the top.
 
 ## [0.15.1] - 2026-12-27
 

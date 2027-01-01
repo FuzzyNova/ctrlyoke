@@ -340,6 +340,7 @@ describe("OutputRow snapshot diffs", () => {
             rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
             label: SUB_WORKFLOW_DASHBOARD_LABELS.latestOutput,
             childKey: "child",
+            child: { segment: "child", attempt: 1 },
             childName: "child",
             hidden: false,
           }}
@@ -392,6 +393,42 @@ describe("OutputRow snapshot diffs", () => {
     expect(frame).toHaveStyle({ height: "168px" });
     expect(frame).toHaveAttribute("inert");
     expect(frame).toHaveTextContent("compiling");
+  });
+
+  it("continues the parent step's color bar over a running child's rows", () => {
+    const stepColor = "#123456";
+    render(
+      <OutputRow
+        row={{
+          key: "child-live",
+          target: TARGET,
+          estimateSize: 0,
+          stepColor,
+          rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW,
+          heightPx: 168,
+          rows: [
+            {
+              key: "child-live:script",
+              target: TARGET,
+              estimateSize: 40,
+              rowKind: OUTPUT_ROW_KINDS.SCRIPT_OUTPUT,
+              text: "compiling",
+              isFirstSegment: true,
+              isLastSegment: true,
+              isChildLatestEvent: true,
+            },
+          ],
+        }}
+        isExecutionActive
+      />
+    );
+
+    const frame = screen.getByTestId("child-live-window");
+    const inner = frame.querySelector("[data-step-color-bar]");
+    expect(inner).toHaveStyle(getStepIdentityBarStyle(stepColor));
+    expect(frame.closest("[data-step-color-bar]")).toHaveStyle(
+      getStepIdentityBarStyle(stepColor)
+    );
   });
 
   it("says above a child's script output that the host cut it", () => {
@@ -2604,6 +2641,7 @@ describe("child output label toggle", () => {
       target: TARGET,
       label: "Latest output",
       childKey: "child-key",
+      child: { segment: "lane", attempt: 2 },
       childName: "Lane workflow",
       hidden: false,
       estimateSize: 24,
@@ -2621,6 +2659,9 @@ describe("child output label toggle", () => {
       })
     );
     expect(toggle).toHaveBeenCalledWith("child-key");
+    expect(
+      screen.getByRole("button", { name: "Open child run: Lane workflow" })
+    ).toBeTruthy();
     view.rerender(
       <OutputRow
         row={{ ...row, hidden: true }}

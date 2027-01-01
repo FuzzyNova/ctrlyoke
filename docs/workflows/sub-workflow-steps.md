@@ -918,7 +918,8 @@ output for the attempt and keeps its header, summary and the label. The label
 then reads **· hidden**, and **Show** brings the output back. The same choice is
 a checkbox under **Sub-workflows** in the output pane's
 [filter drawer](/guide/output#filtering-output). It applies to the run you are
-viewing and is forgotten when you switch runs.
+viewing and is forgotten when you switch runs. **Open child run**, next to it,
+opens that attempt, like **›** in the header.
 
 A diff in it follows the output pane's collapse setting, and a script's output
 shows its last 30 lines with **show full output**. The parent keeps only the
