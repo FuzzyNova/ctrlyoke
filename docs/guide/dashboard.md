@@ -345,6 +345,21 @@ open a sub-workflow. What else works depends on why it is read-only:
 - **A read-only sub-workflow run**: you can still open and select its steps, but
   you cannot change them.
 
+### Reasoning effort {#step-reasoning-effort}
+
+Once a prompt step starts, its row shows the reasoning effort next to the
+harness and model. The final step shows it when you expand it.
+
+| Label                           | Meaning                                                       |
+| ------------------------------- | ------------------------------------------------------------- |
+| `effort high`                   | The level ctrlyoke sent.                                      |
+| `effort medium (asked high)`    | The harness reported a different level from the one sent.     |
+| `effort high (not sent)`        | ctrlyoke held the level back.                                 |
+| `effort high (harness default)` | No level was set, and the harness reported the one it ran at. |
+
+The row shows nothing when there is no level to report. To set the level, see
+[reasoningEffort](/workflows/yaml-format#reasoningeffort).
+
 ### Retried steps {#retried-steps}
 
 When a prompt or script step is tried more than once, each try is called an

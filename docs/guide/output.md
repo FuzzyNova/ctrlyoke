@@ -11,11 +11,7 @@ dashboard, with a **Terminal** tab beside it for interactive sessions.
 
 Each step's output starts with a header row: the step number and name, and
 its harness and model. The step's start time is under **Copy Details** in the
-right-click menu. The same details list the reasoning effort the step ran at:
-the level ctrlyoke sent, such as `effort high`. If the harness reported a
-different level, it adds that one too, as in `effort medium (asked high)`. If
-ctrlyoke held the level back, it shows `(not sent)`. See
-[reasoningEffort](/workflows/yaml-format#reasoningeffort). Below it, in the order they happened:
+right-click menu. Below it, in the order they happened:
 
 | Block                     | What it shows                                                                                                                                                                                                     |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

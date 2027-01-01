@@ -107,8 +107,8 @@ warning, passes no flag, and runs at Claude Code's default. If **Additional
 Args** already sets `--effort`, ctrlyoke passes nothing and shows a warning, so
 your flag decides.
 
-After a step, Details show the level Claude Code actually ran at, read from its
-session log, such as `effort high (harness default)` when you didn't set one.
+After a step, [its row in the steps panel](/guide/dashboard#step-reasoning-effort)
+shows the level Claude Code actually ran at, read from its session log, such as `effort high (harness default)` when you didn't set one.
 
 ## Headless prompts {#headless-prompts}
 

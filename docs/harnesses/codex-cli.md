@@ -113,12 +113,13 @@ list shows a warning and passes nothing, so the step runs at Codex's default.
 A headless step sends the level to Codex's app server when each turn starts, so
 a retry or a resumed session runs at the same level. An interactive step passes
 it as `-c model_reasoning_effort=<level>`. If the app server isn't available, a
-headless step falls back to `codex exec` with the same `-c` setting, but its
-Details then show only the level sent.
+headless step falls back to `codex exec` with the same `-c` setting, but
+[its row in the steps panel](/guide/dashboard#step-reasoning-effort) then shows
+only the level sent.
 
 Headless steps also report the level Codex actually ran at. When you didn't set
-a level, Details show `effort <level> (harness default)`. When Codex ran a
-different level from the one sent, Details show both, such as
+a level, the row shows `effort <level> (harness default)`. When Codex ran a
+different level from the one sent, the row shows both, such as
 `effort high (asked low)`.
 
 ## Notes
