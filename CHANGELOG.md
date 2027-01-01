@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2027-01-01
+
 ### Added
 
 - **Settings → About** shows ctrlyoke's version, how it was installed, the Node.js version, the package folder, and each harness's installed, minimum, and tested-with versions. One button copies it all for a bug report.
@@ -18,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Tested with Copilot CLI 1.0.129, Claude Code 2.1.358, Codex CLI 0.180.0, OpenCode 2.7.0, Qwen Code 0.36.0, and Antigravity CLI 1.6.7.
 - The [Privacy Policy](https://ctrlyoke.dev/privacy/) is now version 1.10. It covers the new optional update check, in which `ctrlyoke server` asks the npm registry whether a newer version is available. No automatic check runs unless you agree to it first. The policy also commits us to adding any similar optional service to the [list of network requests](https://ctrlyoke.dev/docs/guide/privacy#other-network-requests) before ctrlyoke can contact it.
 - `ctrlyoke history search --json` results now include the zero-based `runIndex` and `attemptIndex` when a match belongs to an attempt. Each project's search index is rebuilt once so existing runs gain these fields.
 - Clicking a step in a read-only workflow now scrolls the output to it. This covers runs owned by the CLI or another window, deleted workflows, the commit message workflow, and inline workflows whose step has started. The last three step lists can now be scrolled too.
