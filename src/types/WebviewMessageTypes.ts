@@ -1661,6 +1661,7 @@ export interface RunExportInfoMessage {
   workflowName: string;
   defaultPath: string;
   continuable: boolean;
+  hasBookmarks: boolean;
   changedFiles: string[];
 }
 
@@ -1671,6 +1672,7 @@ export interface ExportRunMessage {
   bundleDir: string;
   includeSnapshots: boolean;
   includeChanges: boolean;
+  includeBookmarks: boolean;
 }
 
 export interface RunExportedMessage {

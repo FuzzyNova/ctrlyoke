@@ -4652,6 +4652,7 @@ export class DashboardMessageRouter {
             exportedByVersion: CTRLYOKE_VERSION,
             includeSnapshots: message.includeSnapshots,
             includeChanges: message.includeChanges,
+            includeBookmarks: message.includeBookmarks,
             onWarning: (warning) => Log.warn(`[Run export] ${warning}`),
           })
         );

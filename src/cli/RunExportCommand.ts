@@ -26,6 +26,7 @@ export interface RunExportOptions {
   withSnapshots?: boolean;
   withStreamDeltas?: boolean;
   changes?: boolean;
+  bookmarks?: boolean;
   force?: boolean;
   json?: boolean;
 }
@@ -67,6 +68,7 @@ export function registerExportCommand(
       "Keep per-chunk streaming text events (normally collapsed into final output)"
     )
     .option("--no-changes", "Omit the workspace changes patch")
+    .option("--no-bookmarks", "Omit output bookmarks")
     .option("-f, --force", "Replace an existing bundle at --out")
     .option(
       "-d, --cwd <path>",
@@ -105,6 +107,7 @@ export async function exportRunCommand(
       includeSnapshots: options.withSnapshots === true,
       includeStreamDeltas: options.withStreamDeltas === true,
       includeChanges: options.changes !== false,
+      includeBookmarks: options.bookmarks !== false,
       onWarning: io.writeErr,
       environment: dependencies.environment,
       homeDir: dependencies.homeDir ?? os.homedir(),
@@ -138,6 +141,9 @@ export async function exportRunCommand(
     `  ${result.eventCount} events${result.manifest.includesSnapshots ? ", with workspace snapshots" : ""}${result.manifest.includesStreamDeltas ? ", with streaming deltas" : ""}`
   );
   io.writeOut(`  ${result.continuable ? "Continuable run" : "History only"}`);
+  if (options.bookmarks === false) {
+    io.writeOut("  Output bookmarks omitted (--no-bookmarks)");
+  }
   if (!result.continuable) {
     io.writeOut(
       "  This bundle is view-only because there is no pending work or the workspace has no Git commit to continue from."

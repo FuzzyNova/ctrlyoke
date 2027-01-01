@@ -27,6 +27,43 @@ suite("RunExportCommand", () => {
     assert.strictEqual(received?.changes, false);
   });
 
+  test("parses --no-bookmarks as the negated bookmarks option", async () => {
+    let received: RunExportOptions | undefined;
+    const program = new Command();
+    registerExportCommand(program, async (options) => {
+      received = options;
+    });
+    await program.parseAsync([
+      "node",
+      "ctrlyoke",
+      "export",
+      "--workflow",
+      "fixture",
+      "--out",
+      "bundle",
+      "--no-bookmarks",
+    ]);
+    assert.strictEqual(received?.bookmarks, false);
+  });
+
+  test("includes bookmarks by default", async () => {
+    let received: RunExportOptions | undefined;
+    const program = new Command();
+    registerExportCommand(program, async (options) => {
+      received = options;
+    });
+    await program.parseAsync([
+      "node",
+      "ctrlyoke",
+      "export",
+      "--workflow",
+      "fixture",
+      "--out",
+      "bundle",
+    ]);
+    assert.strictEqual(received?.bookmarks, true);
+  });
+
   test("parses --with-stream-deltas", async () => {
     let received: RunExportOptions | undefined;
     const program = new Command();
@@ -66,6 +103,7 @@ suite("RunBundleExportOptions", () => {
     assert.strictEqual(options.stateRoot, "state");
     assert.strictEqual(options.workspaceRoot, "workspace");
     assert.strictEqual(options.includeChanges, false);
+    assert.strictEqual(options.includeBookmarks, true);
     assert.strictEqual(options.includeSnapshots, true);
     assert.strictEqual(options.includeStreamDeltas, false);
     assert.strictEqual(options.homeDir, "home");

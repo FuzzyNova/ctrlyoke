@@ -3570,6 +3570,7 @@ export function createMessageHandlers(
       workflowName: message.workflowName,
       defaultPath: message.defaultPath,
       continuable: message.continuable,
+      hasBookmarks: message.hasBookmarks,
       changedFiles: message.changedFiles,
     });
   };

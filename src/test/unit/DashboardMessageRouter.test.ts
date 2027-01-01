@@ -53,6 +53,7 @@ import {
 } from "../../types/DashboardConstants";
 import type { HarnessId, WorkingFile } from "../../types/CtrlYokeTypes";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
+import { RUN_BUNDLE_FILES } from "../../types/RunBundleTypes";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { Log } from "../../utils/Log";
@@ -757,6 +758,32 @@ suite("DashboardMessageRouter — run export", () => {
       assert.strictEqual(emitted.length, 1, JSON.stringify(emitted));
       assert.strictEqual(emitted[0].type, MESSAGE_TYPES.RUN_EXPORT_INFO);
       assert.strictEqual(emitted[0].continuable, false);
+      assert.strictEqual(emitted[0].hasBookmarks, false);
+
+      const bundleDir = path.join(workspaceRoot, "without-bookmarks.ctrlyokerun");
+      await router.route(
+        {
+          type: MESSAGE_TYPES.EXPORT_RUN,
+          requestId: "export-omit-bookmarks-1",
+          address: {
+            workflowKey: lineage.workflowKey,
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+            runRef: allocation.runRef,
+          },
+          bundleDir,
+          includeSnapshots: false,
+          includeChanges: true,
+          includeBookmarks: false,
+        },
+        {
+          clientTag: "browser:export-test",
+          postMessage: (message) => emitted.push(message),
+        }
+      );
+      await assert.rejects(
+        fs.access(path.join(bundleDir, RUN_BUNDLE_FILES.BOOKMARKS)),
+        { code: "ENOENT" }
+      );
     } finally {
       await fs.rm(workspaceRoot, { recursive: true, force: true });
     }

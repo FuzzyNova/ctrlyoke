@@ -75,7 +75,11 @@ import { settleInterruptedRun } from "../../utils/InterruptedRunSettlement";
 import { assertRunHasWorkToContinue } from "./RunContinuationService";
 import { getCliEntryKey } from "./OutputHistoryTimelineAdapter";
 import { childRunRelativeDir } from "../../utils/ChildRunAddress";
-import { formatChildRunSelector } from "../../utils/ChildRunSelector";
+import {
+  formatChildRunSelector,
+  parseChildRunSegment,
+  positiveInteger,
+} from "../../utils/ChildRunSelector";
 import { isRecord } from "../../utils/JsonTypeGuards";
 import {
   mapOutputBookmarkText,
@@ -171,6 +175,7 @@ interface ContinuationInfo {
 export interface RunBundleExportPreview {
   continuable: boolean;
   changedFiles: string[];
+  hasBookmarks: boolean;
 }
 
 function assertExportableRun(workingFile: WorkingFile): void {
@@ -296,15 +301,74 @@ export async function getRunBundleExportPreview(
     workflowKey,
     runRef
   );
+  const hasBookmarks = await runTreeHasBookmarks(stateRoot, workflowKey, runRef);
   const continuation = await getContinuationInfo(workingFile, workspaceRoot);
-  if (!continuation) return { continuable: false, changedFiles: [] };
+  if (!continuation)
+    return { continuable: false, changedFiles: [], hasBookmarks };
   return {
     continuable: true,
+    hasBookmarks,
     changedFiles: await collectWorkspaceChanges(
       continuation.executionRoot,
       continuation.baseCommit
     ).then((changes) => changes.files),
   };
+}
+
+async function runTreeHasBookmarks(
+  stateRoot: string,
+  workflowKey: WorkflowKey,
+  runRef: RunRef
+): Promise<boolean> {
+  const rootDir = WorkflowPaths.runDir(stateRoot, workflowKey, runRef);
+  const hasBookmarks = async (dir: string): Promise<boolean> => {
+    const result = await readOutputBookmarksFile(
+      path.join(dir, TIMELINE_STORAGE_FILES.BOOKMARKS)
+    );
+    return (
+      result.status === OUTPUT_BOOKMARKS_READ_STATUS.OK &&
+      result.file.bookmarks.length > 0
+    );
+  };
+  if (await hasBookmarks(rootDir)) return true;
+
+  const walk = async (parentDir: string): Promise<boolean> => {
+    let segments: fs.Dirent[];
+    try {
+      segments = await fs.promises.readdir(
+        WorkflowPaths.childRunsDir(parentDir),
+        { withFileTypes: true }
+      );
+    } catch {
+      return false;
+    }
+    for (const segment of segments) {
+      if (!segment.isDirectory() || !parseChildRunSegment(segment.name))
+        continue;
+      const segmentDir = path.join(
+        WorkflowPaths.childRunsDir(parentDir),
+        segment.name
+      );
+      let attempts: fs.Dirent[];
+      try {
+        attempts = await fs.promises.readdir(segmentDir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const attempt of attempts) {
+        if (
+          !attempt.isDirectory() ||
+          !/^[1-9]\d*$/.test(attempt.name) ||
+          !positiveInteger(Number(attempt.name))
+        )
+          continue;
+        const childDir = path.join(segmentDir, attempt.name);
+        if ((await hasBookmarks(childDir)) || (await walk(childDir))) return true;
+      }
+    }
+    return false;
+  };
+  return walk(rootDir);
 }
 
 async function collectWorkspaceChanges(

@@ -880,7 +880,7 @@ suite("RunBundleExporter secrets", () => {
             run.workflowKey,
             run.runRef
           ),
-          { continuable: false, changedFiles: [] },
+          { continuable: false, changedFiles: [], hasBookmarks: false },
           label
         );
       }
@@ -890,6 +890,26 @@ suite("RunBundleExporter secrets", () => {
       if (originalLocale === undefined) delete process.env.LC_ALL;
       else process.env.LC_ALL = originalLocale;
     }
+  });
+
+  test("previews bookmarks for a continuable run", async () => {
+    const run = await createRun({
+      state: EXECUTION_STATES.PAUSED,
+      currentIndex: 0,
+      steps: [{ prompt: "continue" }],
+    });
+    await writeBookmarks(
+      WorkflowPaths.bookmarksPath(workspace, run.workflowKey, run.runRef),
+      [bookmarkAt("root", 1, "continue")]
+    );
+    const preview = await getRunBundleExportPreview(
+      workspace,
+      workspace,
+      run.workflowKey,
+      run.runRef
+    );
+    assert.strictEqual(preview.continuable, true);
+    assert.strictEqual(preview.hasBookmarks, true);
   });
 
   test("a run whose owner died mid-step exports as continuing natively would", async () => {

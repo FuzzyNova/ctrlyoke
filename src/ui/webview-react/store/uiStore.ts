@@ -366,6 +366,7 @@ export interface RunExportDialogData {
   workflowName: string;
   defaultPath: string;
   continuable: boolean;
+  hasBookmarks: boolean;
   changedFiles: string[];
   exporting?: boolean;
   result?: {

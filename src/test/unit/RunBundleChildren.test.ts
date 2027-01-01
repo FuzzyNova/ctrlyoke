@@ -5,6 +5,7 @@ import { suite, setup, teardown, test } from "mocha";
 import { findActiveDescendant } from "../../core/orchestration/ActiveDescendantScanner";
 import {
   exportRunBundle,
+  getRunBundleExportPreview,
   type RunBundleExportOptions,
 } from "../../core/orchestration/RunBundleExporter";
 import { readRunBundleHeader } from "../../core/orchestration/RunBundleReader";
@@ -201,6 +202,38 @@ suite("run bundles with child runs", () => {
         { code: "ENOENT" }
       );
     }
+  });
+
+  test("previews bookmarks on the root and at any child depth", async () => {
+    const preview = () =>
+      getRunBundleExportPreview(source, source, workflowKey, runRef);
+    assert.strictEqual((await preview()).hasBookmarks, false);
+
+    await writeBookmarks(WorkflowPaths.bookmarksPath(source, workflowKey, runRef), [
+      bookmarkAt("root", 1, "root bookmark"),
+    ]);
+    assert.strictEqual((await preview()).hasBookmarks, true);
+
+    await fs.rm(WorkflowPaths.bookmarksPath(source, workflowKey, runRef));
+    const { manifestPath: nestedManifest } = await child(GRANDCHILD);
+    assert.ok(nestedManifest);
+    await writeBookmarks(
+      WorkflowPaths.childBookmarksPath(source, workflowKey, runRef, GRANDCHILD),
+      [bookmarkAt("nested", 1, "nested bookmark")]
+    );
+    assert.strictEqual((await preview()).hasBookmarks, true);
+  });
+
+  test("treats malformed bookmark files as empty in the preview", async () => {
+    await fs.writeFile(
+      WorkflowPaths.bookmarksPath(source, workflowKey, runRef),
+      "{not json"
+    );
+    assert.strictEqual(
+      (await getRunBundleExportPreview(source, source, workflowKey, runRef))
+        .hasBookmarks,
+      false
+    );
   });
 
   test("includes child bookmark validation and remapping warnings in the import result", async () => {

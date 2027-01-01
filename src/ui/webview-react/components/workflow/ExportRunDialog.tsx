@@ -26,6 +26,7 @@ export const ExportRunDialog: React.FC = () => {
   const [nameError, setNameError] = useState<string | null>(null);
   const [includeSnapshots, setIncludeSnapshots] = useState(false);
   const [includeChanges, setIncludeChanges] = useState(true);
+  const [includeBookmarks, setIncludeBookmarks] = useState(true);
   const requestId = data?.requestId;
   const defaultPath = data?.defaultPath;
 
@@ -37,6 +38,7 @@ export const ExportRunDialog: React.FC = () => {
     setNameError(null);
     setIncludeSnapshots(false);
     setIncludeChanges(true);
+    setIncludeBookmarks(true);
     setTimeout(() => inputRef.current?.focus(), 50);
   }, [defaultPath, requestId]);
 
@@ -69,6 +71,7 @@ export const ExportRunDialog: React.FC = () => {
       bundleDir: destination,
       includeSnapshots,
       includeChanges,
+      includeBookmarks,
     });
   };
 
@@ -214,6 +217,14 @@ export const ExportRunDialog: React.FC = () => {
               checked={includeSnapshots}
               onChange={setIncludeSnapshots}
             />
+            {data.hasBookmarks && (
+              <SettingToggleRow
+                label="Include bookmarks"
+                description="Keep saved bookmarks with the events they mark."
+                checked={includeBookmarks}
+                onChange={setIncludeBookmarks}
+              />
+            )}
           </section>
           <p className="text-xs text-description-fg">
             Will export to{" "}
