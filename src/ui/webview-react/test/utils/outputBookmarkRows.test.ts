@@ -1,6 +1,6 @@
 /**
  * Bookmark anchors must name the same event however the run is loaded
- * (dev/backlog/OUTPUT_BOOKMARKS_PLAN.md, "Identity"). The live side goes through
+ * (dev/implemented/OUTPUT_BOOKMARKS_PLAN.md, "Identity"). The live side goes through
  * the real store actions and router, the history side through the real timeline
  * adapter and paged builder.
  */

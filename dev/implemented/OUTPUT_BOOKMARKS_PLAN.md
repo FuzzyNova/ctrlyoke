@@ -1,6 +1,6 @@
 # Output Bookmarks Plan
 
-**Status:** In progress (started 2026-12-31). Design agreed with Nathan. See
+**Status:** Complete (2027-01-01). Design agreed with Nathan. See
 [Progress](#progress).
 
 ## Goal
@@ -38,7 +38,8 @@ Nothing answers "where was that list?".
   standing for several bookmarks opens a list instead, with a go-to button each.
 
 Only events with a durable identity can be bookmarked: responses, thinking,
-tool calls, and commands that came from a recorded timeline event. On any other
+commands, and tool calls (including file operations, web searches, and questions
+from the AI) that came from a recorded timeline event. On any other
 row the item is disabled and its tooltip says why. That covers:
 
 - live status messages, which use a webview-local sequence (`liveSequence`);
@@ -219,7 +220,8 @@ Copying the file is most of the work, plus one translation on import.
   the run or one of its children has bookmarks.
 - CLI: on by default, with `--no-bookmarks`, matching `--no-changes`.
 - Add it to `RUN_BUNDLE_FILES` as an optional file. No bundle version bump: older
-  bundles lack it. Confirm that an older importer ignores it.
+  bundles lack it. An older importer ignores it: it reads only the
+  files it knows by name.
 
 **Import**
 
@@ -310,13 +312,20 @@ Copying the file unchanged would leave bookmarks on the wrong events.
   pane, and going to a visible event, one in a filtered group, and one in a hidden
   step. A CLI export and import put every bookmark back on its event.
 
+**Round 3: export options and docs.**
+
+- **Include bookmarks** in the export dialog and `--no-bookmarks` (e2cfc1d03).
+- Output pane, run export, and CLI pages, and the changelog entry (fa8233ac5).
+- Review fix (d8e485b50): the export preview had its own copy of the child run
+  walk; it now uses `listChildRunDirs`.
+- Final check: every section compared with the code, and a full `npm test` pass.
+  In a browser, the toggle shows only for a run with bookmarks, starts on, and
+  decides whether the exported bundle has `bookmarks.json`. The importer in
+  v0.15.1 reads files by name, so it ignores that one.
+
 ### Next
 
-1. **Export options and docs (queued).** The **Include bookmarks** toggle and
-   `--no-bookmarks`; then the Output pane, run export, and CLI pages and the
-   changelog entry.
-2. **Final check.** The requirement-by-requirement review, and a browser check of
-   the export dialog.
+Nothing. Ideas that were never part of this plan are under [Later](#later).
 
 ### Decisions
 
