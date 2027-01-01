@@ -343,7 +343,7 @@ export const Header: React.FC = () => {
         <div className="hidden sm:flex sm:col-start-2 sm:row-start-1 lg:hidden min-w-0 items-center justify-center gap-0">
           <NavHistoryControls className="hidden md:flex shrink-0" />
           {isMediumLayout &&
-            titleControl("flex-1 min-w-[200px] max-w-[500px] mr-1")}
+            titleControl("flex-1 min-w-[192px] max-w-[500px] mr-1")}
           {isMediumLayout && executionControls}
         </div>
 
