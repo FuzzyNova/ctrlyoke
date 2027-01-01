@@ -43,6 +43,8 @@ row the item is disabled and its tooltip says why. That covers:
 - text that is still streaming and not yet in the timeline. A batch that has been
   written has its sequence and can be bookmarked while the step still runs: its
   text only grows at the end;
+- a response from a harness that does not stream, until the run is loaded again:
+  its live copy carries no timeline sequence;
 - an attempt's own rows (step header, prompt, command line, verdict, stats),
   which are not timeline events of their own;
 - a child run's rows shown inside its parent, which belong to the child's
@@ -84,10 +86,18 @@ row the item is disabled and its tooltip says why. That covers:
 - Position comes from `rowLayout.rowStartsByKey`, like diff blocks. When a filter
   folds the event into a `FILTERED_RUN` stub or its step is hidden, the flag sits
   at the stub or placeholder and is dimmed.
+- `resolveRowBookmarks` sees only built rows, so hidden events are found in two
+  more steps. A stub keeps the rows it folded in `hiddenRows`: resolve against
+  those and place the flag at the stub. A hidden step or attempt has no event rows
+  at all: find the message in `allMessages` whose durable sequence is the
+  anchor's, and place the flag at that step's anchor row. A bookmark found in
+  neither is unresolved and gets no flag.
 - Clicking reveals the event first if it is hidden (`findOutputReveal`, and the
   stub expansion that history search uses in `OutputSection`), then scrolls with
   `scrollToRowIndex`.
 - Flags are focusable buttons labeled `Go to bookmark: <name>`.
+- The popup's actions open the same menu entries as the pane's **Bookmark**
+  submenu, built by one shared function.
 
 ## Colors
 
@@ -174,6 +184,7 @@ keeps its own in its own directory.
 - Writes use `withFileLock` and `writeFileAtomic`, as add/update/remove
   operations on the current file, so a VS Code panel and a browser tab cannot
   overwrite each other's bookmarks.
+- A run holds at most 500 bookmarks. Adding another fails with a message.
 - Names and snippets are copied from output, so pass them through the same secret
   redaction as timeline events.
 - The extension owns the file. The dashboard gets bookmarks with the run view and
@@ -267,23 +278,28 @@ Copying the file unchanged would leave bookmarks on the wrong events.
 
 ### Done
 
-Nothing yet. The first pass checked the design against the code and corrected
-Identity, Storage, Using it, and Import.
+**Round 1: identity and storage.** Nothing is visible to users yet.
+
+- Anchors, the local-sequence mark, and the live/reload/paged identity test
+  (022fe1680). Sequences were stable in all three views.
+- `bookmarks.json`: reader, locked store, redaction, run-files docs (488121d03).
+- Messages, access policy, and delivery to every viewer on the host (951e05c96).
+- Dashboard state: `outputBookmarks` in `workflowStore`,
+  `useOutputBookmarkActions`, `useResolvedOutputBookmarks` (f91c695db).
+- Review fixes (09be1df03): the dashboard bundle did not build, because the
+  anchor helper imported a module that uses `fs`; a replayed or restarted run lost
+  its bookmarks; an add during a run switch could name the wrong run; the
+  500-bookmark limit failed silently.
 
 ### Next
 
-1. **Identity and storage (queued).** Anchor type, create and resolve helpers,
-   local-sequence marking, and the live/reload/paged test; the `bookmarks.json`
-   store; messages, routing, and delivery with the run view; dashboard state and
-   actions. No visible UI at the end of this round.
-2. **Pane UI.** Context menu (create, rename, color, remove), theme swatches, and
-   the outline, including find, placeholders, and the sticky header.
-3. **Minimap.** Flag layer, grouping with its sizes passed in, shared popup shell,
-   dimmed positions for hidden events, and reveal on click.
-4. **Export and import.** Bundle file, anchor rewriting on both sides, child runs,
-   dialog toggle, and `--no-bookmarks`.
-5. **Docs and final check.** Output pane, run export, and CLI pages, the changelog
-   entry, a browser check, and the requirement-by-requirement review.
+1. **Pane UI and minimap (queued), with the bundle core beside it.** Context menu,
+   rename, colors; the outline, including find, placeholders, and the sticky
+   header; then, in parallel lanes, the minimap flags, and the run bundle's export
+   and import of `bookmarks.json`.
+2. **Export options, docs, and final check.** The **Include bookmarks** toggle and
+   `--no-bookmarks`; Output pane, run export, and CLI pages; the changelog entry; a
+   browser check of the pane and minimap; the requirement-by-requirement review.
 
 ### Decisions
 
@@ -293,4 +309,12 @@ Identity, Storage, Using it, and Import.
   text at all is named after its type.
 - Bookmark changes are pushed to clients of the same host only. Nothing watches
   the file for changes made by another process.
+- The five colors are orange, purple, red, cyan, and magenta. Questions the AI asks
+  count as tool calls and can be bookmarked; orphan tool results, steer messages,
+  terminal output, and compaction markers cannot.
+- Bookmark changes name the run whose list is loaded, not the displayed address,
+  which moves before the new run's rows arrive.
+- Known gap, left alone: a live entry with a local number can merge with a later
+  recorded batch of the same attempt that has the same number, and then counts as
+  recorded. A bookmark on it would normally just not resolve after a reload.
 - No open questions for Nathan.
