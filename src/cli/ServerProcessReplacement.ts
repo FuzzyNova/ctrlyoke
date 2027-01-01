@@ -13,6 +13,7 @@ import {
   PROCESS_SIGNALS,
 } from "../types/DashboardConstants";
 import type { NodeHostedServerRuntime } from "../platform/NodeHostServices";
+import type { ProcessReplacementResult } from "../types/ServerUpdateTypes";
 import { killLiveProcessGroupsOnExit } from "../utils/CliProcessManager";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import { Log } from "../utils/Log";
@@ -63,18 +64,7 @@ export interface ProcessReplacementRequest {
   check(): string | undefined;
 }
 
-export type ProcessReplacementResult =
-  | {
-      status:
-        | typeof PROCESS_REPLACEMENT_STATUSES.NOT_SUPPORTED
-        | typeof PROCESS_REPLACEMENT_STATUSES.SHUTTING_DOWN
-        | typeof PROCESS_REPLACEMENT_STATUSES.REPLACED
-        | typeof PROCESS_REPLACEMENT_STATUSES.STOPPED;
-    }
-  | {
-      status: typeof PROCESS_REPLACEMENT_STATUSES.CHECK_FAILED;
-      reason: string;
-    };
+export type { ProcessReplacementResult };
 
 export type Execve = (
   file: string,

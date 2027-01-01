@@ -5087,6 +5087,8 @@ export interface WebviewRouterHostDependencies {
   readonly getExtensionPath?: () => string;
   readonly serverControl?: import("../core/HostPorts").HostedServerControl;
   readonly updateCheck?: import("../core/HostPorts").UpdateCheckControl;
+  /** No message reaches this yet, so no client can start an update. */
+  readonly serverUpdate?: import("../core/HostPorts").ServerUpdateControl;
   readonly fileWatcherFactory?: import("../core/HostPorts").FileWatcherFactory;
   readonly completionCore?: import("../completions/CompletionCore").CompletionCore;
 }

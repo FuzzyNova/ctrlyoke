@@ -57,6 +57,7 @@ import {
   externalRootsAddedBy,
 } from "./AgentFolderGrants";
 import { Log } from "../utils/Log";
+import { ServerUpdateRunningError } from "../utils/ProcessReplacementGate";
 import { buildHarnessModelOptions } from "../utils/HarnessModelOptions";
 import {
   McpServerConfig,
@@ -2001,7 +2002,10 @@ export class DashboardSettingsSync {
         getErrorMessage(error),
         error
       );
-      postMessage({ type: MESSAGE_TYPES.SERVER_STOPPED });
+      // Refused for an update, the server is still running.
+      if (!(error instanceof ServerUpdateRunningError)) {
+        postMessage({ type: MESSAGE_TYPES.SERVER_STOPPED });
+      }
     }
   }
 

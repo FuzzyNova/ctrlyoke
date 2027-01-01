@@ -15,6 +15,7 @@ import {
   EXECUTION_STATES,
   HARNESS_IDS,
   MESSAGE_TYPES,
+  PROCESS_REPLACEMENT_STATUSES,
   RUN_HISTORY_LOCATIONS,
   RUNNER_IDS,
   SERVER_BIND_ADDRESSES,
@@ -29,7 +30,13 @@ import {
   allowNewWork,
   ProcessReplacingError,
   refuseNewWork,
+  ServerUpdateRunningError,
 } from "../../utils/ProcessReplacementGate";
+import type { ServerProcessReplacer } from "../../platform/ServerUpdateService";
+import {
+  SERVER_UPDATE_STATUSES,
+  type ProcessReplacementResult,
+} from "../../types/ServerUpdateTypes";
 
 type ReceivedMessage = Record<string, unknown>;
 
@@ -471,6 +478,63 @@ suite("Node hosted server composition", function () {
     );
   });
 
+  const replacer = (
+    replace: () => Promise<ProcessReplacementResult>
+  ): ServerProcessReplacer => ({
+    isSupported: () => true,
+    check: () => undefined,
+    print: () => {},
+    replace,
+  });
+
+  test("announces an update, and refuses restarts while it is applied", async () => {
+    await runtime!.dispose();
+    const packageRoot = path.join(workspaceRoot, "npm-package");
+    await fs.mkdir(packageRoot);
+    await fs.writeFile(
+      path.join(packageRoot, "package.json"),
+      JSON.stringify({ version: "999.0.0" })
+    );
+    let finishCheck!: () => void;
+    const checking = new Promise<void>((resolve) => (finishCheck = resolve));
+    let replaced = 0;
+    runtime = await createNodeHostedServer({
+      cwd: workspaceRoot,
+      mode: "headless",
+      updateCheckOverrides: {
+        packageRoot,
+        timers: new FakeUpdateCheckTimers(),
+      },
+      processReplacer: replacer(async () => {
+        replaced++;
+        return { status: PROCESS_REPLACEMENT_STATUSES.REPLACED };
+      }),
+      serverUpdateOverrides: {
+        smokeTest: async () => {
+          await checking;
+          return { ok: true, output: "999.0.0" };
+        },
+      },
+    });
+    const socket = await openSocket(runtime.url, "restarting-client");
+    sockets.push(socket);
+    const announced = waitForMessage(
+      socket,
+      (message) => message.type === MESSAGE_TYPES.SERVER_RESTARTING
+    );
+
+    const update = runtime.serverUpdate!.restartToFinishUpdate();
+    await assert.rejects(runtime.restart(), ServerUpdateRunningError);
+    finishCheck();
+
+    assert.strictEqual(
+      (await update).status,
+      SERVER_UPDATE_STATUSES.RESTARTING
+    );
+    assert.strictEqual((await announced).updatingToVersion, "999.0.0");
+    assert.strictEqual(replaced, 1);
+  });
+
   test("a copy that npm didn't install has no update check", async () => {
     await runtime!.dispose();
     const timers = new FakeUpdateCheckTimers();
@@ -485,8 +549,12 @@ suite("Node hosted server composition", function () {
       cwd: workspaceRoot,
       mode: "headless",
       updateCheckOverrides: { packageRoot, timers },
+      processReplacer: replacer(async () => ({
+        status: PROCESS_REPLACEMENT_STATUSES.REPLACED,
+      })),
     });
     assert.strictEqual(timers.callbacks.size, 0);
+    assert.strictEqual(runtime.serverUpdate, undefined);
   });
 
   test("keeps one update check across a server restart", async () => {

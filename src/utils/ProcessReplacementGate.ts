@@ -21,6 +21,17 @@ export class ProcessReplacingError extends Error {
   }
 }
 
+export const SERVER_UPDATE_RUNNING_MESSAGE =
+  "ctrlyoke is updating, so the server can't be restarted now. It restarts itself when the update is installed.";
+
+/** A restart from Settings asked for while an update is being applied. */
+export class ServerUpdateRunningError extends Error {
+  constructor() {
+    super(SERVER_UPDATE_RUNNING_MESSAGE);
+    this.name = "ServerUpdateRunningError";
+  }
+}
+
 let refusing = false;
 
 export function refuseNewWork(): void {

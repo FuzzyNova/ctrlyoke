@@ -71,9 +71,17 @@ import { createLanguageServerSettingsReaders } from "../server/lsp/LanguageServe
 import { ctrlyokeStateHome } from "../utils/ProjectStatePaths";
 import { LANGUAGE_SERVER_CATALOG } from "../server/lsp/LanguageServerCatalog";
 import { setRuntimeMode } from "../utils/RuntimeMode";
-import { assertNewWorkAllowed } from "../utils/ProcessReplacementGate";
+import {
+  assertNewWorkAllowed,
+  ServerUpdateRunningError,
+} from "../utils/ProcessReplacementGate";
 import { initializeModelRegistry } from "../utils/ModelRegistry";
 import { IS_DEV_MODE } from "../utils/BuildConfig";
+import {
+  ServerUpdateService,
+  type ServerProcessReplacer,
+  type ServerUpdateServiceOptions,
+} from "./ServerUpdateService";
 import { CLI_DISTRIBUTIONS, getCliDistribution } from "../utils/CliAboutInfo";
 import {
   HostedUpdateCheck,
@@ -243,6 +251,10 @@ function isRunHistoryInitialized(): boolean {
 export interface NodeHostedServerRuntime {
   readonly services: NodeHostServices;
   readonly orchestrator: WorkflowOrchestrator;
+  /** This server's identity in the run locks it holds. */
+  readonly hostInstanceId: string;
+  /** Updates and restarts the server; only an npm install has it. */
+  readonly serverUpdate?: ServerUpdateService;
   readonly dashboardApplication: DashboardApplication;
   /** The running server; a restart replaces it. */
   readonly server: CtrlYokeHostedServer;
@@ -294,6 +306,10 @@ export async function createNodeHostedServer(options: {
   onRemoteAccessBlocked?: () => void;
   /** Replaces parts of the update check (tests only). */
   updateCheckOverrides?: Partial<HostedUpdateCheckOptions>;
+  /** How to replace this process; without it the server can't update itself. */
+  processReplacer?: ServerProcessReplacer;
+  /** Replaces parts of the server update (tests only). */
+  serverUpdateOverrides?: Partial<ServerUpdateServiceOptions>;
   /** Runs before a restart reads the saved settings, e.g. to make a certificate. */
   beforeRestart?: () => Promise<void>;
   /** After a restart, with the runtime's new `server` and `url`. */
@@ -334,8 +350,23 @@ export async function createNodeHostedServer(options: {
       ? new HostedUpdateCheck(updateCheckOptions)
       : undefined;
   if (updateCheck) services.disposableRegistry.add(updateCheck);
+  const hostInstanceId = randomUUID();
+  const serverUpdate =
+    updateCheck && options.processReplacer
+      ? new ServerUpdateService({
+          updateCheck,
+          replacer: options.processReplacer,
+          packageRoot: updateCheckOptions.packageRoot,
+          isDevBuild: updateCheckOptions.isDevBuild,
+          countRunningWorkflows: () => orchestrator.countRunningWorkflows(),
+          prepareRestart: (version) => prepareUpdateRestart(version),
+          ...options.serverUpdateOverrides,
+        })
+      : undefined;
+  if (serverUpdate) services.disposableRegistry.add(serverUpdate);
   const dashboardApplication = new DashboardApplication({
     updateCheck,
+    serverUpdate,
     templateManager,
     postMessage,
     isPanelReady: () => false,
@@ -381,7 +412,7 @@ export async function createNodeHostedServer(options: {
     userFeedbackSink: services.userFeedbackSink,
     runnerHostIdentity: {
       runner: RUNNER_IDS.SERVER,
-      hostInstanceId: randomUUID(),
+      hostInstanceId,
       pid: process.pid,
     },
     fileWatcherFactory: services.fileWatcherFactory,
@@ -555,17 +586,37 @@ export async function createNodeHostedServer(options: {
    * headless machine is never left with no server to reach.
    */
   let restarting: Promise<void> | undefined;
-  const restartServer = async (): Promise<void> => {
-    const previous = server;
-    if (!previous) return;
+  /** Readies what a restart reads and returns what it tells the browsers. */
+  const prepareRestartAnnouncement = async (current: CtrlYokeHostedServer) => {
     await options.beforeRestart?.();
     const nextToken = await resolveServerToken(
       services.tokenStore,
       configuredToken
     );
-    previous.announceRestart(
-      buildServerRestartAnnouncement(!previous.usesToken(nextToken))
-    );
+    return {
+      nextToken,
+      announcement: buildServerRestartAnnouncement(
+        !current.usesToken(nextToken)
+      ),
+    };
+  };
+  const prepareUpdateRestart = async (version: string): Promise<() => void> => {
+    await restarting?.catch(() => undefined);
+    const current = server;
+    if (!current) throw new Error("The server isn't running.");
+    const { announcement } = await prepareRestartAnnouncement(current);
+    return () =>
+      current.announceRestart({
+        ...announcement,
+        updatingToVersion: version,
+      });
+  };
+  const restartServer = async (): Promise<void> => {
+    const previous = server;
+    if (!previous) return;
+    const { nextToken, announcement } =
+      await prepareRestartAnnouncement(previous);
+    previous.announceRestart(announcement);
     previous.dispose();
     server = undefined;
     const nextOptions = buildServerOptions(nextToken);
@@ -599,6 +650,7 @@ export async function createNodeHostedServer(options: {
   };
   serverControl.restart = async () => {
     assertNewWorkAllowed();
+    if (serverUpdate?.isApplying()) throw new ServerUpdateRunningError();
     await (restarting ??= restartServer().finally(() => {
       restarting = undefined;
     }));
@@ -611,6 +663,8 @@ export async function createNodeHostedServer(options: {
   const runtime: NodeHostedServerRuntime = {
     services,
     orchestrator,
+    hostInstanceId,
+    serverUpdate,
     dashboardApplication,
     get server() {
       // Set again before a restart resolves, and on its rollback.
@@ -626,6 +680,8 @@ export async function createNodeHostedServer(options: {
       ptyManager.waitForProcessExits(timeoutMs),
     closeTerminalDescriptors: () => ptyManager.closeUnexitedDescriptors(),
     dispose: async () => {
+      // Nothing waiting or installing may go on to restart a stopping server.
+      serverUpdate?.dispose();
       await restarting?.catch(() => undefined);
       updateCheck?.dispose();
       server?.dispose();

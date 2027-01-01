@@ -7,20 +7,14 @@ import {
   CLI_DISTRIBUTIONS,
   type CliDistribution,
 } from "../types/DashboardConstants";
+import {
+  SERVER_UPDATE_PREFLIGHT_REASONS,
+  type ServerUpdatePreflight,
+  type ServerUpdatePreflightReason,
+} from "../types/ServerUpdateTypes";
 
-export const SERVER_UPDATE_PREFLIGHT_REASONS = {
-  UNSUPPORTED_INSTALL: "One-click update is only available for npm installs.",
-  EXECVE_UNAVAILABLE: "This Node.js version cannot restart the server safely.",
-  NPM_NOT_FOUND: "npm could not be found for this Node.js installation.",
-  NOT_GLOBAL_INSTALL: "This ctrlyoke package is not in npm's global folder.",
-  NOT_WRITABLE: "The npm installation folders are not writable by this user.",
-  CHECK_FAILED: "The npm installation could not be checked safely.",
-} as const;
-export type ServerUpdatePreflightReason =
-  (typeof SERVER_UPDATE_PREFLIGHT_REASONS)[keyof typeof SERVER_UPDATE_PREFLIGHT_REASONS];
-export type ServerUpdatePreflight =
-  | { possible: true; npmPath: string; packageRoot: string }
-  | { possible: false; reason: ServerUpdatePreflightReason };
+export { SERVER_UPDATE_PREFLIGHT_REASONS };
+export type { ServerUpdatePreflight, ServerUpdatePreflightReason };
 export interface UpdateCommandResult {
   exitCode: number;
   stdout: string;
@@ -133,7 +127,9 @@ export async function checkServerUpdatePreflight(
     argvEntry,
     platform: process.platform,
     env: process.env,
-    execveAvailable: typeof process.execve === "function",
+    // Windows has the function but no way to replace a process.
+    execveAvailable:
+      typeof process.execve === "function" && process.platform !== "win32",
     packageRoot,
     distribution: getCliDistribution,
     realpathSync,

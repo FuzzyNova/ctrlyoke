@@ -38,7 +38,8 @@ export interface HostedUpdateCheckOptions {
   timers?: UpdateCheckTimerApi;
 }
 
-function readInstalledVersion(packageRoot: string): string | undefined {
+/** The version in `packageRoot`'s `package.json` as it is on disk now. */
+export function readInstalledVersion(packageRoot: string): string | undefined {
   try {
     const manifest: unknown = JSON.parse(
       readFileSync(path.join(packageRoot, "package.json"), "utf8")

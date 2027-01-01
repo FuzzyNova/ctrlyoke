@@ -49,6 +49,16 @@ import {
   type ShutdownSignalSource,
   type ShutdownTimers,
 } from "./SignalShutdown";
+import {
+  findExecve,
+  replaceServerProcess,
+  type ReplaceableServerRuntime,
+} from "./ServerProcessReplacement";
+import { rebuildServerCommandLine } from "./ServerCommandLine";
+import type { ServerProcessReplacer } from "../platform/ServerUpdateService";
+import { canExecServerUpdate } from "../utils/ServerUpdateExecveCheck";
+import { takeReplacedHostInstanceId } from "../utils/LockSafetyPrimitives";
+import { CTRLYOKE_VERSION } from "../utils/BuildConfig";
 import { createCliTrustIo } from "./CliTrustGate";
 import { ensureServerWorkspaceSettingsDecided } from "./WorkspaceSettingsTrustCommands";
 import {
@@ -348,7 +358,63 @@ export async function describeLicenseStorageProblem(
   return undefined;
 }
 
+export const SERVER_REPLACEMENT_CHECK_FAILED =
+  "The Node.js program or ctrlyoke's entry script is missing or can't be run.";
+
+export interface ServerProcessReplacerDependencies {
+  findExecve: typeof findExecve;
+  canExec: typeof canExecServerUpdate;
+  commandLine: typeof rebuildServerCommandLine;
+  replace: typeof replaceServerProcess;
+}
+
+/**
+ * How the server command replaces its own process. `server` is read only when
+ * replacing, so it can be created after this.
+ */
+export function createServerProcessReplacer(
+  server: () => {
+    runtime: ReplaceableServerRuntime & { readonly hostInstanceId: string };
+    shutdown: BeginShutdown;
+  },
+  overrides: Partial<ServerProcessReplacerDependencies> = {}
+): ServerProcessReplacer {
+  const dependencies: ServerProcessReplacerDependencies = {
+    findExecve,
+    canExec: canExecServerUpdate,
+    commandLine: rebuildServerCommandLine,
+    replace: replaceServerProcess,
+    ...overrides,
+  };
+  const check = (): string | undefined =>
+    dependencies.canExec() ? undefined : SERVER_REPLACEMENT_CHECK_FAILED;
+  return {
+    isSupported: () => dependencies.findExecve() !== undefined,
+    print: (message) => console.log(message),
+    check,
+    replace: () => {
+      const { runtime, shutdown } = server();
+      const { executable, args, environment } = dependencies.commandLine({
+        replacedHostInstanceId: runtime.hostInstanceId,
+      });
+      return dependencies.replace({
+        runtime,
+        shutdown,
+        command: { executable, args, env: environment },
+        check,
+      });
+    },
+  };
+}
+
+/** The line a server prints after it has replaced an earlier process. */
+export function formatRestartedVersionLine(version: string): string {
+  return `ctrlyoke restarted and is now running version ${version}.`;
+}
+
 async function serverCommand(options: ServerOptions): Promise<void> {
+  // Before anything can start a process that would inherit it.
+  const replacedHostInstanceId = takeReplacedHostInstanceId();
   // Taken first, before anything can spawn a process that would inherit it.
   const environmentLicense = await takeEnvironmentLicenseKey();
   const cwd = path.resolve(options.cwd ?? process.cwd());
@@ -430,7 +496,8 @@ async function serverCommand(options: ServerOptions): Promise<void> {
     );
     bannerStatus = status;
   };
-  const runtime = await createNodeHostedServer({
+  let shutdown: BeginShutdown;
+  const runtime: NodeHostedServerRuntime = await createNodeHostedServer({
     cwd,
     mode: EXECUTION_MODES.HEADLESS,
     secretStore,
@@ -445,6 +512,10 @@ async function serverCommand(options: ServerOptions): Promise<void> {
       }
     },
     beforeRestart: ensureServerCertificate,
+    processReplacer: createServerProcessReplacer(() => ({
+      runtime,
+      shutdown,
+    })),
     onRestarted: (restarted) => {
       console.log(SERVER_RESTARTED_LINE);
       void printBanner(restarted);
@@ -454,10 +525,13 @@ async function serverCommand(options: ServerOptions): Promise<void> {
       void printBanner(restored);
     },
   });
-  installServerShutdown(runtime, {
+  shutdown = installServerShutdown(runtime, {
     countRunningWorkflows: () => runtime.orchestrator.countRunningWorkflows(),
   });
   await printBanner(runtime);
+  if (replacedHostInstanceId) {
+    console.log(formatRestartedVersionLine(CTRLYOKE_VERSION));
+  }
   if (options.open) {
     await openUrl(runtime.url);
   }

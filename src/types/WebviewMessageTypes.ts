@@ -501,6 +501,8 @@ export interface ServerRestartingMessage {
   /** True when the server will listen only on this machine's loopback. */
   loopbackOnly: boolean;
   tokenChanged: boolean;
+  /** Set when the server is restarting to run this newer version. */
+  updatingToVersion?: string;
 }
 
 /**

@@ -1,3 +1,8 @@
+import type {
+  ServerUpdateOptions,
+  ServerUpdatePreflight,
+  ServerUpdateState,
+} from "../types/ServerUpdateTypes";
 import type { UpdateCheckStatusMessage } from "../types/WebviewMessageTypes";
 import type { HarnessStatus } from "./HarnessIntegration";
 import type { RunRef, WorkflowKey } from "../types/CtrlYokeTypes";
@@ -113,6 +118,30 @@ export interface UpdateCheckControl {
   checkNow(): Promise<void>;
   /** Saves the answer to the update question. Rejects if it can't be saved. */
   answerConsent(enabled: boolean): Promise<void>;
+}
+
+/**
+ * Updating and restarting `ctrlyoke server`; other hosts have none. It takes no
+ * version, package name, or registry: those come from the host's update check.
+ */
+export interface ServerUpdateControl {
+  getState(): ServerUpdateState;
+  /** Calls `listener` after every change of state. */
+  subscribe(listener: (state: ServerUpdateState) => void): () => void;
+  /** Whether one-click update is possible, and if not, why. */
+  preflight(): Promise<ServerUpdatePreflight>;
+  /**
+   * Installs the available release and restarts. Resolves when the operation
+   * ends without replacing the process, with the state it ended in; while
+   * another operation runs, resolves that one's state at once.
+   */
+  updateAndRestart(options?: ServerUpdateOptions): Promise<ServerUpdateState>;
+  /** As `updateAndRestart`, for a newer version that is already installed. */
+  restartToFinishUpdate(
+    options?: ServerUpdateOptions
+  ): Promise<ServerUpdateState>;
+  /** Cancels a wait for running workflows. False if none is being waited on. */
+  cancelWaiting(): boolean;
 }
 
 export interface HarnessDetailedStatus {
