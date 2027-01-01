@@ -86,6 +86,27 @@ function makeHarness(overrides: Partial<WorkspaceFileIndexDependencies> = {}) {
 const root = "/workspace";
 
 suite("WorkspaceFileIndex", () => {
+  test("dispose abandons a build and changes without rejecting them", async () => {
+    // A worker that never answers, as when the host stops mid-request.
+    const worker = {
+      on: () => worker,
+      postMessage: () => undefined,
+      terminate: async () => 0,
+    };
+    const index = new WorkspaceFileIndex(
+      [{ path: os.tmpdir(), name: "root" }],
+      true,
+      undefined,
+      { workerFactory: () => worker as unknown as Worker }
+    );
+    const build = index.build();
+    const changes = index.applyChanges([]);
+
+    index.dispose();
+
+    await assert.doesNotReject(Promise.all([build, changes]));
+  });
+
   test("does not lstat ordinary Git file entries", async () => {
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), "cy-index-probe-"));
     try {

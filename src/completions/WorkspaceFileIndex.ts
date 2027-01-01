@@ -825,17 +825,30 @@ export class WorkspaceFileIndex implements WorkspaceFileQueries {
     if (options.respectGitignore !== undefined) {
       this.respectGitignore = options.respectGitignore;
     }
-    await this.request({
+    await this.maintain({
       type: WORKSPACE_FILE_INDEX_MESSAGE_TYPES.BUILD,
       options: { roots: this.roots, respectGitignore: this.respectGitignore },
     });
   }
 
   async applyChanges(changes: readonly WorkspaceFileChange[]): Promise<void> {
-    await this.request({
+    await this.maintain({
       type: WORKSPACE_FILE_INDEX_MESSAGE_TYPES.APPLY_CHANGES,
       changes,
     });
+  }
+
+  /**
+   * A request that keeps the index current. Its callers start it and move on,
+   * so abandoning it on dispose must not reject: an unhandled rejection ends a
+   * Node host, in the middle of its shutdown.
+   */
+  private async maintain(message: WorkerRequestInput): Promise<void> {
+    try {
+      await this.request(message);
+    } catch (error) {
+      if (!this.disposed) throw error;
+    }
   }
 
   queryFiles(
