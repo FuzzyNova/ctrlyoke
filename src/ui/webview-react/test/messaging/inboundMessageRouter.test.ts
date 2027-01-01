@@ -154,6 +154,9 @@ beforeEach(() => {
     appliedViewAddress: null,
     appliedDefinitionRevision: null,
     executionRunRef: null,
+    pendingRunViewRequestId: null,
+    retiredRunViewRequestId: null,
+    inlineFrames: [],
   });
   useEditorStore.getState().resetEditor();
   useTerminalStore.setState({
@@ -2624,6 +2627,100 @@ describe("RUN_VIEW_LOADED same-view replay", () => {
     });
 
     expect(useWorkflowStore.temporal.getState().pastStates).toHaveLength(0);
+  });
+});
+
+describe("output bookmark dashboard state", () => {
+  const address = {
+    workflowKey: "bookmark-routing" as never,
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+    runRef: "run-bookmarks" as never,
+  };
+  const firstBookmark = {
+    id: "first",
+    anchor: { sequence: 2, eventIndex: 0, eventType: "text", snippet: "hello" },
+    color: "orange",
+    createdAt: 1,
+  };
+  const secondBookmark = { ...firstBookmark, id: "second" };
+  const snapshot = (runAddress: typeof address, bookmarks: typeof firstBookmark[]) => ({
+    address: runAddress,
+    workingFile: { workflowName: "Bookmarks", definitionRevision: 1, steps: [] },
+    workflowProperties: {},
+    runSummaries: [],
+    history: null,
+    descriptorRevision: 1,
+    bookmarks,
+  });
+  const apply = (type: string, payload: Record<string, unknown>) => {
+    const handler = createMessageHandlers()[type];
+    if (!handler) throw new Error(`Missing ${type} handler`);
+    handler(payload as never);
+  };
+
+  it("loads the list only from an accepted run view and ignores a stale load", () => {
+    renderHook(() => useInboundMessageRouter());
+    act(() => apply(MESSAGE_TYPES.RUN_VIEW_LOADED, snapshot(address, [firstBookmark])));
+    expect(useWorkflowStore.getState().outputBookmarks).toEqual([firstBookmark]);
+    expect(useWorkflowStore.getState().outputBookmarksRunAddress).toEqual({
+      workflowKey: address.workflowKey,
+      runRef: address.runRef,
+    });
+
+    useUiStore.setState({ pendingRunViewRequestId: "newer-request" });
+    act(() => apply(MESSAGE_TYPES.RUN_VIEW_LOADED, {
+      ...snapshot(address, [secondBookmark]),
+      requestId: "older-request",
+    }));
+    expect(useWorkflowStore.getState().outputBookmarks).toEqual([firstBookmark]);
+  });
+
+  it("replaces the shown run list from the host and ignores another run", () => {
+    renderHook(() => useInboundMessageRouter());
+    act(() => apply(MESSAGE_TYPES.RUN_VIEW_LOADED, snapshot(address, [firstBookmark])));
+    expect(useWorkflowStore.getState().outputBookmarksRunAddress).toEqual({
+      workflowKey: address.workflowKey,
+      runRef: address.runRef,
+    });
+    act(() => apply(MESSAGE_TYPES.OUTPUT_BOOKMARKS_UPDATED, {
+      run: { workflowKey: address.workflowKey, runRef: address.runRef },
+      bookmarks: [secondBookmark],
+      bookmarksReadOnly: true,
+    }));
+    expect(useWorkflowStore.getState().outputBookmarks).toEqual([secondBookmark]);
+    expect(useWorkflowStore.getState().outputBookmarksReadOnly).toBe(true);
+
+    act(() => apply(MESSAGE_TYPES.OUTPUT_BOOKMARKS_UPDATED, {
+      run: { workflowKey: address.workflowKey, runRef: "other-run" as never },
+      bookmarks: [firstBookmark],
+    }));
+    expect(useWorkflowStore.getState().outputBookmarks).toEqual([secondBookmark]);
+  });
+
+  it("clears bookmarks when switching to another run or a draft", () => {
+    renderHook(() => useInboundMessageRouter());
+    act(() => apply(MESSAGE_TYPES.RUN_VIEW_LOADED, snapshot(address, [firstBookmark])));
+    const otherRun = {
+      ...address,
+      workflowKey: "bookmark-routing-other" as never,
+      runRef: "run-other" as never,
+    };
+    act(() => apply(MESSAGE_TYPES.RUN_VIEW_LOADED, snapshot(otherRun, [])));
+    expect(useWorkflowStore.getState().outputBookmarks).toEqual([]);
+    expect(useWorkflowStore.getState().outputBookmarksRunAddress).toEqual({
+      workflowKey: otherRun.workflowKey,
+      runRef: otherRun.runRef,
+    });
+
+    act(() => apply(MESSAGE_TYPES.RUN_VIEW_LOADED, {
+      address: { workflowKey: address.workflowKey, kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT },
+      workingFile: { workflowName: "Draft", steps: [] },
+      workflowProperties: {},
+      runSummaries: [],
+      history: null,
+    }));
+    expect(useWorkflowStore.getState().outputBookmarks).toEqual([]);
+    expect(useWorkflowStore.getState().outputBookmarksRunAddress).toBeNull();
   });
 });
 

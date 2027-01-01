@@ -156,6 +156,8 @@ import {
   withSequenceOrigin,
   withTimelineSequence,
 } from "@root/utils/OutputSequenceOrigin";
+import type { OutputBookmark } from "@root/types/OutputBookmarkTypes";
+import type { RunAddress } from "@root/types/SubWorkflowTypes";
 
 /**
  * Merge incoming structured events into an existing CliOutput array.
@@ -333,6 +335,10 @@ interface WorkflowState {
   /** Live context window usage per final-step pass. */
   liveFinalStepContextWindow: Record<number, { used: number; size: number }>;
   coordinationScope: CoordinationScopeSnapshot | null;
+  /** Full host-owned bookmark list for the currently loaded run view. */
+  outputBookmarks: OutputBookmark[];
+  outputBookmarksRunAddress: RunAddress | null;
+  outputBookmarksReadOnly: boolean;
 }
 
 /**
@@ -342,6 +348,12 @@ interface WorkflowActions {
   // Setters
   setFileName: (fileName: string | null) => void;
   setWorkflowName: (name: string | null) => void;
+  setOutputBookmarks: (
+    run: RunAddress,
+    bookmarks: OutputBookmark[],
+    readOnly?: boolean
+  ) => void;
+  clearOutputBookmarks: () => void;
   setPrompts: (steps: WorkflowStep[]) => void;
   setParallelGroups: (parallelGroups: ParallelGroupDefinition[]) => void;
   /**
@@ -614,6 +626,9 @@ const initialState: WorkflowState = {
   liveContextWindow: {},
   liveFinalStepContextWindow: {},
   coordinationScope: null,
+  outputBookmarks: [],
+  outputBookmarksRunAddress: null,
+  outputBookmarksReadOnly: false,
 };
 
 function targetsEqual(
@@ -1247,6 +1262,18 @@ export const useWorkflowStore = create<
       setFileName: (fileName) => withUndoPause(() => set({ fileName })),
 
       setWorkflowName: (workflowName) => set({ workflowName }),
+      setOutputBookmarks: (run, bookmarks, readOnly = false) =>
+        set({
+          outputBookmarks: bookmarks,
+          outputBookmarksRunAddress: run,
+          outputBookmarksReadOnly: readOnly,
+        }),
+      clearOutputBookmarks: () =>
+        set({
+          outputBookmarks: [],
+          outputBookmarksRunAddress: null,
+          outputBookmarksReadOnly: false,
+        }),
 
       setCoordinationScope: (coordinationScope) => set({ coordinationScope }),
 

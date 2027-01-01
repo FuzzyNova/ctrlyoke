@@ -252,8 +252,8 @@ function isUserFeedbackMessage(value: unknown): value is UserFeedbackMessage {
 }
 
 /**
- * Messages whose state belongs to the live PTY transport rather than the
- * definition/output snapshot currently displayed by run navigation.
+ * Messages that remain applicable while run navigation displays a historical
+ * view: live PTY transport and host-pushed bookmark lists for that run.
  */
 const RUN_VIEW_INDEPENDENT_MESSAGE_TYPES = new Set<string>([
   MESSAGE_TYPES.TERMINAL_STARTED,
@@ -262,6 +262,7 @@ const RUN_VIEW_INDEPENDENT_MESSAGE_TYPES = new Set<string>([
   MESSAGE_TYPES.TERMINAL_CONTROLLER_CHANGED,
   MESSAGE_TYPES.TERMINAL_SIZE_CHANGED,
   MESSAGE_TYPES.ACTIVE_TERMINAL_WORKFLOWS,
+  MESSAGE_TYPES.OUTPUT_BOOKMARKS_UPDATED,
 ]);
 
 // ============================================================================
@@ -388,6 +389,7 @@ function applyWorkflowChange(options?: {
    */
   skipHistoryOutputsClear?: boolean;
 }): void {
+  useWorkflowStore.getState().clearOutputBookmarks();
   if (!options?.skipHistoryOutputsClear) {
     useWorkflowStore.getState().clearHistoryOutputs();
   }
@@ -1384,6 +1386,7 @@ export function createMessageHandlers(
         `[EXECUTION_STARTED] Fresh start — clearing all runtime state`
       );
       workflowStore.clearHistoryOutputs();
+      workflowStore.clearOutputBookmarks();
       uiStore.clearHistoryView();
 
       workflowStore.setFileName(message.fileName);
@@ -3244,6 +3247,16 @@ export function createMessageHandlers(
     // separately from the optimistic displayedViewAddress below so a later
     // requestless snapshot's stale-check has an honest baseline.
     ui.markViewAddressApplied(address, baseDefinitionRevision);
+    const shownRun = shownRunAddressOfView(address, uiStore.inlineFrames);
+    if (shownRun) {
+      useWorkflowStore.getState().setOutputBookmarks(
+        shownRun,
+        message.bookmarks ?? [],
+        message.bookmarksReadOnly ?? false
+      );
+    } else {
+      useWorkflowStore.getState().clearOutputBookmarks();
+    }
     if (isInlineRunSnapshot) markRunModeSnapshotApplied(address);
     ui.setDisplayedRunView(
       address,
@@ -3326,6 +3339,18 @@ export function createMessageHandlers(
   // --------------------------------------------------------------------------
   // RUN_VIEW_PAGES_LOADED - bodies for a paged run view (one store update)
   // --------------------------------------------------------------------------
+  handlers[MESSAGE_TYPES.OUTPUT_BOOKMARKS_UPDATED] = (message) => {
+    const current = useWorkflowStore.getState().outputBookmarksRunAddress;
+    if (!current || !isSameRunAddress(current, message.run)) {
+      return;
+    }
+    useWorkflowStore.getState().setOutputBookmarks(
+      message.run,
+      message.bookmarks,
+      message.bookmarksReadOnly ?? false
+    );
+  };
+
   handlers[MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED] = (message) => {
     const { requestId, address, nextSequence, pages } =
       message as RunViewPagesLoadedMessage;

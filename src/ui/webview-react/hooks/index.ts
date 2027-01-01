@@ -3,6 +3,11 @@
  */
 
 export { useVsCodeApi, getVsCodeApi, isStandalone } from "./useVsCodeApi";
+export {
+  useOutputBookmarkActions,
+  useResolvedOutputBookmarks,
+  type ResolvedOutputBookmarks,
+} from "./useOutputBookmarks";
 export { useInboundMessageRouter } from "@messaging/inboundMessageRouter";
 export { sendMessage } from "@messaging/sendMessage";
 export {
