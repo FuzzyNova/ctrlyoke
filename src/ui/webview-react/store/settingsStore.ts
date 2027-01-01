@@ -373,6 +373,8 @@ interface SettingsState {
   // Set when the server announced a restart to this browser; cleared by the
   // SERVER_STARTED it sends once this browser reconnects.
   serverRestart: Omit<ServerRestartingMessage, "type"> | null;
+  /** New hosted server version waiting for the user to reload around edits. */
+  serverUpdateVersion: string | null;
 
   // Last generated self-signed cert metadata (generatedAt/expiresAt are ISO strings)
   lastCertGenerated: {
@@ -492,6 +494,7 @@ interface SettingsActions {
   setServerRestart: (
     restart: Omit<ServerRestartingMessage, "type"> | null
   ) => void;
+  setServerUpdateVersion: (version: string | null) => void;
 
   // Cert / token feedback signals
   setLastCertGenerated: (
@@ -718,6 +721,7 @@ const initialState: SettingsState = {
   serverRunningInfo: null,
   clientIsLocal: true,
   serverRestart: null,
+  serverUpdateVersion: null,
   lastCertGenerated: null,
   certFlashCount: 0,
   lastTokenRegenerated: null,
@@ -1050,6 +1054,7 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
     setServerRunningInfo: (info) => set({ serverRunningInfo: info }),
     setClientIsLocal: (isLocal) => set({ clientIsLocal: isLocal }),
     setServerRestart: (restart) => set({ serverRestart: restart }),
+    setServerUpdateVersion: (version) => set({ serverUpdateVersion: version }),
 
     setLastCertGenerated: (info) => set({ lastCertGenerated: info }),
     bumpCertFlashCount: () =>

@@ -167,6 +167,11 @@ function findPlaceholders(text: string): PlaceholderMatch[] {
   return matches.sort((left, right) => left.from - right.from);
 }
 
+/** True while prompt text still contains a file/image/output placeholder. */
+export function hasPendingAttachmentPlaceholders(text: string): boolean {
+  return findPlaceholders(text).length > 0;
+}
+
 function attachmentState(placeholder: string): AttachmentState {
   const attachment = attachments.get(placeholder);
   if (!attachment) return ATTACHMENT_STATES.INTERRUPTED;

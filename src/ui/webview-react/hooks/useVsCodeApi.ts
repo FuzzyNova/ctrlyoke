@@ -11,6 +11,9 @@ declare global {
   interface Window {
     vscodeApi?: VsCodeApi;
     __ctrlyokeStandalone?: boolean;
+    __ctrlyokeServerVersion?: string;
+    /** Test seam for browser reload behavior. */
+    __cyReload?: () => void;
     __ctrlyokeReactMounted?: boolean;
     /** Set to true when CLIENT_ID_ASSIGNED arrives; used by the HTML handshake watchdog. */
     __ctrlyokePanelHandshakeDone?: boolean;

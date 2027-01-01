@@ -20,6 +20,7 @@ import {
   getExternalRunnerLabel,
 } from "@utils/externalRunner";
 import { useUiStore } from "@store/uiStore";
+import { useSettingsStore } from "@store/settingsStore";
 import {
   StatusBanner,
   STATUS_BANNER_LINK_CLASS,
@@ -57,6 +58,7 @@ export const HeaderStatusBanner: React.FC<HeaderStatusBannerProps> = (
   const definitionChangedOutside = useUiStore(
     (s) => s.definitionChangedOutside
   );
+  const serverUpdateVersion = useSettingsStore((s) => s.serverUpdateVersion);
   const externalReadOnlyLabel = getExternalReadOnlyLabel(externalOwner);
   const externalRunnerLabel = getExternalRunnerLabel(externalOwner);
   const isSystemGeneratedLocked =
@@ -94,6 +96,22 @@ export const HeaderStatusBanner: React.FC<HeaderStatusBannerProps> = (
     <>
       <InlineBreadcrumbBar />
       <InlineProjectionBanners />
+      {serverUpdateVersion && (
+        <StatusBanner
+          tone={STATUS_BANNER_TONES.INFO}
+          icon="refresh"
+          aria-label={`ctrlyoke was updated to ${serverUpdateVersion}`}
+          action={{
+            label: "Reload",
+            onClick: () =>
+              window.__cyReload
+                ? window.__cyReload()
+                : window.location.reload(),
+          }}
+        >
+          {`ctrlyoke was updated to ${serverUpdateVersion}. Reload this page to use it.`}
+        </StatusBanner>
+      )}
       {props.isViewingDeletedWorkflow && props.viewingDeletedWorkflow && (
         <StatusBanner
           tone={STATUS_BANNER_TONES.ERROR}

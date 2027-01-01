@@ -210,4 +210,25 @@ describe("ServerRestartOverlay", () => {
       screen.getByText("The server now accepts only its own computer")
     ).toBeInTheDocument();
   });
+
+  it("says an update will reload the page when the server is back", () => {
+    useSettingsStore.setState({
+      serverRestart: {
+        port: Number(
+          window.location.port ||
+            (window.location.protocol === "https:" ? 443 : 80)
+        ),
+        https: false,
+        loopbackOnly: false,
+        tokenChanged: false,
+        updatingToVersion: "2.0.0",
+      },
+    });
+    render(<ServerRestartOverlay />);
+    expect(
+      screen.getByText(
+        "Updating ctrlyoke to 2.0.0. This page reloads when it’s back."
+      )
+    ).toBeInTheDocument();
+  });
 });

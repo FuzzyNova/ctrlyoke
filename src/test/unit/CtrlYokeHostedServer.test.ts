@@ -60,6 +60,7 @@ import { InMemoryLanguageServerBackend } from "../helpers/InMemoryLanguageServer
 import { LanguageIntelligenceHost } from "../../server/lsp/LanguageIntelligenceHost";
 import { RunHistoryCache } from "../../core/orchestration/RunHistoryCache";
 import { WorkspaceTreeExpiredError } from "../../server/WorkspaceTreeErrors";
+import { CTRLYOKE_VERSION } from "../../utils/BuildConfig";
 
 function hostedServerOptions(
   options: Partial<HostedServerOptions> = {}
@@ -885,11 +886,18 @@ suite("CtrlYokeHostedServer workspace file redaction", () => {
 
       const response = await sendGetRequest(port, `/index.html?token=${token}`);
       assert.strictEqual(response.statusCode, 200);
+      assert.match(response.headers["cache-control"] ?? "", /no-store/);
       const rootPage = await sendGetRequest(port, `/?token=${token}`);
       assert.strictEqual(response.body, rootPage.body);
       assert.ok(response.body.includes("/standalone-shim.js"));
+      assert.ok(
+        response.body.includes(
+          `window.__ctrlyokeServerVersion=${JSON.stringify(CTRLYOKE_VERSION)}`
+        )
+      );
       const shim = await sendGetRequest(port, "/standalone-shim.js");
       assert.strictEqual(shim.statusCode, 200);
+      assert.match(shim.headers["cache-control"] ?? "", /max-age=0/);
       assert.strictEqual(
         shim.headers["cross-origin-resource-policy"],
         "same-origin"
@@ -899,6 +907,13 @@ suite("CtrlYokeHostedServer workspace file redaction", () => {
       assert.ok(!response.body.includes("{{codiconsUri}}"));
       assert.ok(!response.body.includes("{{customIconsUri}}"));
       assert.ok(!response.body.includes("{{typoUri}}"));
+      const serviceWorker = await sendGetRequest(
+        port,
+        "/ctrlyoke-service-worker.js"
+      );
+      assert.strictEqual(serviceWorker.statusCode, 200);
+      assert.match(serviceWorker.headers["cache-control"] ?? "", /no-store/);
+      assert.ok(!serviceWorker.body.includes("caches.open"));
     });
   });
 
@@ -1432,7 +1447,11 @@ suite("CtrlYokeHostedServer restart support", () => {
         dashboard.received.find(
           (m) => m.type === MESSAGE_TYPES.HOSTED_CLIENT_INFO
         ),
-        { type: MESSAGE_TYPES.HOSTED_CLIENT_INFO, clientIsLocal: true }
+        {
+          type: MESSAGE_TYPES.HOSTED_CLIENT_INFO,
+          clientIsLocal: true,
+          serverVersion: CTRLYOKE_VERSION,
+        }
       );
       assert.deepStrictEqual(
         dashboard.received.find(

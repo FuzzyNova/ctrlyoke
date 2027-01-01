@@ -11,6 +11,7 @@ import {
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 import { useUiStore } from "@store/uiStore";
+import { useSettingsStore } from "@store/settingsStore";
 import { getExternalReadOnlyLabel } from "@utils/externalRunner";
 
 const runAddress: WorkflowViewAddress = {
@@ -68,6 +69,23 @@ function setLockedLineage({
 }
 
 describe("HeaderStatusBanner", () => {
+  it("shows the server update notice and offers a reload", () => {
+    const reload = vi.fn();
+    window.__cyReload = reload;
+    useSettingsStore.setState({ serverUpdateVersion: "2.0.0" });
+    renderBanner();
+
+    expect(
+      screen.getByText(
+        "ctrlyoke was updated to 2.0.0. Reload this page to use it."
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(reload).toHaveBeenCalledOnce();
+    window.__cyReload = undefined;
+    useSettingsStore.setState({ serverUpdateVersion: null });
+  });
+
   it("renders the pausing banner and calls its cancel action", () => {
     const handleCancelPause = vi.fn();
     renderBanner({ isPausing: true, handleCancelPause });

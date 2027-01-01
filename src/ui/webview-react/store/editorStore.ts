@@ -533,6 +533,21 @@ function captureNewStepDraft(state: NewStepDraftFields): SavedNewStepState {
   ) as SavedNewStepState;
 }
 
+function writePersistedNewStepDraft(
+  vscode: VsCodeApi,
+  draft: SavedNewStepState
+): void {
+  const editorState = {
+    ...draft,
+    // Keep the legacy key for panels restored by versions that read editorText.
+    editorText: draft.promptText,
+    selectionTarget: { kind: EDITOR_TARGET_KINDS.NEW_PROMPT },
+    selectedPromptIndex: null,
+  };
+  const root = vscode.getState() ?? {};
+  vscode.setState({ ...root, [PERSISTED_NEW_STEP_DRAFT_KEY]: editorState });
+}
+
 function restoreNewStepDraft(
   saved: Partial<SavedNewStepState>
 ): NewStepDraftFields {
@@ -784,6 +799,8 @@ interface EditorActions {
 
   // State persistence (VS Code webview state)
   saveToVsCodeState: (vscode: VsCodeApi) => void;
+  /** Flushes a new-step draft, including one set aside while editing. */
+  saveCurrentNewStepDraftToVsCodeState: (vscode: VsCodeApi) => void;
   restoreFromVsCodeState: (vscode: VsCodeApi) => boolean;
   /** Drop the persisted new-step draft, leaving other stores' state alone. */
   clearPersistedNewStepDraft: (vscode: VsCodeApi) => void;
@@ -2183,19 +2200,12 @@ export const useEditorStore = create<
       return;
     }
 
-    const draft = captureNewStepDraft(state);
-    const editorState = {
-      ...draft,
-      // Keep the legacy key for panels restored by versions that read editorText.
-      editorText: draft.promptText,
-      selectionTarget: { kind: EDITOR_TARGET_KINDS.NEW_PROMPT },
-      selectedPromptIndex: null, // Always null for new prompt state
-    };
+    writePersistedNewStepDraft(vscode, captureNewStepDraft(state));
+  },
 
-    // Merge under its own key to coexist with other vscode state consumers
-    // (e.g. uiStore's Zustand persist storage uses "ctrlyoke-ui-state" key).
-    const root = vscode.getState() ?? {};
-    vscode.setState({ ...root, [PERSISTED_NEW_STEP_DRAFT_KEY]: editorState });
+  saveCurrentNewStepDraftToVsCodeState: (vscode) => {
+    const draft = captureCurrentNewStepDraft();
+    if (draft) writePersistedNewStepDraft(vscode, draft);
   },
 
   restoreFromVsCodeState: (vscode) => {
