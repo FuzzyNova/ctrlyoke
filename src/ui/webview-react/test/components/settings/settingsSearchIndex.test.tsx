@@ -157,108 +157,115 @@ function catalogCarries(entry: SettingsCatalogEntry, chunk: string): boolean {
 const collected = new Map<string, Collected>();
 // Ids per location, in page order across every platform's render.
 const orderByLocation = new Map<string, string[]>();
-const problemsByLocation = new Map<string, string[]>();
+const problemsByRender = new Map<string, string[]>();
+// Locations whose first render asked which platform it runs on.
+const platformDependent = new Set<string>();
+
+const [FIRST_PLATFORM, ...OTHER_PLATFORMS] = Object.values(UI_PLATFORMS);
 
 /**
- * Renders `location` and records its text. Only text that names a shortcut
- * or a path differs by platform, so the other platforms are rendered only
- * when the first render asked which one it runs on.
+ * Renders `location` on `platform` and records its text. Only text that names
+ * a shortcut or a path differs by platform, so the other platforms are
+ * rendered only when the first render asked which one it runs on.
  */
-function collectLocation(location: Location): string[] {
+function collectLocation(location: Location, platform: UiPlatform): string[] {
   const key = describeLocation(location);
-  const done = problemsByLocation.get(key);
+  const where = `${key} (${platform})`;
+  const done = problemsByRender.get(where);
   if (done) return done;
   const problems: string[] = [];
-  problemsByLocation.set(key, problems);
-  let readsPlatform = false;
-  for (const [i, platform] of Object.values(UI_PLATFORMS).entries()) {
-    if (i > 0 && !readsPlatform) break;
-    setPlatform(platform, () => {
-      readsPlatform = true;
-    });
-    const where = `${describeLocation(location)} (${platform})`;
-    const container = renderLocation(location);
-    const order = orderByLocation.get(describeLocation(location)) ?? [];
-    orderByLocation.set(describeLocation(location), order);
-    // Position in `order` of the latest anchor this render has reached. A
-    // section's text resumes between its rows, so the cursor only moves
-    // forward: a row after it must not be placed back beside the section.
-    let cursor = -1;
-    const seenElements = new Map<string, HTMLElement>();
-
-    const roots = container.querySelectorAll<HTMLElement>(
-      "[data-settings-content-scroll]"
-    );
-    expect(roots.length, `${where} has a content pane`).toBeGreaterThan(0);
-    for (const root of roots) {
-      for (const node of searchableTextNodes(root)) {
-        const text = collapse(node.nodeValue ?? "");
-        const anchor = settingsSearchAnchorOf(node);
-        if (!anchor || !root.contains(anchor)) {
-          // The page title names the tab, which every entry on it matches.
-          if (!node.parentElement?.closest("h2"))
-            problems.push(`${where}: no search anchor for "${text}"`);
-          continue;
-        }
-        const id = anchor.getAttribute(SETTINGS_SEARCH_ID_ATTRIBUTE)!;
-        const other = seenElements.get(id);
-        if (other && other !== anchor) {
-          problems.push(`${where}: ${id} is used by two elements`);
-        }
-        seenElements.set(id, anchor);
-
-        const catalogEntry = (
-          SETTINGS_CATALOG as Record<string, SettingsCatalogEntry>
-        )[id];
-        const isSection = id.startsWith(SETTINGS_SEARCH_SECTION_PREFIX);
-        if (!catalogEntry && !isSection) {
-          problems.push(
-            `${where}: ${id} is neither a catalog id nor a section`
-          );
-          continue;
-        }
-        let entry = collected.get(id);
-        if (!entry) {
-          entry = { location, chunks: [] };
-          collected.set(id, entry);
-        } else if (
-          describeLocation(entry.location) !== describeLocation(location)
-        ) {
-          problems.push(
-            `${where}: ${id} is also on ${describeLocation(entry.location)}`
-          );
-        }
-        if (
-          catalogEntry &&
-          (catalogEntry.tab !== location.tab ||
-            catalogEntry.page !== location.page)
-        ) {
-          problems.push(
-            `${where}: ${id} is catalogued on ${describeLocation(catalogEntry)}`
-          );
-        }
-        if (!order.includes(id)) order.splice(cursor + 1, 0, id);
-        cursor = Math.max(cursor, order.indexOf(id));
-
-        if (isSection && entry.label === undefined) {
-          const heading = node.parentElement?.closest("h3, h4, h5, h6");
-          if (heading && anchor.contains(heading))
-            entry.label = collapse(heading.textContent ?? "");
-        }
-        const carried =
-          (catalogEntry && catalogCarries(catalogEntry, text)) ||
-          text === entry.label;
-        if (!carried && !entry.chunks.includes(text)) entry.chunks.push(text);
-      }
-    }
-    cleanup();
+  if (platform !== FIRST_PLATFORM) {
+    // A test filter can skip the first platform's test.
+    collectLocation(location, FIRST_PLATFORM);
+    if (!platformDependent.has(key)) return problems;
   }
+  problemsByRender.set(where, problems);
+  setPlatform(platform, () => {
+    platformDependent.add(key);
+  });
+  const container = renderLocation(location);
+  const order = orderByLocation.get(describeLocation(location)) ?? [];
+  orderByLocation.set(describeLocation(location), order);
+  // Position in `order` of the latest anchor this render has reached. A
+  // section's text resumes between its rows, so the cursor only moves
+  // forward: a row after it must not be placed back beside the section.
+  let cursor = -1;
+  const seenElements = new Map<string, HTMLElement>();
+
+  const roots = container.querySelectorAll<HTMLElement>(
+    "[data-settings-content-scroll]"
+  );
+  expect(roots.length, `${where} has a content pane`).toBeGreaterThan(0);
+  for (const root of roots) {
+    for (const node of searchableTextNodes(root)) {
+      const text = collapse(node.nodeValue ?? "");
+      const anchor = settingsSearchAnchorOf(node);
+      if (!anchor || !root.contains(anchor)) {
+        // The page title names the tab, which every entry on it matches.
+        if (!node.parentElement?.closest("h2"))
+          problems.push(`${where}: no search anchor for "${text}"`);
+        continue;
+      }
+      const id = anchor.getAttribute(SETTINGS_SEARCH_ID_ATTRIBUTE)!;
+      const other = seenElements.get(id);
+      if (other && other !== anchor) {
+        problems.push(`${where}: ${id} is used by two elements`);
+      }
+      seenElements.set(id, anchor);
+
+      const catalogEntry = (
+        SETTINGS_CATALOG as Record<string, SettingsCatalogEntry>
+      )[id];
+      const isSection = id.startsWith(SETTINGS_SEARCH_SECTION_PREFIX);
+      if (!catalogEntry && !isSection) {
+        problems.push(`${where}: ${id} is neither a catalog id nor a section`);
+        continue;
+      }
+      let entry = collected.get(id);
+      if (!entry) {
+        entry = { location, chunks: [] };
+        collected.set(id, entry);
+      } else if (
+        describeLocation(entry.location) !== describeLocation(location)
+      ) {
+        problems.push(
+          `${where}: ${id} is also on ${describeLocation(entry.location)}`
+        );
+      }
+      if (
+        catalogEntry &&
+        (catalogEntry.tab !== location.tab ||
+          catalogEntry.page !== location.page)
+      ) {
+        problems.push(
+          `${where}: ${id} is catalogued on ${describeLocation(catalogEntry)}`
+        );
+      }
+      if (!order.includes(id)) order.splice(cursor + 1, 0, id);
+      cursor = Math.max(cursor, order.indexOf(id));
+
+      if (isSection && entry.label === undefined) {
+        const heading = node.parentElement?.closest("h3, h4, h5, h6");
+        if (heading && anchor.contains(heading))
+          entry.label = collapse(heading.textContent ?? "");
+      }
+      const carried =
+        (catalogEntry && catalogCarries(catalogEntry, text)) ||
+        text === entry.label;
+      if (!carried && !entry.chunks.includes(text)) entry.chunks.push(text);
+    }
+  }
+  cleanup();
   return problems;
 }
 
 /** Assembles every location's part, collecting any a test filter skipped. */
 function buildIndex() {
-  const problems = LOCATIONS.flatMap(collectLocation);
+  const problems = LOCATIONS.flatMap((location) =>
+    [FIRST_PLATFORM, ...OTHER_PLATFORMS].flatMap((platform) =>
+      collectLocation(location, platform)
+    )
+  );
   const index: SettingsSearchIndexEntry[] = [];
   for (const location of LOCATIONS) {
     for (const id of orderByLocation.get(describeLocation(location)) ?? []) {
@@ -301,13 +308,15 @@ describe("settings search index", () => {
     }
   });
 
-  // One test per location, so the default timeout measures a single page's
-  // renders. Rendering every page in one test took 196-284 s on a CI UI shard
-  // (December 2026).
+  // One test per location and platform, so the default timeout measures a
+  // single render. The three renders of workflow/definitions took 47-76 s
+  // together on a CI UI shard (December 2026), past the 60 s timeout.
   for (const location of LOCATIONS) {
-    it(`anchors all text on ${describeLocation(location)}`, () => {
-      expect(collectLocation(location)).toEqual([]);
-    });
+    for (const platform of [FIRST_PLATFORM, ...OTHER_PLATFORMS]) {
+      it(`anchors all text on ${describeLocation(location)} (${platform})`, () => {
+        expect(collectLocation(location, platform)).toEqual([]);
+      });
+    }
   }
 
   it("matches the generated index", async () => {
