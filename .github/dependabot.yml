@@ -48,6 +48,11 @@ updates:
       # tests are fixed. See dev/backlog/JSDOM_31_UPGRADE.md.
       - dependency-name: jsdom
         update-types: ["version-update:semver-major"]
+      # Blocked: 4.x requires Node >=24.5, above our engines.node floor
+      # (>=22.12) and CI's Node 22. Dev-only (extension-host tests).
+      # See dev/backlog/VSCODE_TEST_ELECTRON_4_UPGRADE.md.
+      - dependency-name: "@vscode/test-electron"
+        update-types: ["version-update:semver-major"]
     groups:
       minor-and-patch:
         applies-to: version-updates
