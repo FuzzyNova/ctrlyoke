@@ -1,6 +1,7 @@
 # Output Bookmarks Plan
 
-**Status:** Not started (2026-12-31). Design agreed with Nathan.
+**Status:** In progress (started 2026-12-31). Design agreed with Nathan. See
+[Progress](#progress).
 
 ## Goal
 
@@ -39,7 +40,11 @@ tool calls, and commands that came from a recorded timeline event. On any other
 row the item is disabled and its tooltip says why. That covers:
 
 - live status messages, which use a webview-local sequence (`liveSequence`);
-- text that is still streaming, which the final response replaces;
+- text that is still streaming and not yet in the timeline. A batch that has been
+  written has its sequence and can be bookmarked while the step still runs: its
+  text only grows at the end;
+- an attempt's own rows (step header, prompt, command line, verdict, stats),
+  which are not timeline events of their own;
 - a child run's rows shown inside its parent, which belong to the child's
   timeline. Open the child run to bookmark them.
 
@@ -103,14 +108,34 @@ Save this instead:
 | `eventType`  | Check: must match the event found                               |
 | `snippet`    | Check, and a way to find the event again if the index has moved |
 
+A row's `sequence` alone does not say whether it is durable. The webview store
+fills in a local number when a live message has none (`liveSequence`,
+`unusedActivitySequence`, `overlayLiveHistoryEntries`), and that number can equal
+a real timeline sequence. So entries with a local number are marked as such, the
+mark follows them into the row, and only a row without it gets an anchor. Once
+the durable copy of an entry arrives, it replaces the mark.
+
+Structured event rows already carry `sequence` and `eventIndex`. Plain response
+rows carry neither today. They need the sequence of the message's first chunk,
+with `eventIndex` 0 and `eventType` `text`.
+
 One batch can hold several events, and normalization merges the halves of a tool
 call, so `eventIndex` alone can shift. Resolve in this order: sequence, then
 index, then type and snippet. If the index fails the check, look for the snippet
 within the same sequence. If that fails too, the bookmark is unresolved: keep it
 in the file and draw no flag. Never guess.
 
-A paged run loads event bodies on demand, so the snippet can only be checked once
-the body is there. Until then sequence, index, and type are enough.
+`eventIndex` is the index after normalization, as the row has it
+(`originalIndex`). A block merged across batches belongs to its first batch.
+
+Compare snippets by prefix, in either direction: a block bookmarked while it was
+growing has a shorter snippet than the finished one. An event with no text has
+no snippet, and then sequence, index, and type decide.
+
+A paged run delivers every event up front but leaves out the heavy bodies of tool
+events (`RUN_VIEW_STUB_FIELDS`). Take a tool event's snippet only from fields its
+stub keeps (command, path, tool name), so it reads the same with and without the
+body.
 
 **Verify first:** a row's sequence is the same while live, after a reload, and in
 a paged history view. Write this test before building any UI, because everything
@@ -152,8 +177,13 @@ keeps its own in its own directory.
 - Names and snippets are copied from output, so pass them through the same secret
   redaction as timeline events.
 - The extension owns the file. The dashboard gets bookmarks with the run view and
-  sends add, update, and remove messages. Every client viewing the run gets the
-  updated list. Each new message needs its hosted-server policy entry.
+  sends add, update, and remove messages. Every client of that host viewing the
+  run gets the updated list; another process's clients see it on their next load.
+  Each new message needs its entry in `INLINE_PROJECTION_MESSAGE_POLICY`, and must
+  be served in a child run's view for the run it shows
+  (`CHILD_RUN_VIEW_SCOPED_TYPES`).
+- Bookmarks travel beside `history` in `RUN_VIEW_LOADED`, never inside it: the
+  history is cached by timeline state, which a bookmark does not change.
 - A bookmark can be added while the run is executing, including when another
   process owns it.
 - Re-running a workflow starts with no bookmarks. Continuing the same run keeps
@@ -181,6 +211,12 @@ and `TimelineRecorder.appendEvents` assigns new ones. Export also drops snapshot
 events by default and collapses streamed chunks, so the numbers do shift.
 Copying the file unchanged would leave bookmarks on the wrong events.
 
+- Export can also drop or merge the chunk a plain-text bookmark names:
+  `writeEvents` joins adjacent chunks under the first one's sequence, and
+  `findSupersededChunkSequences` drops chunks that a final result replaces. The
+  exporter therefore rewrites such an anchor to the event that stands in for it
+  (the first joined chunk, or the final result). Structured event batches are
+  always kept.
 - While importing, record old sequence → new sequence for the bookmarked events,
   rewrite each anchor, and write the file before the run is published. Do the
   same in `RunBundleChildImporter`.
@@ -226,3 +262,35 @@ Copying the file unchanged would leave bookmarks on the wrong events.
 - A bookmarks list for the current run in the output toolbar.
 - Next and previous bookmark shortcuts.
 - Bookmarking selected text within an event.
+
+## Progress
+
+### Done
+
+Nothing yet. The first pass checked the design against the code and corrected
+Identity, Storage, Using it, and Import.
+
+### Next
+
+1. **Identity and storage (queued).** Anchor type, create and resolve helpers,
+   local-sequence marking, and the live/reload/paged test; the `bookmarks.json`
+   store; messages, routing, and delivery with the run view; dashboard state and
+   actions. No visible UI at the end of this round.
+2. **Pane UI.** Context menu (create, rename, color, remove), theme swatches, and
+   the outline, including find, placeholders, and the sticky header.
+3. **Minimap.** Flag layer, grouping with its sizes passed in, shared popup shell,
+   dimmed positions for hidden events, and reveal on click.
+4. **Export and import.** Bundle file, anchor rewriting on both sides, child runs,
+   dialog toggle, and `--no-bookmarks`.
+5. **Docs and final check.** Output pane, run export, and CLI pages, the changelog
+   entry, a browser check, and the requirement-by-requirement review.
+
+### Decisions
+
+- A batch already in the timeline can be bookmarked while its step is running.
+  Only text with no timeline sequence yet is refused.
+- A tool call's default name is its command, path, or tool name. An event with no
+  text at all is named after its type.
+- Bookmark changes are pushed to clients of the same host only. Nothing watches
+  the file for changes made by another process.
+- No open questions for Nathan.
