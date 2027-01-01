@@ -69,7 +69,11 @@ suite("WorkflowPaths", () => {
     ]);
     const rootPath = WorkflowPaths.runAddressBookmarksPath("/state", root);
     const childPath = WorkflowPaths.runAddressBookmarksPath("/state", child);
-    assert.ok(rootPath.endsWith(path.join("run-2026-01-01T00-00-00-000Z", "bookmarks.json")));
+    assert.ok(
+      rootPath.endsWith(
+        path.join("run-2026-01-01T00-00-00-000Z", "bookmarks.json")
+      )
+    );
     assert.ok(childPath.includes(path.join("children", "step")));
     assert.ok(childPath.endsWith("bookmarks.json"));
     assert.notStrictEqual(path.dirname(rootPath), path.dirname(childPath));

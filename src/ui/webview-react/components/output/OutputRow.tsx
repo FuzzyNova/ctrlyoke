@@ -2349,7 +2349,9 @@ function OutputRowComponent({
         data-step-color-bar={row.stepColor ? "true" : undefined}
       >
         {content}
-        {visibleBookmark && <OutputBookmarkOutline bookmark={visibleBookmark} />}
+        {visibleBookmark && (
+          <OutputBookmarkOutline bookmark={visibleBookmark} />
+        )}
       </div>
     );
   }

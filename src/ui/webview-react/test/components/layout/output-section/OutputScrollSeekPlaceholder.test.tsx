@@ -66,7 +66,9 @@ describe("OutputScrollSeekPlaceholder bookmark outline", () => {
     const outline = container.querySelector<HTMLElement>(
       "[data-output-bookmark-outline]"
     );
-    expect(outline?.style.border).toBe("2px solid var(--vscode-terminal-ansiMagenta)");
+    expect(outline?.style.border).toBe(
+      "2px solid var(--vscode-terminal-ansiMagenta)"
+    );
     expect(container).toHaveTextContent("Bookmarked: Long response");
   });
 });
