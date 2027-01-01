@@ -12,6 +12,7 @@ import {
 } from "../../types/WorkflowTimelineTypes";
 import { writeChildLaunchAnchor } from "../../utils/RunDefinitionAnchor";
 import { childRunRelativeDir } from "../../utils/ChildRunAddress";
+import { childPathKey } from "../../utils/ChildRunSelector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeChildRunStateFile } from "./ChildRunStateFile";
 import type { ChildRunState } from "../../types/SubWorkflowTypes";
@@ -22,6 +23,7 @@ import {
   type RunBundleHeader,
 } from "./RunBundleReader";
 import { TimelineRecorder } from "./TimelineRecorder";
+import { RunBundleBookmarkImport } from "./RunBundleBookmarkImport";
 
 /** Events are appended in batches, like the root import. */
 const EVENT_BATCH_SIZE = 250;
@@ -48,6 +50,7 @@ export interface BundleChildImportInput {
   /** Where imported outputs record their working directory. */
   executionRoot: string;
   options?: ReadRunBundleOptions;
+  warnings: string[];
 }
 
 /**
@@ -107,19 +110,29 @@ async function importChild(
         child.runManifest.initialDefinition,
         launchContext
       );
+      const bookmarks = new RunBundleBookmarkImport(child.bookmarks);
       let batch: WorkflowTimelineEventDraft[] = [];
+      const flushEvents = async (): Promise<void> => {
+        const events = await recorder.appendEvents(manifestPath, batch);
+        bookmarks.record(batch, events);
+        batch = [];
+      };
       for await (const event of streamRunBundleChildEvents(
         input.header,
         child,
         input.options
       )) {
-        batch.push(toDraft(event, input.executionRoot));
-        if (batch.length === EVENT_BATCH_SIZE) {
-          await recorder.appendEvents(manifestPath, batch);
-          batch = [];
-        }
+        batch.push(
+          bookmarks.track(event.sequence, toDraft(event, input.executionRoot))
+        );
+        if (batch.length === EVENT_BATCH_SIZE) await flushEvents();
       }
-      await recorder.appendEvents(manifestPath, batch);
+      if (batch.length) await flushEvents();
+      await bookmarks.write(
+        dir,
+        `child run ${childPathKey(child.path)}`,
+        input.warnings
+      );
       await recorder.updateManifest(manifestPath, (manifest) => ({
         ...manifest,
         ...Object.fromEntries(

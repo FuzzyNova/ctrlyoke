@@ -6,6 +6,14 @@ import type {
   ParallelGroupDefinition,
   WorkflowStep,
 } from "../../types/CtrlYokeTypes";
+import { NODE_ERROR_CODES } from "../../types/DashboardConstants";
+import type { OutputBookmarksFile } from "../../types/OutputBookmarkTypes";
+import { hasErrnoCode } from "../../utils/ErrorUtils";
+import {
+  mapOutputBookmarkText,
+  OUTPUT_BOOKMARKS_READ_STATUS,
+  parseOutputBookmarksFile,
+} from "../../utils/OutputBookmarksFile";
 import { getContinuationQueueStart } from "../../utils/StepStatusDerivation";
 import {
   RUN_BUNDLE_CONTINUATION_KINDS,
@@ -52,6 +60,8 @@ import {
 
 /** Small JSON bundle files are materialized and parsed in one allocation. */
 const MAX_BUNDLE_FILE_BYTES = 64 * 1024 * 1024;
+/** Room for 500 bookmarks, including JSON escaping and formatting. */
+const MAX_BOOKMARKS_FILE_BYTES = 1024 * 1024;
 /** A single JSONL event is bounded while the events file itself is streamed. */
 const MAX_EVENT_LINE_BYTES = 64 * 1024 * 1024;
 const MAX_BUNDLE_CHILDREN = 10_000;
@@ -73,9 +83,10 @@ export interface RunBundleHeader {
   runManifest: RunBundleRunManifest;
   definition: Record<string, unknown>;
   runtime?: Record<string, unknown>;
+  bookmarks?: OutputBookmarksFile;
   /** Validated child runs, parents before their children. */
   children: RunBundleChildHeader[];
-  /** Children left out of the import (an unreadable child and its subtree). */
+  /** Optional bundle data left out of the import, with reasons. */
   warnings: string[];
   resolve: <T>(value: unknown) => T;
 }
@@ -90,6 +101,7 @@ export interface RunBundleChildHeader {
   state: ChildRunState;
   /** The executing host's last live reading; absent for a settled child. */
   liveUsage?: Record<string, unknown>;
+  bookmarks?: OutputBookmarksFile;
 }
 
 export interface LoadedRunBundle {
@@ -100,6 +112,7 @@ export interface LoadedRunBundle {
   definition: Record<string, unknown>;
   runtime?: Record<string, unknown>;
   events: RunBundleEvent[];
+  bookmarks?: OutputBookmarksFile;
 }
 
 export class RunBundleFormatError extends Error {}
@@ -119,6 +132,7 @@ export async function readRunBundle(
     runManifest: header.runManifest,
     definition: header.definition,
     ...(header.runtime ? { runtime: header.runtime } : {}),
+    ...(header.bookmarks ? { bookmarks: header.bookmarks } : {}),
     events,
   };
 }
@@ -306,8 +320,37 @@ export async function readRunBundleHeader(
       : 0) +
     (manifest.assets ?? []).reduce((sum, asset) => sum + asset.bytes, 0) +
     (await sumChildBytes(children));
-  if (totalBytes > (options.maxTotalBytes ?? 512 * 1024 * 1024)) {
-    throw new RunBundleFormatError("Run bundle exceeds the total size limit.");
+  const maxTotalBytes = options.maxTotalBytes ?? 512 * 1024 * 1024;
+  const checkTotalSize = (): void => {
+    if (totalBytes > maxTotalBytes)
+      throw new RunBundleFormatError(
+        "Run bundle exceeds the total size limit."
+      );
+  };
+  checkTotalSize();
+  const bookmarkBytesLimit = Math.min(
+    maxBundleFileBytes ?? MAX_BUNDLE_FILE_BYTES,
+    MAX_BOOKMARKS_FILE_BYTES
+  );
+  const readBookmarks = async (dir: string, label: string) => {
+    const result = await readBundleBookmarks(
+      dir,
+      label,
+      resolve,
+      bookmarkBytesLimit,
+      warnings
+    );
+    totalBytes += result.bytes;
+    checkTotalSize();
+    return result.file;
+  };
+  const bookmarks = await readBookmarks(resolvedDir, "the root run");
+  for (const child of children) {
+    const childBookmarks = await readBookmarks(
+      child.dir,
+      `child run ${childPathKey(child.path)}`
+    );
+    if (childBookmarks) child.bookmarks = childBookmarks;
   }
   return {
     bundleDir: resolvedDir,
@@ -316,11 +359,91 @@ export async function readRunBundleHeader(
     definition,
     children,
     warnings,
+    ...(bookmarks ? { bookmarks } : {}),
     ...(runtime !== undefined
       ? { runtime: load<Record<string, unknown>>(runtime) }
       : {}),
     resolve: <T>(value: unknown): T => mapJsonStrings(value, resolve) as T,
   };
+}
+
+async function readBundleBookmarks(
+  dir: string,
+  label: string,
+  resolve: (text: string) => string,
+  maxBytes: number,
+  warnings: string[]
+): Promise<{ bytes: number; file?: OutputBookmarksFile }> {
+  const name = RUN_BUNDLE_FILES.BOOKMARKS;
+  const filePath = path.join(dir, name);
+  let bytes = 0;
+  const omitFile = (reason: string, count?: number) => {
+    const omitted =
+      count === undefined
+        ? "all output bookmarks"
+        : `${count} of the output bookmarks`;
+    const unavailable = count === undefined ? " (count unavailable)" : "";
+    warnings.push(
+      `Left out ${omitted} for ${label}${unavailable}. ${name} ${reason}.`
+    );
+    return { bytes };
+  };
+  try {
+    const stat = await fs.promises.lstat(filePath).catch((error: unknown) => {
+      if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw error;
+    });
+    if (!stat) return { bytes };
+    if (!stat.isFile() || stat.isSymbolicLink())
+      return omitFile("is not a regular file");
+    // Only files admitted by the per-file cap count toward the read budget.
+    if (stat.size > maxBytes) return omitFile("is too large to load");
+    bytes = stat.size;
+    const flags =
+      fs.constants.O_RDONLY |
+      (fs.constants.O_NOFOLLOW ?? 0) |
+      (fs.constants.O_NONBLOCK ?? 0);
+    const handle = await fs.promises.open(filePath, flags);
+    const chunks: Buffer[] = [];
+    try {
+      const opened = await handle.stat();
+      if (
+        !opened.isFile() ||
+        opened.dev !== stat.dev ||
+        opened.ino !== stat.ino
+      )
+        return omitFile("changed while being read");
+      // Bound the read even if the file grows after lstat.
+      for await (const chunk of handle.createReadStream({
+        start: 0,
+        end: maxBytes,
+        autoClose: false,
+      }))
+        chunks.push(chunk as Buffer);
+    } finally {
+      await handle.close();
+    }
+    const content = Buffer.concat(chunks);
+    if (content.length > maxBytes) return omitFile("is too large to load");
+    bytes = content.length;
+    const result = parseOutputBookmarksFile(content.toString("utf8"));
+    if (result.status !== OUTPUT_BOOKMARKS_READ_STATUS.OK) {
+      const reason =
+        result.status === OUTPUT_BOOKMARKS_READ_STATUS.NEWER
+          ? "was written by a newer ctrlyoke"
+          : "is malformed";
+      return omitFile(reason, result.omittedCount);
+    }
+    if (result.omittedCount > 0)
+      warnings.push(
+        `Left out ${result.omittedCount} of the output bookmarks for ${label} due to invalid entries or the bookmark limit.`
+      );
+    result.file.bookmarks = result.file.bookmarks.map((bookmark) =>
+      mapOutputBookmarkText(bookmark, resolve)
+    );
+    return { bytes, file: result.file };
+  } catch {
+    return omitFile("could not be read");
+  }
 }
 
 /** Why a bundle whose manifest disagrees with its runtime is view-only. */

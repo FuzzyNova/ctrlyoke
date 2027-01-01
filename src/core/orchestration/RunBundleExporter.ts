@@ -11,6 +11,7 @@ import type {
   WorkflowStep,
 } from "../../types/CtrlYokeTypes";
 import { redactPreviewText } from "../../types/PreviewRedactor";
+import type { OutputBookmarksFile } from "../../types/OutputBookmarkTypes";
 import {
   RUN_BUNDLE_FILES,
   RUN_BUNDLE_KIND,
@@ -76,6 +77,11 @@ import { getCliEntryKey } from "./OutputHistoryTimelineAdapter";
 import { childRunRelativeDir } from "../../utils/ChildRunAddress";
 import { formatChildRunSelector } from "../../utils/ChildRunSelector";
 import { isRecord } from "../../utils/JsonTypeGuards";
+import {
+  mapOutputBookmarkText,
+  OUTPUT_BOOKMARKS_READ_STATUS,
+  readOutputBookmarksFile,
+} from "../../utils/OutputBookmarksFile";
 import type {
   ChildRunAddress,
   ChildRunPath,
@@ -83,6 +89,7 @@ import type {
 } from "../../types/SubWorkflowTypes";
 import { ChildRunStore } from "./ChildRunStore";
 import type { RunBundleChildEntry } from "../../types/RunBundleTypes";
+import { RunBundleBookmarkExport } from "./RunBundleBookmarkExport";
 
 /**
  * Exports one settled run as a portable, redacted run bundle
@@ -128,6 +135,8 @@ export interface RunBundleExportOptions {
   includeStreamDeltas?: boolean;
   /** Omit the workspace patch while retaining the runtime continuation state. */
   includeChanges?: boolean;
+  /** Include output bookmarks for the run and its children (default true). */
+  includeBookmarks?: boolean;
   /**
    * Where the run's declared secrets resolve. Their current values are
    * removed from the bundle along with the heuristic matches (§2.1).
@@ -493,19 +502,16 @@ export async function exportRunBundle(
   );
   await fs.promises.mkdir(stagingDir, { recursive: true });
   try {
-    const collapsedDeltas =
-      options.includeStreamDeltas === true
-        ? new Set<number>()
-        : await findSupersededChunkSequences(
-            recorder.streamEvents(manifestPath)
-          );
-    const eventCount = await writeEvents(
-      recorder.streamEvents(manifestPath),
-      path.join(stagingDir, RUN_BUNDLE_FILES.EVENTS),
+    const runWarnings: string[] = [];
+    const eventCount = await writeRunEvents(
+      recorder,
+      manifestPath,
+      stagingDir,
       transform,
-      options.includeSnapshots === true,
-      collapsedDeltas,
-      options.includeStreamDeltas === true
+      options,
+      WorkflowPaths.bookmarksPath(stateRoot, workflowKey, runRef),
+      RUN_BUNDLE_FILES.BOOKMARKS,
+      runWarnings
     );
     const { workflowId: _workflowId, runId, ...portableManifest } = runManifest;
     portableManifest.eventCount = eventCount;
@@ -580,19 +586,18 @@ export async function exportRunBundle(
         },
       };
     }
-    const childWarnings: string[] = [];
     const children = await writeChildRuns(
       options,
       stagingDir,
       transform,
       recorder,
-      childWarnings
+      runWarnings
     );
     const warnings = [
       ...analysis.plan.blockers.map((blocker) => blocker.message),
       ...analysis.plan.warnings.map((warning) => warning.message),
       ...writeResult.warnings,
-      ...childWarnings,
+      ...runWarnings,
     ];
     const importedFrom =
       workingFile._runtime?.importedFrom ??
@@ -745,19 +750,15 @@ async function writeChildRuns(
         throw new Error("events.jsonl is missing");
       }
       childManifest = await recorder.readManifest(manifestFile);
-      const collapsed =
-        options.includeStreamDeltas === true
-          ? new Set<number>()
-          : await findSupersededChunkSequences(
-              recorder.streamEvents(manifestFile)
-            );
-      eventCount = await writeEvents(
-        recorder.streamEvents(manifestFile),
-        path.join(outDir, RUN_BUNDLE_FILES.EVENTS),
+      eventCount = await writeRunEvents(
+        recorder,
+        manifestFile,
+        outDir,
         transform,
-        options.includeSnapshots === true,
-        collapsed,
-        options.includeStreamDeltas === true
+        options,
+        WorkflowPaths.runAddressBookmarksPath(options.stateRoot, childAddress),
+        relative(RUN_BUNDLE_FILES.BOOKMARKS),
+        warnings
       );
     } catch (error) {
       await fs.promises.rm(outDir, { recursive: true, force: true });
@@ -1038,13 +1039,84 @@ function redactPatchAddedLines(
   return Buffer.concat(output);
 }
 
+async function writeRunEvents(
+  recorder: TimelineRecorder,
+  manifestPath: string,
+  outDir: string,
+  transform: BundleTransform,
+  options: RunBundleExportOptions,
+  bookmarksPath: string,
+  bookmarksLabel: string,
+  warnings: string[]
+): Promise<number> {
+  const source =
+    options.includeBookmarks === false
+      ? undefined
+      : await readOutputBookmarksFile(bookmarksPath);
+  if (source?.status === OUTPUT_BOOKMARKS_READ_STATUS.MALFORMED) {
+    warnings.push(
+      `Omitted ${bookmarksLabel} because it is malformed or unreadable.`
+    );
+  } else if (source?.status === OUTPUT_BOOKMARKS_READ_STATUS.NEWER) {
+    warnings.push(
+      `Omitted ${bookmarksLabel} because it was written by a newer ctrlyoke.`
+    );
+  }
+  const file: OutputBookmarksFile | undefined =
+    source?.status === OUTPUT_BOOKMARKS_READ_STATUS.OK &&
+    source.file.bookmarks.length > 0
+      ? {
+          ...source.file,
+          bookmarks: source.file.bookmarks.map((bookmark) => {
+            const { name, snippet } = transform.apply(
+              { name: bookmark.name, snippet: bookmark.anchor.snippet },
+              bookmarksLabel
+            );
+            return {
+              ...bookmark,
+              name,
+              anchor: { ...bookmark.anchor, snippet },
+            };
+          }),
+        }
+      : undefined;
+  const bookmarks =
+    file && source?.status === OUTPUT_BOOKMARKS_READ_STATUS.OK
+      ? new RunBundleBookmarkExport(source.file, file)
+      : undefined;
+  const includeStreamDeltas = options.includeStreamDeltas === true;
+  const collapsed = includeStreamDeltas
+    ? new Set<number>()
+    : await findSupersededChunkSequences(
+        recorder.streamEvents(manifestPath),
+        bookmarks
+      );
+  const eventCount = await writeEvents(
+    recorder.streamEvents(manifestPath),
+    path.join(outDir, RUN_BUNDLE_FILES.EVENTS),
+    transform,
+    options.includeSnapshots === true,
+    collapsed,
+    includeStreamDeltas,
+    bookmarks
+  );
+  if (file) {
+    file.bookmarks = file.bookmarks.map((bookmark) =>
+      mapOutputBookmarkText(bookmark, (text) => text)
+    );
+    await writeJson(path.join(outDir, RUN_BUNDLE_FILES.BOOKMARKS), file);
+  }
+  return eventCount;
+}
+
 async function writeEvents(
   events: AsyncIterable<WorkflowTimelineEvent>,
   eventsPath: string,
   transform: BundleTransform,
   includeSnapshots: boolean,
   collapsedDeltas: ReadonlySet<number>,
-  includeStreamDeltas: boolean
+  includeStreamDeltas: boolean,
+  bookmarks: RunBundleBookmarkExport | undefined
 ): Promise<number> {
   const handle = await fs.promises.open(eventsPath, "w");
   let count = 0;
@@ -1062,9 +1134,11 @@ async function writeEvents(
         runId: _runId,
         ...portable
       } = pendingChunk;
-      const bundleEvent = transform.apply(
-        portable as RunBundleEvent,
-        RUN_BUNDLE_FILES.EVENTS
+      const bundleEvent = transform.apply(portable, RUN_BUNDLE_FILES.EVENTS);
+      bookmarks?.finishChunk(
+        bundleEvent.sequence,
+        portable.payload.chunk,
+        bundleEvent.payload.chunk
       );
       await handle.write(`${JSON.stringify(bundleEvent)}\n`);
       count += 1;
@@ -1096,6 +1170,7 @@ async function writeEvents(
             pendingChunk.phase
           ) === key
         ) {
+          bookmarks?.move(event.sequence, pendingChunk.sequence);
           pendingChunk = {
             ...pendingChunk,
             payload: {
@@ -1114,6 +1189,26 @@ async function writeEvents(
         portable as RunBundleEvent,
         RUN_BUNDLE_FILES.EVENTS
       );
+      if (
+        event.eventType === TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED &&
+        bundleEvent.eventType === TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED
+      ) {
+        bookmarks?.finishResult(
+          event.sequence,
+          event.payload.cliOutput,
+          bundleEvent.payload.cliOutput
+        );
+      } else if (
+        event.eventType === TIMELINE_EVENT_TYPES.CLI_OUTPUT_EVENTS_APPENDED &&
+        bundleEvent.eventType ===
+          TIMELINE_EVENT_TYPES.CLI_OUTPUT_EVENTS_APPENDED
+      ) {
+        bookmarks?.finishStructured(
+          event.sequence,
+          event.payload.events,
+          bundleEvent.payload.events
+        );
+      }
       await handle.write(`${JSON.stringify(bundleEvent)}\n`);
       count += 1;
     }
@@ -1131,7 +1226,8 @@ async function writeEvents(
  * metadata rather than event payload size.
  */
 async function findSupersededChunkSequences(
-  events: AsyncIterable<WorkflowTimelineEvent>
+  events: AsyncIterable<WorkflowTimelineEvent>,
+  bookmarks: RunBundleBookmarkExport | undefined
 ): Promise<Set<number>> {
   const openChunks = new Map<string, number[]>();
   const superseded = new Set<number>();
@@ -1146,8 +1242,10 @@ async function findSupersededChunkSequences(
       if (event.payload.cliOutput.isStreaming) {
         if (!openChunks.has(key)) openChunks.set(key, []);
       } else {
-        for (const sequence of openChunks.get(key) ?? [])
+        for (const sequence of openChunks.get(key) ?? []) {
           superseded.add(sequence);
+          bookmarks?.move(sequence, event.sequence);
+        }
         openChunks.delete(key);
       }
     } else if (

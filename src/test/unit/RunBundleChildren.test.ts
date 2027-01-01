@@ -3,7 +3,10 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { suite, setup, teardown, test } from "mocha";
 import { findActiveDescendant } from "../../core/orchestration/ActiveDescendantScanner";
-import { exportRunBundle } from "../../core/orchestration/RunBundleExporter";
+import {
+  exportRunBundle,
+  type RunBundleExportOptions,
+} from "../../core/orchestration/RunBundleExporter";
 import { readRunBundleHeader } from "../../core/orchestration/RunBundleReader";
 import { RunBundleImporter } from "../../core/orchestration/RunBundleImporter";
 import {
@@ -53,6 +56,13 @@ import {
 import { childAddressOf } from "../../utils/ChildRunIdentity";
 import { RUN_BUNDLE_FILES } from "../../types/RunBundleTypes";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { childRunRelativeDir } from "../../utils/ChildRunAddress";
+import {
+  assertBookmarkedTimeline,
+  bookmarkAt,
+  writeBookmarkedTimeline,
+  writeBookmarks,
+} from "../helpers/runBundleBookmarks";
 
 type MaterializedRunIdentity = Parameters<
   NonNullable<RunMaterializationInput["beforePublish"]>
@@ -81,7 +91,13 @@ suite("run bundles with child runs", () => {
 
   teardown(() => removeTempDir(root));
 
-  const exportBundle = (name = "tree.ctrlyokerun") =>
+  const exportBundle = (
+    name = "tree.ctrlyokerun",
+    flags: Pick<
+      RunBundleExportOptions,
+      "includeBookmarks" | "includeStreamDeltas"
+    > = {}
+  ) =>
     exportRunBundle({
       stateRoot: source,
       workspaceRoot: source,
@@ -90,6 +106,7 @@ suite("run bundles with child runs", () => {
       bundleDir: path.join(root, name),
       exportedByVersion: "test",
       homeDir: root,
+      ...flags,
     });
 
   /** A child stored as `run.json` (its state) plus manifest and timeline. */
@@ -106,6 +123,105 @@ suite("run bundles with child runs", () => {
   async function eventsOf(manifestPath: string) {
     return new TimelineRecorder().readEvents(manifestPath);
   }
+
+  test("round-trips root, child, and grandchild bookmarks with or without stream deltas", async () => {
+    const sourceRuns = [
+      {
+        manifest: WorkflowPaths.manifestPath(source, workflowKey, runRef),
+        bookmarks: WorkflowPaths.bookmarksPath(source, workflowKey, runRef),
+      },
+    ];
+    for (const childPath of [FIRST, GRANDCHILD]) {
+      const { manifestPath } = await child(childPath);
+      assert.ok(manifestPath);
+      sourceRuns.push({
+        manifest: manifestPath,
+        bookmarks: WorkflowPaths.childBookmarksPath(
+          source,
+          workflowKey,
+          runRef,
+          childPath
+        ),
+      });
+    }
+    for (const { manifest, bookmarks } of sourceRuns)
+      await writeBookmarkedTimeline(manifest, bookmarks);
+
+    for (const includeStreamDeltas of [false, true]) {
+      const exported = await exportBundle(
+        `bookmarks-${includeStreamDeltas}.ctrlyokerun`,
+        { includeStreamDeltas }
+      );
+      const imported = await new RunBundleImporter().importRun({
+        bundleDir: exported.bundleDir,
+        workspaceRoot: target,
+        again: true,
+      });
+      assert.strictEqual(imported.status, "imported");
+      if (imported.status !== "imported") return;
+      assert.strictEqual(imported.warnings, undefined);
+      const { workflowKey, runRef } = imported;
+      await assertBookmarkedTimeline(
+        WorkflowPaths.manifestPath(target, workflowKey, runRef),
+        WorkflowPaths.bookmarksPath(target, workflowKey, runRef),
+        includeStreamDeltas
+      );
+      for (const childPath of [FIRST, GRANDCHILD]) {
+        await assertBookmarkedTimeline(
+          WorkflowPaths.childManifestPath(
+            target,
+            workflowKey,
+            runRef,
+            childPath
+          ),
+          WorkflowPaths.childBookmarksPath(
+            target,
+            workflowKey,
+            runRef,
+            childPath
+          ),
+          includeStreamDeltas
+        );
+      }
+    }
+
+    const omitted = await exportBundle("without-bookmarks.ctrlyokerun", {
+      includeBookmarks: false,
+    });
+    assert.deepStrictEqual(omitted.warnings, []);
+    for (const relativeDir of [
+      "",
+      childRunRelativeDir(FIRST),
+      childRunRelativeDir(GRANDCHILD),
+    ]) {
+      await assert.rejects(
+        fs.access(
+          path.join(omitted.bundleDir, relativeDir, RUN_BUNDLE_FILES.BOOKMARKS)
+        ),
+        { code: "ENOENT" }
+      );
+    }
+  });
+
+  test("includes child bookmark validation and remapping warnings in the import result", async () => {
+    await child(FIRST);
+    const exported = await exportBundle();
+    const dir = path.join(exported.bundleDir, childRunRelativeDir(FIRST));
+    await writeBookmarks(path.join(dir, RUN_BUNDLE_FILES.BOOKMARKS), [
+      bookmarkAt("missing", 123, "missing event"),
+      { ...bookmarkAt("bad-color", 123, "invalid"), color: "unknown" },
+    ]);
+    const imported = await new RunBundleImporter().importRun({
+      bundleDir: exported.bundleDir,
+      workspaceRoot: target,
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+    assert.deepStrictEqual(imported.warnings, [
+      "Left out 1 of the output bookmarks for child run step1#1 due to invalid entries or the bookmark limit.",
+      "Left out 1 of the output bookmarks for child run step1#1 because their timeline events were missing or ambiguous.",
+    ]);
+  });
 
   test("round-trips a two-level tree with attempts and a finalStep child", async () => {
     const launchContext = {

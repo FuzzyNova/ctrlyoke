@@ -14,7 +14,6 @@ import {
   RUN_CHANGES_TARGETS,
   RUN_IMPORT_SOURCE_KINDS,
   RUN_IMPORT_STATUSES,
-  type RunBundleEvent,
   type RunBundleManifest,
 } from "../../types/RunBundleTypes";
 import {
@@ -63,6 +62,7 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import { hasErrnoCode } from "../../utils/ErrorUtils";
 import { flattenParallelItems } from "../ParallelGroupTopology";
+import { RunBundleBookmarkImport } from "./RunBundleBookmarkImport";
 
 export interface RunBundleImportOptions extends ReadRunBundleOptions {
   workspaceRoot: string;
@@ -80,7 +80,7 @@ export type RunBundleImportResult =
       /** Why this imported run is view-only and cannot be continued. */
       viewOnlyReason?: string;
       placement?: RunChangesPlacement;
-      /** Children the import left out (unreadable), with the reason. */
+      /** Optional bundle data left out of the import, with reasons. */
       warnings?: string[];
     }
   | {
@@ -194,15 +194,17 @@ export class RunBundleImporter {
       ? RUN_BUNDLE_CONTINUATION_MISMATCH_REASON
       : undefined;
     let placementRollback: (() => Promise<void>) | undefined;
+    const bookmarks = new RunBundleBookmarkImport(header.bookmarks);
     async function* drafts() {
       for await (const event of streamRunBundleEvents(header, options)) {
-        const { sequence: _sequence, ...draft } = event as RunBundleEvent & {
-          sequence?: number;
-        };
-        yield rewriteWorkingDirectories(
-          draft,
-          executionRoot
-        ) as WorkflowTimelineEventDraft;
+        const { sequence, ...draft } = event;
+        yield bookmarks.track(
+          sequence,
+          rewriteWorkingDirectories(
+            draft,
+            executionRoot
+          ) as WorkflowTimelineEventDraft
+        );
       }
     }
     try {
@@ -221,6 +223,7 @@ export class RunBundleImporter {
         definition,
         ...(runFile ? { workingFile: runFile } : {}),
         events: drafts(),
+        onEventsAppended: (drafts, events) => bookmarks.record(drafts, events),
         executionState: header.manifest.continuation
           ? header.manifest.continuation.executionState
           : header.runManifest.executionState,
@@ -229,8 +232,9 @@ export class RunBundleImporter {
         activeExecutionMs: header.runManifest.activeExecutionMs,
         launchContext: header.runManifest.launchContext,
         provenance,
-        beforePublish: (root) =>
-          importBundleChildren({
+        beforePublish: async (root) => {
+          await bookmarks.write(root.stagingRunDir, "the root run", warnings);
+          await importBundleChildren({
             workspaceRoot: options.workspaceRoot,
             header,
             root,
@@ -238,7 +242,9 @@ export class RunBundleImporter {
             rootRunId: root.rootRunId,
             executionRoot,
             options,
-          }).then(() => undefined),
+            warnings,
+          });
+        },
         ...(header.manifest.continuation
           ? {
               beforeEvents: async ({ workflowKey, runRef }) => {
