@@ -152,6 +152,10 @@ import {
   type CliEntryIdentity,
 } from "@root/utils/OutputAttemptIdentity";
 import { buildUndoRecordKey } from "@utils/undoRecordKey";
+import {
+  withSequenceOrigin,
+  withTimelineSequence,
+} from "@root/utils/OutputSequenceOrigin";
 
 /**
  * Merge incoming structured events into an existing CliOutput array.
@@ -663,11 +667,21 @@ function replaceCliEntry(
   const prompt =
     replacement.prompt ??
     (existing.kind === OUTPUT_HISTORY_KINDS.CLI ? existing.prompt : undefined);
-  return {
-    ...replacement,
-    ...(prompt !== undefined ? { prompt } : {}),
-    sequence: existing.sequence,
-  };
+  // The sequence is the existing entry's, and so is its origin. A recorded
+  // streaming shell that gets its live final output no longer holds what the
+  // timeline has under that sequence.
+  const finishesShell =
+    existing.kind === OUTPUT_HISTORY_KINDS.CLI &&
+    existing.cliOutput.isStreaming === true &&
+    !replacement.cliOutput.isStreaming;
+  return withSequenceOrigin(
+    {
+      ...replacement,
+      ...(prompt !== undefined ? { prompt } : {}),
+      sequence: existing.sequence,
+    },
+    existing.localSequence || finishesShell
+  );
 }
 
 function activityEntryKey(entry: OutputActivityEntry): string {
@@ -715,7 +729,7 @@ function mergeActivityEntry(
   if (index < 0) return [...entries, incoming];
 
   const existing = entries[index];
-  const merged: OutputActivityEntry = {
+  const combined: OutputActivityEntry = {
     ...existing,
     timestampMs: Math.min(existing.timestampMs, incoming.timestampMs),
     sequence: Math.min(existing.sequence, incoming.sequence),
@@ -728,6 +742,11 @@ function mergeActivityEntry(
         ? existing.events
         : mergeStreamingEvents(existing.events ?? [], incoming.events),
   };
+  // Local only while neither side came with a timeline sequence.
+  const merged = withSequenceOrigin(
+    combined,
+    existing.localSequence && incoming.localSequence
+  );
   const next = [...entries];
   next[index] = merged;
   return next;
@@ -937,7 +956,12 @@ function overlayLiveHistoryEntries(
         continue;
       }
     }
-    entries.push({ ...overlayEntry, sequence: nextSequence });
+    // Renumbered here, so the number is no longer the timeline's.
+    entries.push({
+      ...overlayEntry,
+      sequence: nextSequence,
+      localSequence: true,
+    });
     nextSequence += 1;
   }
 
@@ -1049,8 +1073,8 @@ function appendStreamingEventsToOutputState(
       attemptIndex,
       runIndex,
     };
-    const entry: OrderedCliHistoryEntry = {
-      ...(historyEntry ?? {
+    const entry: OrderedCliHistoryEntry = withTimelineSequence(
+      historyEntry ?? {
         kind: OUTPUT_HISTORY_KINDS.CLI,
         target,
         runIndex,
@@ -1062,9 +1086,11 @@ function appendStreamingEventsToOutputState(
         phase,
         cliOutput,
         timestampMs: cliOutput.timestampMs!,
-      }),
-      sequence: sequence ?? liveSequence,
-    };
+        sequence: liveSequence,
+      },
+      sequence,
+      liveSequence
+    );
     liveOrderedEntries = [...liveOrderedEntries, entry];
     liveSequence = Math.max(liveSequence + 1, (sequence ?? liveSequence) + 1);
   }
@@ -1072,6 +1098,7 @@ function appendStreamingEventsToOutputState(
   const activityEntry: OutputActivityEntry = {
     timestampMs: timestampMs ?? Date.now(),
     sequence: sequence ?? unusedActivitySequence(state, liveSequence),
+    ...(sequence === undefined ? { localSequence: true } : {}),
     target,
     runIndex,
     attemptIndex,
@@ -1124,6 +1151,7 @@ function appendStreamingChunkToActivityState(
   const activityEntry: OutputActivityEntry = {
     timestampMs: timestampMs ?? Date.now(),
     sequence: sequence ?? unusedActivitySequence(state, state.liveSequence),
+    ...(sequence === undefined ? { localSequence: true } : {}),
     target,
     runIndex,
     attemptIndex,
@@ -1376,6 +1404,7 @@ export const useWorkflowStore = create<
             const statusActivity: OutputActivityEntry = {
               timestampMs: statusEntry.timestampMs,
               sequence: statusEntry.sequence,
+              ...(statusEntry.localSequence ? { localSequence: true } : {}),
               target: statusEntry.target,
               ...pickOutputAttempt(statusEntry),
               kind: OUTPUT_ACTIVITY_KINDS.STATUS,

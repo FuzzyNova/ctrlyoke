@@ -1727,6 +1727,7 @@ export function createMessageHandlers(
       prompt: message.prompt,
       timestampMs: message.output.timestampMs ?? Date.now(),
       sequence: store.liveSequence,
+      localSequence: true,
     };
     store.appendLiveEntry(entry);
   };
@@ -1792,6 +1793,7 @@ export function createMessageHandlers(
       prompt: message.prompt,
       timestampMs: message.output.timestampMs ?? Date.now(),
       sequence: store.liveSequence,
+      localSequence: true,
     };
     store.appendLiveEntry(entry);
 
@@ -1983,6 +1985,7 @@ export function createMessageHandlers(
       prompt: message.prompt,
       timestampMs: message.output.timestampMs ?? Date.now(),
       sequence: store.liveSequence,
+      localSequence: true,
     };
     store.appendLiveEntry(entry);
 
@@ -2049,6 +2052,7 @@ export function createMessageHandlers(
       ...pickOutputAttempt(message),
       timestampMs: resolvedTimestampMs,
       sequence: store.liveSequence,
+      localSequence: true,
     };
     store.appendLiveEntry(entry);
   };
@@ -3483,6 +3487,7 @@ export function createMessageHandlers(
       },
       timestampMs: Date.now(),
       sequence: store.liveSequence,
+      localSequence: true,
     };
     store.appendLiveEntry(entry);
   };
@@ -3502,6 +3507,7 @@ export function createMessageHandlers(
       },
       timestampMs: Date.now(),
       sequence: store.liveSequence,
+      localSequence: true,
     };
     store.appendLiveEntry(entry);
 

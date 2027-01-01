@@ -26,6 +26,14 @@ export function promptFirstLinePreview(
   return truncateText(firstLine, maxChars);
 }
 
+/** Cuts at `maxChars` without splitting a surrogate pair. No ellipsis. */
+export function capAtCharBoundary(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const last = text.charCodeAt(maxChars - 1);
+  const end = last >= 0xd800 && last <= 0xdbff ? maxChars - 1 : maxChars;
+  return text.slice(0, end);
+}
+
 /** Truncate text to maxChars characters before adding an ellipsis. */
 export function truncateText(text: string, maxChars: number): string {
   return text.length > maxChars

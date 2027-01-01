@@ -3,7 +3,9 @@ import type {
   OrderedHistoryEntry,
   OutputActivityEntry,
   OutputExecutionTarget,
+  SequenceOrigin,
 } from "@root/types/OutputHistoryTypes";
+import { withSequenceOrigin } from "@root/utils/OutputSequenceOrigin";
 import { hasNoChildRun } from "@root/utils/ChildRunIdentity";
 import type { SubWorkflowOutput } from "@root/types/CtrlYokeTypes";
 import type { CliOutput, OutputStatusMessage } from "../types/messages";
@@ -47,6 +49,8 @@ export interface OutputMessage {
   target: OutputMessageTarget;
   timestamp: number;
   sequence?: number;
+  /** `sequence` is the webview's own, not the timeline's. */
+  localSequence?: boolean;
   data: OutputStatusMessage | CliOutput;
   /** The attempt's prompt, carried from its CLI history entry. */
   prompt?: string;
@@ -112,6 +116,11 @@ export function matchesCliEntryIdentity(
   );
 }
 
+/** The local-sequence mark, to spread onto a projection of `source`. */
+export function sequenceOrigin(source: SequenceOrigin): SequenceOrigin {
+  return source.localSequence ? { localSequence: true } : {};
+}
+
 function sortOutputMessages(
   messages: readonly OutputMessage[]
 ): OutputMessage[] {
@@ -138,6 +147,7 @@ export function mapOrderedHistoryEntriesToMessages(
           target: toOutputMessageTarget(entry.target),
           timestamp: timestampMs,
           sequence: entry.sequence,
+          ...sequenceOrigin(entry),
           ...pickOutputAttempt(entry),
           data: {
             message: entry.statusMessage.message,
@@ -158,6 +168,7 @@ export function mapOrderedHistoryEntriesToMessages(
           target,
           timestamp: entry.timestampMs,
           sequence: entry.sequence,
+          ...sequenceOrigin(entry),
           data: entry.cliOutput,
           prompt: entry.prompt,
           attemptIndex: entry.attemptIndex,
@@ -174,12 +185,15 @@ export function mapOrderedHistoryEntriesToMessages(
           // final result. They are snapshots of one logical attempt, just like
           // the live store's in-place overlays. Keep the first snapshot's
           // chronological position while projecting the newest payload.
-          aggregateMessages[existingIndex] = {
-            ...message,
-            prompt: message.prompt ?? existing.prompt,
-            timestamp: existing.timestamp,
-            sequence: existing.sequence,
-          };
+          aggregateMessages[existingIndex] = withSequenceOrigin(
+            {
+              ...message,
+              prompt: message.prompt ?? existing.prompt,
+              timestamp: existing.timestamp,
+              sequence: existing.sequence,
+            },
+            existing.localSequence
+          );
         }
         break;
       }
@@ -199,6 +213,7 @@ export function mapOrderedHistoryEntriesToMessages(
           target: toOutputMessageTarget(entry.target),
           timestamp: entry.timestampMs,
           sequence: entry.sequence,
+          ...sequenceOrigin(entry),
           isSubWorkflowSettlement: true,
           subWorkflowOutput: output,
           data: {
@@ -284,6 +299,7 @@ export function mapOrderedHistoryEntriesToMessages(
       target: toOutputMessageTarget(activity.target),
       timestamp: activity.timestampMs,
       sequence: activity.sequence,
+      ...sequenceOrigin(activity),
       data:
         activity.kind === OUTPUT_ACTIVITY_KINDS.STATUS
           ? {

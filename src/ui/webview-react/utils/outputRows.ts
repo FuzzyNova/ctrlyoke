@@ -86,6 +86,7 @@ import {
   getTargetKey,
   mapOrderedHistoryEntriesToMessages,
   outputMessageIdentityKey,
+  sequenceOrigin,
 } from "./outputProjection";
 import { computePromptChangeSummary } from "./promptUndo";
 import type { PromptChangeSummary } from "./promptUndo";
@@ -300,6 +301,8 @@ export interface OutputRowBase<TRowKind extends OutputRowKind = OutputRowKind> {
   /** Identity color painted by OutputRow's inset gutter bar. */
   stepColor?: string;
   sequence?: number;
+  /** `sequence` is the webview's own, so the row has no durable identity. */
+  localSequence?: boolean;
   undoReadOnlyReason?: string;
   /**
    * A row of a child run's latest output, shown under the child's summary in
@@ -881,6 +884,18 @@ function getRowKeyBase(
   return message.isActivity && message.activityKey
     ? `${attemptRowKeyBase}:activity:${message.activityKey}`
     : attemptRowKeyBase;
+}
+
+function mayBeScriptOutput(
+  input: BuildOutputRowsInput,
+  message: OutputMessage
+): boolean {
+  if (!message.isActivity || message.aggregate) return false;
+  if ((message.phase ?? EXECUTION_PHASES.PROMPT) !== EXECUTION_PHASES.PROMPT) {
+    return true;
+  }
+  const { workflowStep } = getStepTargetIdentity(input, message.target);
+  return getStepKind(workflowStep) === STEP_TYPES.SCRIPT;
 }
 
 export interface BuildOutputRowsResult {
@@ -4201,6 +4216,7 @@ export function buildOutputRows(
         rowKind: OUTPUT_ROW_KINDS.STATUS,
         target,
         status: message.data as OutputStatusMessage,
+        ...sequenceOrigin(message),
         ...(message.attemptIndex !== undefined
           ? {
               runIndex: message.runIndex ?? 0,
@@ -4529,6 +4545,10 @@ export function buildOutputRows(
         spawnGroups: subagents.spawnGroups(visibleEvent.event),
         eventIndex: visibleEvent.originalIndex,
         sequence: message.sequence,
+        // A running attempt's aggregate is not what the timeline records.
+        ...(!message.isActivity && output.isStreaming
+          ? { localSequence: true }
+          : sequenceOrigin(message)),
         rawTextOutput,
         workspaceSnapshot,
         undoRecord,
@@ -4622,6 +4642,14 @@ export function buildOutputRows(
             rawTextOutput,
             animated: false,
             timestampMs: message.timestamp,
+            // Without its attempt's output, a condition's or script step's
+            // text is not yet known to be a response.
+            ...(mayBeScriptOutput(input, message)
+              ? {}
+              : {
+                  sequence: message.sequence,
+                  ...sequenceOrigin(message),
+                }),
             ...activityMeta,
             estimateSize: 120,
           });

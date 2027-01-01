@@ -29,9 +29,18 @@ export type OutputExecutionTarget =
   | { kind: typeof FINAL_STEP_PHASES.QUEUE; stepIndex: number }
   | { kind: typeof FINAL_STEP_PHASES.FINAL_STEP; loopIndex: number };
 
-export interface OrderedHistoryEntryBase {
+export interface OrderedHistoryEntryBase extends SequenceOrigin {
   timestampMs: number;
   sequence: number;
+}
+
+export interface SequenceOrigin {
+  /**
+   * Set when `sequence` was numbered by the webview and is not the timeline's.
+   * Such a number can equal a real timeline sequence, so it identifies nothing
+   * after a reload. Never set on anything read from a timeline.
+   */
+  localSequence?: boolean;
 }
 
 export interface OrderedCliHistoryEntry extends OrderedHistoryEntryBase {
@@ -101,7 +110,7 @@ export type OutputActivityEntry = OutputActivityEntryBase &
       })
   );
 
-interface OutputActivityEntryBase {
+interface OutputActivityEntryBase extends SequenceOrigin {
   timestampMs: number;
   sequence: number;
   target: OutputExecutionTarget;

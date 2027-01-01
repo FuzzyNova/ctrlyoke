@@ -27,6 +27,7 @@ import {
   normalizeTextForLayout,
   sanitizeTerminalOutput,
 } from "./TerminalOutputSanitizer";
+import { capAtCharBoundary } from "./TextUtils";
 import { formatToolParametersText } from "./ToolParametersText";
 
 /** The removed fields of one event, keyed by their dotted path in `event.data`. */
@@ -72,14 +73,6 @@ function writeAt(
   return copy;
 }
 
-/** Cuts at `maxChars` without splitting a surrogate pair. */
-function capString(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text;
-  const last = text.charCodeAt(maxChars - 1);
-  const end = last >= 0xd800 && last <= 0xdbff ? maxChars - 1 : maxChars;
-  return text.slice(0, end);
-}
-
 function jsonLength(value: unknown): number {
   return JSON.stringify(value)?.length ?? 0;
 }
@@ -92,7 +85,7 @@ function jsonLength(value: unknown): number {
 function previewOf(value: unknown): { preview: unknown } | undefined {
   if (typeof value === "string") {
     return value.length > RUN_VIEW_PREVIEW_MAX_CHARS
-      ? { preview: capString(value, RUN_VIEW_PREVIEW_MAX_CHARS) }
+      ? { preview: capAtCharBoundary(value, RUN_VIEW_PREVIEW_MAX_CHARS) }
       : undefined;
   }
   if (isRecord(value)) {
@@ -111,7 +104,10 @@ function previewOf(value: unknown): { preview: unknown } | undefined {
   }
   if (value !== undefined && jsonLength(value) > RUN_VIEW_PREVIEW_MAX_CHARS) {
     return {
-      preview: capString(JSON.stringify(value), RUN_VIEW_PREVIEW_MAX_CHARS),
+      preview: capAtCharBoundary(
+        JSON.stringify(value),
+        RUN_VIEW_PREVIEW_MAX_CHARS
+      ),
     };
   }
   return undefined;

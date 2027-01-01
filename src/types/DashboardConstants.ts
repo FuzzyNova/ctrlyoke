@@ -9260,3 +9260,39 @@ export const PROCESS_REPLACEMENT_STATUSES = {
   /** The server has stopped and the process exits without being replaced. */
   STOPPED: "stopped",
 } as const;
+
+// ── Output bookmarks ────────────────────────────────────────────────────────
+
+/**
+ * Bookmark color ids. Stored instead of color values so a bookmark follows the
+ * theme: `--vscode-charts-orange`, `--vscode-charts-purple`,
+ * `--vscode-charts-red`, `--vscode-terminal-ansiCyan`, and
+ * `--vscode-terminal-ansiMagenta`.
+ */
+export const OUTPUT_BOOKMARK_COLORS = {
+  ORANGE: "orange",
+  PURPLE: "purple",
+  RED: "red",
+  CYAN: "cyan",
+  MAGENTA: "magenta",
+} as const;
+export type OutputBookmarkColor =
+  (typeof OUTPUT_BOOKMARK_COLORS)[keyof typeof OUTPUT_BOOKMARK_COLORS];
+export const DEFAULT_OUTPUT_BOOKMARK_COLOR: OutputBookmarkColor =
+  OUTPUT_BOOKMARK_COLORS.ORANGE;
+
+/** Length limits of a bookmark's stored text, in UTF-16 code units. */
+export const OUTPUT_BOOKMARK_LIMITS = {
+  NAME_MAX_CHARS: 80,
+  SNIPPET_MAX_CHARS: 120,
+} as const;
+
+/** Why an output row cannot be bookmarked. */
+export const OUTPUT_BOOKMARK_REFUSALS = {
+  LIVE_STATUS: "liveStatus",
+  NOT_RECORDED: "notRecorded",
+  CHILD_RUN: "childRun",
+  UNSUPPORTED_ROW: "unsupportedRow",
+} as const;
+export type OutputBookmarkRefusal =
+  (typeof OUTPUT_BOOKMARK_REFUSALS)[keyof typeof OUTPUT_BOOKMARK_REFUSALS];
