@@ -1040,6 +1040,10 @@ export const MESSAGE_TYPES = {
   LOAD_RUN_VIEW_PAGES: "loadRunViewPages", // Webview -> Extension: Fetch bodies of a paged run view by page id
   RUN_VIEW_PAGES_LOADED: "runViewPagesLoaded", // Extension -> Webview: Page bodies for a LOAD_RUN_VIEW_PAGES request
   LOAD_CHILD_RUN_CHANGES: "loadChildRunChanges", // Webview -> Extension: Fetch one child attempt's redacted history for its changes dialog
+  ADD_OUTPUT_BOOKMARK: "addOutputBookmark", // Webview -> Extension: Bookmark one output event of a run
+  UPDATE_OUTPUT_BOOKMARK: "updateOutputBookmark", // Webview -> Extension: Rename or recolor a run's output bookmark
+  REMOVE_OUTPUT_BOOKMARK: "removeOutputBookmark", // Webview -> Extension: Remove a run's output bookmark
+  OUTPUT_BOOKMARKS_UPDATED: "outputBookmarksUpdated", // Extension -> Webview: A run's full output bookmark list
   CHILD_RUN_CHANGES: "childRunChanges", // Extension -> Webview: A child attempt's redacted history, request-correlated
   LIST_STEP_CHILD_RUNS: "listStepChildRuns", // Webview -> Extension: List one workflow step's child runs (this run, and other runs at level 1)
   STEP_CHILD_RUNS: "stepChildRuns", // Extension -> Webview: A workflow step's child runs, request-correlated
@@ -4432,6 +4436,10 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.STOP_CHILD_RUN]: IP.REFUSED,
   // Names the child run its run-mode frame shows; served only there, for a joined child.
   [MESSAGE_TYPES.CONTINUE_CHILD_RUN]: IP.REFUSED,
+  // Name the run they change; served in a run-mode frame like the changes dialog's messages.
+  [MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK]: IP.REFUSED,
+  [MESSAGE_TYPES.UPDATE_OUTPUT_BOOKMARK]: IP.REFUSED,
+  [MESSAGE_TYPES.REMOVE_OUTPUT_BOOKMARK]: IP.REFUSED,
   [MESSAGE_TYPES.UNDO_PROMPT_CHANGES]: IP.REFUSED,
   [MESSAGE_TYPES.REDO_PROMPT_CHANGES]: IP.REFUSED,
   [MESSAGE_TYPES.UNDO_WORKFLOW_CHANGES]: IP.REFUSED,
@@ -4537,8 +4545,8 @@ const CHILD_RUN_VIEW_RECORD_READ_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Changes dialog traffic that names a run explicitly: the child attempt's own
- * history read and its undo/redo. A run-mode frame serves them only for the
+ * Traffic that names a run explicitly: the changes dialog's history read and
+ * undo/redo, and output bookmark changes. A run-mode frame serves them only for the
  * run it shows or one of that run's descendants (`namesShownRun`); a message
  * naming the root or a sibling would restore files for a run the client is
  * not looking at.
@@ -4549,6 +4557,9 @@ const CHILD_RUN_VIEW_SCOPED_TYPES: ReadonlySet<string> = new Set([
   MESSAGE_TYPES.REDO_PROMPT_CHANGES,
   MESSAGE_TYPES.UNDO_WORKFLOW_CHANGES,
   MESSAGE_TYPES.REDO_WORKFLOW_CHANGES,
+  MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK,
+  MESSAGE_TYPES.UPDATE_OUTPUT_BOOKMARK,
+  MESSAGE_TYPES.REMOVE_OUTPUT_BOOKMARK,
 ]);
 
 /**
@@ -4651,7 +4662,7 @@ export function isInlineRunViewContinueAction(action: unknown): boolean {
 export interface InlineRunViewGateOptions {
   /** The client is bound to the live child instance its frame shows. */
   boundToLiveChild?: boolean;
-  /** A changes-dialog message names the shown run or one beneath it. */
+  /** A run-naming message (changes dialog, bookmarks) names the shown run or one beneath it. */
   namesShownRun?: boolean;
   /** The frame shows a joined (inline, trusted) child run, whose definition is editable. */
   joinedChild?: boolean;
@@ -4668,7 +4679,7 @@ export interface InlineRunViewGateOptions {
  * through the client's bound executor, which a run-mode frame does not own, so
  * only workspace-global, switching, addressed and read-only types pass, plus
  * the recorded-state reads, projection navigation and the path's Test runs, the changes dialog's
- * run-naming messages when they name the shown run or a descendant
+ * and bookmarks' run-naming messages when they name the shown run or a descendant
  * (`namesShownRun`), and the live controls while the client is bound to the
  * live child (`boundToLiveChild`). A joined child (`joinedChild`) also serves
  * its step and settings edits, the step editor's reads, the composer and

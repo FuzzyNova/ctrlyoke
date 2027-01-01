@@ -197,6 +197,8 @@ import type {
   StatusBarSink,
 } from "./HostPorts";
 import type {
+  OutputBookmarkRequestMessage,
+  OutputBookmarksUpdatedMessage,
   ActiveTerminalWorkflowRef,
   WorkflowDefinitionMutation,
   WorkflowViewIdentityMessage,
@@ -4599,6 +4601,20 @@ export class WorkflowOrchestrator
   /** One child attempt's redacted history for its changes dialog. */
   async readChildRunChanges(run: ChildRunAddress) {
     return this.runViewPublisher.readChildRunChanges(run);
+  }
+
+  /** Apply a client's output bookmark change and tell the run's viewers. */
+  async changeOutputBookmarks(
+    request: OutputBookmarkRequestMessage
+  ): Promise<void> {
+    await this.runViewPublisher.changeOutputBookmarks(request);
+  }
+
+  /** A run's bookmark list as it is on disk. */
+  async readOutputBookmarksMessage(
+    run: RunAddress
+  ): Promise<OutputBookmarksUpdatedMessage> {
+    return this.runViewPublisher.readOutputBookmarksMessage(run);
   }
 
   async findInRunViewForClient(

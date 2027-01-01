@@ -39,6 +39,8 @@ import type {
   RunSummariesLoadedMessage,
   RunViewLoadedMessage,
   RunViewPagesLoadedMessage,
+  OutputBookmarkRequestMessage,
+  OutputBookmarksUpdatedMessage,
   ShownRunSummaryUpdatedMessage,
   WorkflowViewIdentityMessage,
 } from "../../types/WebviewMessageTypes";
@@ -60,6 +62,11 @@ import {
   type ResolvedWorkflowSourceCheck,
 } from "./ResolvedWorkflowSourceCheck";
 import { ChildRunStore } from "./ChildRunStore";
+import type { OutputBookmarkList } from "../../types/OutputBookmarkTypes";
+import {
+  changeRunOutputBookmarks,
+  readRunOutputBookmarks,
+} from "./RunOutputBookmarks";
 import { RunUnavailableError } from "./RunUnavailableError";
 import {
   isChildRunAddress,
@@ -209,6 +216,8 @@ interface AddressedRunView {
   childRunRows?: RunViewLoadedMessage["childRunRows"];
   runWarnings?: RunViewLoadedMessage["runWarnings"];
   resolvedWorkflowSources?: RunViewLoadedMessage["resolvedWorkflowSources"];
+  bookmarks?: RunViewLoadedMessage["bookmarks"];
+  bookmarksReadOnly?: RunViewLoadedMessage["bookmarksReadOnly"];
 }
 
 /** Keep the snapshot index in run-view messages; full file bodies are fetched per consumer. */
@@ -399,6 +408,54 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       if (!shown || !WorkflowPaths.isSameRunAddress(shown, run)) continue;
       send(message);
     }
+  }
+
+  /** Send `run`'s bookmark list to every client showing it. */
+  private publishShownRunBookmarks(
+    run: RunAddress,
+    list: OutputBookmarkList
+  ): void {
+    if (this.disposed) return;
+    const message: OutputBookmarksUpdatedMessage = {
+      type: MESSAGE_TYPES.OUTPUT_BOOKMARKS_UPDATED,
+      run,
+      ...list,
+    };
+    for (const [clientId, send] of this.host.registry.getViewMessageSinks()) {
+      const shown = this.shownRunOfClient(clientId);
+      if (!shown || !WorkflowPaths.isSameRunAddress(shown, run)) continue;
+      send(message);
+    }
+  }
+
+  /**
+   * Apply a client's bookmark change and publish the new list. An unknown run
+   * is ignored. Whether the run is executing, here or elsewhere, does not
+   * matter. Throws when the write fails.
+   */
+  async changeOutputBookmarks(
+    request: OutputBookmarkRequestMessage
+  ): Promise<void> {
+    const bookmarks = await changeRunOutputBookmarks(
+      this.requireWorkspaceRoot(),
+      request
+    );
+    if (!bookmarks) {
+      Log.warn(`[OutputBookmarks] ignored ${request.type} for an unknown run`);
+      return;
+    }
+    this.publishShownRunBookmarks(request.run, { bookmarks });
+  }
+
+  /** The bookmark list of `run` as it is on disk, for one client. */
+  async readOutputBookmarksMessage(
+    run: RunAddress
+  ): Promise<OutputBookmarksUpdatedMessage> {
+    return {
+      type: MESSAGE_TYPES.OUTPUT_BOOKMARKS_UPDATED,
+      run,
+      ...(await readRunOutputBookmarks(this.requireWorkspaceRoot(), run)),
+    };
   }
 
   private handleRunWarningsChanged(event: RunWarningsChangedEvent): void {
@@ -1278,20 +1335,24 @@ export class RunViewPublisher implements RunLifecycleViewPort {
           .findRunWarnings(historyManager.getHistoryFilePath(historyRun))
           .catch(() => [])
       : [];
+    const childRunRows = historyRun
+      ? await this.childRunRowReader.read(
+          workspaceRoot,
+          historyRun,
+          workingFile
+        )
+      : undefined;
+    // Read last: a change published while the view is read is not sent again.
+    const bookmarks = historyRun
+      ? await readRunOutputBookmarks(workspaceRoot, historyRun)
+      : undefined;
     return {
       workingFile,
       history,
       runSummaries,
       ...(runWarnings.length > 0 ? { runWarnings } : {}),
-      ...(historyRun
-        ? {
-            childRunRows: await this.childRunRowReader.read(
-              workspaceRoot,
-              historyRun,
-              workingFile
-            ),
-          }
-        : {}),
+      ...(childRunRows ? { childRunRows } : {}),
+      ...bookmarks,
       ...(shownRunSummary ? { shownRunSummary } : {}),
       ...(resolvedWorkflowSources ? { resolvedWorkflowSources } : {}),
       importedFrom: descriptor.importedFrom,
@@ -1730,6 +1791,8 @@ export class RunViewPublisher implements RunLifecycleViewPort {
         : {}),
       runSummaries: view.runSummaries,
       childRunRows: view.childRunRows,
+      ...(view.bookmarks ? { bookmarks: view.bookmarks } : {}),
+      ...(view.bookmarksReadOnly ? { bookmarksReadOnly: true } : {}),
       ...(view.runWarnings ? { runWarnings: view.runWarnings } : {}),
       ...(view.shownRunSummary
         ? { shownRunSummary: view.shownRunSummary }

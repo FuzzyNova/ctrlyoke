@@ -3029,3 +3029,294 @@ suite("RunViewPublisher child row lifecycle", () => {
     }
   });
 });
+
+suite("RunViewPublisher output bookmarks", () => {
+  const anchor = {
+    sequence: 1,
+    eventIndex: 0,
+    eventType: CLI_EVENT_TYPES.TEXT,
+    snippet: "Run these as sudo",
+  };
+  let root: string | undefined;
+
+  teardown(async () => {
+    if (root) await fs.rm(root, { recursive: true, force: true });
+    root = undefined;
+  });
+
+  /** A run with a child, a sibling child, and a second run of the lineage. */
+  async function setUp() {
+    const harness = await createPublisher();
+    root = harness.root;
+    const parent = await createRunParent(
+      harness.root,
+      [{ type: "workflow", workflow: { steps: [] } } as WorkflowStep],
+      0
+    );
+    const segment = childSegmentOfInlineSegment(parent.wrapperId);
+    const child = WorkflowPaths.childAddressOf(parent.runAddress, [
+      { segment, attempt: 1 },
+    ]);
+    await writeReadableChildRunFixture({
+      stateRoot: harness.root,
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+      child: child.child,
+    });
+    const otherRef = "run-2026-02-02T00-00-00-000Z" as RunRef;
+    const other: WorkflowViewAddress = {
+      workflowKey: parent.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: otherRef,
+    };
+    await writeAddressedFile(harness.root, other, 1);
+    await new TimelineRecorder().initializeRunAt(
+      WorkflowPaths.runDir(harness.root, parent.workflowKey, otherRef),
+      parent.workflowKey,
+      1,
+      Date.UTC(2026, 1, 2),
+      EXECUTION_STATES.COMPLETED
+    );
+    const inline: InlineViewAddress = {
+      workflowKey: parent.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base: parent.runAddress,
+      inlinePath: [parent.wrapperId],
+    };
+    const run: RunAddress = {
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+    };
+    return { ...harness, parent, run, child, other, inline };
+  }
+
+  type Harness = Awaited<ReturnType<typeof setUp>>;
+
+  /** Opens the run twice, its child once and another run once. */
+  async function openViewers(harness: Harness) {
+    const sent: Record<string, any[]> = {
+      first: [],
+      second: [],
+      child: [],
+      other: [],
+    };
+    const send = (id: string) => (message: unknown) => sent[id].push(message);
+    for (const id of ["first", "second"]) {
+      await harness.publisher.loadRunViewForClient(
+        harness.parent.runAddress,
+        send(id),
+        id
+      );
+    }
+    await harness.publisher.loadShownRunViewForClient(
+      harness.inline,
+      harness.child,
+      send("child"),
+      "child"
+    );
+    await harness.publisher.loadRunViewForClient(
+      harness.other,
+      send("other"),
+      "other"
+    );
+    const updates = () =>
+      Object.fromEntries(
+        Object.entries(sent).map(([id, messages]) => [
+          id,
+          messages.filter(
+            (m) => m.type === MESSAGE_TYPES.OUTPUT_BOOKMARKS_UPDATED
+          ),
+        ])
+      );
+    const clear = () =>
+      Object.values(sent).forEach((messages) => messages.splice(0));
+    return { updates, clear };
+  }
+
+  async function loadedView(
+    harness: Harness,
+    address: WorkflowViewAddress
+  ): Promise<any> {
+    const sent: any[] = [];
+    await harness.publisher.loadRunViewForClient(
+      address,
+      (message) => sent.push(message),
+      "loader"
+    );
+    return sent.find((m) => m.type === MESSAGE_TYPES.RUN_VIEW_LOADED);
+  }
+
+  test("add, update, and remove reach every viewer of that run and no other", async () => {
+    const harness = await setUp();
+    const { publisher, run } = harness;
+    const viewers = await openViewers(harness);
+    const assertReached = (length: number) => {
+      const updates = viewers.updates();
+      for (const id of ["first", "second"]) {
+        assert.strictEqual(updates[id].length, 1, id);
+        assert.deepStrictEqual(updates[id][0].run, run);
+        assert.strictEqual(updates[id][0].bookmarks.length, length);
+      }
+      assert.deepStrictEqual([updates.child, updates.other], [[], []]);
+      return updates.first[0].bookmarks;
+    };
+
+    await publisher.changeOutputBookmarks({
+      type: MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK,
+      run,
+      anchor,
+      name: "list",
+    });
+    const [added] = assertReached(1);
+    viewers.clear();
+    await publisher.changeOutputBookmarks({
+      type: MESSAGE_TYPES.UPDATE_OUTPUT_BOOKMARK,
+      run,
+      id: added.id,
+      color: "purple",
+    });
+    const [updated] = assertReached(1);
+    assert.strictEqual(updated.color, "purple");
+    assert.strictEqual(updated.name, "list");
+    viewers.clear();
+    await publisher.changeOutputBookmarks({
+      type: MESSAGE_TYPES.REMOVE_OUTPUT_BOOKMARK,
+      run,
+      id: added.id,
+    });
+    assertReached(0);
+  });
+
+  test("a child run's change reaches only the frame that shows it", async () => {
+    const harness = await setUp();
+    const viewers = await openViewers(harness);
+
+    await harness.publisher.changeOutputBookmarks({
+      type: MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK,
+      run: harness.child,
+      anchor,
+    });
+
+    const updates = viewers.updates();
+    assert.strictEqual(updates.child.length, 1);
+    assert.deepStrictEqual(updates.child[0].run, harness.child);
+    assert.deepStrictEqual(
+      [updates.first, updates.second, updates.other],
+      [[], [], []]
+    );
+  });
+
+  test("the run view carries a run's and a shown child's bookmarks, none for a draft", async () => {
+    const harness = await setUp();
+    const { publisher, run, child, inline, parent } = harness;
+    await publisher.changeOutputBookmarks({
+      type: MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK,
+      run,
+      anchor,
+      name: "root",
+    });
+    await publisher.changeOutputBookmarks({
+      type: MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK,
+      run: child,
+      anchor,
+      name: "child",
+    });
+
+    const loaded = await loadedView(harness, parent.runAddress);
+    assert.deepStrictEqual(
+      loaded.bookmarks.map((b: any) => b.name),
+      ["root"]
+    );
+    assert.strictEqual(loaded.bookmarksReadOnly, undefined);
+    assert.ok(!loaded.history || !("bookmarks" in loaded.history));
+
+    const sent: any[] = [];
+    await publisher.loadShownRunViewForClient(
+      inline,
+      child,
+      (message) => sent.push(message),
+      "child"
+    );
+    assert.deepStrictEqual(
+      sent
+        .find((m) => m.type === MESSAGE_TYPES.RUN_VIEW_LOADED)
+        .bookmarks.map((b: any) => b.name),
+      ["child"]
+    );
+
+    const draft: WorkflowViewAddress = {
+      workflowKey: parent.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+    };
+    await writeAddressedFile(harness.root, draft, 1);
+    assert.ok(!("bookmarks" in (await loadedView(harness, draft))));
+  });
+
+  test("a cached history still gets a fresh bookmark list", async () => {
+    const harness = await setUp();
+    const first = await loadedView(harness, harness.parent.runAddress);
+    assert.deepStrictEqual(first.bookmarks, []);
+
+    await harness.publisher.changeOutputBookmarks({
+      type: MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK,
+      run: harness.run,
+      anchor,
+    });
+    const second = await loadedView(harness, harness.parent.runAddress);
+
+    assert.strictEqual(second.history, first.history);
+    assert.strictEqual(second.bookmarks.length, 1);
+  });
+
+  test("an unknown run writes nothing", async () => {
+    const harness = await setUp();
+    const viewers = await openViewers(harness);
+    const unknown: RunAddress = {
+      workflowKey: harness.run.workflowKey,
+      runRef: "run-2026-03-03T00-00-00-000Z" as RunRef,
+    };
+
+    await harness.publisher.changeOutputBookmarks({
+      type: MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK,
+      run: unknown,
+      anchor,
+    });
+
+    await assert.rejects(
+      fs.stat(WorkflowPaths.runAddressDir(harness.root, unknown))
+    );
+    assert.ok(Object.values(viewers.updates()).every((m) => m.length === 0));
+  });
+
+  test("a newer file loads as a read-only empty list and refuses writes", async () => {
+    const harness = await setUp();
+    const filePath = WorkflowPaths.runAddressBookmarksPath(
+      harness.root,
+      harness.run
+    );
+    const newer = JSON.stringify({ schemaVersion: 2, bookmarks: [] });
+    await fs.writeFile(filePath, newer);
+
+    const loaded = await loadedView(harness, harness.parent.runAddress);
+    assert.deepStrictEqual(loaded.bookmarks, []);
+    assert.strictEqual(loaded.bookmarksReadOnly, true);
+    await assert.rejects(
+      harness.publisher.changeOutputBookmarks({
+        type: MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK,
+        run: harness.run,
+        anchor,
+      })
+    );
+    assert.strictEqual(await fs.readFile(filePath, "utf8"), newer);
+    assert.strictEqual(
+      (await harness.publisher.readOutputBookmarksMessage(harness.run))
+        .bookmarksReadOnly,
+      true
+    );
+
+    await fs.writeFile(filePath, "not json");
+    const broken = await loadedView(harness, harness.parent.runAddress);
+    assert.deepStrictEqual(broken.bookmarks, []);
+    assert.strictEqual(broken.bookmarksReadOnly, undefined);
+  });
+});

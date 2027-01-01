@@ -21,6 +21,11 @@ import type {
   RunAddress,
 } from "./SubWorkflowTypes";
 import type {
+  AddOutputBookmark,
+  OutputBookmarkList,
+  UpdateOutputBookmark,
+} from "./OutputBookmarkTypes";
+import type {
   ServerUpdateOperation,
   ServerUpdatePreflight,
   ServerUpdateState,
@@ -2691,6 +2696,37 @@ export interface ShownRunSummaryUpdatedMessage {
 }
 
 /** One coherent, client-local view of either a lineage draft or a promoted run. */
+/** Client to host: bookmark one output event of `run`. */
+export interface AddOutputBookmarkMessage extends AddOutputBookmark {
+  type: typeof MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK;
+  run: RunAddress;
+}
+
+/** Client to host: rename or recolor a bookmark of `run`. */
+export interface UpdateOutputBookmarkMessage extends UpdateOutputBookmark {
+  type: typeof MESSAGE_TYPES.UPDATE_OUTPUT_BOOKMARK;
+  run: RunAddress;
+  id: string;
+}
+
+/** Client to host: remove a bookmark of `run`. */
+export interface RemoveOutputBookmarkMessage {
+  type: typeof MESSAGE_TYPES.REMOVE_OUTPUT_BOOKMARK;
+  run: RunAddress;
+  id: string;
+}
+
+export type OutputBookmarkRequestMessage =
+  | AddOutputBookmarkMessage
+  | UpdateOutputBookmarkMessage
+  | RemoveOutputBookmarkMessage;
+
+/** Host to client: the full current bookmark list of `run`. */
+export interface OutputBookmarksUpdatedMessage extends OutputBookmarkList {
+  type: typeof MESSAGE_TYPES.OUTPUT_BOOKMARKS_UPDATED;
+  run: RunAddress;
+}
+
 export interface RunViewLoadedMessage {
   type: typeof MESSAGE_TYPES.RUN_VIEW_LOADED;
   requestId?: string;
@@ -2701,6 +2737,13 @@ export interface RunViewLoadedMessage {
   /** Lineage provenance when the addressed run was imported. */
   importedFrom?: import("./CtrlYokeTypes").WorkflowLineageDescriptor["importedFrom"];
   history: WorkflowOutputHistory | null;
+  /**
+   * The shown run's output bookmarks; absent for a draft. Beside `history`,
+   * never inside it: that is cached by timeline state, which a bookmark does
+   * not change.
+   */
+  bookmarks?: OutputBookmarkList["bookmarks"];
+  bookmarksReadOnly?: OutputBookmarkList["bookmarksReadOnly"];
   pagedHistory: boolean;
   /** Manifest watermark; zero for drafts and runs whose manifest cannot be read. */
   nextSequence: number;

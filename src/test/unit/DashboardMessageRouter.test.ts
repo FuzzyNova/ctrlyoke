@@ -3794,6 +3794,122 @@ suite("DashboardMessageRouter — child attempt changes", () => {
   });
 });
 
+suite("DashboardMessageRouter — output bookmarks", () => {
+  const run = {
+    workflowKey: "bookmark-lineage",
+    runRef: "run-2026-12-01T10-00-00-000Z",
+  };
+  const anchor = { sequence: 4, eventIndex: 0, eventType: "text" };
+  const add = { type: MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK, run, anchor };
+
+  test("passes validated changes on, copying only known fields", async () => {
+    const changes: unknown[] = [];
+    const router = buildRouter({
+      changeOutputBookmarks: async (request: unknown) => {
+        changes.push(request);
+      },
+    });
+
+    await router.route({
+      ...add,
+      anchor: { ...anchor, extra: "dropped" },
+      name: "list",
+      color: "purple",
+      path: "/etc/passwd",
+    });
+    await router.route({
+      type: MESSAGE_TYPES.UPDATE_OUTPUT_BOOKMARK,
+      run,
+      id: "a",
+      name: "renamed",
+    });
+    await router.route({
+      type: MESSAGE_TYPES.REMOVE_OUTPUT_BOOKMARK,
+      run,
+      id: "a",
+    });
+
+    assert.deepStrictEqual(changes, [
+      { ...add, name: "list", color: "purple" },
+      {
+        type: MESSAGE_TYPES.UPDATE_OUTPUT_BOOKMARK,
+        run,
+        id: "a",
+        name: "renamed",
+      },
+      { type: MESSAGE_TYPES.REMOVE_OUTPUT_BOOKMARK, run, id: "a" },
+    ]);
+  });
+
+  test("ignores malformed payloads", async () => {
+    let called = false;
+    const emitted: unknown[] = [];
+    const router = buildRouter(
+      {
+        changeOutputBookmarks: async () => {
+          called = true;
+        },
+      },
+      (message) => emitted.push(message)
+    );
+    const update = {
+      type: MESSAGE_TYPES.UPDATE_OUTPUT_BOOKMARK,
+      run,
+      id: "a",
+    };
+
+    for (const message of [
+      { ...add, run: undefined },
+      { ...add, run: undefined, data: run },
+      { ...add, run: { ...run, runRef: "../escape" } },
+      { ...add, run: { ...run, child: [{ segment: "../x", attempt: 1 }] } },
+      { ...add, anchor: undefined },
+      { ...add, anchor: { ...anchor, sequence: -1 } },
+      { ...add, anchor: { ...anchor, eventType: "bogus" } },
+      { ...add, anchor: { ...anchor, snippet: "x".repeat(121) } },
+      { ...add, color: "#ff0000" },
+      { ...add, name: "x".repeat(81) },
+      update,
+      { ...update, name: 5 },
+      { type: MESSAGE_TYPES.REMOVE_OUTPUT_BOOKMARK, run },
+    ]) {
+      await router.route(message);
+    }
+
+    assert.strictEqual(called, false);
+    assert.deepStrictEqual(emitted, []);
+  });
+
+  test("a failed write sends the sender the current list and reports it", async () => {
+    const emitted: any[] = [];
+    const current = {
+      type: MESSAGE_TYPES.OUTPUT_BOOKMARKS_UPDATED,
+      run,
+      bookmarks: [],
+    };
+    const router = buildRouter(
+      {
+        changeOutputBookmarks: async () => {
+          throw new Error("disk full");
+        },
+        readOutputBookmarksMessage: async () => current,
+        publishViewIdentityToViewers: async () => {},
+        getViewIdentity: async () => null,
+      },
+      (message) => emitted.push(message)
+    );
+
+    await router.route(add);
+
+    assert.deepStrictEqual(emitted[0], current);
+    const failure = emitted.find(
+      (message) => message.type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
+    );
+    assert.strictEqual(failure.action, MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK);
+    assert.strictEqual(failure.error, "disk full");
+  });
+});
+
 suite("DashboardMessageRouter — license actions", () => {
   test("delegates license actions and refreshes machines after deactivation", async () => {
     const messages: any[] = [];

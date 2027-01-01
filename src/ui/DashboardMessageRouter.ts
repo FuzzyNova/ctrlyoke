@@ -106,6 +106,7 @@ import {
   changesMessageRunAddress,
   parseStepChildRunsParent,
 } from "../utils/ChangesMessageRunAddress";
+import { parseOutputBookmarkRequest } from "../utils/OutputBookmarkRequest";
 import { isRunAddressWithin } from "../utils/ChildRunIdentity";
 import type { DashboardSettingsSync } from "./DashboardSettingsSync";
 import type { PostMessageFn } from "./DashboardClientEndpoint";
@@ -3222,6 +3223,42 @@ export class DashboardMessageRouter {
       };
       ctx.emit(reply);
     });
+
+    // Not gated on the runner lock or execution state: a bookmark is the
+    // user's note beside the run, which any process may be executing.
+    for (const type of [
+      MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK,
+      MESSAGE_TYPES.UPDATE_OUTPUT_BOOKMARK,
+      MESSAGE_TYPES.REMOVE_OUTPUT_BOOKMARK,
+    ]) {
+      table.set(type, async (message, ctx) => {
+        const request = parseOutputBookmarkRequest(message);
+        if (!request) {
+          Log.warn(`[OutputBookmarks] ignored malformed ${type}`);
+          return;
+        }
+        const orchestrator = this.getOrchestrator();
+        try {
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          await orchestrator.changeOutputBookmarks(request);
+        } catch (error) {
+          Log.warn(
+            `[OutputBookmarks] ${type} failed: ${getErrorMessage(error)}`
+          );
+          // Put the sender's display back to what the file holds.
+          if (orchestrator) {
+            ctx.emit(
+              await orchestrator.readOutputBookmarksMessage(request.run)
+            );
+          }
+          await this.mutationCoordinator.reportActionFailure(ctx, type, error);
+        }
+      });
+    }
 
     table.set(MESSAGE_TYPES.LIST_STEP_CHILD_RUNS, async (message, ctx) => {
       const parent = parseStepChildRunsParent(message.parent);

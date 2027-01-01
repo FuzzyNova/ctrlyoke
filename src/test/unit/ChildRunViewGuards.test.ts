@@ -257,6 +257,9 @@ suite("child run view guards", () => {
       MESSAGE_TYPES.REDO_PROMPT_CHANGES,
       MESSAGE_TYPES.UNDO_WORKFLOW_CHANGES,
       MESSAGE_TYPES.REDO_WORKFLOW_CHANGES,
+      MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK,
+      MESSAGE_TYPES.UPDATE_OUTPUT_BOOKMARK,
+      MESSAGE_TYPES.REMOVE_OUTPUT_BOOKMARK,
     ];
     for (const type of scoped) {
       assert.strictEqual(isInlineRunViewAllowedRequest({ type }), false, type);

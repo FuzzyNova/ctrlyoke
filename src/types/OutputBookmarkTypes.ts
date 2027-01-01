@@ -23,6 +23,24 @@ export interface OutputBookmark {
   createdAt: number;
 }
 
+/** What a client chooses for a new bookmark; the host adds the id and time. */
+export interface AddOutputBookmark {
+  anchor: OutputBookmarkAnchor;
+  name?: string;
+  color?: OutputBookmarkColor;
+}
+
+export type UpdateOutputBookmark = Partial<
+  Pick<OutputBookmark, "name" | "color">
+>;
+
+/** A run's bookmarks as the dashboard receives them. */
+export interface OutputBookmarkList {
+  bookmarks: OutputBookmark[];
+  /** A newer ctrlyoke wrote the file: its bookmarks cannot be read or changed. */
+  bookmarksReadOnly?: boolean;
+}
+
 /** Contents of a run's `bookmarks.json`. */
 export interface OutputBookmarksFile {
   schemaVersion: number;
