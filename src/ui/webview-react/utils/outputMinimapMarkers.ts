@@ -1,5 +1,5 @@
 /**
- * Step-marker layout for the output minimap rail.
+ * Marker layout for the output minimap rail: step pills and bookmark flags.
  *
  * A marker never moves away from where its step really is. Steps whose true
  * rail positions land too close together to tell apart (or to click apart)
@@ -30,6 +30,32 @@ export const OUTPUT_MINIMAP_GROUP_WINDOW_PX = 6;
 export const OUTPUT_MINIMAP_MARKER_EDGE_INSET_PX = 3;
 /** Painted gap left between two neighbouring markers' extents. */
 const MARKER_SEPARATION_PX = 1;
+
+export interface OutputMinimapMarkerSizes {
+  /** Painted height of a marker holding one member. */
+  pillPx: number;
+  /** Minimum painted height of a marker holding several. */
+  groupMinPx: number;
+  /** Members this close to a group's first member share its marker. */
+  windowPx: number;
+  /** Keeps a marker at the rail's top or bottom fully on the rail. */
+  edgeInsetPx: number;
+}
+
+const STEP_MARKER_SIZES: OutputMinimapMarkerSizes = {
+  pillPx: OUTPUT_MINIMAP_PILL_PX,
+  groupMinPx: OUTPUT_MINIMAP_GROUP_MIN_PX,
+  windowPx: OUTPUT_MINIMAP_GROUP_WINDOW_PX,
+  edgeInsetPx: OUTPUT_MINIMAP_MARKER_EDGE_INSET_PX,
+};
+
+/** Bookmark flags: taller than a step pill, so they group at their own height. */
+export const OUTPUT_MINIMAP_FLAG_SIZES: OutputMinimapMarkerSizes = {
+  pillPx: 8,
+  groupMinPx: 10,
+  windowPx: 8,
+  edgeInsetPx: 4,
+};
 
 export interface OutputMinimapMarkerSource {
   key: string;
@@ -62,16 +88,18 @@ interface MarkerWindow<T> {
   bottomPx: number;
 }
 
-function clampToRailPx(px: number, railHeightPx: number): number {
-  return Math.min(
-    Math.max(px, OUTPUT_MINIMAP_MARKER_EDGE_INSET_PX),
-    railHeightPx - OUTPUT_MINIMAP_MARKER_EDGE_INSET_PX
-  );
+function clampToRailPx(
+  px: number,
+  railHeightPx: number,
+  edgeInsetPx: number
+): number {
+  return Math.min(Math.max(px, edgeInsetPx), railHeightPx - edgeInsetPx);
 }
 
 export function groupOutputMinimapMarkers<T extends OutputMinimapMarkerSource>(
   steps: readonly T[],
-  railHeightPx: number
+  railHeightPx: number,
+  sizes: OutputMinimapMarkerSizes = STEP_MARKER_SIZES
 ): OutputMinimapMarkerGroup<T>[] {
   if (steps.length === 0) return [];
   // Unmeasured rail: nothing to group against. One marker per step, placed by
@@ -101,8 +129,8 @@ export function groupOutputMinimapMarkers<T extends OutputMinimapMarkerSource>(
   const windows: MarkerWindow<T>[] = [];
   for (const { step, px } of positioned) {
     const current = windows[windows.length - 1];
-    const paintPx = clampToRailPx(px, railHeightPx);
-    if (current && px - current.startPx < OUTPUT_MINIMAP_GROUP_WINDOW_PX) {
+    const paintPx = clampToRailPx(px, railHeightPx, sizes.edgeInsetPx);
+    if (current && px - current.startPx < sizes.windowPx) {
       current.members.push(step);
       current.lastPx = paintPx;
     } else {
@@ -119,14 +147,9 @@ export function groupOutputMinimapMarkers<T extends OutputMinimapMarkerSource>(
 
   for (const window of windows) {
     const minHeight =
-      window.members.length > 1
-        ? OUTPUT_MINIMAP_GROUP_MIN_PX
-        : OUTPUT_MINIMAP_PILL_PX;
+      window.members.length > 1 ? sizes.groupMinPx : sizes.pillPx;
     const halfHeight =
-      Math.max(
-        minHeight,
-        window.lastPx - window.firstPx + OUTPUT_MINIMAP_PILL_PX
-      ) / 2;
+      Math.max(minHeight, window.lastPx - window.firstPx + sizes.pillPx) / 2;
     const centerPx = (window.firstPx + window.lastPx) / 2;
     window.topPx = centerPx - halfHeight;
     window.bottomPx = centerPx + halfHeight;

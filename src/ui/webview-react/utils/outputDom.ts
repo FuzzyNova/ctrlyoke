@@ -179,7 +179,8 @@ export function captureViewportRowAnchor(
 export function alignRowElementToViewport(
   scrollElement: HTMLDivElement,
   rowElement: HTMLElement,
-  align: OutputScrollAlignment
+  align: OutputScrollAlignment,
+  topInsetPx = 0
 ): boolean {
   const containerRect = scrollElement.getBoundingClientRect();
   const rowRect = rowElement.getBoundingClientRect();
@@ -190,7 +191,7 @@ export function alignRowElementToViewport(
         ? rowRect.top +
           rowRect.height / 2 -
           (containerRect.top + containerRect.height / 2)
-        : rowRect.top - containerRect.top;
+        : rowRect.top - containerRect.top - topInsetPx;
 
   if (Math.abs(delta) < 2) {
     return true;
@@ -210,7 +211,8 @@ export function alignRowElementToViewport(
 export function getRowScopedScrollTop(
   scrollElement: HTMLDivElement,
   rowElement: HTMLElement,
-  align: OutputScrollAlignment
+  align: OutputScrollAlignment,
+  topInsetPx = 0
 ): number {
   const containerRect = scrollElement.getBoundingClientRect();
   const rowRect = rowElement.getBoundingClientRect();
@@ -221,7 +223,7 @@ export function getRowScopedScrollTop(
         ? rowRect.top +
           rowRect.height / 2 -
           (containerRect.top + containerRect.height / 2)
-        : rowRect.top - containerRect.top;
+        : rowRect.top - containerRect.top - topInsetPx;
   const maxScroll = Math.max(
     0,
     scrollElement.scrollHeight - scrollElement.clientHeight
@@ -233,14 +235,15 @@ export function getEstimatedRowScopedScrollTop(
   scrollElement: HTMLDivElement,
   rowStart: number,
   rowSize: number | undefined,
-  align: OutputScrollAlignment
+  align: OutputScrollAlignment,
+  topInsetPx = 0
 ): number {
   const target =
     align === OUTPUT_SCROLL_ALIGNMENTS.END
       ? rowStart + (rowSize ?? 0) - scrollElement.clientHeight
       : align === OUTPUT_SCROLL_ALIGNMENTS.CENTER
         ? rowStart + (rowSize ?? 0) / 2 - scrollElement.clientHeight / 2
-        : rowStart;
+        : rowStart - topInsetPx;
   const maxScroll = Math.max(
     0,
     scrollElement.scrollHeight - scrollElement.clientHeight

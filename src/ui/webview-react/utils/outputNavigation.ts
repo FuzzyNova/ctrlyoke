@@ -4,6 +4,11 @@ export interface OutputNavigationOptions {
   behavior?: ScrollBehavior;
   align?: "start" | "center" | "end";
   revealActiveFindMatch?: boolean;
+  /**
+   * Height covered at the top of the pane by what is pinned there. A
+   * start-aligned row lands just below it.
+   */
+  topInsetPx?: number;
 }
 
 export interface OutputNavigationController {

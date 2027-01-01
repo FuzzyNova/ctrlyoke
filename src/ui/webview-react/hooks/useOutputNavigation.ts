@@ -42,6 +42,7 @@ interface PendingNavigationState {
   lastMeasuredVersion: number;
   lastMeasurementChangeAt: number;
   attempts: number;
+  topInsetPx: number;
 }
 
 interface RowVirtualizerLike {
@@ -231,7 +232,8 @@ export function useOutputNavigation({
       const isAligned = alignRowElementToViewport(
         scrollElement,
         rowElement,
-        pending.align
+        pending.align,
+        pending.topInsetPx
       );
       if (isAligned) {
         finalizePendingNavigation();
@@ -247,10 +249,14 @@ export function useOutputNavigation({
       }
 
       pending.attempts += 1;
-      rowVirtualizer.scrollToIndex(pending.rowIndex, {
-        align: pending.align,
-        behavior: "auto",
-      });
+      // The virtualizer knows nothing of the inset: asking it again would put
+      // the row back under what covers the top.
+      if (pending.topInsetPx === 0) {
+        rowVirtualizer.scrollToIndex(pending.rowIndex, {
+          align: pending.align,
+          behavior: "auto",
+        });
+      }
       schedulePendingNavigationStabilization();
     });
   }, [
@@ -291,6 +297,10 @@ export function useOutputNavigation({
 
       const align = options?.align ?? OUTPUT_SCROLL_ALIGNMENTS.START;
       const revealActiveFindMatch = options?.revealActiveFindMatch ?? false;
+      const topInsetPx =
+        align === OUTPUT_SCROLL_ALIGNMENTS.START
+          ? (options?.topInsetPx ?? 0)
+          : 0;
       const requestedBehavior = options?.behavior ?? "auto";
       const behavior =
         requestedBehavior === "smooth" ? "auto" : requestedBehavior;
@@ -308,7 +318,7 @@ export function useOutputNavigation({
                   0,
                   outputRef.current.clientHeight / 2 - (rowSize ?? 0) / 2
                 )
-              : 0;
+              : topInsetPx;
         setCurrentScrollTarget(
           {
             kind: OUTPUT_SCROLL_TARGET_KINDS.ROW,
@@ -334,6 +344,7 @@ export function useOutputNavigation({
         lastMeasuredVersion: measurementVersionRef.current,
         lastMeasurementChangeAt: startedAt,
         attempts: 0,
+        topInsetPx,
       };
       setNavigationPendingRowIndex(rowIndex);
 
@@ -341,12 +352,18 @@ export function useOutputNavigation({
         const rowElement = findRenderedRowElement(outputRef.current, rowIndex);
         const top =
           rowElement != null
-            ? getRowScopedScrollTop(outputRef.current, rowElement, align)
+            ? getRowScopedScrollTop(
+                outputRef.current,
+                rowElement,
+                align,
+                topInsetPx
+              )
             : getEstimatedRowScopedScrollTop(
                 outputRef.current,
                 rowLayout.rowStartsByIndex[rowIndex] ?? 0,
                 rowLayout.rowSizesByKey.get(rows[rowIndex]?.key ?? ""),
-                align
+                align,
+                topInsetPx
               );
         outputRef.current.scrollTo({ top, behavior });
         if (rowElement) {

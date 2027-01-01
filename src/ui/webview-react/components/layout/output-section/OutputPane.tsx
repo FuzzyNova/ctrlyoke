@@ -26,6 +26,7 @@ import {
   OutputMinimap,
   type MinimapStep,
 } from "@components/output/OutputMinimap";
+import type { MinimapBookmark } from "@components/output/OutputMinimapBookmarkFlags";
 import type {
   CliHeaderRow,
   OutputRenderRow,
@@ -83,6 +84,8 @@ interface OutputPaneProps {
   findCaseSensitive?: boolean;
   atomicContextReferences: boolean;
   minimapSteps: MinimapStep[];
+  minimapBookmarks?: readonly MinimapBookmark[];
+  onMinimapBookmarkClick?: (bookmarkId: string) => void;
   nonVirtualRows: OutputRenderRow[];
   nonVirtualSpacerHeight: number;
   outputRef: React.RefCallback<HTMLDivElement>;
@@ -253,6 +256,8 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
     isOutputVirtualized,
     findBar,
     minimapSteps,
+    minimapBookmarks,
+    onMinimapBookmarkClick,
     nonVirtualRows,
     nonVirtualSpacerHeight,
     outputRef,
@@ -623,6 +628,8 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
             onStepClick={onMinimapStepClick}
             onStepToggle={onMinimapStepToggle}
             onStepSolo={onMinimapStepSolo}
+            bookmarks={minimapBookmarks}
+            onBookmarkClick={onMinimapBookmarkClick}
           />
         </Profiler>
       )}

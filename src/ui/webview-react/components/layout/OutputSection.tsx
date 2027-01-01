@@ -101,6 +101,11 @@ import { triggerPanelAnimation } from "@utils/panelAnimation";
 import { withPanelShortcutHint } from "@utils/platform";
 import { useOutputContextMenu } from "@hooks/useOutputContextMenu";
 import { useResolvedOutputBookmarks } from "@hooks/useOutputBookmarks";
+import { useRevealThenScroll } from "@hooks/useRevealThenScroll";
+import {
+  getOutputPinnedTopPx,
+  locateOutputBookmarks,
+} from "@utils/outputBookmarkPlacement";
 import { RenameOutputBookmarkDialog } from "@components/output/RenameOutputBookmarkDialog";
 import { useLongPress } from "@hooks/useLongPress";
 import { useDelayedFlag } from "@hooks/useDelayedFlag";
@@ -1562,30 +1567,55 @@ const OutputSectionInner: React.FC = () => {
 
   const useCompactOutputHeaderLabels = isHeaderNarrow;
 
-  const { minimapSteps, stepScrollFractions } = useOutputMinimapModel({
-    allMessages,
-    showChangeActions,
-    finalStep,
-    parallelGroups,
-    finalStepWorkspaceSnapshots,
-    anchorRowIndexByTarget,
-    firstRowIndexByTarget,
-    hiddenAtMs: hiddenOutputEntry?.hiddenAtMs ?? EMPTY_HIDDEN_AT_MS,
-    hiddenTargetKeys:
-      hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
-    historyOutputs,
-    isViewingHistory,
-    lastCliIndexPerStep,
-    onOpenMinimapDialog: openMinimapDialog,
-    outputFontSize,
-    rowLayout,
-    rows,
-    stepOutputsMap,
-    steps,
-    undoRecords,
-    uniqueStepTargets,
-    workspaceSnapshots,
-  });
+  // Resolved once for everything in the pane that shows bookmarks.
+  const outputBookmarks = useResolvedOutputBookmarks(rows);
+  const bookmarkPlacements = useMemo(
+    () =>
+      locateOutputBookmarks({
+        resolved: outputBookmarks,
+        rows,
+        allMessages,
+        attemptKeyOf,
+        anchorRowIndexByTarget,
+        hiddenTargetKeys:
+          hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
+      }),
+    [
+      allMessages,
+      anchorRowIndexByTarget,
+      attemptKeyOf,
+      hiddenOutputEntry?.hiddenTargetKeys,
+      outputBookmarks,
+      rows,
+    ]
+  );
+
+  const { minimapSteps, stepScrollFractions, minimapBookmarks } =
+    useOutputMinimapModel({
+      allMessages,
+      bookmarkPlacements,
+      showChangeActions,
+      finalStep,
+      parallelGroups,
+      finalStepWorkspaceSnapshots,
+      anchorRowIndexByTarget,
+      firstRowIndexByTarget,
+      hiddenAtMs: hiddenOutputEntry?.hiddenAtMs ?? EMPTY_HIDDEN_AT_MS,
+      hiddenTargetKeys:
+        hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
+      historyOutputs,
+      isViewingHistory,
+      lastCliIndexPerStep,
+      onOpenMinimapDialog: openMinimapDialog,
+      outputFontSize,
+      rowLayout,
+      rows,
+      stepOutputsMap,
+      steps,
+      undoRecords,
+      uniqueStepTargets,
+      workspaceSnapshots,
+    });
 
   // The minimap model already resolves "hidden but still producing output" per
   // step; the placeholder row shows the same signal, so derive it from there
@@ -1766,19 +1796,14 @@ const OutputSectionInner: React.FC = () => {
     [rows, setCurrentScrollTarget, settleGlide]
   );
   // A card that is not rendered is hidden by its step or by an ancestor
-  // subagent (a card is never filtered by kind or scope). The request waits
-  // here for the rows that the reveal rebuilds.
-  const pendingSubagentRef = useRef<{
-    groupKey: string;
-    rows: typeof rows;
-  } | null>(null);
-  const handleScrollToSubagent = useCallback(
-    (groupKey: string) => {
-      if (scrollToSubagentCard(groupKey)) return;
+  // subagent (a card is never filtered by kind or scope).
+  const revealSubagentCard = useCallback(
+    (groupKey: string): boolean => {
+      if (scrollToSubagentCard(groupKey)) return false;
       const subagent = filterFacets.subagents.find(
         (item) => item.groupKey === groupKey
       );
-      if (!subagent) return;
+      if (!subagent) return false;
       const ui = useUiStore.getState();
       const entry = getOutputFilterEntry(
         ui.outputFilters,
@@ -1795,8 +1820,7 @@ const OutputSectionInner: React.FC = () => {
       );
       if (reveal) {
         reveal();
-        pendingSubagentRef.current = { groupKey, rows };
-        return;
+        return true;
       }
       // A card folded into a collapsed stub opens only that stub; the
       // subagent's hide stays.
@@ -1808,18 +1832,16 @@ const OutputSectionInner: React.FC = () => {
       );
       if (stubKey) {
         ui.toggleExpandedHiddenRun(outputFilterAddressKey, stubKey);
-        pendingSubagentRef.current = { groupKey, rows };
-        return;
+        return true;
       }
       const hiddenAncestors = subagentAncestorKeys(
         filterFacets.subagents,
         subagent
       ).filter((key) => entry.hiddenSubagentKeys.includes(key));
       // Nothing to un-hide: the card stays where it is.
-      if (hiddenAncestors.length > 0) {
-        ui.setHiddenSubagents(outputFilterAddressKey, hiddenAncestors, false);
-        pendingSubagentRef.current = { groupKey, rows };
-      }
+      if (hiddenAncestors.length === 0) return false;
+      ui.setHiddenSubagents(outputFilterAddressKey, hiddenAncestors, false);
+      return true;
     },
     [
       attemptsByTarget,
@@ -1829,16 +1851,69 @@ const OutputSectionInner: React.FC = () => {
       scrollToSubagentCard,
     ]
   );
-  useEffect(() => {
-    const pending = pendingSubagentRef.current;
-    if (!pending || pending.rows === rows) return;
-    pendingSubagentRef.current = null;
-    // Each pass reveals one more hide or finds the card, so this ends.
-    handleScrollToSubagent(pending.groupKey);
-  }, [rows, handleScrollToSubagent]);
+  const handleScrollToSubagent = useRevealThenScroll(rows, revealSubagentCard);
 
-  // Resolved once for everything in the pane that shows bookmarks.
-  const outputBookmarks = useResolvedOutputBookmarks(rows);
+  // One pass of going to a bookmark: scroll to its row, or show the one thing
+  // hiding it and ask to run again.
+  const revealBookmark = useCallback(
+    (bookmarkId: string): boolean => {
+      const placement = bookmarkPlacements.find(
+        ({ bookmark }) => bookmark.id === bookmarkId
+      );
+      if (!placement) return false;
+      const { rowKey, stubKey, hiddenStep } = placement;
+      const ui = useUiStore.getState();
+      if (stubKey !== undefined) {
+        ui.toggleExpandedHiddenRun(outputFilterAddressKey, stubKey);
+        return true;
+      }
+      if (hiddenStep) {
+        const reveal = findOutputReveal(
+          outputFilterAddressKey,
+          getOutputFilterEntry(ui.outputFilters, outputFilterAddressKey),
+          hiddenStep.targetKey,
+          hiddenStep.attemptKey,
+          attemptsByTarget.get(hiddenStep.targetKey)
+        );
+        reveal?.();
+        return reveal !== undefined;
+      }
+      const rowIndex = rows.findIndex((row) => row.key === rowKey);
+      if (rowIndex < 0) return false;
+      settleGlide();
+      navigationController.scrollToRowIndex(rowIndex, {
+        topInsetPx: getOutputPinnedTopPx({
+          scrollElement: outputRef.current,
+          rows,
+          rowIndex,
+          rowSizesByKey: rowLayout.rowSizesByKey,
+          isStepHeaderPinned: stepHeaderPinned,
+          outputFontSize,
+        }),
+      });
+      return false;
+    },
+    [
+      attemptsByTarget,
+      bookmarkPlacements,
+      navigationController,
+      outputFilterAddressKey,
+      outputFontSize,
+      rowLayout,
+      rows,
+      settleGlide,
+      stepHeaderPinned,
+    ]
+  );
+  const goToBookmark = useRevealThenScroll(rows, revealBookmark);
+  const handleMinimapBookmarkClick = useCallback(
+    (bookmarkId: string) => {
+      // Stop following live output before anything rebuilds the rows.
+      autoscrollEnabled.current = false;
+      goToBookmark(bookmarkId);
+    },
+    [goToBookmark]
+  );
 
   const { openContextMenu, outputContextMenuPortal } = useOutputContextMenu({
     bookmarks: outputBookmarks,
@@ -2179,6 +2254,8 @@ const OutputSectionInner: React.FC = () => {
               isOutputScrollSeeking={isOutputScrollSeeking}
               isOutputVirtualized={isOutputVirtualized}
               minimapSteps={minimapSteps}
+              minimapBookmarks={minimapBookmarks}
+              onMinimapBookmarkClick={handleMinimapBookmarkClick}
               nonVirtualRows={nonVirtualRows}
               nonVirtualSpacerHeight={nonVirtualSpacerHeight}
               outputRef={mergedOutputRef}

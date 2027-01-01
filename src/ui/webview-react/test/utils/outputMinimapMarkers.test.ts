@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   OUTPUT_MINIMAP_GROUP_MIN_PX,
+  OUTPUT_MINIMAP_FLAG_SIZES,
   OUTPUT_MINIMAP_GROUP_WINDOW_PX,
   OUTPUT_MINIMAP_MARKER_EDGE_INSET_PX,
   groupOutputMinimapMarkers,
@@ -118,5 +119,28 @@ describe("groupOutputMinimapMarkers", () => {
     const groups = groupOutputMinimapMarkers(makeSteps([0.5, 0.5]), 0);
 
     expect(groups.map((group) => group.members.length)).toEqual([1, 1]);
+  });
+});
+
+describe("groupOutputMinimapMarkers with flag sizes", () => {
+  it("groups by the flag's own height and leaves step markers alone", () => {
+    // 7px apart on a 100px rail: two step pills, but one flag.
+    const items = makeSteps([0.5, 0.57]);
+
+    expect(groupOutputMinimapMarkers(items, 100)).toHaveLength(2);
+    expect(
+      groupOutputMinimapMarkers(items, 100, OUTPUT_MINIMAP_FLAG_SIZES)
+    ).toHaveLength(1);
+  });
+
+  it("paints a lone flag 8px tall, inside the rail", () => {
+    const [top, bottom] = groupOutputMinimapMarkers(
+      makeSteps([0, 1]),
+      200,
+      OUTPUT_MINIMAP_FLAG_SIZES
+    );
+
+    expect([top.topPx, top.bottomPx]).toEqual([0, 8]);
+    expect([bottom.topPx, bottom.bottomPx]).toEqual([192, 200]);
   });
 });

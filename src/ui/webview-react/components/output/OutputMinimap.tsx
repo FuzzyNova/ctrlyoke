@@ -14,6 +14,10 @@ import { quantizeOutputMinimapBars } from "@utils/outputMinimapBars";
 import { groupOutputMinimapMarkers } from "@utils/outputMinimapMarkers";
 import { type PromptChangeSummary } from "@utils/promptUndo";
 import { OutputMinimapMarker } from "./OutputMinimapMarker";
+import {
+  OutputMinimapBookmarkFlags,
+  type MinimapBookmark,
+} from "./OutputMinimapBookmarkFlags";
 import { getResizeObserverEntryHeight } from "@utils/outputDom";
 
 // ============================================================================
@@ -88,6 +92,9 @@ interface OutputMinimapProps {
   onStepClick?: (step: MinimapStep) => void;
   onStepToggle?: (step: MinimapStep) => void;
   onStepSolo?: (step: MinimapStep) => void;
+  /** Flags drawn over the step markers, never grouped with them. */
+  bookmarks?: readonly MinimapBookmark[];
+  onBookmarkClick?: (bookmarkId: string) => void;
 }
 
 // ============================================================================
@@ -124,6 +131,8 @@ const OutputMinimapComponent: React.FC<OutputMinimapProps> = ({
   onStepClick,
   onStepToggle,
   onStepSolo,
+  bookmarks,
+  onBookmarkClick,
 }) => {
   // pinnedKey: the marker group whose popup was opened by tap/click (stays
   // open until tapped away). Hover and focus visibility live in each marker.
@@ -564,6 +573,17 @@ const OutputMinimapComponent: React.FC<OutputMinimapProps> = ({
           onStepSolo={onStepSolo}
         />
       ))}
+
+      {bookmarks && bookmarks.length > 0 && (
+        <OutputMinimapBookmarkFlags
+          bookmarks={bookmarks}
+          railHeightPx={railHeightPx}
+          pinnedKey={pinnedKey}
+          onTogglePin={togglePinnedKey}
+          onDismissPin={dismissPinnedKey}
+          onBookmarkClick={onBookmarkClick}
+        />
+      )}
     </div>
   );
 };

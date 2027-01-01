@@ -6,8 +6,10 @@ import { OutputSection } from "@components/layout/OutputSection";
 import { useSettingsStore } from "@store/settingsStore";
 import { useTerminalStore } from "@store/terminalStore";
 import { useUiStore } from "@store/uiStore";
+import { runViewAddress } from "../../fixtures/viewAddresses";
 import { useWorkflowStore } from "@store/workflowStore";
 import {
+  CLI_EVENT_TYPES,
   OUTPUT_ROW_KINDS,
   OUTPUT_TABS,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -16,6 +18,8 @@ import { getOutputFilterEntry } from "@store/uiStore";
 
 const applyScrollTargetSpy = vi.fn();
 const setScrollTargetSpy = vi.fn();
+const scrollToRowIndexSpy = vi.fn();
+let outputMessages: unknown[] = [];
 const closeFindSpy = vi.fn();
 const openFindSpy = vi.fn();
 let outputWidth = 1200;
@@ -83,16 +87,23 @@ vi.mock("@hooks/useOutputExport", () => ({
 }));
 
 vi.mock("@hooks/useOutputMinimapModel", () => ({
-  useOutputMinimapModel: () => ({
+  useOutputMinimapModel: ({
+    bookmarkPlacements = [],
+  }: {
+    bookmarkPlacements?: { bookmark: { id: string } }[];
+  }) => ({
     minimapSteps,
     stepScrollFractions: new Map(),
+    minimapBookmarks: bookmarkPlacements.map(({ bookmark }) => ({
+      key: bookmark.id,
+    })),
   }),
 }));
 
 vi.mock("@hooks/useOutputNavigation", () => ({
   useOutputNavigation: () => ({
     navigationController: {
-      scrollToRowIndex: vi.fn(),
+      scrollToRowIndex: scrollToRowIndexSpy,
       scrollToTarget: vi.fn(),
       scrollToAttempt: vi.fn(),
       isNavigationPending: () => false,
@@ -103,7 +114,8 @@ vi.mock("@hooks/useOutputNavigation", () => ({
 
 vi.mock("@hooks/useOutputRowsModel", () => ({
   useOutputRowsModel: () => ({
-    allMessages: [],
+    allMessages: outputMessages,
+    attemptKeyOf: () => "queue:1:run0:attempt0",
     attemptsByTarget: outputAttemptsByTarget,
     contentRowCount: 4,
     visibleContentRowCount: 3,
@@ -428,7 +440,11 @@ vi.mock("@components/layout/output-section/OutputPane", () => ({
     outputRef,
     showVirtualizationOverlay,
     runBanner,
+    minimapBookmarks,
+    onMinimapBookmarkClick,
   }: {
+    minimapBookmarks?: { key: string; dimmed: boolean }[];
+    onMinimapBookmarkClick?: (bookmarkId: string) => void;
     outputRef: React.RefCallback<HTMLDivElement>;
     showVirtualizationOverlay: boolean;
     runBanner?: {
@@ -453,6 +469,15 @@ vi.mock("@components/layout/output-section/OutputPane", () => ({
         data-testid="output-pane"
         data-virtualization-overlay={showVirtualizationOverlay}
       />
+      {minimapBookmarks?.map(({ key }) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => onMinimapBookmarkClick?.(key)}
+        >
+          Flag {key}
+        </button>
+      ))}
       {runBanner && (
         <span
           data-testid="run-banner"
@@ -536,6 +561,8 @@ describe("OutputSection", () => {
     resetStores();
     applyScrollTargetSpy.mockReset();
     setScrollTargetSpy.mockReset();
+    scrollToRowIndexSpy.mockReset();
+    outputMessages = [];
     closeFindSpy.mockReset();
     openFindSpy.mockReset();
     outputWidth = 1200;
@@ -942,6 +969,139 @@ describe("OutputSection", () => {
       );
       expect(entry.expandedHiddenRunKeys).toEqual([stub.key]);
       expect(entry.hiddenSubagentKeys).toEqual(["outer"]);
+    });
+  });
+
+  describe("going to a bookmark", () => {
+    const target = { kind: "queue", index: 1 };
+    const eventRow = {
+      key: "event",
+      target,
+      rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+      sequence: 7,
+      eventIndex: 0,
+      event: { type: CLI_EVENT_TYPES.TEXT, data: { text: "hello" } },
+    };
+    const otherRow = { key: "other", target, rowKind: "cli-header" };
+
+    beforeEach(() => {
+      useWorkflowStore
+        .getState()
+        .setOutputBookmarks(runViewAddress("w", "run-1"), [
+          {
+            id: "b1",
+            color: "orange",
+            createdAt: 1,
+            anchor: {
+              sequence: 7,
+              eventIndex: 0,
+              eventType: CLI_EVENT_TYPES.TEXT,
+              snippet: "hello",
+            },
+          },
+        ]);
+    });
+
+    const clickFlag = () =>
+      fireEvent.click(screen.getByRole("button", { name: "Flag b1" }));
+
+    /** The rows a reveal rebuilds; any store write re-renders the section. */
+    const rebuildRows = (rows: { key: string }[]) => {
+      outputRows = rows;
+      act(() => {
+        useUiStore.getState().toggleHiddenOutputTarget("unrelated", "queue:9");
+      });
+    };
+
+    const expectScrolledTo = (rowIndex: number) => {
+      expect(scrollToRowIndexSpy).toHaveBeenCalledTimes(1);
+      expect(scrollToRowIndexSpy).toHaveBeenCalledWith(rowIndex, {
+        topInsetPx: 0,
+      });
+    };
+
+    const filterEntry = () =>
+      getOutputFilterEntry(
+        useUiStore.getState().outputFilters,
+        SHELL_WORKFLOW_ID
+      );
+
+    it("scrolls to a rendered event", () => {
+      outputRows = [otherRow, eventRow];
+      render(<OutputSection />);
+      clickFlag();
+      expectScrolledTo(1);
+    });
+
+    it("opens the stub holding the event, then scrolls", () => {
+      const stub = {
+        key: "event:filtered",
+        target,
+        rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+        hiddenRows: [eventRow],
+      };
+      outputRows = [stub];
+      render(<OutputSection />);
+      clickFlag();
+      expect(filterEntry().expandedHiddenRunKeys).toEqual([stub.key]);
+      expect(scrollToRowIndexSpy).not.toHaveBeenCalled();
+
+      rebuildRows([otherRow, eventRow]);
+      expectScrolledTo(1);
+    });
+
+    it("shows a hidden step, then the stub inside it, then scrolls", () => {
+      outputMessages = [{ target, sequence: 7 }];
+      useUiStore
+        .getState()
+        .toggleHiddenOutputTarget(SHELL_WORKFLOW_ID, "queue:1");
+      const hiddenStep = {
+        key: "queue:1:hidden",
+        target,
+        rowKind: OUTPUT_ROW_KINDS.STEP_HIDDEN,
+        attemptKey: "queue:1:run0:attempt0",
+      };
+      outputRows = [hiddenStep];
+      render(<OutputSection />);
+      clickFlag();
+      expect(filterEntry().hiddenTargetKeys).toEqual([]);
+
+      const stub = {
+        key: "event:filtered",
+        target,
+        rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+        hiddenRows: [eventRow],
+      };
+      rebuildRows([stub]);
+      expect(filterEntry().expandedHiddenRunKeys).toEqual([stub.key]);
+
+      rebuildRows([otherRow, eventRow]);
+      expectScrolledTo(1);
+    });
+
+    it("gives up when the rebuilt rows lack the event", () => {
+      const stub = {
+        key: "event:filtered",
+        target,
+        rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+        hiddenRows: [eventRow],
+      };
+      outputRows = [stub];
+      render(<OutputSection />);
+      clickFlag();
+
+      rebuildRows([otherRow]);
+      // The event turning up later must not move the pane.
+      rebuildRows([otherRow, eventRow]);
+      expect(scrollToRowIndexSpy).not.toHaveBeenCalled();
+    });
+
+    it("draws no flag for an event that is nowhere", () => {
+      outputRows = [otherRow];
+      render(<OutputSection />);
+      expect(
+        screen.queryByRole("button", { name: "Flag b1" })
+      ).not.toBeInTheDocument();
     });
   });
 

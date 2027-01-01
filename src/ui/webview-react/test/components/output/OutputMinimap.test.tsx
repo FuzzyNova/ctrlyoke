@@ -1,11 +1,17 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ComponentProps } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FINAL_STEP_PHASES } from "@root/types/DashboardConstants";
 import {
   OutputMinimap,
   type MinimapStep,
 } from "@components/output/OutputMinimap";
+import type { MinimapBookmark } from "@components/output/OutputMinimapBookmarkFlags";
+import { useOutputBookmarkRenameStore } from "@store/outputBookmarkRenameStore";
+import { useWorkflowStore } from "@store/workflowStore";
+import { runViewAddress } from "../../fixtures/viewAddresses";
+import { getVsCodeApi } from "@hooks/useVsCodeApi";
+import { CLI_EVENT_TYPES, MESSAGE_TYPES } from "@root/types/DashboardConstants";
 
 function makeStep(overrides: Partial<MinimapStep> = {}): MinimapStep {
   return {
@@ -480,5 +486,197 @@ describe("OutputMinimap grouped markers", () => {
     } finally {
       restore();
     }
+  });
+});
+
+describe("OutputMinimap bookmark flags", () => {
+  const { workflowKey, runRef } = runViewAddress("bookmarks", "run-1");
+  const run = { workflowKey, runRef };
+
+  function makeBookmark(
+    id: string,
+    scrollFraction: number,
+    overrides: Partial<MinimapBookmark> = {}
+  ): MinimapBookmark {
+    return {
+      key: id,
+      scrollFraction,
+      dimmed: false,
+      bookmark: {
+        id,
+        name: `Name ${id}`,
+        color: "purple",
+        createdAt: 1,
+        anchor: {
+          sequence: 1,
+          eventIndex: 0,
+          eventType: CLI_EVENT_TYPES.TEXT,
+        },
+      },
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    useWorkflowStore.getState().resetWorkflow();
+    useWorkflowStore.getState().setOutputBookmarks(run, []);
+    useOutputBookmarkRenameStore.getState().close();
+    vi.mocked(getVsCodeApi().postMessage).mockClear();
+  });
+
+  function renderOnMeasuredRail(
+    steps: MinimapStep[],
+    props: Partial<ComponentProps<typeof OutputMinimap>>
+  ) {
+    const clientHeight = vi
+      .spyOn(HTMLElement.prototype, "clientHeight", "get")
+      .mockReturnValue(200);
+    const result = renderMinimap(steps, props);
+    return { ...result, restore: () => clientHeight.mockRestore() };
+  }
+
+  const flag = (name: string) =>
+    screen.getByRole("button", { name: `Go to bookmark: ${name}` });
+
+  it("keeps its own flag among 100 steps", () => {
+    const steps = Array.from({ length: 100 }, (_, i) =>
+      makeStep({
+        key: `queue:${i}`,
+        stepIndex: i,
+        label: `step-${i}`,
+        scrollFraction: i / 100,
+      })
+    );
+    const { restore } = renderOnMeasuredRail(steps, {
+      bookmarks: [makeBookmark("a", 0.5)],
+    });
+    try {
+      expect(flag("Name a").closest('[role="group"]')).toHaveStyle({
+        top: "96px",
+        height: "8px",
+      });
+      expect(flag("Name a").firstElementChild).toHaveStyle({
+        backgroundColor: "var(--vscode-charts-purple)",
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it("merges close flags and lists every name with a go-to button", () => {
+    const onBookmarkClick = vi.fn();
+    const { restore } = renderOnMeasuredRail([], {
+      bookmarks: [makeBookmark("a", 0.5), makeBookmark("b", 0.51)],
+      onBookmarkClick,
+    });
+    try {
+      fireEvent.click(
+        screen.getByRole("button", { name: "2 bookmarks: Name a, Name b" })
+      );
+      expect(onBookmarkClick).not.toHaveBeenCalled();
+      expect(screen.getByText("Name a")).toBeInTheDocument();
+      fireEvent.click(flag("Name b"));
+      expect(onBookmarkClick).toHaveBeenCalledWith("b");
+      expect(
+        screen.getByRole("button", { name: "Actions for bookmark: Name a" })
+      ).toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+
+  it("goes to the bookmark without jumping the rail or dragging the thumb", () => {
+    const onBookmarkClick = vi.fn();
+    const scrollElement = document.createElement("div");
+    Object.defineProperty(scrollElement, "clientHeight", { value: 100 });
+    render(
+      <OutputMinimap
+        steps={[]}
+        scrollContainerRef={{ current: scrollElement }}
+        contentHeight={1000}
+        bookmarks={[makeBookmark("a", 0.5)]}
+        onBookmarkClick={onBookmarkClick}
+      />
+    );
+
+    fireEvent.mouseDown(flag("Name a"), { clientY: 50 });
+    fireEvent.mouseMove(document, { clientY: 90 });
+    fireEvent.click(flag("Name a"));
+
+    expect(onBookmarkClick).toHaveBeenCalledWith("a");
+    expect(scrollElement.scrollTop).toBe(0);
+  });
+
+  it("shows the name on hover and focus, and Escape closes it", () => {
+    renderMinimap([], { bookmarks: [makeBookmark("a", 0.5)] });
+    const group = flag("Name a").closest('[role="group"]')!;
+
+    fireEvent.mouseEnter(group);
+    expect(screen.getByText("Name a")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByText("Name a")).not.toBeInTheDocument();
+    fireEvent.mouseLeave(group);
+
+    act(() => flag("Name a").focus());
+    expect(screen.getByText("Name a")).toBeInTheDocument();
+    fireEvent.click(flag("Name a"));
+    fireEvent.keyDown(flag("Name a"), { key: "Escape" });
+    expect(screen.queryByText("Name a")).not.toBeInTheDocument();
+  });
+
+  it("names a bookmark that has no name", () => {
+    const unnamed = makeBookmark("a", 0.5);
+    unnamed.bookmark = { ...unnamed.bookmark, name: undefined };
+    renderMinimap([], { bookmarks: [unnamed] });
+
+    expect(flag("Bookmark")).toBeInTheDocument();
+  });
+
+  it("offers Rename, Color, and Remove from the popup", () => {
+    renderMinimap([], { bookmarks: [makeBookmark("a", 0.5)] });
+    const openMenu = () => {
+      fireEvent.mouseEnter(flag("Name a").closest('[role="group"]')!);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Actions for bookmark: Name a" })
+      );
+    };
+
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    expect(useOutputBookmarkRenameStore.getState().bookmarkId).toBe("a");
+
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Color" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Red" }));
+    expect(getVsCodeApi().postMessage).toHaveBeenLastCalledWith({
+      type: MESSAGE_TYPES.UPDATE_OUTPUT_BOOKMARK,
+      run,
+      id: "a",
+      color: "red",
+    });
+
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+    expect(getVsCodeApi().postMessage).toHaveBeenLastCalledWith({
+      type: MESSAGE_TYPES.REMOVE_OUTPUT_BOOKMARK,
+      run,
+      id: "a",
+    });
+  });
+
+  it("navigates but offers no actions in a read-only list", () => {
+    useWorkflowStore.getState().setOutputBookmarks(run, [], true);
+    const onBookmarkClick = vi.fn();
+    renderMinimap([], {
+      bookmarks: [makeBookmark("a", 0.5)],
+      onBookmarkClick,
+    });
+
+    fireEvent.click(flag("Name a"));
+
+    expect(onBookmarkClick).toHaveBeenCalledWith("a");
+    expect(
+      screen.queryByRole("button", { name: "Actions for bookmark: Name a" })
+    ).not.toBeInTheDocument();
   });
 });

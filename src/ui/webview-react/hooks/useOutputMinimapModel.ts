@@ -3,6 +3,8 @@ import type {
   MinimapDiffBlock,
   MinimapStep,
 } from "@components/output/OutputMinimap";
+import type { MinimapBookmark } from "@components/output/OutputMinimapBookmarkFlags";
+import type { OutputBookmarkPlacement } from "@utils/outputBookmarkPlacement";
 import type { WorkflowStep } from "@store/workflowStore";
 import type { ParallelGroupDefinition } from "@root/types/CtrlYokeTypes";
 import { getTargetKey, type OutputMessage } from "@utils/outputProjection";
@@ -51,6 +53,7 @@ interface OutputRowLayoutModel {
 
 interface UseOutputMinimapModelInput {
   allMessages: OutputMessage[];
+  bookmarkPlacements?: readonly OutputBookmarkPlacement[];
   showChangeActions: boolean;
   anchorRowIndexByTarget?: Map<string, number>;
   finalStep: WorkflowStep | null;
@@ -101,8 +104,11 @@ function getStepScrollFractions(
   );
 }
 
+const EMPTY_BOOKMARK_PLACEMENTS: readonly OutputBookmarkPlacement[] = [];
+
 export function useOutputMinimapModel({
   allMessages,
+  bookmarkPlacements = EMPTY_BOOKMARK_PLACEMENTS,
   showChangeActions,
   anchorRowIndexByTarget,
   firstRowIndexByTarget,
@@ -418,5 +424,17 @@ export function useOutputMinimapModel({
     workspaceSnapshots,
   ]);
 
-  return { minimapSteps, stepScrollFractions };
+  const minimapBookmarks = useMemo((): MinimapBookmark[] => {
+    const totalSize = Math.max(1, rowLayout.totalSize);
+    return bookmarkPlacements.map(
+      ({ bookmark, rowKey, stubKey, hiddenStep }) => ({
+        key: bookmark.id,
+        bookmark,
+        scrollFraction: (rowLayout.rowStartsByKey.get(rowKey) ?? 0) / totalSize,
+        dimmed: stubKey !== undefined || hiddenStep !== undefined,
+      })
+    );
+  }, [bookmarkPlacements, rowLayout]);
+
+  return { minimapSteps, stepScrollFractions, minimapBookmarks };
 }

@@ -1,11 +1,14 @@
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
+  CLI_EVENT_TYPES,
   FINAL_STEP_PHASES,
   OUTPUT_MESSAGE_TYPES,
   OUTPUT_ROW_KINDS,
 } from "@root/types/DashboardConstants";
 import { useOutputMinimapModel } from "@hooks/useOutputMinimapModel";
+import { locateOutputBookmarks } from "@utils/outputBookmarkPlacement";
+import type { OutputBookmark } from "@root/types/OutputBookmarkTypes";
 import type { OutputMessage } from "@utils/outputProjection";
 import type { OutputRenderRow } from "@utils/outputRows";
 import type { WorkspaceSnapshot } from "@root/types/OutputHistoryTypes";
@@ -368,5 +371,128 @@ describe("useOutputMinimapModel hidden activity", () => {
     expect(onOpenMinimapDialog).toHaveBeenCalledWith(
       expect.objectContaining({ snapshot })
     );
+  });
+});
+
+describe("useOutputMinimapModel bookmark flags", () => {
+  function bookmarkAt(sequence: number): OutputBookmark {
+    return {
+      id: `b${sequence}`,
+      color: "orange",
+      createdAt: 1,
+      anchor: {
+        sequence,
+        eventIndex: 0,
+        eventType: CLI_EVENT_TYPES.TEXT,
+        snippet: `text ${sequence}`,
+      },
+    };
+  }
+
+  const textRow = (key: string, sequence: number) =>
+    ({
+      key,
+      target,
+      rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+      sequence,
+      eventIndex: 0,
+      event: {
+        type: CLI_EVENT_TYPES.TEXT,
+        data: { text: `text ${sequence}` },
+      },
+    }) as OutputRenderRow;
+
+  const hiddenTarget = { kind: FINAL_STEP_PHASES.QUEUE, index: 3 } as const;
+  const rows = [
+    textRow("visible", 1),
+    {
+      key: "stub",
+      target,
+      rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+      hiddenRows: [textRow("folded", 2)],
+    } as OutputRenderRow,
+    {
+      key: "queue:3:hidden",
+      target: hiddenTarget,
+      rowKind: OUTPUT_ROW_KINDS.STEP_HIDDEN,
+      attemptKey: "queue:3:run0:attempt0",
+    } as OutputRenderRow,
+  ];
+  const message = (sequence: number, localSequence?: boolean) =>
+    ({
+      ...makeMessage(sequence),
+      target: hiddenTarget,
+      sequence,
+      localSequence,
+    }) as OutputMessage;
+
+  function locate(bookmarks: OutputBookmark[]) {
+    return locateOutputBookmarks({
+      resolved: {
+        byRowKey: new Map(
+          bookmarks
+            .filter(({ anchor }) => anchor.sequence === 1)
+            .map((bookmark) => ["visible", bookmark])
+        ),
+        unresolved: bookmarks.filter(({ anchor }) => anchor.sequence !== 1),
+      },
+      rows,
+      allMessages: [message(3), message(4, true)],
+      attemptKeyOf: () => "queue:3:run0:attempt0",
+      anchorRowIndexByTarget: new Map(),
+      hiddenTargetKeys: ["queue:3"],
+    });
+  }
+
+  it("places visible, folded, and hidden-step events", () => {
+    const bookmarkPlacements = locate([3, 2, 1].map(bookmarkAt));
+    const { result } = renderHook(() =>
+      useOutputMinimapModel({
+        allMessages: [],
+        bookmarkPlacements,
+        showChangeActions: false,
+        finalStep: null,
+        finalStepWorkspaceSnapshots: {},
+        firstRowIndexByTarget: new Map(),
+        hiddenAtMs: {},
+        hiddenTargetKeys: [],
+        historyOutputs: null,
+        isViewingHistory: false,
+        lastCliIndexPerStep: new Map(),
+        onOpenMinimapDialog: vi.fn(),
+        outputFontSize: 14,
+        rowLayout: {
+          rowStartsByIndex: [0, 10, 30],
+          rowStartsByKey: new Map([
+            ["visible", 0],
+            ["stub", 10],
+            ["queue:3:hidden", 30],
+          ]),
+          totalSize: 40,
+        },
+        rows,
+        stepOutputsMap: new Map(),
+        steps: [],
+        undoRecords: {},
+        uniqueStepTargets: [],
+        workspaceSnapshots: {},
+      })
+    );
+
+    expect(
+      result.current.minimapBookmarks.map(({ key, scrollFraction, dimmed }) => [
+        key,
+        scrollFraction,
+        dimmed,
+      ])
+    ).toEqual([
+      ["b1", 0, false],
+      ["b2", 0.25, true],
+      ["b3", 0.75, true],
+    ]);
+  });
+
+  it("leaves out an event found nowhere, or only by a local sequence", () => {
+    expect(locate([4, 99].map(bookmarkAt))).toEqual([]);
   });
 });
