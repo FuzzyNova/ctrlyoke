@@ -82,7 +82,8 @@ including LAN HTTPS, and may refresh a cached online Pro license with Keygen.
 `deactivate` manage the online activation and can contact Keygen. If you agree,
 `ctrlyoke server` also checks the npm registry shortly after startup and about
 once a day. You can choose **Check for updates** in Settings → About to check
-once.
+once. If you start an update from the dashboard, npm downloads it from its
+registry.
 
 Headless CLI commands other than `ctrlyoke server`, `ctrlyoke license
 activate`, `ctrlyoke license deactivate`, and `ctrlyoke-mcp` send no telemetry

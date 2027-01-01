@@ -5,7 +5,8 @@ import type { PROCESS_REPLACEMENT_STATUSES } from "./DashboardConstants";
 export const SERVER_UPDATE_PREFLIGHT_REASONS = {
   DEV_BUILD: "One-click update isn't available in a development build.",
   UNSUPPORTED_INSTALL: "One-click update is only available for npm installs.",
-  EXECVE_UNAVAILABLE: "This Node.js version cannot restart the server safely.",
+  EXECVE_UNAVAILABLE:
+    "ctrlyoke can't restart itself here. That needs Linux or macOS, and Node.js 22.15 or later.",
   NPM_NOT_FOUND: "npm could not be found for this Node.js installation.",
   NOT_GLOBAL_INSTALL: "This ctrlyoke package is not in npm's global folder.",
   NOT_WRITABLE: "The npm installation folders are not writable by this user.",

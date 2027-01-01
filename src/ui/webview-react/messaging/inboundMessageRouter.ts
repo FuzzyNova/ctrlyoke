@@ -517,6 +517,10 @@ function applyExecutionState(state: ExecutionState, workflowId?: string): void {
  */
 function isTypingAtRisk(element: Element | null): boolean {
   if (!element || element.closest(".xterm")) return false;
+  // A checkbox has a value too, but nothing is typed into it.
+  if (element.matches('input:is([type="checkbox"], [type="radio"])')) {
+    return false;
+  }
   if (
     element instanceof HTMLInputElement ||
     element instanceof HTMLTextAreaElement
@@ -3960,9 +3964,7 @@ export function createMessageHandlers(
     useSettingsStore.getState().setClientIsLocal(message.clientIsLocal);
     if (!standalone || !message.serverVersion) return;
 
-    const pageVersion = (
-      window as Window & { __ctrlyokeServerVersion?: string }
-    ).__ctrlyokeServerVersion;
+    const pageVersion = window.__ctrlyokeServerVersion;
     if (!pageVersion || pageVersion === message.serverVersion) return;
 
     const reloadKey = "ctrlyoke-reloaded-server-version";
@@ -4011,10 +4013,10 @@ export function createMessageHandlers(
     try {
       storage.setItem(reloadKey, message.serverVersion);
     } catch {
+      useSettingsStore.getState().setServerUpdateVersion(message.serverVersion);
       return;
     }
-    const reload = (window as Window & { __cyReload?: () => void }).__cyReload;
-    if (reload) reload();
+    if (window.__cyReload) window.__cyReload();
     else window.location.reload();
   };
 

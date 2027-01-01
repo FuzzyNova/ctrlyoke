@@ -1,5 +1,6 @@
 import {
   SERVER_UPDATE_OPERATIONS,
+  SERVER_UPDATE_PREFLIGHT_REASONS,
   SERVER_UPDATE_STAGES,
   SERVER_UPDATE_STATUSES,
   type ServerUpdateFailure,
@@ -42,6 +43,18 @@ export const UPDATE_DIALOG_TEXT = {
   serverRunning: "The server is still running.",
   serverStopped: "The server has stopped.",
 } as const;
+
+/** When the plain install command isn't the right one for this installation. */
+export function describeInstallByHandHint(reason: string): string | undefined {
+  switch (reason) {
+    case SERVER_UPDATE_PREFLIGHT_REASONS.NOT_WRITABLE:
+      return "If ctrlyoke was installed with sudo, put sudo in front of the command.";
+    case SERVER_UPDATE_PREFLIGHT_REASONS.NOT_GLOBAL_INSTALL:
+      return "If ctrlyoke was installed another way, such as with pnpm, in a project, or with sudo, update it that way instead.";
+    default:
+      return undefined;
+  }
+}
 
 export function isActionableUpdate(
   evaluation: UpdateCheckEvaluation | undefined

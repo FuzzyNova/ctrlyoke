@@ -184,7 +184,18 @@ describe("UpdateDialog", () => {
       expect(
         screen.getByText(/After installing, stop ctrlyoke server/)
       ).toBeInTheDocument();
+      expect(screen.getByText(/put sudo in front/)).toBeInTheDocument();
       expect(queryButton("Update and restart")).toBeNull();
+    });
+
+    it("says when the command isn't how this copy was installed", () => {
+      open();
+      answerDetails({
+        possible: false,
+        reason: SERVER_UPDATE_PREFLIGHT_REASONS.NOT_GLOBAL_INSTALL,
+      });
+      expect(screen.getByText(/update it that way instead/)).toBeVisible();
+      expect(screen.queryByText(/put sudo in front/)).toBeNull();
     });
 
     it("shows the command on a host without the service, and asks nothing", () => {

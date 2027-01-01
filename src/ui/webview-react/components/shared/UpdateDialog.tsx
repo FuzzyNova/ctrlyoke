@@ -15,6 +15,7 @@ import { useSettingsStore } from "@store/settingsStore";
 import { useUpdateCheckStore } from "@store/updateCheckStore";
 import {
   describeFailurePoint,
+  describeInstallByHandHint,
   describeOpenTerminals,
   describeRunningWorkflows,
   describeServerProgress,
@@ -31,19 +32,30 @@ import { Modal } from "./Modal";
 /** How often the counts of running workflows and terminals are asked again. */
 export const UPDATE_COUNTS_REFRESH_MS = 3000;
 
-function InstallCommand({ command }: { command: string }) {
+function InstallCommand({
+  command,
+  reason,
+}: {
+  command: string;
+  /** Why ctrlyoke can't run it itself. */
+  reason?: string;
+}) {
+  const hint = reason ? describeInstallByHandHint(reason) : undefined;
   return (
-    <div className="flex min-w-0 items-start gap-2 rounded-sm border border-panel-border bg-input-bg p-2">
-      {/* A themed background: VS Code paints bare `code` with its own. */}
-      <code className="min-w-0 flex-1 whitespace-pre-wrap wrap-break-word bg-input-bg text-foreground">
-        {command}
-      </code>
-      <CopyButton
-        text={command}
-        label={TEXT.copyCommand}
-        className="icon-btn cy-touch-hit shrink-0 p-1"
-      />
-    </div>
+    <>
+      <div className="flex min-w-0 items-start gap-2 rounded-sm border border-panel-border bg-input-bg p-2">
+        {/* A themed background: VS Code paints bare `code` with its own. */}
+        <code className="min-w-0 flex-1 whitespace-pre-wrap wrap-break-word bg-input-bg text-foreground">
+          {command}
+        </code>
+        <CopyButton
+          text={command}
+          label={TEXT.copyCommand}
+          className="icon-btn cy-touch-hit shrink-0 p-1"
+        />
+      </div>
+      {hint && <p className="wrap-break-word">{hint}</p>}
+    </>
   );
 }
 
@@ -68,7 +80,10 @@ function FailureDetails({ failure }: { failure: ServerUpdateFailure }) {
       {failure.repairCommand && (
         <>
           <p className="wrap-break-word">{TEXT.fixByHand}</p>
-          <InstallCommand command={failure.repairCommand} />
+          <InstallCommand
+            command={failure.repairCommand}
+            reason={failure.message}
+          />
           <p className="wrap-break-word">
             After it finishes, {RESTART_SERVER_STEPS}
           </p>
@@ -327,7 +342,10 @@ export function UpdateDialog() {
         {byHand && !needsRestartOnly && version && (
           <>
             <p className="wrap-break-word">{TEXT.runByHand}</p>
-            <InstallCommand command={`npm install -g ctrlyoke@${version}`} />
+            <InstallCommand
+              command={`npm install -g ctrlyoke@${version}`}
+              reason={details && !details.possible ? details.reason : undefined}
+            />
             <p className="wrap-break-word">
               After installing, {RESTART_SERVER_STEPS}
             </p>

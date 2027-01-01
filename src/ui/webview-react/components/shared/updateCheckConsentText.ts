@@ -2,7 +2,7 @@
  * The update question, as approved by a lawyer. Don't change any of it without
  * a new review and a new `UPDATE_CHECK_CONSENT_WORDING_VERSION`
  * (`src/utils/UpdateCheckState.ts`). The source of the wording is "Asking
- * first" in `dev/backlog/ABOUT_TAB_AND_SERVER_UPDATE_PLAN.md`.
+ * first" in `dev/implemented/ABOUT_TAB_AND_SERVER_UPDATE_PLAN.md`.
  */
 export const UPDATE_CHECK_CONSENT_TEXT = {
   title: "Check for updates automatically?",

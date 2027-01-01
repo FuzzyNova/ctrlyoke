@@ -90,14 +90,13 @@ When an update is available, the dashboard header shows **Update available:
 1.2.3**. Open it to see the **Update ctrlyoke** dialog. On a supported
 installation, choose **Update and restart** to install the version and restart
 the server, or choose **Update when idle** to wait until no workflow is
-running. You can cancel while it waits. The update dialog can be closed while
-the server continues working.
+running. You can cancel while it waits. You can close the dialog at any time;
+the update continues on the server.
 
 **Update and restart** stops any running workflows and closes open terminals.
 The server keeps the same address, access token, and process ID. Open dashboard
 pages reload when the new version starts. A page where you are typing, or that
-has unsaved edits, shows a **Reload** button instead. To protect workflows,
-**Update when idle** waits until they finish before installing and restarting.
+has unsaved edits, shows a **Reload** button instead.
 
 If the new version is already installed but the server is still running the
 old one, the dialog says **Restart to finish updating**. Choose **Restart now**
@@ -136,10 +135,9 @@ restart `ctrlyoke server` or its service yourself. To go back to an older
 version, run the same install command with `ctrlyoke@<older-version>` and
 restart the server.
 
-The CLI bundled with the VS Code extension is a separate copy, and this dialog
-cannot update it. Update the extension through VS Code. If you also use the
-standalone CLI, install the extension's exact version with the command shown
-in the extension's install command so both copies use the same version.
+The CLI bundled with the VS Code extension is a separate copy that VS Code
+updates with the extension. If you use both, keep them on the same version. See
+[Using the CLI and the extension together](/cli/#using-the-cli-and-the-extension-together).
 
 ### Run the server as a systemd service
 
@@ -172,6 +170,14 @@ Enable and start the user service:
 ```sh
 systemctl --user daemon-reload
 systemctl --user enable --now ctrlyoke.service
+```
+
+systemd stops a user service when you log out. To keep the server running, and
+to start it when the machine boots, allow your user's services to run without a
+login:
+
+```sh
+sudo loginctl enable-linger "$USER"
 ```
 
 Run the service as the user who owns the npm install, not as root.
@@ -207,6 +213,7 @@ names the ways to activate a license. The server checks the Pro license for
 remote access and may contact Keygen to refresh a cached online Pro license.
 If you agree, it also checks the npm registry shortly after startup and about
 once a day. Choose **Check for updates** in Settings → About to check once.
+If you start an update from the dashboard, npm downloads it from its registry.
 When push notifications are enabled, notifications go through browser push services. See the [privacy
 guide's network request table](/guide/privacy#other-network-requests). Do not
 expose the server to an untrusted network or forward its port to the public

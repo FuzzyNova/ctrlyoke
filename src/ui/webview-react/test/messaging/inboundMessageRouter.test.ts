@@ -6989,6 +6989,7 @@ describe("HOSTED_CLIENT_INFO version reload", () => {
 
   it.each([
     ["an empty field, as on an untouched page", `<input autofocus />`],
+    ["a checkbox", `<input type="checkbox" checked />`],
     [
       "a terminal, which the restart closed",
       `<div class="xterm"><textarea autofocus>ls</textarea></div>`,
