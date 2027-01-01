@@ -1590,7 +1590,7 @@ describe("OutputRow auto-expand on hidden active match", () => {
     expect(heading.textContent).toBe(
       "Step 4 · Audit rows · Claude Code · claude-opus-5-5"
     );
-    // The start time moved to the Details submenu.
+    // The start time moved to the menu's Copy Details row.
     expect(heading.textContent).not.toMatch(/\d:\d\d/);
   });
 

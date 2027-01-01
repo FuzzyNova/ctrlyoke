@@ -8,8 +8,8 @@ An optional column on the left edge of the Output pane that shows, for each
 row, when it started and, where the row has one, how long it took. Off by
 default; one toggle turns it on for every run.
 
-Reading a run's timing today means right-clicking each row and opening the
-**Details** submenu, one row at a time. The column makes the shape of a run
+Reading a run's timing today means right-clicking each row and reading
+**Copy Details** in the menu, one row at a time. The column makes the shape of a run
 scannable: where the time went, which tool call was slow, and the gap between
 ctrlyoke sending a step and the harness actually starting it.
 
@@ -17,7 +17,7 @@ ctrlyoke sending a step and the harness actually starting it.
 
 - **Per-row timing tooltip, then Details** (`e8441384a`): every output row used
   to carry a start/duration/step tooltip. It covered the text under a resting
-  pointer, so it moved into the context menu's Details submenu
+  pointer, so it moved into the context menu, now its Copy Details row
   (`describeRowDetails` in `src/ui/webview-react/utils/outputRowDetails.ts`).
 - **Step header timestamp removed** (`675e88cbf`): the step header led with its
   start time, the only row that showed one inline. It is now

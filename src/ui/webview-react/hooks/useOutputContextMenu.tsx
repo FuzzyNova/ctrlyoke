@@ -1,7 +1,7 @@
 import { useState, useCallback } from "react";
 import {
   ContextMenu,
-  type ContextMenuEntry,
+  type ContextMenuItem,
   type ContextMenuState,
 } from "../components/shared/ContextMenu";
 import { findOutputRowKey } from "@utils/outputDom";
@@ -222,37 +222,22 @@ function findRowAt(
 }
 
 /**
- * The Details submenu: the row's start time, duration and step (or a step
- * header's whole description), one item per line that copies that line, and a
- * Copy Details item for all of them. Kept in a submenu so the menu stays as
- * short as it was, and so nothing appears until it is asked for.
+ * One row that shows the details of the line under the pointer (its start
+ * time, duration and step, or a step header's whole description) and copies
+ * all of them.
  */
-function buildDetailsEntry(details: readonly string[] | undefined) {
-  const submenu: ContextMenuEntry[] = details
-    ? [
-        ...details.map((line) => ({
-          label: line,
-          icon: "codicon-copy",
-          disabled: false,
-          title: "Copy this line",
-          onClick: () => void writeClipboardText(line),
-        })),
-        { type: "divider" as const },
-        {
-          label: "Copy Details",
-          icon: "codicon-copy",
-          disabled: false,
-          onClick: () => void writeClipboardText(details.join("\n")),
-        },
-      ]
-    : [];
+function buildDetailsEntry(
+  details: readonly string[] | undefined
+): ContextMenuItem {
   return {
-    label: "Details",
+    label: "Copy Details",
     icon: "codicon-info",
     disabled: !details,
-    title: "When this line started, how long it took, and its step",
+    detailLines: details,
     disabledTitle: "No details for this line",
-    submenu,
+    onClick: () => {
+      if (details) void writeClipboardText(details.join("\n"));
+    },
   };
 }
 

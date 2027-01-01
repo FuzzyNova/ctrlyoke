@@ -27,7 +27,7 @@ function formatElapsed(durationMs: number): string {
 /**
  * Details of a row, one line each: when it started, how long the operation
  * took, and which step it belongs to. Shown in the output context menu's
- * Details submenu rather than as a hover tooltip, which kept covering the text
+ * Copy Details row rather than as a hover tooltip, which kept covering the text
  * under a resting pointer. Undefined when the row has no timing to show. A
  * step header describes the whole step instead (see `describeCliHeader`).
  */
@@ -63,7 +63,7 @@ export function describeRowDetails(row: OutputRenderRow): string[] | undefined {
 /**
  * Everything a step header shows, whatever the header itself has room for: a
  * narrow pane drops the timestamp, shortens the change link and clips the
- * harness/model, so the Details submenu is where all of it stays readable.
+ * harness/model, so the Copy Details row is where all of it stays readable.
  */
 function describeCliHeader(row: CliHeaderRow): string[] {
   const { output } = row;

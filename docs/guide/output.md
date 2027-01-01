@@ -10,8 +10,8 @@ dashboard, with a **Terminal** tab beside it for interactive sessions.
 ## What a step's output contains
 
 Each step's output starts with a header row: the step number and name, and
-its harness and model. The step's start time is under **Details** in the
-right-click menu. The same Details list the reasoning effort the step ran at:
+its harness and model. The step's start time is under **Copy Details** in the
+right-click menu. The same details list the reasoning effort the step ran at:
 the level ctrlyoke sent, such as `effort high`. If the harness reported a
 different level, it adds that one too, as in `effort medium (asked high)`. If
 ctrlyoke held the level back, it shows `(not sent)`. See
@@ -305,10 +305,9 @@ Each command below is named after the step it copies from. On a script step,
     out. Events you revealed with **Show** are copied.
   - **Copy Step Response** and **Copy Step Transcript**: the step under the
     pointer, taken from its last attempt that isn't hidden.
-  - **Details**: when the line under the pointer started, how long it took
-    and which step it belongs to. On a step header, it also lists the
-    attempt, harness, model and changed files. Choose a line to copy it, or
-    **Copy Details** to copy them all.
+  - **Copy Details**: shows when the line under the pointer started, how long
+    it took, and which step it belongs to. On a step header, it also lists the
+    attempt, harness, model, and changed files. Click it to copy them all.
 - For whole-run transcripts, use **Export output to markdown**.
 - **Export output to markdown** opens **Export Output**, with these options:
   - **Include CLI command**: the command each prompt step ran.

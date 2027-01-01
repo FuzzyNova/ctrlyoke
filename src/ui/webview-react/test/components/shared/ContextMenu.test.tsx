@@ -73,6 +73,15 @@ describe("ContextMenu", () => {
     expect(row).toHaveAttribute("title", "Choose preset — Checks the result");
   });
 
+  it("shows every detail line in full inside one row", () => {
+    renderMenu([item("Copy Details", { detailLines: ["Took: 2s", "Step 2"] })]);
+    const row = screen.getByRole("menuitem", {
+      name: "Copy Details: Took: 2s, Step 2",
+    });
+    expect(row).toContainElement(screen.getByText("Took: 2s"));
+    expect(screen.getByText("Step 2")).not.toHaveClass("truncate");
+  });
+
   it("renders headings as non-interactive and skips them during navigation", () => {
     const { onClose } = renderMenu([
       { type: "heading", label: "Group" },

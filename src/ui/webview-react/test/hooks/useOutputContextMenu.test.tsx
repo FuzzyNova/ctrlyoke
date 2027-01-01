@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRef } from "react";
@@ -510,35 +511,32 @@ describe("useOutputContextMenu", () => {
     expect(copiedText).toContain("Output:\nall passed");
   });
 
-  it("lists the row's start, duration and step under Details and copies them", () => {
+  it("shows the row's start, duration and step in one row that copies them all", () => {
     render(<TestHarness />);
     fireEvent.click(screen.getByRole("button", { name: "Open menu on row" }));
 
-    fireEvent.click(screen.getByRole("menuitem", { name: "Details" }));
-    expect(
-      screen.getByRole("menuitem", {
-        name: `Started: ${formatTimestamp(1_000)}`,
-      })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("menuitem", { name: "Step 2" })
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Took: 250ms" }));
-    expect(writeText).toHaveBeenLastCalledWith("Took: 250ms");
-
-    fireEvent.click(screen.getByRole("button", { name: "Open menu on row" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Details" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Copy Details" }));
-    expect(writeText).toHaveBeenLastCalledWith(
-      [`Started: ${formatTimestamp(1_000)}`, "Took: 250ms", "Step 2"].join("\n")
-    );
+    const lines = [
+      `Started: ${formatTimestamp(1_000)}`,
+      "Took: 250ms",
+      "Step 2",
+    ];
+    const details = screen.getByRole("menuitem", {
+      name: `Copy Details: ${lines.join(", ")}`,
+    });
+    for (const line of lines) {
+      expect(within(details).getByText(line)).toBeInTheDocument();
+    }
+    fireEvent.click(details);
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(lines.join("\n"));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  it("disables Details when the pointer is not over a row with timing", () => {
+  it("disables Copy Details when the pointer is not over a row with timing", () => {
     render(<TestHarness />);
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
 
-    const details = screen.getByRole("menuitem", { name: "Details" });
+    const details = screen.getByRole("menuitem", { name: "Copy Details" });
     expect(details).toBeDisabled();
     expect(details).toHaveAttribute("title", "No details for this line");
   });

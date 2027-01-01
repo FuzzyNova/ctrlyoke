@@ -20,6 +20,12 @@ export type ContextMenuItem = {
   disabled: boolean;
   title?: string;
   description?: string;
+  /**
+   * Lines shown in full under the label, wrapped rather than clipped, so the
+   * row grows to fit them. For text the menu is opened to read; a secondary
+   * hint is a `description`.
+   */
+  detailLines?: readonly string[];
   disabledTitle?: string;
   /** Destructive (Delete): drawn in the error colour while enabled. */
   danger?: boolean;
@@ -36,6 +42,16 @@ export type ContextMenuItem = {
 function menuItemRole(item: ContextMenuItem | ContextMenuSubmenu): string {
   if (item.checked === undefined) return "menuitem";
   return item.radio ? "menuitemradio" : "menuitemcheckbox";
+}
+
+/** Accessible name of a row with text under its label; else its content. */
+function menuItemAriaLabel(
+  item: ContextMenuItem | ContextMenuSubmenu
+): string | undefined {
+  if (item.detailLines?.length) {
+    return `${item.label}: ${item.detailLines.join(", ")}`;
+  }
+  return item.description ? `${item.label} ${item.description}` : undefined;
 }
 
 export type ContextMenuHeading = {
@@ -352,9 +368,7 @@ export function ContextMenu({
             aria-checked={item.checked}
             tabIndex={-1}
             aria-haspopup={isSubmenuEntry(item) ? "menu" : undefined}
-            aria-label={
-              item.description ? `${item.label} ${item.description}` : undefined
-            }
+            aria-label={menuItemAriaLabel(item)}
             className={`${MENU_ITEM_CLASS} ${
               item.disabled
                 ? MENU_ITEM_DISABLED_CLASS
@@ -399,7 +413,19 @@ export function ContextMenu({
               name={item.icon}
               style={item.iconColor ? { color: item.iconColor } : undefined}
             />
-            {item.description ? (
+            {item.detailLines?.length ? (
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{item.label}</span>
+                {item.detailLines.map((line, lineIndex) => (
+                  <span
+                    key={lineIndex}
+                    className="block wrap-break-word text-description-fg"
+                  >
+                    {line}
+                  </span>
+                ))}
+              </span>
+            ) : item.description ? (
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{item.label}</span>
                 <span className="block truncate text-description-fg">
