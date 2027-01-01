@@ -16,6 +16,8 @@ import {
   PERSISTED_STORES,
   readSchemaVersion,
 } from "./PersistedSchemaGuard";
+import { isRecord } from "./JsonTypeGuards";
+import { capAtCharBoundary } from "./TextUtils";
 
 export const OUTPUT_BOOKMARKS_SCHEMA_VERSION =
   CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.OUTPUT_BOOKMARKS];
@@ -35,15 +37,24 @@ export type OutputBookmarksReadResult =
       file: OutputBookmarksFile;
     };
 
+type ParsedOutputBookmarks =
+  | (Extract<OutputBookmarksReadResult, { file: OutputBookmarksFile }> & {
+      omittedCount: number;
+    })
+  | {
+      status:
+        | typeof OUTPUT_BOOKMARKS_READ_STATUS.MALFORMED
+        | typeof OUTPUT_BOOKMARKS_READ_STATUS.NEWER;
+      omittedCount?: number;
+    };
+
 const eventTypes = new Set<string>(Object.values(CLI_EVENT_TYPES));
 const colors = new Set<string>(Object.values(OUTPUT_BOOKMARK_COLORS));
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
 
 export function isValidBookmarkAnchor(
   value: unknown
 ): value is OutputBookmarkAnchor {
-  if (!object(value)) return false;
+  if (!isRecord(value)) return false;
   return (
     Number.isSafeInteger(value.sequence) &&
     (value.sequence as number) >= 0 &&
@@ -58,7 +69,7 @@ export function isValidBookmarkAnchor(
 }
 
 function validBookmark(value: unknown): value is OutputBookmark {
-  if (!object(value)) return false;
+  if (!isRecord(value)) return false;
   return (
     typeof value.id === "string" &&
     value.id.length > 0 &&
@@ -77,34 +88,92 @@ function validBookmark(value: unknown): value is OutputBookmark {
 export async function readOutputBookmarksFile(
   filePath: string
 ): Promise<OutputBookmarksReadResult> {
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(await fs.readFile(filePath, "utf8")) as unknown;
+    const parsed = parseOutputBookmarksFile(
+      await fs.readFile(filePath, "utf8")
+    );
+    return parsed.status === OUTPUT_BOOKMARKS_READ_STATUS.OK
+      ? { status: parsed.status, file: parsed.file }
+      : { status: parsed.status };
   } catch (error) {
     if ((error as NodeJS.ErrnoException)?.code === "ENOENT")
       return { status: OUTPUT_BOOKMARKS_READ_STATUS.ABSENT };
     return { status: OUTPUT_BOOKMARKS_READ_STATUS.MALFORMED };
   }
-  if (!object(parsed))
+}
+
+export function parseOutputBookmarksFile(text: string): ParsedOutputBookmarks {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { status: OUTPUT_BOOKMARKS_READ_STATUS.MALFORMED };
+  }
+  if (!isRecord(parsed))
     return { status: OUTPUT_BOOKMARKS_READ_STATUS.MALFORMED };
   const version = readSchemaVersion(parsed);
+  const omittedCount = Array.isArray(parsed.bookmarks)
+    ? parsed.bookmarks.length
+    : undefined;
   if (isNewerSchemaVersion(PERSISTED_STORES.OUTPUT_BOOKMARKS, version))
-    return { status: OUTPUT_BOOKMARKS_READ_STATUS.NEWER };
+    return { status: OUTPUT_BOOKMARKS_READ_STATUS.NEWER, omittedCount };
   if (
     version !== OUTPUT_BOOKMARKS_SCHEMA_VERSION ||
     !Array.isArray(parsed.bookmarks)
   )
-    return { status: OUTPUT_BOOKMARKS_READ_STATUS.MALFORMED };
+    return { status: OUTPUT_BOOKMARKS_READ_STATUS.MALFORMED, omittedCount };
   const bookmarks: OutputBookmark[] = [];
   const ids = new Set<string>();
   for (const value of parsed.bookmarks) {
     if (!validBookmark(value) || ids.has(value.id)) continue;
     if (bookmarks.length >= OUTPUT_BOOKMARKS_MAX_ENTRIES) break;
     ids.add(value.id);
-    bookmarks.push(value);
+    const { id, anchor, name, color, createdAt } = value;
+    const { sequence, eventIndex, eventType, snippet } = anchor;
+    bookmarks.push({
+      id,
+      anchor: {
+        sequence,
+        eventIndex,
+        eventType,
+        ...(snippet !== undefined ? { snippet } : {}),
+      },
+      ...(name !== undefined ? { name } : {}),
+      color,
+      createdAt,
+    });
   }
   return {
     status: OUTPUT_BOOKMARKS_READ_STATUS.OK,
     file: { schemaVersion: OUTPUT_BOOKMARKS_SCHEMA_VERSION, bookmarks },
+    omittedCount: parsed.bookmarks.length - bookmarks.length,
+  };
+}
+
+/** Transform the user text before applying the storage limits. */
+export function mapOutputBookmarkText(
+  bookmark: OutputBookmark,
+  transform: (text: string) => string
+): OutputBookmark {
+  const { name, anchor } = bookmark;
+  return {
+    ...bookmark,
+    name:
+      name === undefined
+        ? undefined
+        : capAtCharBoundary(
+            transform(name),
+            OUTPUT_BOOKMARK_LIMITS.NAME_MAX_CHARS
+          ),
+    anchor: {
+      ...anchor,
+      snippet:
+        anchor.snippet === undefined
+          ? undefined
+          : capAtCharBoundary(
+              transform(anchor.snippet),
+              OUTPUT_BOOKMARK_LIMITS.SNIPPET_MAX_CHARS
+            ),
+    },
   };
 }

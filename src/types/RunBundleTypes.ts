@@ -1,7 +1,8 @@
 import type { RunRef, WorkflowKey } from "./CtrlYokeTypes";
-import type {
-  WorkflowRunManifest,
-  WorkflowTimelineEvent,
+import {
+  TIMELINE_STORAGE_FILES,
+  type WorkflowRunManifest,
+  type WorkflowTimelineEvent,
 } from "./WorkflowTimelineTypes";
 import type { ExecutionState } from "./DashboardConstants";
 import type { ChildRunPathEntry } from "./SubWorkflowTypes";
@@ -20,6 +21,8 @@ export const RUN_BUNDLE_FILES = {
   DEFINITION: "workflow.ctrlyoke.json",
   MANIFEST: "manifest.json",
   EVENTS: "events.jsonl",
+  /** Optional per run. Older importers read only named files and ignore this. */
+  BOOKMARKS: TIMELINE_STORAGE_FILES.BOOKMARKS,
   RUNTIME: "run.ctrlyoke.json",
   /**
    * A joined child's `run.json` (its execution state; its definition is the

@@ -38,6 +38,18 @@ import {
   FINAL_STEP_PHASES,
 } from "../../types/DashboardConstants";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
+import {
+  OUTPUT_BOOKMARK_LIMITS,
+  CLI_EVENT_TYPES,
+} from "../../types/DashboardConstants";
+import { REDACTION_MARKER } from "../../types/PreviewRedactor";
+import { buildRunBundleExportOptions } from "../../core/orchestration/RunBundleExportOptions";
+import {
+  bookmarkAt,
+  readBookmarks,
+  writeBookmarkedTimeline,
+  writeBookmarks,
+} from "../helpers/runBundleBookmarks";
 
 let root: string;
 let workspace: string;
@@ -72,6 +84,173 @@ suite("RunBundleExporter secrets", () => {
     assert.ok(values.includes('abc"quoted'));
     assert.ok(values.includes('abc\\"quoted'), "the JSON-escaped spelling too");
     assert.ok(values.includes("step-secret"));
+  });
+
+  test("repoints joined and superseded bookmarks only when collapsing deltas", async () => {
+    const run = await createRun({
+      state: EXECUTION_STATES.COMPLETED,
+      currentIndex: 1,
+      steps: [{ prompt: "done" }],
+    });
+    const source = await writeBookmarkedTimeline(
+      WorkflowPaths.manifestPath(workspace, run.workflowKey, run.runRef),
+      WorkflowPaths.bookmarksPath(workspace, run.workflowKey, run.runRef)
+    );
+    const options = {
+      stateRoot: workspace,
+      workspaceRoot: workspace,
+      ...run,
+      exportedByVersion: "test",
+    };
+    const collapsed = await exportRunBundle({
+      ...options,
+      bundleDir: path.join(root, "collapsed-bookmarks.ctrlyokerun"),
+    });
+    const bookmarks = await readBookmarks(
+      path.join(collapsed.bundleDir, RUN_BUNDLE_FILES.BOOKMARKS)
+    );
+    assert.deepStrictEqual(
+      bookmarks.map(({ anchor }) => [anchor.sequence, anchor.eventIndex]),
+      [
+        [source.sealedSequence, 2],
+        [source.firstChunkSequence, 0],
+      ]
+    );
+    const retained = await exportRunBundle({
+      ...options,
+      bundleDir: path.join(root, "retained-bookmarks.ctrlyokerun"),
+      includeStreamDeltas: true,
+    });
+    assert.deepStrictEqual(
+      await readBookmarks(
+        path.join(retained.bundleDir, RUN_BUNDLE_FILES.BOOKMARKS)
+      ),
+      source.bookmarks
+    );
+  });
+
+  test("redacts bookmark names and snippets before capping their lengths", async () => {
+    const run = await createRun({
+      state: EXECUTION_STATES.COMPLETED,
+      currentIndex: 1,
+      steps: [{ prompt: "uses !BOOKMARK_SECRET" }],
+    });
+    const secret = "key-1234";
+    const snippet = secret.padEnd(
+      OUTPUT_BOOKMARK_LIMITS.SNIPPET_MAX_CHARS,
+      "s"
+    );
+    const name = secret.padEnd(OUTPUT_BOOKMARK_LIMITS.NAME_MAX_CHARS, "n");
+    const prefix = "p".repeat(OUTPUT_BOOKMARK_LIMITS.SNIPPET_MAX_CHARS - 4);
+    const [event, partial] = await new TimelineRecorder().appendEvents(
+      WorkflowPaths.manifestPath(workspace, run.workflowKey, run.runRef),
+      [
+        {
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_EVENTS_APPENDED,
+          timestampMs: 150,
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          attemptIndex: 0,
+          payload: {
+            events: [{ type: CLI_EVENT_TYPES.TEXT, data: { text: snippet } }],
+          },
+        },
+        {
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_EVENTS_APPENDED,
+          timestampMs: 151,
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          attemptIndex: 1,
+          payload: {
+            events: [
+              { type: CLI_EVENT_TYPES.TEXT, data: { text: prefix + secret } },
+            ],
+          },
+        },
+      ]
+    );
+    await writeBookmarks(
+      WorkflowPaths.bookmarksPath(workspace, run.workflowKey, run.runRef),
+      [
+        { ...bookmarkAt("redaction", event.sequence, snippet), name },
+        {
+          ...bookmarkAt(
+            "partial",
+            partial.sequence,
+            prefix + secret.slice(0, 4)
+          ),
+          name: "Truncated snippet",
+        },
+      ]
+    );
+    const options = buildRunBundleExportOptions({
+      stateRoot: workspace,
+      workspaceRoot: workspace,
+      ...run,
+      bundleDir: path.join(root, "redacted-bookmarks.ctrlyokerun"),
+      exportedByVersion: "test",
+      environment: { BOOKMARK_SECRET: secret },
+    });
+    assert.strictEqual(options.includeBookmarks, true);
+    assert.strictEqual(
+      buildRunBundleExportOptions({ ...options, includeBookmarks: false })
+        .includeBookmarks,
+      false
+    );
+    const exported = await exportRunBundle(options);
+    const filePath = path.join(exported.bundleDir, RUN_BUNDLE_FILES.BOOKMARKS);
+    assert.ok(!(await fs.readFile(filePath, "utf8")).includes(secret));
+    const [bookmark, partialBookmark] = await readBookmarks(filePath);
+    assert.strictEqual(
+      bookmark.name,
+      REDACTION_MARKER.padEnd(OUTPUT_BOOKMARK_LIMITS.NAME_MAX_CHARS, "n")
+    );
+    assert.strictEqual(
+      bookmark.anchor.snippet,
+      REDACTION_MARKER.padEnd(OUTPUT_BOOKMARK_LIMITS.SNIPPET_MAX_CHARS, "s")
+    );
+    assert.strictEqual(
+      exported.manifest.redaction.byFile?.[RUN_BUNDLE_FILES.BOOKMARKS],
+      2
+    );
+    assert.strictEqual(
+      partialBookmark.anchor.snippet,
+      prefix + REDACTION_MARKER.slice(0, 4)
+    );
+  });
+
+  test("warns and omits malformed or newer bookmark files", async () => {
+    const run = await createRun({
+      state: EXECUTION_STATES.COMPLETED,
+      currentIndex: 1,
+      steps: [{ prompt: "done" }],
+    });
+    for (const [label, text, reason] of [
+      ["malformed", "{", "it is malformed or unreadable"],
+      [
+        "newer",
+        '{"schemaVersion":999,"bookmarks":[]}',
+        "it was written by a newer ctrlyoke",
+      ],
+    ]) {
+      await fs.writeFile(
+        WorkflowPaths.bookmarksPath(workspace, run.workflowKey, run.runRef),
+        text
+      );
+      const exported = await exportRunBundle({
+        stateRoot: workspace,
+        workspaceRoot: workspace,
+        ...run,
+        bundleDir: path.join(root, `${label}-bookmarks.ctrlyokerun`),
+        exportedByVersion: "test",
+      });
+      assert.deepStrictEqual(exported.warnings, [
+        `Omitted ${RUN_BUNDLE_FILES.BOOKMARKS} because ${reason}.`,
+      ]);
+      assert.deepStrictEqual(exported.manifest.warnings, exported.warnings);
+      await assert.rejects(
+        fs.access(path.join(exported.bundleDir, RUN_BUNDLE_FILES.BOOKMARKS)),
+        { code: "ENOENT" }
+      );
+    }
   });
 
   test("a manifest an earlier build stamped with parentRun still exports and imports, ignoring it", async () => {

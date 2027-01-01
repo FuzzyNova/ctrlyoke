@@ -9,7 +9,11 @@ import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLine
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import type { WorkingFile } from "../../types/CtrlYokeTypes";
-import { EXECUTION_STATES } from "../../types/DashboardConstants";
+import {
+  EXECUTION_STATES,
+  OUTPUT_BOOKMARK_LIMITS,
+} from "../../types/DashboardConstants";
+import { RUN_BUNDLE_FILES } from "../../types/RunBundleTypes";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import { HistorySearchService } from "../../core/orchestration/HistorySearchService";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
@@ -26,6 +30,19 @@ import {
 import { parseAtReferences } from "../../utils/FileReferenceParser";
 import { resolveReferencePath } from "../../platform/WorkspaceRootResolver";
 import { getSharedHistorySearchIndexService } from "../../core/orchestration/HistorySearchIndexServiceRegistry";
+import {
+  BUNDLE_WORKSPACE_TOKEN,
+  createWorkspacePathResolver,
+} from "../../utils/RunBundlePaths";
+import { capAtCharBoundary } from "../../utils/TextUtils";
+import { symlinkOrSkip } from "../helpers/symlinks";
+import {
+  assertBookmarkedTimeline,
+  bookmarkAt,
+  readBookmarks,
+  writeBookmarkedTimeline,
+  writeBookmarks,
+} from "../helpers/runBundleBookmarks";
 
 suite("RunBundleImporter", () => {
   let root: string;
@@ -52,6 +69,17 @@ suite("RunBundleImporter", () => {
     });
     assert.strictEqual(result.status, "imported");
     if (result.status !== "imported") return;
+    assert.strictEqual(result.warnings, undefined);
+    await assert.rejects(
+      fs.access(
+        WorkflowPaths.bookmarksPath(
+          workspace,
+          result.workflowKey,
+          result.runRef
+        )
+      ),
+      { code: "ENOENT" }
+    );
     const manifestPath = WorkflowPaths.manifestPath(
       workspace,
       result.workflowKey as never,
@@ -106,6 +134,134 @@ suite("RunBundleImporter", () => {
     );
     assert.ok(
       (await search.search("bundlefixture", workspace)).results.length > 0
+    );
+  });
+
+  test("rewrites and caps bookmark text after resolving portable paths", async () => {
+    const portable = `${BUNDLE_WORKSPACE_TOKEN}/${"n".repeat(45)}`;
+    const bookmark = bookmarkAt("portable", 8, portable);
+    await writeBookmarks(path.join(bundle, RUN_BUNDLE_FILES.BOOKMARKS), [
+      bookmark,
+    ]);
+    const result = await importer.importRun({
+      workspaceRoot: workspace,
+      bundleDir: bundle,
+    });
+    assert.strictEqual(result.status, "imported");
+    if (result.status !== "imported") return;
+    const [imported] = await readBookmarks(
+      WorkflowPaths.bookmarksPath(workspace, result.workflowKey, result.runRef)
+    );
+    const resolved = createWorkspacePathResolver(workspace)(portable);
+    assert.strictEqual(
+      imported.name,
+      capAtCharBoundary(resolved, OUTPUT_BOOKMARK_LIMITS.NAME_MAX_CHARS)
+    );
+    assert.strictEqual(
+      imported.anchor.snippet,
+      capAtCharBoundary(resolved, OUTPUT_BOOKMARK_LIMITS.SNIPPET_MAX_CHARS)
+    );
+    const events = await new TimelineRecorder().readEvents(
+      WorkflowPaths.manifestPath(workspace, result.workflowKey, result.runRef)
+    );
+    const event = events.find(
+      ({ sequence }) => sequence === imported.anchor.sequence
+    );
+    assert.strictEqual(
+      event?.eventType,
+      TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED
+    );
+    assert.strictEqual(
+      event.payload.cliOutput.cliCommand,
+      "bundlefixture second"
+    );
+  });
+
+  test("warns about missing events and invalid entries while keeping valid bookmarks", async () => {
+    await writeBookmarks(path.join(bundle, RUN_BUNDLE_FILES.BOOKMARKS), [
+      bookmarkAt("missing", 2, "no event at source sequence 2"),
+      { ...bookmarkAt("invalid", 8, "unknown color"), color: "ultraviolet" },
+      bookmarkAt("valid", 8, "second output"),
+    ]);
+    const result = await importer.importRun({
+      workspaceRoot: workspace,
+      bundleDir: bundle,
+    });
+    assert.strictEqual(result.status, "imported");
+    if (result.status !== "imported") return;
+    assert.deepStrictEqual(result.warnings, [
+      "Left out 1 of the output bookmarks for the root run due to invalid entries or the bookmark limit.",
+      "Left out 1 of the output bookmarks for the root run because their timeline events were missing or ambiguous.",
+    ]);
+    const bookmarks = await readBookmarks(
+      WorkflowPaths.bookmarksPath(workspace, result.workflowKey, result.runRef)
+    );
+    assert.deepStrictEqual(
+      bookmarks.map(({ id }) => id),
+      ["valid"]
+    );
+  });
+
+  for (const [reason, value] of [
+    ["is malformed", "{"],
+    ["is too large to load", " ".repeat(2 * 1024 * 1024)],
+    [
+      "was written by a newer ctrlyoke",
+      '{"schemaVersion":999,"bookmarks":[{}]}',
+    ],
+    ["is not a regular file", undefined],
+  ] as const) {
+    test(`imports successfully when the bookmarks file ${reason}`, async function () {
+      const filePath = path.join(bundle, RUN_BUNDLE_FILES.BOOKMARKS);
+      if (value === undefined) {
+        const external = path.join(root, "outside.json");
+        await writeBookmarks(external, [
+          bookmarkAt("external", 8, "outside the bundle"),
+        ]);
+        await symlinkOrSkip(this, external, filePath);
+      } else {
+        await fs.writeFile(filePath, value);
+      }
+      const result = await importer.importRun({
+        workspaceRoot: workspace,
+        bundleDir: bundle,
+      });
+      assert.strictEqual(result.status, "imported");
+      if (result.status !== "imported") return;
+      const omitted =
+        reason === "was written by a newer ctrlyoke"
+          ? "1 of the output bookmarks for the root run"
+          : "all output bookmarks for the root run (count unavailable)";
+      assert.deepStrictEqual(result.warnings, [
+        `Left out ${omitted}. ${RUN_BUNDLE_FILES.BOOKMARKS} ${reason}.`,
+      ]);
+      await assert.rejects(
+        fs.access(
+          WorkflowPaths.bookmarksPath(
+            workspace,
+            result.workflowKey,
+            result.runRef
+          )
+        ),
+        { code: "ENOENT" }
+      );
+    });
+  }
+
+  test("counts the bookmarks file toward the total bundle size", async () => {
+    let size = 0;
+    for (const file of await fs.readdir(bundle))
+      size += (await fs.stat(path.join(bundle, file))).size;
+    await writeBookmarks(path.join(bundle, RUN_BUNDLE_FILES.BOOKMARKS), [
+      bookmarkAt("valid", 8, "second output"),
+    ]);
+    await assert.rejects(
+      importer.importRun({
+        workspaceRoot: workspace,
+        bundleDir: bundle,
+        maxTotalBytes: size,
+      }),
+      /total size limit/
     );
   });
 
@@ -418,6 +574,18 @@ suite("RunBundleImporter", () => {
       workingFile,
       repository
     );
+    const sourceBookmarks = await writeBookmarkedTimeline(
+      WorkflowPaths.manifestPath(
+        sourceWorkspace,
+        lineage.workflowKey,
+        allocation.runRef
+      ),
+      WorkflowPaths.bookmarksPath(
+        sourceWorkspace,
+        lineage.workflowKey,
+        allocation.runRef
+      )
+    );
     const exported = await exportRunBundle({
       stateRoot: sourceWorkspace,
       workspaceRoot: sourceWorkspace,
@@ -450,6 +618,24 @@ suite("RunBundleImporter", () => {
     });
     assert.strictEqual(imported.status, "imported");
     if (imported.status !== "imported") return;
+    assert.strictEqual(imported.warnings, undefined);
+    const importedBookmarks = await assertBookmarkedTimeline(
+      WorkflowPaths.manifestPath(
+        workspace,
+        imported.workflowKey,
+        imported.runRef
+      ),
+      WorkflowPaths.bookmarksPath(
+        workspace,
+        imported.workflowKey,
+        imported.runRef
+      ),
+      false
+    );
+    assert.notStrictEqual(
+      importedBookmarks[1].anchor.sequence,
+      sourceBookmarks.bookmarks[1].anchor.sequence
+    );
     const importedAttempt = await new RunOutputResolver().resolveAttempt(
       WorkflowPaths.manifestPath(
         workspace,

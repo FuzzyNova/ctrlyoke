@@ -18,6 +18,7 @@ import {
   TIMELINE_EVENT_TYPES,
   TIMELINE_ATTEMPT_TERMINAL_STATES,
   type WorkflowTimelineEventDraft,
+  type WorkflowTimelineEvent,
   type WorkflowDefinitionSnapshot,
   type TimelineAttemptTerminalState,
 } from "../../types/WorkflowTimelineTypes";
@@ -37,6 +38,11 @@ export interface RunMaterializationInput {
   /** Full run working file when the source contains runtime step state. */
   workingFile?: WorkingFile;
   events: AsyncIterable<WorkflowTimelineEventDraft>;
+  /** Receives each source batch and the events with their assigned sequences. */
+  onEventsAppended?: (
+    drafts: readonly WorkflowTimelineEventDraft[],
+    events: readonly WorkflowTimelineEvent[]
+  ) => void;
   executionState?: ExecutionState;
   currentIndex?: number;
   runtimeState?: Partial<WorkingFileRuntime>;
@@ -165,19 +171,23 @@ export class RunMaterializer {
       if (!manifestPath)
         throw new Error("Could not initialize imported run history.");
       let batch: WorkflowTimelineEventDraft[] = [];
+      const flushEvents = async (): Promise<void> => {
+        const events = await this.timelineRecorder.appendEvents(
+          manifestPath,
+          batch
+        );
+        input.onEventsAppended?.(batch, events);
+        batch = [];
+      };
       let terminalTimestamp: number | undefined;
       for await (const event of input.events) {
         if (event.eventType === TIMELINE_EVENT_TYPES.RUN_TERMINATED) {
           terminalTimestamp = event.timestampMs;
         }
         batch.push(event);
-        if (batch.length === 250) {
-          await this.timelineRecorder.appendEvents(manifestPath, batch);
-          batch = [];
-        }
+        if (batch.length === 250) await flushEvents();
       }
-      if (batch.length)
-        await this.timelineRecorder.appendEvents(manifestPath, batch);
+      if (batch.length) await flushEvents();
       await history.finalizeRun(
         manifestPath,
         executionState,

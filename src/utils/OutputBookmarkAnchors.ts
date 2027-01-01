@@ -89,6 +89,12 @@ function collapseWhitespace(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
+export function getBookmarkMatchText(
+  event: OutputBookmarkCandidate["event"]
+): string {
+  return collapseWhitespace(eventText(event) ?? "");
+}
+
 /**
  * The start of the event's text with whitespace collapsed. A text that only
  * grows at the end keeps its earlier snippet as a prefix.
@@ -97,7 +103,7 @@ export function getBookmarkSnippet(
   event: OutputBookmarkCandidate["event"]
 ): string | undefined {
   const snippet = capAtCharBoundary(
-    collapseWhitespace(eventText(event) ?? ""),
+    getBookmarkMatchText(event),
     OUTPUT_BOOKMARK_LIMITS.SNIPPET_MAX_CHARS
   ).trimEnd();
   return snippet || undefined;
@@ -132,7 +138,7 @@ export function createBookmarkAnchor(
 }
 
 /** Prefix in either direction: a text bookmarked while growing is shorter. */
-function snippetsMatch(left: string, right: string): boolean {
+export function bookmarkSnippetsMatch(left: string, right: string): boolean {
   return left.startsWith(right) || right.startsWith(left);
 }
 
@@ -152,7 +158,7 @@ function pickCandidate<T>(
       candidate.eventType === anchor.eventType &&
       (anchor.snippet === undefined ||
         (candidate.snippet !== undefined &&
-          snippetsMatch(anchor.snippet, candidate.snippet)))
+          bookmarkSnippetsMatch(anchor.snippet, candidate.snippet)))
   );
   const atIndex = sameKind.filter(
     (candidate) => candidate.eventIndex === anchor.eventIndex

@@ -13,6 +13,7 @@ export interface RunBundleExportOptionInput {
   includeSnapshots?: boolean;
   includeStreamDeltas?: boolean;
   includeChanges?: boolean;
+  includeBookmarks?: boolean;
   replace?: boolean;
   environment?: NodeJS.ProcessEnv;
   homeDir?: string;
@@ -33,6 +34,7 @@ export function buildRunBundleExportOptions(
     includeSnapshots: input.includeSnapshots === true,
     includeStreamDeltas: input.includeStreamDeltas === true,
     includeChanges: input.includeChanges !== false,
+    includeBookmarks: input.includeBookmarks !== false,
     secrets: {
       workspaceRoot: input.workspaceRoot,
       secretStore: createNodeSecretStore({
