@@ -16,7 +16,14 @@ export type ServerUpdatePreflightReason =
   (typeof SERVER_UPDATE_PREFLIGHT_REASONS)[keyof typeof SERVER_UPDATE_PREFLIGHT_REASONS];
 
 export type ServerUpdatePreflight =
-  | { possible: true; npmPath: string; packageRoot: string }
+  | {
+      possible: true;
+      npmPath: string;
+      /** The installed package, by its real path. */
+      packageRoot: string;
+      /** npm's global `bin` folder. */
+      binDir: string;
+    }
   | { possible: false; reason: ServerUpdatePreflightReason };
 
 /** What a request to replace the server process came to. */
@@ -70,11 +77,11 @@ export interface ServerUpdateFailure {
   message: string;
   /** The version the operation was moving to, once known. */
   version?: string;
-  /** The version now installed, which a failed install may have changed. */
+  /** The version installed when the operation failed. */
   versionOnDisk?: string;
   /** The end of npm's or the new version's output. */
   output?: string;
-  /** A terminal command that repairs or completes the update. */
+  /** A terminal command that completes or repairs the update. */
   repairCommand?: string;
 }
 
@@ -84,7 +91,10 @@ export type ServerUpdateState =
       status: typeof SERVER_UPDATE_STATUSES.WAITING;
       operation: ServerUpdateOperation;
       version: string;
-      /** True when the new version is on disk and only the restart remains. */
+      /**
+       * True when nothing is left to download: the new version is downloaded
+       * and checked, or it is already installed and only the restart remains.
+       */
       installed: boolean;
       runningWorkflows: number;
     }

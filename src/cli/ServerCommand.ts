@@ -10,6 +10,7 @@ import {
   SETTING_PATHS,
 } from "../types/DashboardConstants";
 import { configService } from "../config/CtrlYokeConfigService";
+import { PATH_CONSTANTS } from "../utils/ConfigurationUtils";
 import type { CtrlYokeGlobalSettings } from "../types/CtrlYokeSettings";
 import {
   createUserConfigBackend,
@@ -57,6 +58,8 @@ import {
 import { rebuildServerCommandLine } from "./ServerCommandLine";
 import type { ServerProcessReplacer } from "../platform/ServerUpdateService";
 import { canExecServerUpdate } from "../utils/ServerUpdateExecveCheck";
+import { packageRootOfEntry } from "../utils/ServerUpdatePreflight";
+import { removeStaleServerUpdateStaging } from "../utils/ServerUpdateStaging";
 import { takeReplacedHostInstanceId } from "../utils/LockSafetyPrimitives";
 import { CTRLYOKE_VERSION } from "../utils/BuildConfig";
 import { createCliTrustIo } from "./CliTrustGate";
@@ -412,6 +415,21 @@ export function formatRestartedVersionLine(version: string): string {
   return `ctrlyoke restarted and is now running version ${version}.`;
 }
 
+/**
+ * Removes what updating left beside an npm install, the replaced server's old
+ * package included. Runs in the background and never rejects.
+ */
+export function removeUpdateLeftovers(
+  replacedHostInstanceId: string,
+  packageRoot: string = packageRootOfEntry(process.argv[1] ?? "")
+): Promise<void> {
+  const globalRoot = path.dirname(packageRoot);
+  // Only an installed package has staging folders beside it.
+  return path.basename(globalRoot) === PATH_CONSTANTS.NODE_MODULES_DIR
+    ? removeStaleServerUpdateStaging(globalRoot, { replacedHostInstanceId })
+    : Promise.resolve();
+}
+
 async function serverCommand(options: ServerOptions): Promise<void> {
   // Before anything can start a process that would inherit it.
   const replacedHostInstanceId = takeReplacedHostInstanceId();
@@ -531,6 +549,7 @@ async function serverCommand(options: ServerOptions): Promise<void> {
   await printBanner(runtime);
   if (replacedHostInstanceId) {
     console.log(formatRestartedVersionLine(CTRLYOKE_VERSION));
+    void removeUpdateLeftovers(replacedHostInstanceId);
   }
   if (options.open) {
     await openUrl(runtime.url);

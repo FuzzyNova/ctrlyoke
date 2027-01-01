@@ -9,7 +9,7 @@ conclusion drawn from it or from the code.
 
 Update and restart works on Linux under systemd and (restart only) on macOS, after four fixes. One
 problem is open and needs a design decision:
-[stopping the service during the install](../bugs/backlog/server-update-install-interrupted-by-service-stop.md)
+[stopping the service during the install](../bugs/implemented/server-update-install-interrupted-by-service-stop.md)
 can leave ctrlyoke unrunnable, and the printed repair command then fails.
 
 ## Environment

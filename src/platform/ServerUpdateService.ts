@@ -1,7 +1,8 @@
 /**
  * Updates `ctrlyoke server` and restarts it into the new version: preflight,
- * install, smoke test, announce, and replace the process. Nothing here stops
- * the server until the new version has passed its checks.
+ * install to the side, smoke test, swap it in, announce, and replace the
+ * process. The installed package doesn't change, and the server doesn't stop,
+ * until the new version has passed its checks.
  */
 import type {
   ServerUpdateControl,
@@ -27,6 +28,7 @@ import { Log } from "../utils/Log";
 import { installServerUpdate } from "../utils/ServerUpdateInstaller";
 import { checkServerUpdatePreflight } from "../utils/ServerUpdatePreflight";
 import { smokeTestServerUpdate } from "../utils/ServerUpdateSmokeTest";
+import type { StagedServerUpdate } from "../utils/ServerUpdateStaging";
 import type { UpdateCheckTimerApi } from "../utils/UpdateCheckService";
 import { readInstalledVersion } from "./HostedUpdateCheck";
 
@@ -40,6 +42,7 @@ export const SERVER_UPDATE_MESSAGES = {
   INSTALL_FAILED: "npm couldn't install the new version.",
   SMOKE_FAILED:
     "The new version didn't pass its check, so the server wasn't restarted.",
+  SWAP_FAILED: "The new version couldn't be moved into place.",
   NOT_REPLACED: "The server couldn't restart.",
   STOPPED:
     "The server stopped without restarting. Start ctrlyoke server again.",
@@ -69,6 +72,8 @@ export interface ServerUpdateServiceOptions {
   updateCheck: Pick<UpdateCheckControl, "getStatusMessage" | "refresh">;
   replacer: ServerProcessReplacer;
   packageRoot: string;
+  /** This server's ID, which marks the staging folder it leaves behind. */
+  hostInstanceId: string;
   isDevBuild: boolean;
   countRunningWorkflows(): number;
   /**
@@ -104,6 +109,8 @@ export class ServerUpdateService implements ServerUpdateControl {
   private readonly listeners = new Set<(state: ServerUpdateState) => void>();
   /** Ends the wait for running workflows; set only while waiting. */
   private endWait?: (idle: boolean) => void;
+  /** The downloaded version that isn't in place yet, or was just put there. */
+  private staged?: StagedServerUpdate;
   private disposed = false;
 
   constructor(private readonly options: ServerUpdateServiceOptions) {}
@@ -151,6 +158,7 @@ export class ServerUpdateService implements ServerUpdateControl {
   cancelWaiting(): boolean {
     if (!this.endWait) return false;
     this.endWait(false);
+    this.discardStaged();
     this.setState({ status: SERVER_UPDATE_STATUSES.IDLE });
     return true;
   }
@@ -158,6 +166,13 @@ export class ServerUpdateService implements ServerUpdateControl {
   dispose(): void {
     this.disposed = true;
     this.endWait?.(false);
+    // Does nothing once it is in place, as it is while this server restarts.
+    this.discardStaged();
+  }
+
+  private discardStaged(): void {
+    this.staged?.discard();
+    this.staged = undefined;
   }
 
   private async begin(
@@ -209,20 +224,23 @@ export class ServerUpdateService implements ServerUpdateControl {
         : first.evaluation.status === UPDATE_CHECK_STATUSES.UPDATE_AVAILABLE
           ? first.evaluation.latestVersion
           : oldVersion;
-    let installed = !updating;
+    /** True once the new version is the installed one, not a staged copy. */
+    let onDisk = !updating;
 
     for (;;) {
       if (whenIdle) {
-        if (!(await this.waitForIdle(operation, target, installed))) return;
-        this.setStep(operation, installed, target);
+        const ready = onDisk || this.staged !== undefined;
+        if (!(await this.waitForIdle(operation, target, ready))) return;
+        this.setStep(operation, ready, target);
       }
       // Read again: a wait can be long, and another server shares the install.
       const { evaluation } = await this.readUpdateCheck();
       if (this.disposed) return;
       if (evaluation.status === UPDATE_CHECK_STATUSES.INSTALLED_NOT_RUNNING) {
+        this.discardStaged();
         target = evaluation.installedVersion;
-        installed = true;
-      } else if (!installed) {
+        onDisk = true;
+      } else if (!onDisk) {
         if (evaluation.status !== UPDATE_CHECK_STATUSES.UPDATE_AVAILABLE) {
           throw new StageFailure(
             SERVER_UPDATE_STAGES.PREFLIGHT,
@@ -230,22 +248,31 @@ export class ServerUpdateService implements ServerUpdateControl {
           );
         }
         target = evaluation.latestVersion;
-        await this.install(operation, target, oldVersion);
-        installed = true;
-        // Browsers learn it is installed even if the restart has to wait.
-        await this.options.updateCheck.refresh();
+        if (this.staged?.version !== target) {
+          this.discardStaged();
+          await this.install(operation, target);
+        }
       }
       if (this.disposed) return;
 
+      const versionBeforeCheck = this.installedVersion();
       await this.verify(operation, target, oldVersion);
       if (this.disposed) return;
       const announce = await this.prepareRestart(target);
       if (this.disposed) return;
-      // Nothing below awaits before the replacer refuses new work, so no run
+      // Nothing from here to the replacer refusing new work awaits, so no run
       // can start between this count and the shutdown.
       if (whenIdle && this.options.countRunningWorkflows() > 0) continue;
+      // Another server installed something meanwhile: look again.
+      if (this.installedVersion() !== versionBeforeCheck) continue;
       return this.restart(operation, target, oldVersion, announce);
     }
+  }
+
+  private installedVersion(): string | undefined {
+    return (this.options.installedVersion ?? readInstalledVersion)(
+      this.options.packageRoot
+    );
   }
 
   private async readUpdateCheck() {
@@ -255,37 +282,37 @@ export class ServerUpdateService implements ServerUpdateControl {
 
   private async install(
     operation: ServerUpdateOperation,
-    version: string,
-    oldVersion: string
+    version: string
   ): Promise<void> {
     this.setStep(operation, false, version);
+    const byHand = formatInstallCommand(version);
     const preflight = await this.preflight();
     if (!preflight.possible) {
       throw new StageFailure(SERVER_UPDATE_STAGES.PREFLIGHT, preflight.reason, {
         version,
-        repairCommand: formatInstallCommand(version),
+        repairCommand: byHand,
       });
     }
     if (this.disposed) return;
-    const result = await (this.options.install ?? installServerUpdate)(
-      preflight.npmPath,
+    const result = await (this.options.install ?? installServerUpdate)({
+      npmPath: preflight.npmPath,
       version,
-      preflight.packageRoot
-    );
+      packageRoot: preflight.packageRoot,
+      binDir: preflight.binDir,
+      hostInstanceId: this.options.hostInstanceId,
+    });
     if (!result.ok) {
       throw new StageFailure(
         SERVER_UPDATE_STAGES.INSTALL,
         SERVER_UPDATE_MESSAGES.INSTALL_FAILED,
-        {
-          version,
-          output: result.output,
-          repairCommand: formatInstallCommand(oldVersion),
-        }
+        { version, output: result.output, repairCommand: byHand }
       );
     }
+    if (this.disposed) result.staged.discard();
+    else this.staged = result.staged;
   }
 
-  /** The smoke test of the installed version, then the final check. */
+  /** The smoke test of the staged copy, or else of the installed version. */
   private async verify(
     operation: ServerUpdateOperation,
     version: string,
@@ -296,8 +323,9 @@ export class ServerUpdateService implements ServerUpdateControl {
       operation,
       version,
     });
+    const staged = this.staged;
     const smoke = await (this.options.smokeTest ?? smokeTestServerUpdate)(
-      this.options.packageRoot,
+      staged?.root ?? this.options.packageRoot,
       process.execPath,
       version
     );
@@ -308,16 +336,12 @@ export class ServerUpdateService implements ServerUpdateControl {
         {
           version,
           output: smoke.output,
-          repairCommand: formatInstallCommand(oldVersion),
+          // A broken staged copy changed nothing; a broken install needs repair.
+          ...(staged
+            ? {}
+            : { repairCommand: formatInstallCommand(oldVersion) }),
         }
       );
-    }
-    const problem = this.options.replacer.check();
-    if (problem) {
-      throw new StageFailure(SERVER_UPDATE_STAGES.RESTART, problem, {
-        version,
-        repairCommand: formatInstallCommand(version),
-      });
     }
   }
 
@@ -333,37 +357,64 @@ export class ServerUpdateService implements ServerUpdateControl {
     }
   }
 
+  /** Swaps the staged copy in and replaces the process. */
   private async restart(
     operation: ServerUpdateOperation,
     version: string,
     oldVersion: string,
     announce: () => void
   ): Promise<void> {
-    this.options.replacer.print(
-      `Restarting ctrlyoke ${oldVersion} as ${version}. If the new version doesn't start, reinstall the old one with:\n  ${formatInstallCommand(oldVersion)}`
-    );
-    this.setState({
-      status: SERVER_UPDATE_STATUSES.RESTARTING,
-      operation,
-      version,
-    });
-    announce();
-    const result = await this.options.replacer.replace();
+    const staged = this.staged;
+    const byHand = { version, repairCommand: formatInstallCommand(version) };
+    try {
+      staged?.swap();
+    } catch (error) {
+      throw new StageFailure(
+        SERVER_UPDATE_STAGES.INSTALL,
+        `${SERVER_UPDATE_MESSAGES.SWAP_FAILED} ${getErrorMessage(error)}`,
+        byHand
+      );
+    }
+    let result: ProcessReplacementResult;
+    try {
+      const problem = this.options.replacer.check();
+      if (problem) {
+        throw new StageFailure(SERVER_UPDATE_STAGES.RESTART, problem, byHand);
+      }
+      this.options.replacer.print(
+        `Restarting ctrlyoke ${oldVersion} as ${version}. If the new version doesn't start, reinstall the old one with:\n  ${formatInstallCommand(oldVersion)}`
+      );
+      this.setState({
+        status: SERVER_UPDATE_STATUSES.RESTARTING,
+        operation,
+        version,
+      });
+      announce();
+      result = await this.options.replacer.replace();
+    } catch (error) {
+      this.swapBack(staged);
+      throw error;
+    }
     switch (result.status) {
       // Only a test's stand-in returns from a replacement.
       case PROCESS_REPLACEMENT_STATUSES.REPLACED:
         return;
+      // The server keeps running, so it goes back to the version it loaded.
       case PROCESS_REPLACEMENT_STATUSES.CHECK_FAILED:
-        throw new StageFailure(SERVER_UPDATE_STAGES.RESTART, result.reason, {
-          version,
-          repairCommand: formatInstallCommand(version),
-        });
+        this.swapBack(staged);
+        throw new StageFailure(
+          SERVER_UPDATE_STAGES.RESTART,
+          result.reason,
+          byHand
+        );
       case PROCESS_REPLACEMENT_STATUSES.NOT_SUPPORTED:
+        this.swapBack(staged);
         throw new StageFailure(
           SERVER_UPDATE_STAGES.RESTART,
           SERVER_UPDATE_MESSAGES.RESTART_UNSUPPORTED,
-          { version }
+          byHand
         );
+      // A shutdown has begun: the new version stays for the next start.
       case PROCESS_REPLACEMENT_STATUSES.STOPPED:
         throw new StageFailure(
           SERVER_UPDATE_STAGES.RESTART,
@@ -379,6 +430,18 @@ export class ServerUpdateService implements ServerUpdateControl {
     }
   }
 
+  private swapBack(staged: StagedServerUpdate | undefined): void {
+    // A disposed server is shutting down, which never swaps back.
+    if (!staged || this.disposed) return;
+    try {
+      staged.swapBack();
+    } catch (error) {
+      Log.warn(
+        `[ServerUpdate] Could not restore the old version: ${getErrorMessage(error)}`
+      );
+    }
+  }
+
   private async fail(
     operation: ServerUpdateOperation,
     error: unknown
@@ -388,11 +451,10 @@ export class ServerUpdateService implements ServerUpdateControl {
     const details = error instanceof StageFailure ? error.details : {};
     const message = getErrorMessage(error);
     Log.warn(`[ServerUpdate] ${operation} failed at ${stage}: ${message}`);
-    // A failed install may have changed files; tell the browsers what is there.
+    this.discardStaged();
+    // Other servers share the install; tell the browsers what is there now.
     await this.options.updateCheck.refresh().catch(() => undefined);
-    const versionOnDisk = (
-      this.options.installedVersion ?? readInstalledVersion
-    )(this.options.packageRoot);
+    const versionOnDisk = this.installedVersion();
     this.setState({
       status: SERVER_UPDATE_STATUSES.FAILED,
       operation,
@@ -418,11 +480,11 @@ export class ServerUpdateService implements ServerUpdateControl {
   /** Where an operation starts, before and after a wait. */
   private setStep(
     operation: ServerUpdateOperation,
-    installed: boolean,
+    ready: boolean,
     version?: string
   ): void {
     this.setState({
-      status: installed
+      status: ready
         ? SERVER_UPDATE_STATUSES.CHECKING
         : SERVER_UPDATE_STATUSES.INSTALLING,
       operation,
@@ -457,6 +519,7 @@ export class ServerUpdateService implements ServerUpdateControl {
       };
       const poll = (): void => {
         timer = timers.setTimeout(() => {
+          this.staged?.keep();
           const count = this.options.countRunningWorkflows();
           if (count === 0) {
             this.endWait?.(true);

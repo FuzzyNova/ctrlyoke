@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-31 by the self-update trials
 - **Area:** `src/platform/ServerUpdateService.ts`, `src/utils/ServerUpdateInstaller.ts`
-- **Severity:** high
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

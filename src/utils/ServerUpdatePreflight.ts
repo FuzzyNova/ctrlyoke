@@ -1,11 +1,14 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { getCliDistribution } from "./CliAboutInfo";
 import { resolvePackageRootFromEntry } from "./CtrlyokeCliPath";
+import { Log } from "./Log";
 import { pathsEqual } from "./PathCasing";
+import { readProcessTable, selectDescendants } from "./ProcessTable";
 import {
   CLI_DISTRIBUTIONS,
+  PROCESS_SIGNALS,
   type CliDistribution,
 } from "../types/DashboardConstants";
 import {
@@ -40,25 +43,68 @@ export interface ServerUpdatePreflightDependencies {
   ): Promise<UpdateCommandResult>;
 }
 
-/** Run a child with bounded tail capture and a hard timeout. */
+/** SIGKILL a child and, on a POSIX host, everything it started. */
+function killProcessAndDescendants(child: ChildProcess): void {
+  let descendants: number[] = [];
+  if (process.platform !== "win32" && child.pid) {
+    try {
+      descendants = selectDescendants(readProcessTable(), [], child.pid).map(
+        (entry) => entry.pid
+      );
+    } catch (error) {
+      Log.warn("[ServerUpdate] Could not list processes", error);
+    }
+  }
+  child.kill(PROCESS_SIGNALS.KILL);
+  for (const pid of descendants) {
+    try {
+      process.kill(pid, PROCESS_SIGNALS.KILL);
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+/**
+ * Run a child with bounded tail capture and a hard timeout. A timed-out child
+ * is killed with its descendants, and the result waits until it has exited.
+ */
 export function runServerUpdateCommand(
   command: string,
   args: string[],
-  options: { env: NodeJS.ProcessEnv; timeoutMs: number; outputLimit?: number }
+  options: {
+    env: NodeJS.ProcessEnv;
+    timeoutMs: number;
+    outputLimit?: number;
+    cwd?: string;
+  }
 ): Promise<UpdateCommandResult> {
   const limit = options.outputLimit ?? 64 * 1024;
   return new Promise((resolve) => {
     let stdout = "",
       stderr = "",
-      settled = false;
+      settled = false,
+      timedOut = false;
     const tail = (current: string, chunk: Buffer): string =>
       (current + chunk.toString("utf8")).slice(-limit);
     const child = spawn(command, args, {
       env: options.env,
+      cwd: options.cwd,
       shell: false,
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
+    const finish = (exitCode: number): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({
+        exitCode,
+        stdout,
+        stderr,
+        ...(timedOut ? { timedOut } : {}),
+      });
+    };
     child.stdout?.on("data", (chunk: Buffer) => {
       stdout = tail(stdout, chunk);
     });
@@ -66,31 +112,36 @@ export function runServerUpdateCommand(
       stderr = tail(stderr, chunk);
     });
     const timer = setTimeout(() => {
-      if (!settled) {
-        child.kill();
-        settled = true;
-        resolve({ exitCode: 1, stdout, stderr, timedOut: true });
-      }
+      timedOut = true;
+      killProcessAndDescendants(child);
     }, options.timeoutMs);
     child.on("error", (error: Error) => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        resolve({
-          exitCode: 1,
-          stdout,
-          stderr: tail(stderr, Buffer.from(error.message)),
-        });
-      }
+      stderr = tail(stderr, Buffer.from(error.message));
+      finish(1);
     });
-    child.on("close", (code) => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        resolve({ exitCode: code ?? 1, stdout, stderr });
-      }
+    child.on("exit", () => {
+      if (!timedOut) return;
+      // A process that escaped the kill could hold the pipes open.
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      finish(1);
     });
+    child.on("close", (code) => finish(code ?? 1));
   });
+}
+
+/** `env` with this Node.js first on `PATH`, for npm. */
+export function npmEnvironment(
+  env: NodeJS.ProcessEnv,
+  execPath: string,
+  platform: NodeJS.Platform
+): NodeJS.ProcessEnv {
+  return {
+    ...env,
+    PATH: [path.dirname(execPath), env.PATH]
+      .filter(Boolean)
+      .join(platform === "win32" ? ";" : ":"),
+  };
 }
 
 function npmCandidates(
@@ -172,13 +223,7 @@ export async function checkServerUpdatePreflight(
         possible: false,
         reason: SERVER_UPDATE_PREFLIGHT_REASONS.NPM_NOT_FOUND,
       };
-    const nodeDir = path.dirname(deps.execPath);
-    const env = {
-      ...deps.env,
-      PATH: [nodeDir, deps.env.PATH]
-        .filter(Boolean)
-        .join(deps.platform === "win32" ? ";" : ":"),
-    };
+    const env = npmEnvironment(deps.env, deps.execPath, deps.platform);
     const rootResult = await deps.run(npmPath, ["root", "-g"], {
       env,
       timeoutMs: 15_000,
@@ -243,7 +288,12 @@ export async function checkServerUpdatePreflight(
         };
       }
     }
-    return { possible: true, npmPath, packageRoot: realPackage };
+    return {
+      possible: true,
+      npmPath,
+      packageRoot: realPackage,
+      binDir: realBin,
+    };
   } catch {
     return {
       possible: false,

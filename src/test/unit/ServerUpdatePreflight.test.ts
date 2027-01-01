@@ -2,8 +2,10 @@ import * as assert from "node:assert/strict";
 import * as path from "node:path";
 import { suite, test } from "mocha";
 import { CLI_DISTRIBUTIONS } from "../../types/DashboardConstants";
+import { pollUntil } from "../../utils/RetryUtils";
 import {
   checkServerUpdatePreflight,
+  runServerUpdateCommand,
   SERVER_UPDATE_PREFLIGHT_REASONS,
   type UpdateCommandResult,
 } from "../../utils/ServerUpdatePreflight";
@@ -65,6 +67,7 @@ suite("ServerUpdatePreflight", () => {
       possible: true,
       npmPath: npmLocations[0],
       packageRoot: pkg,
+      binDir: path.join("/virtual", "global", "bin"),
     });
     assert.equal(
       calls[0].env.PATH,
@@ -122,5 +125,48 @@ suite("ServerUpdatePreflight", () => {
       }),
       { possible: false, reason: SERVER_UPDATE_PREFLIGHT_REASONS.NOT_WRITABLE }
     );
+  });
+
+  test("a timed-out command and its children have ended", async () => {
+    // A grandchild that ignores SIGTERM and holds the output pipe.
+    const grandchild =
+      "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)";
+    const script = `
+      const child = require("child_process").spawn(
+        process.execPath, ["-e", ${JSON.stringify(grandchild)}],
+        { stdio: "inherit" });
+      console.log(process.pid, child.pid);
+      setInterval(() => {}, 1000);
+    `;
+    const value = await runServerUpdateCommand(
+      process.execPath,
+      ["-e", script],
+      {
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+        timeoutMs: 5_000,
+      }
+    );
+    assert.equal(value.timedOut, true);
+    const pids = value.stdout.trim().split(" ").map(Number);
+    assert.equal(pids.length, 2, value.stdout + value.stderr);
+    // Windows has no process table here, so only the child is checked.
+    const checked = process.platform === "win32" ? pids.slice(0, 1) : pids;
+    const alive = (pid: number): boolean => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      const ended = await pollUntil(async () => !checked.some(alive), {
+        timeoutMs: 10_000,
+        intervalMs: 20,
+      });
+      assert.ok(ended, "a process outlived the timeout");
+    } finally {
+      for (const pid of pids.filter(alive)) process.kill(pid, "SIGKILL");
+    }
   });
 });

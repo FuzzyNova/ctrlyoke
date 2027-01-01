@@ -31,8 +31,22 @@ import {
   UPDATE_CHECK_STATUSES,
   type UpdateCheckEvaluation,
 } from "../../types/UpdateCheckTypes";
-import { SERVER_UPDATE_SMOKE_FAILURES } from "../../utils/ServerUpdateSmokeTest";
-import { SERVER_UPDATE_INSTALL_FAILURES } from "../../utils/ServerUpdateInstaller";
+import {
+  SERVER_UPDATE_SMOKE_FAILURES,
+  smokeTestServerUpdate,
+} from "../../utils/ServerUpdateSmokeTest";
+import {
+  installServerUpdate,
+  SERVER_UPDATE_INSTALL_FAILURES,
+} from "../../utils/ServerUpdateInstaller";
+import type { StagedServerUpdate } from "../../utils/ServerUpdateStaging";
+import { readInstalledVersion } from "../../platform/HostedUpdateCheck";
+import {
+  makeFakeGlobalInstall,
+  snapshotFolder,
+  writeFakeStagedPackage,
+} from "../helpers/fakeNpmInstall";
+import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { FakeUpdateCheckTimers } from "../helpers/fakeUpdateCheckTimers";
 
 const AVAILABLE: UpdateCheckEvaluation = {
@@ -53,12 +67,16 @@ class Harness {
   readonly steps: string[] = [];
   readonly printed: string[] = [];
   readonly states: ServerUpdateState[] = [];
+  /** The folders the smoke test ran in. */
+  readonly smoked: string[] = [];
   readonly timers = new FakeUpdateCheckTimers();
   evaluation: UpdateCheckEvaluation = AVAILABLE;
   onDisk = "1.0.0";
   running = 0;
   possible = true;
   installFails = false;
+  /** Runs inside the replacer's check, which follows the swap. */
+  duringCheck: () => void = () => {};
   smokeFails = false;
   supported = true;
   checkProblem: string | undefined;
@@ -88,13 +106,18 @@ class Harness {
           this.steps.push("print");
           this.printed.push(message);
         },
-        check: () => this.checkProblem,
+        check: () => {
+          this.steps.push("check");
+          this.duringCheck();
+          return this.checkProblem;
+        },
         replace: async () => {
           this.steps.push("replace");
           return this.replacement;
         },
       },
       packageRoot: "/package",
+      hostInstanceId: "this-server",
       isDevBuild: false,
       countRunningWorkflows: () => this.running,
       prepareRestart: async (version) => {
@@ -104,29 +127,32 @@ class Harness {
       preflight: async () => {
         this.steps.push("preflight");
         return this.possible
-          ? { possible: true, npmPath: "/npm", packageRoot: "/package" }
+          ? {
+              possible: true,
+              npmPath: "/npm",
+              packageRoot: "/package",
+              binDir: "/bin",
+            }
           : {
               possible: false,
               reason: SERVER_UPDATE_PREFLIGHT_REASONS.NOT_WRITABLE,
             };
       },
-      install: async (npmPath, version, packageRoot) => {
+      install: async ({ npmPath, version, packageRoot }) => {
         this.steps.push(`install ${version} ${npmPath} ${packageRoot}`);
         await this.duringInstall();
-        this.onDisk = version;
         if (this.installFails) {
           return {
             ok: false,
             reason: SERVER_UPDATE_INSTALL_FAILURES.INSTALL_FAILED,
-            versionOnDisk: version,
             output: "npm ERR!",
           };
         }
-        this.evaluation = installedNotRunning(version);
-        return { ok: true, version, output: "" };
+        return { ok: true, staged: this.staged(version), output: "" };
       },
-      smokeTest: async (_root, _node, version) => {
+      smokeTest: async (root, _node, version) => {
         this.steps.push(`smoke ${version}`);
+        this.smoked.push(root);
         return this.smokeFails
           ? {
               ok: false,
@@ -140,6 +166,37 @@ class Harness {
       ...overrides,
     });
     this.service.subscribe((state) => this.states.push(state));
+  }
+
+  /** A staged copy that only records what is done with it. */
+  private staged(version: string): StagedServerUpdate {
+    let inPlace = false;
+    return {
+      version,
+      root: `/staged/${version}`,
+      swap: () => {
+        this.steps.push("swap");
+        inPlace = true;
+        this.onDisk = version;
+      },
+      swapBack: () => {
+        this.steps.push("swap back");
+        inPlace = false;
+        this.onDisk = "1.0.0";
+      },
+      keep: () => {},
+      discard: () => {
+        if (!inPlace) this.steps.push(`discard ${version}`);
+      },
+    };
+  }
+
+  /** Fires the pending idle polls. */
+  poll(): void {
+    for (const [id, poll] of [...this.timers.callbacks]) {
+      this.timers.callbacks.delete(id);
+      poll();
+    }
   }
 
   /** Waits for the service to reach a status. */
@@ -157,6 +214,8 @@ const UPDATE_STEPS = [
   "install 1.1.0 /npm /package",
   "smoke 1.1.0",
   "prepare",
+  "swap",
+  "check",
   "print",
   "announce 1.1.0",
   "replace",
@@ -168,6 +227,7 @@ suite("ServerUpdateService", () => {
     const state = await harness.service.updateAndRestart();
 
     assert.deepStrictEqual(harness.steps, UPDATE_STEPS);
+    assert.deepStrictEqual(harness.smoked, ["/staged/1.1.0"]);
     assert.deepStrictEqual(state, {
       status: SERVER_UPDATE_STATUSES.RESTARTING,
       operation: SERVER_UPDATE_OPERATIONS.UPDATE,
@@ -226,42 +286,42 @@ suite("ServerUpdateService", () => {
     assert.deepStrictEqual(harness.steps, UPDATE_STEPS);
   });
 
-  test("a failed stage leaves the server running and says how to repair", async () => {
+  test("a failed stage leaves the server and the install as they were", async () => {
     const cases: Array<{
       arrange: (harness: Harness) => void;
       stage: string;
       repair: string | undefined;
-      onDisk: string;
+      cleanup: string[];
       output?: string;
     }> = [
       {
         arrange: (harness) => (harness.possible = false),
         stage: SERVER_UPDATE_STAGES.PREFLIGHT,
         repair: formatInstallCommand("1.1.0"),
-        onDisk: "1.0.0",
+        cleanup: [],
       },
       {
         arrange: (harness) => (harness.installFails = true),
         stage: SERVER_UPDATE_STAGES.INSTALL,
-        repair: formatInstallCommand("1.0.0"),
-        onDisk: "1.1.0",
+        repair: formatInstallCommand("1.1.0"),
+        cleanup: [],
         output: "npm ERR!",
       },
       {
         arrange: (harness) => (harness.smokeFails = true),
         stage: SERVER_UPDATE_STAGES.CHECK,
-        repair: formatInstallCommand("1.0.0"),
-        onDisk: "1.1.0",
+        repair: undefined,
+        cleanup: ["discard 1.1.0"],
         output: "SyntaxError",
       },
       {
         arrange: (harness) => (harness.checkProblem = "missing"),
         stage: SERVER_UPDATE_STAGES.RESTART,
         repair: formatInstallCommand("1.1.0"),
-        onDisk: "1.1.0",
+        cleanup: ["swap", "check", "swap back", "discard 1.1.0"],
       },
     ];
-    for (const { arrange, stage, repair, onDisk, output } of cases) {
+    for (const { arrange, stage, repair, cleanup, output } of cases) {
       const harness = new Harness();
       arrange(harness);
       const state = await harness.service.updateAndRestart();
@@ -269,9 +329,14 @@ suite("ServerUpdateService", () => {
       assert.ok(state.status === SERVER_UPDATE_STATUSES.FAILED, stage);
       assert.strictEqual(state.stage, stage);
       assert.strictEqual(state.repairCommand, repair, stage);
-      assert.strictEqual(state.versionOnDisk, onDisk, stage);
+      assert.strictEqual(state.versionOnDisk, "1.0.0", stage);
       assert.strictEqual(state.output, output, stage);
       assert.ok(state.message, stage);
+      assert.deepStrictEqual(
+        harness.steps.slice(harness.steps.length - cleanup.length),
+        cleanup,
+        stage
+      );
       assert.ok(
         !harness.steps.includes("replace") &&
           !harness.steps.some((step) => step.startsWith("announce")),
@@ -292,16 +357,50 @@ suite("ServerUpdateService", () => {
     assert.ok(!harness.steps.includes("replace"));
   });
 
-  test("reports a replacement that didn't happen", async () => {
+  test("swaps back when the replacement is refused", async () => {
+    for (const replacement of [
+      {
+        status: PROCESS_REPLACEMENT_STATUSES.CHECK_FAILED,
+        reason: "Could not list processes",
+      },
+      { status: PROCESS_REPLACEMENT_STATUSES.NOT_SUPPORTED },
+    ] satisfies ProcessReplacementResult[]) {
+      const harness = new Harness();
+      harness.replacement = replacement;
+      const state = await harness.service.updateAndRestart();
+
+      assert.ok(state.status === SERVER_UPDATE_STATUSES.FAILED);
+      assert.strictEqual(state.stage, SERVER_UPDATE_STAGES.RESTART);
+      assert.strictEqual(state.versionOnDisk, "1.0.0");
+      assert.deepStrictEqual(harness.steps.slice(-3), [
+        "replace",
+        "swap back",
+        "discard 1.1.0",
+      ]);
+    }
+  });
+
+  test("never swaps back once the shutdown has begun", async () => {
+    for (const status of [
+      PROCESS_REPLACEMENT_STATUSES.STOPPED,
+      PROCESS_REPLACEMENT_STATUSES.SHUTTING_DOWN,
+    ] as const) {
+      const harness = new Harness();
+      harness.replacement = { status };
+      const state = await harness.service.updateAndRestart();
+      harness.service.dispose();
+
+      assert.ok(state.status === SERVER_UPDATE_STATUSES.FAILED);
+      assert.strictEqual(state.versionOnDisk, "1.1.0");
+      assert.strictEqual(harness.steps.at(-1), "replace", status);
+    }
+
+    // A shutdown disposes the service while the replacement is underway.
     const harness = new Harness();
-    harness.replacement = {
-      status: PROCESS_REPLACEMENT_STATUSES.CHECK_FAILED,
-      reason: "Could not list processes",
-    };
-    const state = await harness.service.updateAndRestart();
-    assert.ok(state.status === SERVER_UPDATE_STATUSES.FAILED);
-    assert.strictEqual(state.stage, SERVER_UPDATE_STAGES.RESTART);
-    assert.strictEqual(state.message, "Could not list processes");
+    harness.duringCheck = () => harness.service.dispose();
+    harness.checkProblem = "missing";
+    await harness.service.updateAndRestart();
+    assert.deepStrictEqual(harness.steps.slice(-2), ["swap", "check"]);
   });
 
   test("a second request returns the current state", async () => {
@@ -339,10 +438,7 @@ suite("ServerUpdateService", () => {
     );
 
     harness.running = 0;
-    for (const [id, poll] of [...harness.timers.callbacks]) {
-      harness.timers.callbacks.delete(id);
-      poll();
-    }
+    harness.poll();
     await done;
     assert.deepStrictEqual(harness.steps, UPDATE_STEPS);
   });
@@ -370,8 +466,8 @@ suite("ServerUpdateService", () => {
     assert.deepStrictEqual(harness.steps, []);
   });
 
-  test("a run that starts during the install is waited for, not stopped", async () => {
-    const harness = new Harness();
+  /** Starts an update during whose install a run starts. */
+  async function waitAfterInstall(harness: Harness) {
     harness.duringInstall = () => {
       harness.running = 1;
     };
@@ -379,27 +475,88 @@ suite("ServerUpdateService", () => {
     await harness.reach(SERVER_UPDATE_STATUSES.WAITING);
     const state = harness.service.getState();
     assert.strictEqual("installed" in state && state.installed, true);
-    assert.ok(!harness.steps.includes("replace"));
-    assert.ok(!harness.steps.some((step) => step.startsWith("announce")));
+    return { done };
+  }
+
+  const BEFORE_SECOND_WAIT = [
+    "preflight",
+    "install 1.1.0 /npm /package",
+    "smoke 1.1.0",
+    "prepare",
+  ];
+
+  test("a run that starts during the install is waited for, not stopped", async () => {
+    const harness = new Harness();
+    const { done } = await waitAfterInstall(harness);
+    assert.deepStrictEqual(harness.steps, BEFORE_SECOND_WAIT);
 
     harness.running = 0;
-    for (const [id, poll] of [...harness.timers.callbacks]) {
-      harness.timers.callbacks.delete(id);
-      poll();
-    }
+    harness.poll();
     await done;
-    // Installed once, and checked again before the restart.
+    // Installed once, and swapped in only after that wait.
     assert.deepStrictEqual(harness.steps, [
-      "preflight",
-      "install 1.1.0 /npm /package",
+      ...BEFORE_SECOND_WAIT,
       "smoke 1.1.0",
       "prepare",
-      "smoke 1.1.0",
-      "prepare",
+      "swap",
+      "check",
       "print",
       "announce 1.1.0",
       "replace",
     ]);
+  });
+
+  test("canceling or disposing the second wait deletes the staged copy", async () => {
+    for (const end of ["cancelWaiting", "dispose"] as const) {
+      const harness = new Harness();
+      const { done } = await waitAfterInstall(harness);
+      harness.service[end]();
+      await done;
+      assert.deepStrictEqual(
+        harness.steps,
+        [...BEFORE_SECOND_WAIT, "discard 1.1.0"],
+        end
+      );
+    }
+  });
+
+  test("a newer offer after the wait replaces the staged copy", async () => {
+    const harness = new Harness();
+    const { done } = await waitAfterInstall(harness);
+    harness.evaluation = {
+      status: UPDATE_CHECK_STATUSES.UPDATE_AVAILABLE,
+      latestVersion: "1.2.0",
+    };
+    harness.duringInstall = () => {};
+    harness.running = 0;
+    harness.poll();
+    await done;
+    assert.deepStrictEqual(harness.steps.slice(BEFORE_SECOND_WAIT.length, -6), [
+      "discard 1.1.0",
+      "preflight",
+      "install 1.2.0 /npm /package",
+      "smoke 1.2.0",
+    ]);
+    assert.strictEqual(harness.smoked.at(-1), "/staged/1.2.0");
+  });
+
+  test("a version installed meanwhile replaces the staged copy", async () => {
+    const harness = new Harness();
+    const { done } = await waitAfterInstall(harness);
+    harness.evaluation = installedNotRunning("1.2.0");
+    harness.running = 0;
+    harness.poll();
+    await done;
+    assert.deepStrictEqual(harness.steps.slice(BEFORE_SECOND_WAIT.length), [
+      "discard 1.1.0",
+      "smoke 1.2.0",
+      "prepare",
+      "check",
+      "print",
+      "announce 1.2.0",
+      "replace",
+    ]);
+    assert.strictEqual(harness.smoked.at(-1), "/package");
   });
 
   test("restarting to finish an update installs nothing", async () => {
@@ -410,11 +567,22 @@ suite("ServerUpdateService", () => {
     assert.deepStrictEqual(harness.steps, [
       "smoke 1.2.0",
       "prepare",
+      "check",
       "print",
       "announce 1.2.0",
       "replace",
     ]);
+    assert.deepStrictEqual(harness.smoked, ["/package"]);
     assert.strictEqual(state.status, SERVER_UPDATE_STATUSES.RESTARTING);
+  });
+
+  test("a broken installed version says how to go back", async () => {
+    const harness = new Harness();
+    harness.evaluation = installedNotRunning("1.2.0");
+    harness.smokeFails = true;
+    const state = await harness.service.restartToFinishUpdate();
+    assert.ok(state.status === SERVER_UPDATE_STATUSES.FAILED);
+    assert.strictEqual(state.repairCommand, formatInstallCommand("1.0.0"));
   });
 
   test("restart to finish needs an installed version and execve", async () => {
@@ -485,6 +653,70 @@ suite("ServerUpdateService", () => {
     canExec = false;
     assert.strictEqual(replacer.check(), SERVER_REPLACEMENT_CHECK_FAILED);
     assert.ok(formatRestartedVersionLine("1.1.0").includes("1.1.0"));
+  });
+
+  test("on real folders, only a checked version replaces the package", async () => {
+    const cases = [
+      { npmExit: 1, smokeExit: 0, replacement: "REPLACED", installed: "1.0.0" },
+      { npmExit: 0, smokeExit: 1, replacement: "REPLACED", installed: "1.0.0" },
+      {
+        npmExit: 0,
+        smokeExit: 0,
+        replacement: "NOT_SUPPORTED",
+        installed: "1.0.0",
+      },
+      { npmExit: 0, smokeExit: 0, replacement: "REPLACED", installed: "1.1.0" },
+    ] as const;
+    for (const { npmExit, smokeExit, replacement, installed } of cases) {
+      const prefix = makeTempDir("ctrlyoke-update-service-");
+      try {
+        const { globalRoot, packageRoot, binDir } =
+          makeFakeGlobalInstall(prefix);
+        const before = snapshotFolder(packageRoot);
+        const harness = new Harness({
+          packageRoot,
+          preflight: async () => ({
+            possible: true,
+            npmPath: "/npm",
+            packageRoot,
+            binDir,
+          }),
+          install: (request) =>
+            installServerUpdate(request, {
+              run: async (_command, args) => {
+                writeFakeStagedPackage(args, "1.1.0");
+                return { exitCode: npmExit, stdout: "", stderr: "" };
+              },
+            }),
+          smokeTest: (root, node, version) =>
+            smokeTestServerUpdate(root, node, version, {
+              run: async () => ({
+                exitCode: smokeExit,
+                stdout: version,
+                stderr: "",
+              }),
+            }),
+          installedVersion: readInstalledVersion,
+        });
+        harness.replacement = {
+          status: PROCESS_REPLACEMENT_STATUSES[replacement],
+        };
+        await harness.service.updateAndRestart();
+
+        const label = JSON.stringify({ npmExit, smokeExit, replacement });
+        assert.strictEqual(readInstalledVersion(packageRoot), installed, label);
+        if (installed === "1.0.0") {
+          assert.deepStrictEqual(snapshotFolder(packageRoot), before, label);
+          assert.deepStrictEqual(
+            await fs.readdir(globalRoot),
+            ["ctrlyoke"],
+            label
+          );
+        }
+      } finally {
+        removeTempDir(prefix);
+      }
+    }
   });
 
   test("no dashboard code calls the update service", async () => {

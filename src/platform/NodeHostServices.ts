@@ -357,6 +357,7 @@ export async function createNodeHostedServer(options: {
           updateCheck,
           replacer: options.processReplacer,
           packageRoot: updateCheckOptions.packageRoot,
+          hostInstanceId,
           isDevBuild: updateCheckOptions.isDevBuild,
           countRunningWorkflows: () => orchestrator.countRunningWorkflows(),
           prepareRestart: (version) => prepareUpdateRestart(version),
