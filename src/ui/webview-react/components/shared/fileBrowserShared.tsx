@@ -13,9 +13,17 @@ import {
 import { WORKSPACE_ENTRY_KINDS } from "@root/types/DashboardConstants";
 import { Icon } from "../shared/Icon";
 import { useReferenceDrag } from "@utils/fileReferenceDrag";
-import { toForwardSlashPath, toWorkspaceRelative } from "@utils/workspacePaths";
+import {
+  isOutsideWorkspaceViewerPath,
+  toForwardSlashPath,
+  toWorkspaceRelative,
+} from "@utils/workspacePaths";
 
-export { toForwardSlashPath, toWorkspaceRelative };
+export {
+  isOutsideWorkspaceViewerPath,
+  toForwardSlashPath,
+  toWorkspaceRelative,
+};
 
 /**
  * Shared tracks keep the sort header and every entry row aligned. At the
@@ -192,15 +200,6 @@ export function FileBrowserSortHeader({
       {renderSortButton(WORKSPACE_ENTRY_SORT_KEYS.MODIFIED_AT)}
     </div>
   );
-}
-
-/**
- * True for a viewer path that is not workspace-relative: an absolute path, or
- * one that climbs out with `..`. The server decides whether it can be opened.
- * Pass a path already relativized with `toWorkspaceRelative`.
- */
-export function isOutsideWorkspaceViewerPath(filePath: string): boolean {
-  return /^([/\\]|[A-Za-z]:|\.\.([/\\]|$))/.test(filePath);
 }
 
 /** The folder holding a forward-slash path; `""` is the workspace root. */

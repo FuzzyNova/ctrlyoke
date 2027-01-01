@@ -24,6 +24,7 @@ import {
   dropdownWarningIcon,
   type ValidationSeverity,
 } from "@utils/dropdownValidation";
+import { useFieldDisabled } from "./ReadOnlyFields";
 import { Icon } from "./Icon";
 import {
   EDIT_WORKFLOW_VALUE_TITLE,
@@ -136,7 +137,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   value,
   onChange,
   options,
-  disabled = false,
+  disabled: disabledProp = false,
   className = "",
   triggerAriaLabel,
   ariaRequired,
@@ -162,6 +163,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   onEditInherited,
   editInheritedTitle = EDIT_WORKFLOW_VALUE_TITLE,
 }) => {
+  const disabled = useFieldDisabled(disabledProp);
   const [isOpen, setIsOpen] = useState(false);
   const reactId = useId();
   const listboxId = id

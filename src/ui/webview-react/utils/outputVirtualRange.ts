@@ -59,6 +59,29 @@ export function getAnchoredViewportIndexes(
   };
 }
 
+/**
+ * Most rows a text selection keeps mounted. Past this the selection is let go
+ * rather than held in part, since a copy would silently miss the rest.
+ */
+export const MAX_SELECTION_HELD_ROWS = 1000;
+
+/**
+ * The rows a text selection spans, which must all stay mounted: a copy takes
+ * only the text in the document. Null when an end is no longer a row, or the
+ * span is over {@link MAX_SELECTION_HELD_ROWS}.
+ */
+export function getSelectionHeldRange(
+  anchorIndex: number | undefined,
+  focusIndex: number | undefined
+): { startIndex: number; endIndex: number } | null {
+  if (anchorIndex === undefined || focusIndex === undefined) return null;
+  const startIndex = Math.min(anchorIndex, focusIndex);
+  const endIndex = Math.max(anchorIndex, focusIndex);
+  return endIndex - startIndex < MAX_SELECTION_HELD_ROWS
+    ? { startIndex, endIndex }
+    : null;
+}
+
 /** Sorted, de-duplicated union of `indexes` and the inclusive range. */
 export function mergeIndexRange(
   indexes: readonly number[],

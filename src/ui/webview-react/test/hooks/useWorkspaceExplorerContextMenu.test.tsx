@@ -5,7 +5,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWorkspaceExplorerContextMenu } from "@hooks/useWorkspaceExplorerContextMenu";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { useEditorStore } from "@store/editorStore";
@@ -376,6 +376,49 @@ describe("useWorkspaceExplorerContextMenu file mutations", () => {
   });
 });
 
+describe("useWorkspaceExplorerContextMenu copy path", () => {
+  const entry: WorkspaceEntry = {
+    name: "file.ts",
+    path: "src/file.ts",
+    kind: "file",
+  };
+  const writeText = vi.fn(() => Promise.resolve());
+
+  beforeEach(() => {
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    useSettingsStore
+      .getState()
+      .updateGlobalSetting("workspaceRoot", "/home/me/project");
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useSettingsStore.getState().updateGlobalSetting("workspaceRoot", "");
+    useSettingsStore.getState().updateGlobalSetting("isMultiRoot", false);
+  });
+
+  it.each([
+    ["Copy Path", "/home/me/project/src/file.ts"],
+    ["Copy Relative Path", "src/file.ts"],
+  ])("%s copies %s", (label, expected) => {
+    render(<TestHarness entry={entry} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: label }));
+    expect(writeText).toHaveBeenCalledWith(expected);
+  });
+
+  it("offers only the relative path in a multi-root workspace", () => {
+    useSettingsStore.getState().updateGlobalSetting("isMultiRoot", true);
+    render(<TestHarness entry={entry} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy Path" }));
+    expect(writeText).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Copy Relative Path" })
+    );
+    expect(writeText).toHaveBeenCalledWith("src/file.ts");
+  });
+});
+
 describe("useWorkspaceExplorerContextMenu outside the workspace", () => {
   function ExternalHarness() {
     const { openContextMenu, explorerContextMenuPortal } =
@@ -402,13 +445,16 @@ describe("useWorkspaceExplorerContextMenu outside the workspace", () => {
     );
   }
 
-  it("offers only the reference, as a quoted absolute path", () => {
+  it("offers the path and the reference, as a quoted absolute path", () => {
     render(<ExternalHarness />);
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
 
-    const items = screen.getAllByRole("menuitem");
-    expect(items).toHaveLength(1);
-    fireEvent.click(items[0]);
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())
+    ).toEqual(["Copy Path", "Add File to ctrlyoke"]);
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Add File to ctrlyoke" })
+    );
 
     expect(
       useEditorStore.getState().pendingPromptEditorInserts.slice(-1)[0]

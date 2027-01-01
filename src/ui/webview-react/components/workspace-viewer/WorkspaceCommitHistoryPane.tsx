@@ -945,7 +945,7 @@ export const WorkspaceCommitHistoryPane: React.FC<
           role="alert"
           className="flex items-start justify-between gap-2 px-3 py-2 text-xs text-error-fg bg-severity-error-bg border-b border-error-fg/20 shrink-0"
         >
-          <span>{gitError}</span>
+          <span className="cy-selectable">{gitError}</span>
           <button
             type="button"
             aria-label="Dismiss checkout error"

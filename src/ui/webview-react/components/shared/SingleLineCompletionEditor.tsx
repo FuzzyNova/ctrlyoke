@@ -21,6 +21,7 @@ import { createThemeExtension } from "@utils/codemirrorTheme";
 import type { ThemeExtensionOptions } from "@utils/codemirrorTheme";
 import { keyboardTooltipSpace } from "@utils/keyboardTooltipSpace";
 import { WebviewLog } from "@utils/logger";
+import { useFieldDisabled } from "./ReadOnlyFields";
 import { useVisualViewportEditorSync } from "@hooks/useVisualViewportEditorSync";
 
 export interface SingleLineCompletionEditorProps {
@@ -324,7 +325,7 @@ export function SingleLineCompletionEditor({
   onChange,
   onBlur,
   placeholder: placeholderText,
-  disabled = false,
+  disabled: disabledProp = false,
   className,
   multiline = false,
   wrapSingleLine = false,
@@ -335,6 +336,7 @@ export function SingleLineCompletionEditor({
   "aria-describedby": ariaDescribedby,
   completionSource,
 }: SingleLineCompletionEditorProps) {
+  const disabled = useFieldDisabled(disabledProp);
   const editorRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const valueRef = useRef(value);

@@ -68,6 +68,26 @@ const STICKY_PREVIEW_CLIP_STYLE: React.CSSProperties = {
   overflow: "hidden",
 };
 
+/**
+ * The text of `fragment` with the line breaks it is displayed with, which
+ * `textContent` leaves out between rows. Only an element in the document has
+ * them, so it is laid out off screen for a moment.
+ */
+function renderedText(fragment: DocumentFragment): string {
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;left:-9999px;top:0";
+  // Virtualized rows are absolutely positioned; in flow they keep their order.
+  fragment
+    .querySelectorAll<HTMLElement>("[data-row-key]")
+    .forEach((row) => (row.style.position = "static"));
+  host.append(fragment);
+  document.body.append(host);
+  // jsdom has no innerText.
+  const text = host.innerText ?? host.textContent ?? "";
+  host.remove();
+  return text;
+}
+
 interface OutputPaneProps {
   activeOutputTab: OutputTab;
   bashExpansionState: ReadonlyMap<string, BashOutputExpansionState>;
@@ -91,6 +111,8 @@ interface OutputPaneProps {
   outputRef: React.RefCallback<HTMLDivElement>;
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
   renderedScrollSeekIndices: ReadonlySet<number>;
+  /** Rows a text selection spans: never swapped for a seek placeholder. */
+  selectionHeldRange?: { startIndex: number; endIndex: number } | null;
   rows: OutputRenderRow[];
   /** Resolved bookmarks keyed by row, so each row receives only its own value. */
   bookmarksByRowKey?: ReadonlyMap<string, OutputBookmark>;
@@ -263,6 +285,7 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
     outputRef,
     scrollContainerRef,
     renderedScrollSeekIndices,
+    selectionHeldRange,
     rows,
     showVirtualizationOverlay,
     virtualRows,
@@ -369,7 +392,7 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
           )
         );
       });
-    event.clipboardData.setData("text/plain", fragment.textContent ?? "");
+    event.clipboardData.setData("text/plain", renderedText(fragment));
     event.preventDefault();
   };
 
@@ -450,12 +473,14 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
               below it without taking any space in the row flow. */}
             <div
               ref={stickySlotRef}
+              data-output-sticky-slot
               className="sticky z-raised h-0"
               style={{ top: `var(${OUTPUT_STICKY_TOP_CSS_VAR}, 0px)` }}
             >
               {stickyRows && (
                 <div
                   ref={stickyContentRef}
+                  data-output-sticky-copy
                   data-testid="output-sticky-step"
                   className="absolute inset-x-0 top-0 bg-(--bg-primary) border-b-2 border-(--border-color) shadow-(--cy-output-sticky-step-shadow)"
                 >
@@ -507,11 +532,16 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
                         row,
                         runViewPages
                       );
+                      const isSelectionHeld =
+                        !!selectionHeldRange &&
+                        virtualRow.index >= selectionHeldRange.startIndex &&
+                        virtualRow.index <= selectionHeldRange.endIndex;
                       const renderScrollSeekPlaceholder =
                         isBodyUnloaded ||
                         (isOutputScrollSeeking &&
                           !isNavigationTargetVirtualized &&
                           !renderedScrollSeekIndices.has(virtualRow.index) &&
+                          !isSelectionHeld &&
                           shouldRenderScrollSeekPlaceholder(row));
 
                       return (

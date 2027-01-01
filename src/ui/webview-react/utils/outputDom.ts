@@ -12,6 +12,13 @@ import { WebviewLog } from "./logger";
 
 /** The element holding every output row (virtualized or not). */
 export const OUTPUT_ROW_CONTAINER_SELECTOR = "[data-output-row-container]";
+/**
+ * Zero-height slot at the top of the readable area, below a pinned run banner.
+ * It holds the pinned header copy while there is one.
+ */
+export const OUTPUT_STICKY_SLOT_SELECTOR = "[data-output-sticky-slot]";
+/** The pinned copy of the header of the step being read. */
+export const OUTPUT_STICKY_COPY_SELECTOR = "[data-output-sticky-copy]";
 /** The box the autoscroll glide clips while it translates the row container. */
 export const OUTPUT_GLIDE_CLIP_SELECTOR = "[data-output-glide-clip]";
 /**

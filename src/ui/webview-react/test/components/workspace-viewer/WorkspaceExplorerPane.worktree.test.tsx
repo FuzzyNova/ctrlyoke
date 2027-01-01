@@ -140,7 +140,7 @@ describe("WorkspaceExplorerPane runtime worktrees", () => {
     expect(button("Delete")).not.toBeInTheDocument();
 
     openEntryMenu();
-    expect(menuLabels()).toEqual(["Add File to ctrlyoke"]);
+    expect(menuLabels()).toEqual(["Copy Path", "Add File to ctrlyoke"]);
   });
 
   it("goes back from the top of a worktree to the last workspace folder", async () => {

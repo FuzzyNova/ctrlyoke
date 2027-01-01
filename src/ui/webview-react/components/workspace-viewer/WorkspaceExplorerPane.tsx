@@ -980,7 +980,9 @@ export const WorkspaceExplorerPane: React.FC = () => {
         />
         {directory.initialError && directory.totalCount === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 py-8 text-sm text-warning-fg">
-            <span>{directory.initialError.message}</span>
+            <span className="cy-selectable">
+              {directory.initialError.message}
+            </span>
             <button
               type="button"
               className="rounded-sm border border-btn-border px-2 py-1 hover:bg-btn-secondary-hover"

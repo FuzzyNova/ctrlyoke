@@ -158,7 +158,14 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
 
     const { container } = render(<WorkflowPropertiesPanel />);
 
-    expect(container.querySelector("[inert]")).not.toBeNull();
+    // Disabled, but not inert: its text must stay selectable.
+    expect(container.querySelector("[inert]")).toBeNull();
+    expect(container.querySelector(".pointer-events-none")).toBeNull();
+    expect(container.querySelector("fieldset")).toBeDisabled();
+    expect(container.querySelector("#settings-harness")).toBeDisabled();
+    for (const editor of container.querySelectorAll(".cm-content")) {
+      expect(editor).toHaveAttribute("contenteditable", "false");
+    }
     expect(
       screen.queryByRole("button", { name: "Reset all to defaults" })
     ).not.toBeInTheDocument();
@@ -580,7 +587,7 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
     useSettingsStore.getState().setInheritedWorkflowProperties({});
 
     const { container } = render(<WorkflowPropertiesPanel />);
-    expect(container.querySelector(".pointer-events-none")).not.toBeNull();
+    expect(container.querySelector("fieldset")).toBeDisabled();
   });
 
   it("stays editable while the projection is not read-only", () => {

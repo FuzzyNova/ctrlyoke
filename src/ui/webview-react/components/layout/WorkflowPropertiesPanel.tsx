@@ -168,6 +168,7 @@ import {
   workflowPresetsFromRows,
 } from "@utils/presetRows";
 import { HooksEditor } from "../shared/HooksEditor";
+import { ReadOnlyFields } from "../shared/ReadOnlyFields";
 import { PermissionListEditor } from "../shared/PermissionListEditor";
 import {
   DRAWER_PAGES,
@@ -1906,11 +1907,11 @@ const WorkflowPropertiesPanelInner: React.FC<{
       ref={panelRef}
       role="region"
       aria-label="Workflow Properties"
-      className="cy-touch-text flex flex-col h-full bg-sidebar-bg overflow-x-hidden cy-no-select"
+      className="cy-touch-text flex flex-col h-full bg-sidebar-bg overflow-x-hidden cy-no-select-controls"
     >
       {/* Section Header — clickable to collapse in desktop mode; non-interactive in mobile */}
       <div
-        className={`cy-panel-header justify-between px-2${isMobileMode ? "" : " cursor-pointer select-none"}`}
+        className={`cy-panel-header cy-no-select justify-between px-2${isMobileMode ? "" : " cursor-pointer"}`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1 text-description-fg hover:text-foreground transition-colors">
           {isMobileMode ? (
@@ -1954,1804 +1955,1837 @@ const WorkflowPropertiesPanelInner: React.FC<{
         )}
       </div>
 
-      {/* Body - Scrollable (pointer-events disabled in CLI watch mode) */}
+      {/* Body - Scrollable. Read-only, its controls are disabled but its text
+          can still be selected, so a warning or a server can be copied. */}
       <div
         ref={scrollBodyRef}
-        inert={readOnly || undefined}
-        className={`flex-1 overflow-y-auto${activePage === DRAWER_PAGES.MCP ? " flex flex-col" : ""}${readOnly ? " pointer-events-none opacity-60 select-none" : ""}`}
+        className={`flex-1 overflow-y-auto${activePage === DRAWER_PAGES.MCP ? " flex flex-col" : ""}${readOnly ? " opacity-60 [&_:is(.cy-select-trigger,input,textarea):disabled]:opacity-100!" : ""}`}
       >
-        <PageTitle
-          title={drawerPageTitle(activePage)}
-          level={4}
-          className="mx-4 mt-2"
-          tooltip={
-            activePage === DRAWER_PAGES.MCP
-              ? schemaFieldTitle(
-                  drawerPageTitle(activePage),
-                  "mcpServers",
-                  "MCP servers to attach to the harness for this workflow. Include ctrlyoke to let the harness append steps (a dynamic workflow). Add custom McpServerConfig entries for additional MCP servers. Set to None to explicitly disable MCP injection."
-                )
-              : activePage === DRAWER_PAGES.HOOKS
+        <ReadOnlyFields readOnly={readOnly}>
+          <PageTitle
+            title={drawerPageTitle(activePage)}
+            level={4}
+            className="mx-4 mt-2"
+            tooltip={
+              activePage === DRAWER_PAGES.MCP
                 ? schemaFieldTitle(
                     drawerPageTitle(activePage),
-                    "hooks",
-                    "User-defined hooks to run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness."
+                    "mcpServers",
+                    "MCP servers to attach to the harness for this workflow. Include ctrlyoke to let the harness append steps (a dynamic workflow). Add custom McpServerConfig entries for additional MCP servers. Set to None to explicitly disable MCP injection."
                   )
-                : undefined
-          }
-          actions={
-            activePage === DRAWER_PAGES.MCP ? (
-              <SetAsDefaultButton
-                property={PROMPT_PROPERTIES.MCP_SERVERS}
-                show={isDifferentFromGlobal(PROMPT_PROPERTIES.MCP_SERVERS)}
-                onSetDefault={() =>
-                  handleSetAsDefault(
-                    PROMPT_PROPERTIES.MCP_SERVERS,
-                    workflowProperties.mcpServers
-                  )
-                }
-              />
-            ) : activePage === DRAWER_PAGES.HOOKS ? (
-              <SetAsDefaultButton
-                property={PROMPT_PROPERTIES.HOOKS}
-                show={isDifferentFromGlobal(PROMPT_PROPERTIES.HOOKS)}
-                onSetDefault={() =>
-                  handleSetAsDefault(
-                    PROMPT_PROPERTIES.HOOKS,
-                    workflowProperties.hooks
-                  )
-                }
-              />
-            ) : undefined
-          }
-        />
-        <div
-          className={`px-4 pb-2${activePage === DRAWER_PAGES.MCP ? " flex flex-col flex-1 min-h-0 gap-2" : ` space-y-2${activePage === DRAWER_PAGES.PERMISSIONS ? " min-h-full flex flex-col" : ""}`}`}
-        >
-          {activePage === DRAWER_PAGES.HARNESS && (
-            <>
-              {isRunModeFrame && (
-                <FormField label="Name" schemaPath="name">
-                  <div className="text-xs text-foreground">{frame?.label}</div>
-                  <p className="text-xxs text-description-fg">
-                    {STARTED_CHILD_SETTING_LOCK_REASON}
-                  </p>
-                </FormField>
-              )}
-
-              {/* Row 1: Harness + Model */}
-              <DrawerRow narrow={isNarrow}>
-                <FormField
-                  label="Harness"
-                  schemaPath="harness"
-                  htmlFor="settings-harness"
-                  description="AI harness for execution"
-                  setAsDefaultButton={
-                    <SetAsDefaultButton
-                      property={PROMPT_PROPERTIES.HARNESS}
-                      show={isDifferentFromGlobal(PROMPT_PROPERTIES.HARNESS)}
-                      onSetDefault={() =>
-                        handleSetAsDefault(
-                          PROMPT_PROPERTIES.HARNESS,
-                          workflowProperties.harness
-                        )
-                      }
-                    />
+                : activePage === DRAWER_PAGES.HOOKS
+                  ? schemaFieldTitle(
+                      drawerPageTitle(activePage),
+                      "hooks",
+                      "User-defined hooks to run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness."
+                    )
+                  : undefined
+            }
+            actions={
+              activePage === DRAWER_PAGES.MCP ? (
+                <SetAsDefaultButton
+                  property={PROMPT_PROPERTIES.MCP_SERVERS}
+                  show={isDifferentFromGlobal(PROMPT_PROPERTIES.MCP_SERVERS)}
+                  onSetDefault={() =>
+                    handleSetAsDefault(
+                      PROMPT_PROPERTIES.MCP_SERVERS,
+                      workflowProperties.mcpServers
+                    )
                   }
-                >
-                  <WorkflowVariableValue
-                    value={workflowProperties.harness}
-                    vars={workflowVars}
-                    onClear={() =>
-                      postWorkflowPropertiesUpdate({ harness: undefined })
-                    }
-                  >
-                    <HarnessDropdown
-                      id="settings-harness"
-                      shortcutTarget={PICKER_SHORTCUT_TARGETS.WORKFLOW_HARNESS}
-                      triggerAriaLabel="Harness"
-                      value={effectiveHarness}
-                      onChange={handleHarnessChange}
-                      harnessStatus={harnessStatus}
-                      hiddenValues={
-                        hiddenDropdownOptions[DROPDOWN_NAMESPACES.HARNESS] ?? []
-                      }
-                      onHideOption={(v) =>
-                        hideDropdownOption(DROPDOWN_NAMESPACES.HARNESS, v)
-                      }
-                      onUnhideOption={(v) =>
-                        unhideDropdownOption(DROPDOWN_NAMESPACES.HARNESS, v)
-                      }
-                    />
-                  </WorkflowVariableValue>
-                  <CompatibilitySummary
-                    diagnostics={permissionDiagnostics}
-                    onReview={reviewCompatibility}
-                  />
-                </FormField>
-
-                <FormField
-                  label="Model"
-                  schemaPath="model"
-                  htmlFor="settings-model"
-                  description="AI model for execution"
-                  setAsDefaultButton={
-                    <SetAsDefaultButton
-                      property={PROMPT_PROPERTIES.MODEL}
-                      show={isDifferentFromGlobal(PROMPT_PROPERTIES.MODEL)}
-                      onSetDefault={() =>
-                        handleSetAsDefault(
-                          PROMPT_PROPERTIES.MODEL,
-                          workflowProperties.model
-                        )
-                      }
-                    />
-                  }
-                >
-                  <WorkflowVariableValue
-                    value={workflowProperties.model}
-                    vars={workflowVars}
-                    onClear={() =>
-                      postWorkflowPropertiesUpdate({ model: undefined })
-                    }
-                  >
-                    <CustomSelect
-                      id="settings-model"
-                      schemaPath="model"
-                      shortcutTarget={PICKER_SHORTCUT_TARGETS.WORKFLOW_MODEL}
-                      triggerAriaLabel="Model"
-                      value={effectiveModel}
-                      onChange={handleModelChange}
-                      options={
-                        currentHarnessModels.length === 0
-                          ? [
-                              {
-                                value: "",
-                                label: "Loading models...",
-                                disabled: true,
-                              },
-                            ]
-                          : currentHarnessModels.map((m) => ({
-                              value: m.value,
-                              label: m.label,
-                              description: m.description,
-                            }))
-                      }
-                      {...modelHiding}
-                      nonHideableValues={["default", ""]}
-                      warning={modelWarn ?? undefined}
-                    />
-                  </WorkflowVariableValue>
-                </FormField>
-              </DrawerRow>
-
-              <DrawerRow narrow={isNarrow}>
-                <FormField
-                  label={REASONING_EFFORT_UI_LABELS.FIELD}
-                  schemaPath="reasoningEffort"
-                  htmlFor="settings-reasoning-effort"
-                  setAsDefaultButton={
-                    <SetAsDefaultButton
-                      property={PROMPT_PROPERTIES.REASONING_EFFORT}
-                      show={isDifferentFromGlobal(
-                        PROMPT_PROPERTIES.REASONING_EFFORT
-                      )}
-                      onSetDefault={() =>
-                        handleSetAsDefault(
-                          PROMPT_PROPERTIES.REASONING_EFFORT,
-                          workflowProperties.reasoningEffort
-                        )
-                      }
-                    />
-                  }
-                >
-                  {/* Like Model and Execution Mode, the workflow shows its
-                      effective value (own, else inherited, else the settings
-                      default) and offers no Inherit entry; only steps do. */}
-                  <CustomSelect
-                    id="settings-reasoning-effort"
-                    schemaPath="reasoningEffort"
-                    triggerAriaLabel={REASONING_EFFORT_UI_LABELS.FIELD}
-                    value={reasoningEffortSelectionFromValue(
-                      effectiveReasoningEffort
-                    )}
-                    onChange={(value) =>
-                      postWorkflowPropertiesUpdate({
-                        reasoningEffort:
-                          reasoningEffortValueFromSelection(value),
-                      })
-                    }
-                    options={reasoningEffortPickerOptions({
-                      harness: effectiveHarness,
-                      model: effectiveModel,
-                      models: currentHarnessModels,
-                      inherited: undefined,
-                      current: effectiveReasoningEffort,
-                    })}
-                  />
-                  {reasoningEffortNotes.length > 0 && (
-                    <FieldDiagnostic
-                      id="settings-reasoning-effort-diagnostic"
-                      diagnostics={reasoningEffortNotes}
-                      className="mt-1"
-                    />
-                  )}
-                </FormField>
-                <FormField
-                  label="Execution Mode"
-                  schemaPath="executionMode"
-                  htmlFor="settings-execution-mode"
-                  description={EXECUTION_MODE_HELP_TEXT}
-                  setAsDefaultButton={
-                    <SetAsDefaultButton
-                      property={PROMPT_PROPERTIES.EXECUTION_MODE}
-                      show={isDifferentFromGlobal(
-                        PROMPT_PROPERTIES.EXECUTION_MODE
-                      )}
-                      onSetDefault={() =>
-                        handleSetAsDefault(
-                          PROMPT_PROPERTIES.EXECUTION_MODE,
-                          workflowProperties.executionMode
-                        )
-                      }
-                    />
-                  }
-                >
-                  <WorkflowVariableValue
-                    value={workflowProperties.executionMode}
-                    vars={workflowVars}
-                    onClear={() =>
-                      postWorkflowPropertiesUpdate({ executionMode: undefined })
-                    }
-                  >
-                    <CustomSelect
-                      id="settings-execution-mode"
-                      schemaPath="executionMode"
-                      triggerAriaLabel="Execution Mode"
-                      value={effectiveExecutionMode}
-                      onChange={handleExecutionModeChange}
-                      options={toSelectOptions(
-                        EXECUTION_MODE_OPTIONS_META,
-                        "executionMode"
-                      )}
-                    />
-                  </WorkflowVariableValue>
-                </FormField>
-              </DrawerRow>
-
-              {/* Row 2: Agent + Skills */}
-              <DrawerRow narrow={isNarrow}>
-                <FormField
-                  label="Agent"
-                  schemaPath="agent"
-                  htmlFor="settings-agent"
-                  description="Custom agent file (.agent.md)"
-                  setAsDefaultButton={
-                    <SetAsDefaultButton
-                      property={PROMPT_PROPERTIES.AGENT}
-                      show={isDifferentFromGlobal(PROMPT_PROPERTIES.AGENT)}
-                      onSetDefault={() =>
-                        handleSetAsDefault(
-                          PROMPT_PROPERTIES.AGENT,
-                          workflowProperties.agent
-                        )
-                      }
-                    />
-                  }
-                >
-                  <WorkflowVariableValue
-                    value={workflowProperties.agent ?? undefined}
-                    vars={workflowVars}
-                    onClear={() =>
-                      postWorkflowPropertiesUpdate({ agent: undefined })
-                    }
-                  >
-                    <CustomSelect
-                      id="settings-agent"
-                      schemaPath="agent"
-                      triggerAriaLabel="Agent"
-                      value={effectiveAgent || ""}
-                      onChange={handleAgentChange}
-                      options={[
-                        ...toSelectOptions(
-                          WORKFLOW_AGENT_SELECTION_OPTIONS_META,
-                          "agent"
-                        ),
-                        ...availableAgents.map((agent) =>
-                          toAgentSelectOption(agent, agent.name || agent.path)
-                        ),
-                      ]}
-                      namespace={DROPDOWN_NAMESPACES.AGENT}
-                      hiddenValues={
-                        hiddenDropdownOptions[DROPDOWN_NAMESPACES.AGENT] ?? []
-                      }
-                      onHideOption={(v) =>
-                        hideDropdownOption(DROPDOWN_NAMESPACES.AGENT, v)
-                      }
-                      onUnhideOption={(v) =>
-                        unhideDropdownOption(DROPDOWN_NAMESPACES.AGENT, v)
-                      }
-                      nonHideableValues={[]}
-                      warning={agentWarn ?? undefined}
-                    />
-                  </WorkflowVariableValue>
-                </FormField>
-
-                <FormField
-                  label="Skills"
-                  schemaPath="skills"
-                  htmlFor="settings-skills"
-                  description="Attach skills (frontmatter only, progressive disclosure)"
-                  setAsDefaultButton={
-                    <SetAsDefaultButton
-                      property={PROMPT_PROPERTIES.SKILLS}
-                      show={isDifferentFromGlobal(PROMPT_PROPERTIES.SKILLS)}
-                      onSetDefault={() =>
-                        handleSetAsDefault(
-                          PROMPT_PROPERTIES.SKILLS,
-                          workflowProperties.skills
-                        )
-                      }
-                    />
-                  }
-                >
-                  <MultiCheckboxDropdown
-                    id="settings-skills"
-                    triggerAriaLabel="Skills"
-                    schemaPath="skills"
-                    selectedValues={effectiveSkills}
-                    onChange={handleSkillsChange}
-                    options={availableSkills.map(toSkillSelectOption)}
-                    placeholder="No skills selected"
-                    namespace={DROPDOWN_NAMESPACES.SKILLS}
-                    hiddenValues={
-                      hiddenDropdownOptions[DROPDOWN_NAMESPACES.SKILLS] ?? []
-                    }
-                    onHideOption={(v) =>
-                      hideDropdownOption(DROPDOWN_NAMESPACES.SKILLS, v)
-                    }
-                    onUnhideOption={(v) =>
-                      unhideDropdownOption(DROPDOWN_NAMESPACES.SKILLS, v)
-                    }
-                    warning={skillsWarn ?? undefined}
-                  />
-                  {effectiveSkills.length > 0 && (
-                    <p className="text-xxs text-description-fg mt-0.5">
-                      Active: {effectiveSkills.join(", ")}
-                    </p>
-                  )}
-                </FormField>
-              </DrawerRow>
-
-              {/* Row 3: Additional Args (full width) */}
-              <FormField
-                label="Additional Args"
-                schemaPath="additionalArgs"
-                description="Extra CLI flags appended to ctrlyoke's standard argument set. Only applies to CLI harnesses."
-                setAsDefaultButton={
-                  <SetAsDefaultButton
-                    property={PROMPT_PROPERTIES.ADDITIONAL_ARGS}
-                    show={isDifferentFromGlobal(
-                      PROMPT_PROPERTIES.ADDITIONAL_ARGS
-                    )}
-                    onSetDefault={() =>
-                      handleSetAsDefault(
-                        PROMPT_PROPERTIES.ADDITIONAL_ARGS,
-                        workflowProperties.additionalArgs,
-                        effectiveHarness
-                      )
-                    }
-                  />
-                }
-              >
-                <AdditionalArgsEditor
-                  id="settings-append-args"
-                  aria-label="Additional arguments"
-                  harnessId={effectiveHarness}
-                  value={additionalArgsInput}
-                  onChange={setAdditionalArgsInput}
-                  onBlur={() => handleAdditionalArgsChange(additionalArgsInput)}
-                  className="w-full text-xs bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border font-mono"
                 />
-              </FormField>
+              ) : activePage === DRAWER_PAGES.HOOKS ? (
+                <SetAsDefaultButton
+                  property={PROMPT_PROPERTIES.HOOKS}
+                  show={isDifferentFromGlobal(PROMPT_PROPERTIES.HOOKS)}
+                  onSetDefault={() =>
+                    handleSetAsDefault(
+                      PROMPT_PROPERTIES.HOOKS,
+                      workflowProperties.hooks
+                    )
+                  }
+                />
+              ) : undefined
+            }
+          />
+          <div
+            className={`px-4 pb-2${activePage === DRAWER_PAGES.MCP ? " flex flex-col flex-1 min-h-0 gap-2" : ` space-y-2${activePage === DRAWER_PAGES.PERMISSIONS ? " min-h-full flex flex-col" : ""}`}`}
+          >
+            {activePage === DRAWER_PAGES.HARNESS && (
+              <>
+                {isRunModeFrame && (
+                  <FormField label="Name" schemaPath="name">
+                    <div className="text-xs text-foreground">
+                      {frame?.label}
+                    </div>
+                    <p className="text-xxs text-description-fg">
+                      {STARTED_CHILD_SETTING_LOCK_REASON}
+                    </p>
+                  </FormField>
+                )}
 
-              {/* Session group: resume, session id and prior context */}
-              <h3 className="pt-1 text-xs font-semibold uppercase tracking-wide text-description-fg">
-                Session
-              </h3>
-              <DrawerRow narrow={isNarrow}>
-                <PropertyGroup>
+                {/* Row 1: Harness + Model */}
+                <DrawerRow narrow={isNarrow}>
                   <FormField
-                    label="Resume Session"
-                    schemaPath="resumeSession"
-                    htmlFor="settings-resume-session"
-                    description="Resume Session continues existing session. Session ID below resumes a specific session or reuses another prompt's session (by number). 'Final Step Session' resumes the session established by the Final Step gate."
+                    label="Harness"
+                    schemaPath="harness"
+                    htmlFor="settings-harness"
+                    description="AI harness for execution"
                     setAsDefaultButton={
                       <SetAsDefaultButton
-                        property={PROMPT_PROPERTIES.RESUME_SESSION}
-                        show={isDifferentFromGlobal(
-                          PROMPT_PROPERTIES.RESUME_SESSION
-                        )}
+                        property={PROMPT_PROPERTIES.HARNESS}
+                        show={isDifferentFromGlobal(PROMPT_PROPERTIES.HARNESS)}
                         onSetDefault={() =>
                           handleSetAsDefault(
-                            PROMPT_PROPERTIES.RESUME_SESSION,
-                            workflowProperties.resumeSession
+                            PROMPT_PROPERTIES.HARNESS,
+                            workflowProperties.harness
                           )
                         }
                       />
                     }
                   >
                     <WorkflowVariableValue
-                      value={
-                        typeof workflowProperties.resumeSession === "string"
-                          ? workflowProperties.resumeSession
-                          : undefined
-                      }
+                      value={workflowProperties.harness}
                       vars={workflowVars}
                       onClear={() =>
-                        postWorkflowPropertiesUpdate({
-                          resumeSession: undefined,
-                        })
+                        postWorkflowPropertiesUpdate({ harness: undefined })
+                      }
+                    >
+                      <HarnessDropdown
+                        id="settings-harness"
+                        shortcutTarget={
+                          PICKER_SHORTCUT_TARGETS.WORKFLOW_HARNESS
+                        }
+                        triggerAriaLabel="Harness"
+                        value={effectiveHarness}
+                        onChange={handleHarnessChange}
+                        harnessStatus={harnessStatus}
+                        hiddenValues={
+                          hiddenDropdownOptions[DROPDOWN_NAMESPACES.HARNESS] ??
+                          []
+                        }
+                        onHideOption={(v) =>
+                          hideDropdownOption(DROPDOWN_NAMESPACES.HARNESS, v)
+                        }
+                        onUnhideOption={(v) =>
+                          unhideDropdownOption(DROPDOWN_NAMESPACES.HARNESS, v)
+                        }
+                      />
+                    </WorkflowVariableValue>
+                    <CompatibilitySummary
+                      diagnostics={permissionDiagnostics}
+                      onReview={reviewCompatibility}
+                    />
+                  </FormField>
+
+                  <FormField
+                    label="Model"
+                    schemaPath="model"
+                    htmlFor="settings-model"
+                    description="AI model for execution"
+                    setAsDefaultButton={
+                      <SetAsDefaultButton
+                        property={PROMPT_PROPERTIES.MODEL}
+                        show={isDifferentFromGlobal(PROMPT_PROPERTIES.MODEL)}
+                        onSetDefault={() =>
+                          handleSetAsDefault(
+                            PROMPT_PROPERTIES.MODEL,
+                            workflowProperties.model
+                          )
+                        }
+                      />
+                    }
+                  >
+                    <WorkflowVariableValue
+                      value={workflowProperties.model}
+                      vars={workflowVars}
+                      onClear={() =>
+                        postWorkflowPropertiesUpdate({ model: undefined })
                       }
                     >
                       <CustomSelect
-                        id="settings-resume-session"
-                        schemaPath="resumeSession"
-                        shortcutTarget={PICKER_SHORTCUT_TARGETS.WORKFLOW_RESUME}
-                        triggerAriaLabel="Resume Session"
-                        value={
-                          workflowProperties.sessionId ===
-                            SESSION_ID_SENTINELS.FINAL_STEP &&
-                          effectiveResumeSession
-                            ? SESSION_ID_SENTINELS.FINAL_STEP
-                            : effectiveResumeSession
-                              ? RESUME_SESSION_SELECTIONS.YES
-                              : RESUME_SESSION_SELECTIONS.NO
+                        id="settings-model"
+                        schemaPath="model"
+                        shortcutTarget={PICKER_SHORTCUT_TARGETS.WORKFLOW_MODEL}
+                        triggerAriaLabel="Model"
+                        value={effectiveModel}
+                        onChange={handleModelChange}
+                        options={
+                          currentHarnessModels.length === 0
+                            ? [
+                                {
+                                  value: "",
+                                  label: "Loading models...",
+                                  disabled: true,
+                                },
+                              ]
+                            : currentHarnessModels.map((m) => ({
+                                value: m.value,
+                                label: m.label,
+                                description: m.description,
+                              }))
                         }
-                        onChange={handleResumeSessionChange}
-                        options={[...getResumeSessionOptions()]}
+                        {...modelHiding}
+                        nonHideableValues={["default", ""]}
+                        warning={modelWarn ?? undefined}
                       />
                     </WorkflowVariableValue>
-                    {/* Session ID input — always visible, grayed out when not applicable */}
-                    <div
-                      className={`mt-1 ${
-                        effectiveResumeSession &&
-                        workflowProperties.sessionId !==
-                          SESSION_ID_SENTINELS.FINAL_STEP
-                          ? ""
-                          : "opacity-50 pointer-events-none"
-                      }`}
-                      title={
-                        !effectiveResumeSession
-                          ? "Enable Resume Session to specify a Session ID"
-                          : workflowProperties.sessionId ===
-                              SESSION_ID_SENTINELS.FINAL_STEP
-                            ? "Using Final Step Session — no explicit Session ID needed"
-                            : undefined
-                      }
-                    >
-                      <input
-                        type="text"
-                        id="settings-session-id"
-                        aria-label="Session ID"
-                        value={sessionIdInput}
-                        onChange={(e) => setSessionIdInput(e.target.value)}
-                        onBlur={(e) => handleSessionIdChange(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === KEYBOARD_KEYS.ENTER)
-                            e.currentTarget.blur();
-                        }}
-                        placeholder="Session ID, prompt number, or blank for auto-resume"
-                        className="w-full px-2 text-xs bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border h-(--cy-input-height)"
-                        title="Enter session ID (UUID), prompt number (e.g., 1, 2, 3), or leave blank for auto-resume. Auto-resume continues the most recent session from an earlier prompt using the same harness."
-                      />
-                      {effectiveResumeSession &&
-                        workflowProperties.sessionId !==
-                          SESSION_ID_SENTINELS.FINAL_STEP &&
-                        !sessionIdInput && (
-                          <AutoResumeStatusRow preview={autoResumePreview} />
-                        )}
-                    </div>
                   </FormField>
-                </PropertyGroup>
+                </DrawerRow>
 
-                <PropertyGroup>
+                <DrawerRow narrow={isNarrow}>
                   <FormField
-                    label="Prior Context"
-                    schemaPath="priorContext"
-                    htmlFor="settings-prior-context"
-                    description="Send prior step outputs with the prompt"
+                    label={REASONING_EFFORT_UI_LABELS.FIELD}
+                    schemaPath="reasoningEffort"
+                    htmlFor="settings-reasoning-effort"
                     setAsDefaultButton={
                       <SetAsDefaultButton
-                        property={PROMPT_PROPERTIES.PRIOR_CONTEXT}
+                        property={PROMPT_PROPERTIES.REASONING_EFFORT}
                         show={isDifferentFromGlobal(
-                          PROMPT_PROPERTIES.PRIOR_CONTEXT
+                          PROMPT_PROPERTIES.REASONING_EFFORT
                         )}
                         onSetDefault={() =>
                           handleSetAsDefault(
-                            PROMPT_PROPERTIES.PRIOR_CONTEXT,
-                            workflowProperties.priorContext
+                            PROMPT_PROPERTIES.REASONING_EFFORT,
+                            workflowProperties.reasoningEffort
                           )
                         }
                       />
                     }
                   >
-                    <PriorContextSelect
-                      id="settings-prior-context"
-                      detailId="settings-prior-context-detail"
-                      schemaPath="priorContext"
-                      value={effectivePriorContext}
-                      onChange={handlePriorContextChange}
-                      detail={
-                        workflowProperties.priorContextDetail ??
-                        PRIOR_CONTEXT_DETAILS.FULL
-                      }
-                      onDetailChange={handlePriorContextDetailChange}
-                    />
-                  </FormField>
-                </PropertyGroup>
-              </DrawerRow>
-
-              {/* Worktree group: the mode selector and the fields it reveals */}
-              <PropertyGroup>
-                <WorktreeConfigEditor
-                  idPrefix="settings"
-                  label="Worktree"
-                  disabled={isRunModeFrame}
-                  value={worktreeEditorValue}
-                  presets={worktreePresetCatalog}
-                  library={worktreeLibrary}
-                  inheritLabel={worktreeInheritLabel}
-                  options={
-                    isInlineProjection
-                      ? INLINE_WORKTREE_OPTIONS
-                      : worktreeInheritLabel
-                        ? ROOT_INHERIT_DEFAULT_OPTIONS
-                        : WORKFLOW_WORKTREE_OPTIONS
-                  }
-                  seedDefaults={resolvedDefaultWorktree}
-                  onChange={handleWorktreeChange}
-                  // The containing catalog of an inline projection belongs to
-                  // its parent's view, which this panel can't reveal.
-                  onEditPreset={
-                    isInlineProjection
-                      ? undefined
-                      : (name) =>
-                          useUiStore.getState().revealWorktreePresets(name, {
-                            mobile: isMobileMode,
-                          })
-                  }
-                  narrow={isNarrow}
-                  setAsDefaultButton={
-                    <SetAsDefaultButton
-                      property={PROMPT_PROPERTIES.WORKTREE}
-                      show={
-                        isDifferentFromGlobal(PROMPT_PROPERTIES.WORKTREE) &&
-                        canSetWorktreeAsDefault
-                      }
-                      onSetDefault={() =>
-                        handleSetAsDefault(
-                          PROMPT_PROPERTIES.WORKTREE,
-                          workflowProperties.worktree
-                        )
-                      }
-                    />
-                  }
-                />
-
-                {isRunModeFrame && (
-                  <p className="text-xxs text-description-fg">
-                    {STARTED_CHILD_SETTING_LOCK_REASON}
-                  </p>
-                )}
-
-                {!isInlineProjection && (
-                  <ManagePresetsLink
-                    catalog="worktree"
-                    onClick={() =>
-                      useUiStore.getState().revealWorktreePresets(undefined, {
-                        mobile: isMobileMode,
-                      })
-                    }
-                  />
-                )}
-
-                {workflowProperties.worktree === undefined &&
-                  effectiveWorktreeMode !== undefined &&
-                  effectiveWorktreeMode !== WORKTREE_MODE_SELECTIONS.NONE &&
-                  effectiveWorktreeMode !==
-                    WORKTREE_MODE_SELECTIONS.INHERIT && (
-                    <p className="text-xxs text-warning-fg" role="status">
-                      This worktree default is inherited from settings.
-                      {effectiveWorktreeMode === WORKTREE_MODES.NAMED &&
-                        " It uses one workspace-wide exclusive lease, so concurrent runs of this workflow serialize on the same branch."}
-                    </p>
-                  )}
-              </PropertyGroup>
-            </>
-          )}
-
-          {activePage === DRAWER_PAGES.DEFINITIONS && (
-            <>
-              <PropertyGroup>
-                <FormField
-                  label="Variables"
-                  schemaPath="vars"
-                  description="Workflow-level defaults for {{name}} substitution in prompt text, model, additional arguments, hook command/env, pre- and end-condition script/env and retry prompts, script-step script/env, and worktree setup commands. CLI --var values override these defaults. Unresolved placeholders remain literal text and are reported as an advisory."
-                >
-                  <KeyValueRowsEditor
-                    label="name=value"
-                    id={WORKFLOW_VARS_EDITOR_ID}
-                    ariaLabel="Variables"
-                    value={workflowProperties.vars ?? {}}
-                    onChange={handleVarsChange}
-                    keyKind="variable"
-                    entryNoun="variable"
-                  />
-                </FormField>
-              </PropertyGroup>
-
-              <h3 className="pt-2 text-xs font-semibold uppercase tracking-wide text-description-fg">
-                Presets
-              </h3>
-              <PresetsSection
-                id="settings-condition-presets"
-                title={`Condition presets (${
-                  Object.keys(workflowProperties.conditions ?? {}).length
-                })`}
-                expanded={presetsExpanded}
-                onToggle={() => setPresetsExpanded(!presetsExpanded)}
-                unusedNames={unusedConditionNames}
-                onRemoveUnused={(names) =>
-                  postWorkflowPropertiesUpdate({
-                    conditions: withoutPresets(
-                      workflowProperties.conditions,
-                      names
-                    ),
-                  })
-                }
-                libraryButton={
-                  <OpenPresetLibraryButton
-                    catalog="condition"
-                    landmark={
-                      SETTINGS_CATALOG["landmark:definitions.conditionPresets"]
-                    }
-                    narrow={isNarrow}
-                  />
-                }
-              >
-                <p className="text-xs text-description-fg">
-                  {PRESET_SECTION_INTRO} {PRESET_EDITS_NOTE}
-                </p>
-                <ConditionPresetsEditor
-                  key={presetRevealNonce}
-                  value={Object.fromEntries(
-                    presetRows.map((row) => [row.name, row.preset])
-                  )}
-                  onChange={(edited) =>
-                    postWorkflowPropertiesUpdate({
-                      conditions: workflowPresetsFromRows(
-                        workflowProperties.conditions,
-                        presetRows,
-                        edited
-                      ),
-                    })
-                  }
-                  useCounts={presetUseCounts}
-                  warnUnusedHidden
-                  deletableNames={workflowOnlyPresetNames(presetRows)}
-                  readOnly={presetRows
-                    .filter((row) => !row.included)
-                    .map((row) => row.name)}
-                  renderLeading={(name) => {
-                    const row = presetRows.find((r) => r.name === name);
-                    if (!row) return null;
-                    return (
-                      <PresetIncludeCheckbox
-                        row={row}
-                        uses={presetUseCounts?.[name] ?? 0}
-                        onToggleInclude={(include) =>
-                          postWorkflowPropertiesUpdate({
-                            conditions: togglePresetRow(
-                              workflowProperties.conditions,
-                              row,
-                              include
-                            ),
-                          })
-                        }
-                      />
-                    );
-                  }}
-                  renderDetails={(name) => {
-                    const row = presetRows.find((r) => r.name === name);
-                    if (!row) return null;
-                    return (
-                      <PresetRowControls
-                        row={row}
-                        unused={
-                          row.included && (presetUseCounts?.[name] ?? 0) === 0
-                        }
-                        library={{
-                          settingsPath: SETTING_PATHS.CONDITION_PRESETS,
-                          perScope: (settings) =>
-                            settings.conditionPresetsByScope,
-                          scopeAriaLabel: (presetName) =>
-                            `Library scope for ${presetName}`,
-                        }}
-                        onReset={() => {
-                          const source = row.sourcePreset;
-                          if (!source) return;
-                          postWorkflowPropertiesUpdate({
-                            conditions: {
-                              ...workflowProperties.conditions,
-                              [name]: structuredClone(source),
-                            },
-                          });
-                        }}
-                      />
-                    );
-                  }}
-                  expandedName={expandedPresetName}
-                  narrow={isNarrow}
-                />
-              </PresetsSection>
-
-              <PresetsSection
-                id="settings-worktree-presets"
-                title={`Worktree presets (${
-                  Object.keys(workflowProperties.worktreePresets ?? {}).length
-                })`}
-                expanded={worktreePresetsExpanded}
-                onToggle={() =>
-                  setWorktreePresetsExpanded(!worktreePresetsExpanded)
-                }
-                unusedNames={unusedWorktreeNames}
-                onRemoveUnused={(names) =>
-                  postWorkflowPropertiesUpdate({
-                    worktreePresets: withoutPresets(
-                      workflowProperties.worktreePresets,
-                      names
-                    ),
-                  })
-                }
-                libraryButton={
-                  <OpenPresetLibraryButton
-                    catalog="worktree"
-                    landmark={
-                      SETTINGS_CATALOG["landmark:definitions.worktreePresets"]
-                    }
-                    narrow={isNarrow}
-                  />
-                }
-              >
-                <p className="text-xs text-description-fg">
-                  {PRESET_SECTION_INTRO} {PRESET_EDITS_NOTE}
-                </p>
-                <WorktreePresetsEditor
-                  key={worktreePresetRevealNonce}
-                  presets={Object.fromEntries(
-                    worktreePresetRows.map((row) => [row.name, row.preset])
-                  )}
-                  onChange={(edited) =>
-                    postWorkflowPropertiesUpdate({
-                      worktreePresets: workflowPresetsFromRows(
-                        workflowProperties.worktreePresets,
-                        worktreePresetRows,
-                        edited
-                      ),
-                    })
-                  }
-                  useCounts={worktreePresetUseCounts}
-                  warnUnusedHidden
-                  deletableNames={workflowOnlyPresetNames(worktreePresetRows)}
-                  readOnly={worktreePresetRows
-                    .filter((row) => !row.included)
-                    .map((row) => row.name)}
-                  renderLeading={(name) => {
-                    const row = worktreePresetRows.find((r) => r.name === name);
-                    if (!row) return null;
-                    return (
-                      <PresetIncludeCheckbox
-                        row={row}
-                        uses={worktreePresetUseCounts?.[name] ?? 0}
-                        onToggleInclude={(include) =>
-                          postWorkflowPropertiesUpdate({
-                            worktreePresets: togglePresetRow(
-                              workflowProperties.worktreePresets,
-                              row,
-                              include
-                            ),
-                          })
-                        }
-                      />
-                    );
-                  }}
-                  renderDetails={(name) => {
-                    const row = worktreePresetRows.find((r) => r.name === name);
-                    if (!row) return null;
-                    return (
-                      <PresetRowControls
-                        row={row}
-                        unused={
-                          row.included &&
-                          (worktreePresetUseCounts?.[name] ?? 0) === 0
-                        }
-                        library={{
-                          settingsPath: SETTING_PATHS.WORKTREE_PRESETS,
-                          perScope: (settings) =>
-                            settings.worktreePresetsByScope,
-                          scopeAriaLabel: (presetName) =>
-                            `Library scope for ${presetName}`,
-                        }}
-                        onReset={() => {
-                          const source = row.sourcePreset;
-                          if (!source) return;
-                          postWorkflowPropertiesUpdate({
-                            worktreePresets: {
-                              ...workflowProperties.worktreePresets,
-                              [name]: structuredClone(source),
-                            },
-                          });
-                        }}
-                      />
-                    );
-                  }}
-                  worktree={
-                    typeof effectiveWorktree === "object"
-                      ? effectiveWorktree
-                      : undefined
-                  }
-                  narrow={isNarrow}
-                  expandedName={expandedWorktreePresetName}
-                />
-              </PresetsSection>
-
-              <PresetsSection
-                id="settings-step-presets"
-                title={`Step presets (${Object.keys(ownStepPresets).length})`}
-                expanded={stepPresetsExpanded}
-                onToggle={() => setStepPresetsExpanded(!stepPresetsExpanded)}
-                unusedNames={unusedStepPresetNames}
-                onRemoveUnused={
-                  isRunModeFrame
-                    ? undefined
-                    : (names) =>
-                        replaceWorkflowStepPresets(
-                          ownStepPresets,
-                          withoutPresets(ownStepPresets, names)
-                        )
-                }
-                libraryButton={
-                  <OpenPresetLibraryButton
-                    catalog="step"
-                    landmark={
-                      SETTINGS_CATALOG["landmark:definitions.stepPresets"]
-                    }
-                    narrow={isNarrow}
-                  />
-                }
-              >
-                <p className="text-xs text-description-fg">
-                  {PRESET_SECTION_INTRO} The Add step menu offers every preset,
-                  checked or not. To make your own, use Save as preset on a
-                  step.
-                </p>
-                {isRunModeFrame && (
-                  <p className="text-xs text-description-fg">
-                    {RUN_FRAME_STEP_PRESETS_LOCK_REASON}
-                  </p>
-                )}
-                <StepPresetsEditor
-                  idPrefix="workflow-step-presets"
-                  presets={Object.fromEntries(
-                    stepPresetRows.map((row) => [row.name, row.preset])
-                  )}
-                  onChange={(edited) =>
-                    replaceWorkflowStepPresets(
-                      ownStepPresets,
-                      workflowPresetsFromRows(
-                        workflowProperties.stepPresets,
-                        stepPresetRows,
-                        edited
-                      )
-                    )
-                  }
-                  references={stepPresetReferences}
-                  onRenamePreset={(from, to, preset) =>
-                    saveWorkflowStepPreset(to, preset, { renameFrom: from })
-                  }
-                  onEditStep={(name) =>
-                    openPresetInEditor(
-                      STEP_PRESET_SAVE_TARGETS.WORKFLOW,
-                      name,
-                      ownStepPresets[name]
-                    )
-                  }
-                  deletableNames={workflowOnlyPresetNames(stepPresetRows)}
-                  readOnly={
-                    isRunModeFrame
-                      ? true
-                      : stepPresetRows
-                          .filter((row) => !row.included)
-                          .map((row) => row.name)
-                  }
-                  warnUnusedHidden
-                  useCounts={stepPresetUseCounts}
-                  reservedNames={[]}
-                  canCreate={false}
-                  renderLeading={(name) => {
-                    const row = stepPresetRows.find((r) => r.name === name);
-                    if (!row || isRunModeFrame) return null;
-                    return (
-                      <PresetIncludeCheckbox
-                        row={row}
-                        uses={stepPresetUseCounts[name] ?? 0}
-                        referenceNames={stepPresetReferences[name]}
-                        onToggleInclude={(include) =>
-                          replaceWorkflowStepPresets(
-                            ownStepPresets,
-                            togglePresetRow(
-                              workflowProperties.stepPresets,
-                              row,
-                              include
-                            )
-                          )
-                        }
-                      />
-                    );
-                  }}
-                  renderDetails={(name) => {
-                    const row = stepPresetRows.find((r) => r.name === name);
-                    if (!row || isRunModeFrame) return null;
-                    return (
-                      <PresetRowControls
-                        row={row}
-                        unused={
-                          row.included && (stepPresetUseCounts[name] ?? 0) === 0
-                        }
-                        library={{
-                          settingsPath: SETTING_PATHS.STEP_PRESETS,
-                          perScope: (settings) => settings.stepPresetsByScope,
-                          scopeAriaLabel: (presetName) =>
-                            `Library scope for ${presetName}`,
-                        }}
-                        onReset={() => {
-                          const source = row.sourcePreset;
-                          if (!source) return;
-                          replaceWorkflowStepPresets(ownStepPresets, {
-                            ...ownStepPresets,
-                            [name]: structuredClone(source),
-                          });
-                        }}
-                      />
-                    );
-                  }}
-                  narrow={isNarrow}
-                />
-              </PresetsSection>
-            </>
-          )}
-          {activePage === DRAWER_PAGES.VALIDATION && (
-            <div className="space-y-4">
-              <PropertyGroup>
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="settings-pre-condition-mode"
-                    className="text-xs font-semibold uppercase text-description-fg"
-                  >
-                    Pre-Condition
-                  </label>
-                  {canSetConditionAsDefault(preConditionSource) && (
-                    <SetAsDefaultButton
-                      property={PROMPT_PROPERTIES.PRE_CONDITION}
-                      show={isDifferentFromGlobal(
-                        PROMPT_PROPERTIES.PRE_CONDITION
-                      )}
-                      onSetDefault={() =>
-                        handleSetAsDefault(
-                          PROMPT_PROPERTIES.PRE_CONDITION,
-                          workflowProperties.preCondition
-                        )
-                      }
-                    />
-                  )}
-                </div>
-                <ConditionSourceSelect
-                  id="settings-pre-condition-mode"
-                  schemaPath="preCondition"
-                  triggerAriaLabel="Pre-Condition"
-                  site={CONDITION_USE_SITES.PRE_CONDITION}
-                  conditions={workflowProperties.conditions}
-                  library={conditionLibrary}
-                  onManagePresets={manageConditionPresets}
-                  value={preConditionSource}
-                  onChange={changeConditionSource(
-                    PROMPT_PROPERTIES.PRE_CONDITION
-                  )}
-                />
-                <AnimatedSection
-                  visible={
-                    preConditionSource.kind === CONDITION_SOURCE_KINDS.CUSTOM
-                  }
-                >
-                  <div className="space-y-3">
-                    <ScriptConditionEditor
-                      variant={PROMPT_PROPERTIES.PRE_CONDITION}
-                      schemaPath="preCondition"
-                      value={effectivePreCondition}
-                      onChange={(updated: ScriptConditionValue) =>
-                        updateCondition(
-                          PROMPT_PROPERTIES.PRE_CONDITION,
-                          updated as WorkflowProperties["preCondition"]
-                        )
-                      }
-                      narrow={isNarrow}
-                      idPrefix="settings-pre"
-                    />
-                  </div>
-                </AnimatedSection>
-                {preConditionSource.kind === CONDITION_SOURCE_KINDS.PRESET &&
-                  isConditionReference(effectivePreCondition) && (
-                    <PresetReferenceSummary
-                      reference={effectivePreCondition}
-                      conditions={workflowProperties.conditions}
-                      site={CONDITION_USE_SITES.PRE_CONDITION}
-                      onChange={(next) =>
-                        updateCondition(PROMPT_PROPERTIES.PRE_CONDITION, next)
-                      }
-                      onCustomize={(condition) =>
-                        updateCondition(
-                          PROMPT_PROPERTIES.PRE_CONDITION,
-                          condition
-                        )
-                      }
-                      idPrefix="settings-pre"
-                    />
-                  )}
-                <ManagePresetsLink
-                  catalog="condition"
-                  onClick={() =>
-                    useUiStore.getState().revealConditionPresets(undefined, {
-                      mobile: isMobileMode,
-                    })
-                  }
-                />
-              </PropertyGroup>
-
-              <PropertyGroup>
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="settings-end-condition-mode"
-                    className="text-xs font-semibold uppercase text-description-fg"
-                  >
-                    End Condition
-                  </label>
-                  {canSetConditionAsDefault(endConditionSource) && (
-                    <SetAsDefaultButton
-                      property={PROMPT_PROPERTIES.END_CONDITION}
-                      show={isDifferentFromGlobal(
-                        PROMPT_PROPERTIES.END_CONDITION
-                      )}
-                      onSetDefault={() =>
-                        handleSetAsDefault(
-                          PROMPT_PROPERTIES.END_CONDITION,
-                          workflowProperties.endCondition
-                        )
-                      }
-                    />
-                  )}
-                </div>
-                <ConditionSourceSelect
-                  id="settings-end-condition-mode"
-                  schemaPath="endCondition"
-                  triggerAriaLabel="End Condition"
-                  site={CONDITION_USE_SITES.END_CONDITION}
-                  conditions={workflowProperties.conditions}
-                  library={conditionLibrary}
-                  onManagePresets={manageConditionPresets}
-                  value={endConditionSource}
-                  onChange={changeConditionSource(
-                    PROMPT_PROPERTIES.END_CONDITION
-                  )}
-                />
-                <AnimatedSection
-                  visible={
-                    endConditionSource.kind === CONDITION_SOURCE_KINDS.CUSTOM
-                  }
-                >
-                  <div className="space-y-3">
-                    <ScriptConditionEditor
-                      variant={PROMPT_PROPERTIES.END_CONDITION}
-                      schemaPath="endCondition"
-                      value={effectiveEndCondition}
-                      onChange={(updated: ScriptConditionValue) =>
-                        updateCondition(
-                          PROMPT_PROPERTIES.END_CONDITION,
-                          updated as WorkflowProperties["endCondition"]
-                        )
-                      }
-                      narrow={isNarrow}
-                      idPrefix="settings-end"
-                    />
-                  </div>
-                </AnimatedSection>
-                {endConditionSource.kind === CONDITION_SOURCE_KINDS.PRESET &&
-                  isConditionReference(effectiveEndCondition) && (
-                    <PresetReferenceSummary
-                      reference={effectiveEndCondition}
-                      conditions={workflowProperties.conditions}
-                      site={CONDITION_USE_SITES.END_CONDITION}
-                      onChange={(next) =>
-                        updateCondition(PROMPT_PROPERTIES.END_CONDITION, next)
-                      }
-                      onCustomize={(condition) =>
-                        updateCondition(
-                          PROMPT_PROPERTIES.END_CONDITION,
-                          condition
-                        )
-                      }
-                      idPrefix="settings-end"
-                    />
-                  )}
-                <ManagePresetsLink
-                  catalog="condition"
-                  onClick={() =>
-                    useUiStore.getState().revealConditionPresets(undefined, {
-                      mobile: isMobileMode,
-                    })
-                  }
-                />
-              </PropertyGroup>
-
-              {/* Error Behavior Section */}
-              <PropertyGroup>
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="settings-error-on-error"
-                    className="text-xs font-semibold uppercase text-description-fg"
-                  >
-                    Error Behavior
-                  </label>
-                  <SetAsDefaultButton
-                    property={PROMPT_PROPERTIES.ERROR_BEHAVIOR}
-                    show={isDifferentFromGlobal(
-                      PROMPT_PROPERTIES.ERROR_BEHAVIOR
-                    )}
-                    onSetDefault={() =>
-                      handleSetAsDefault(
-                        PROMPT_PROPERTIES.ERROR_BEHAVIOR,
-                        workflowProperties.errorBehavior
-                      )
-                    }
-                  />
-                </div>
-                <p className="text-xs text-description-fg">
-                  What to do if a pre-condition, prompt/harness, end-condition,
-                  or script step encounters an internal error: stop, retry, or
-                  continue.
-                </p>
-                <ErrorBehaviorEditor
-                  schemaPath="errorBehavior"
-                  value={effectiveErrorBehavior}
-                  onChange={handleErrorBehaviorChange}
-                  idPrefix="settings-error"
-                  onClearVariable={() =>
-                    postWorkflowPropertiesUpdate({ errorBehavior: undefined })
-                  }
-                />
-              </PropertyGroup>
-
-              {/* Quota Guard Section */}
-              <PropertyGroup>
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="settings-usage-guard-enabled"
-                    title={schemaFieldTitle("Quota Guard", "usageGuard")}
-                    className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg cursor-pointer"
-                  >
-                    <input
-                      type="checkbox"
-                      id="settings-usage-guard-enabled"
-                      aria-label="Enable Quota Guard"
-                      checked={effectiveUsageGuard != null}
-                      onChange={(e) => handleUsageGuardToggle(e.target.checked)}
-                    />
-                    Quota Guard
-                  </label>
-                  <SetAsDefaultButton
-                    property={PROMPT_PROPERTIES.USAGE_GUARD}
-                    show={isDifferentFromGlobal(PROMPT_PROPERTIES.USAGE_GUARD)}
-                    onSetDefault={() =>
-                      handleSetAsDefault(
-                        PROMPT_PROPERTIES.USAGE_GUARD,
-                        workflowProperties.usageGuard ?? null
-                      )
-                    }
-                  />
-                </div>
-                <p className="text-xs text-description-fg">
-                  Pause between steps before a harness runs out of quota, and
-                  resume when its window resets.
-                </p>
-                <AnimatedSection visible={effectiveUsageGuard != null}>
-                  {effectiveUsageGuard && (
-                    <UsageGuardEditor
-                      value={effectiveUsageGuard}
-                      onChange={(usageGuard) =>
-                        postWorkflowPropertiesUpdate({ usageGuard })
-                      }
-                      schemaPath="usageGuard"
-                      idPrefix="settings-usage-guard"
-                      primaryHarness={effectiveHarness as HarnessId}
-                    />
-                  )}
-                </AnimatedSection>
-              </PropertyGroup>
-
-              <FormField
-                label="Max Steps"
-                schemaPath="maxSteps"
-                htmlFor="settings-max-steps"
-                setAsDefaultButton={
-                  <SetAsDefaultButton
-                    property={PROMPT_PROPERTIES.MAX_STEPS}
-                    show={isDifferentFromGlobal(PROMPT_PROPERTIES.MAX_STEPS)}
-                    onSetDefault={() =>
-                      handleSetAsDefault(
-                        PROMPT_PROPERTIES.MAX_STEPS,
-                        workflowProperties.maxSteps
-                      )
-                    }
-                  />
-                }
-              >
-                {/* Like Model and Execution Mode, the workflow shows its
-                    effective value and offers no Inherit entry. */}
-                <LimitSelect
-                  id="settings-max-steps"
-                  label="Max Steps"
-                  path="maxSteps"
-                  value={effectiveMaxSteps}
-                  onChange={handleMaxStepsChange}
-                  acceptsVariable
-                  customFallback={
-                    isUnlimited(globalSettings.maxSteps)
-                      ? DEFAULT_MAX_STEPS
-                      : globalSettings.maxSteps
-                  }
-                />
-              </FormField>
-            </div>
-          )}
-
-          {activePage === DRAWER_PAGES.MCP && (
-            <div className="flex-1 flex flex-col min-h-0">
-              <McpServersEditor
-                controlId="settings-mcp-servers"
-                value={effectiveMcpServers as McpServersValue}
-                onChange={handleMcpServersChange}
-                showDefault={false}
-                fillHeight={true}
-                diagnostics={mcpDiagnostics}
-                builtInFootnote={
-                  <McpPresetSummary
-                    counts={countAgentPresets({
-                      steps: workflowProperties.stepPresets,
-                      conditions: workflowProperties.conditions,
-                      worktrees: workflowProperties.worktreePresets,
-                    })}
-                    ctrlyokeAttached={includesCtrlYokeServer(
-                      effectiveMcpServers
-                    )}
-                    onOpenPresets={() =>
-                      setActivePage(DRAWER_PAGES.DEFINITIONS)
-                    }
-                  />
-                }
-              />
-            </div>
-          )}
-
-          {activePage === DRAWER_PAGES.PERMISSIONS && (
-            <div className="flex-1 flex flex-col min-h-0">
-              <div className="flex-1 flex flex-col min-h-0 gap-2">
-                {/* Sandbox group: Mode only means something while the sandbox is On. */}
-                <PropertyGroup>
-                  <FormField
-                    label={SANDBOX_UI_LABELS.FIELD}
-                    schemaPath="sandbox"
-                    htmlFor="settings-sandbox"
-                  >
+                    {/* Like Model and Execution Mode, the workflow shows its
+                      effective value (own, else inherited, else the settings
+                      default) and offers no Inherit entry; only steps do. */}
                     <CustomSelect
-                      id="settings-sandbox"
-                      triggerAriaLabel={SANDBOX_UI_LABELS.FIELD}
-                      value={sandboxSelectionFromValue(
-                        workflowProperties.sandbox
+                      id="settings-reasoning-effort"
+                      schemaPath="reasoningEffort"
+                      triggerAriaLabel={REASONING_EFFORT_UI_LABELS.FIELD}
+                      value={reasoningEffortSelectionFromValue(
+                        effectiveReasoningEffort
                       )}
-                      onChange={(value) => {
-                        const sandbox = sandboxValueFromSelection(value);
-                        postWorkflowPropertiesUpdate({ sandbox });
-                      }}
-                      options={sandboxSelectOptions(globalSettings.sandbox)}
+                      onChange={(value) =>
+                        postWorkflowPropertiesUpdate({
+                          reasoningEffort:
+                            reasoningEffortValueFromSelection(value),
+                        })
+                      }
+                      options={reasoningEffortPickerOptions({
+                        harness: effectiveHarness,
+                        model: effectiveModel,
+                        models: currentHarnessModels,
+                        inherited: undefined,
+                        current: effectiveReasoningEffort,
+                      })}
                     />
-                    {sandboxSupport && (
+                    {reasoningEffortNotes.length > 0 && (
                       <FieldDiagnostic
-                        id="settings-sandbox-diagnostic"
-                        diagnostics={[sandboxSupport]}
+                        id="settings-reasoning-effort-diagnostic"
+                        diagnostics={reasoningEffortNotes}
                         className="mt-1"
                       />
                     )}
                   </FormField>
-                  <AnimatedSection visible={sandboxModeVisible}>
-                    <FormField
-                      label={SANDBOX_UI_LABELS.MODE_FIELD}
-                      schemaPath="sandboxMode"
-                      htmlFor="settings-sandbox-mode"
-                    >
-                      <CustomSelect
-                        id="settings-sandbox-mode"
-                        schemaPath="sandboxMode"
-                        triggerAriaLabel={SANDBOX_UI_LABELS.MODE_FIELD}
-                        value={sandboxModeSelectionFromValue(
-                          workflowProperties.sandboxMode
-                        )}
-                        onChange={(value) => {
-                          const sandboxMode =
-                            sandboxModeValueFromSelection(value);
-                          postWorkflowPropertiesUpdate({ sandboxMode });
-                        }}
-                        options={sandboxModeSelectOptions(
-                          globalSettings.sandboxMode
-                        )}
-                      />
-                    </FormField>
-                  </AnimatedSection>
-                </PropertyGroup>
-
-                <PropertyGroup>
                   <FormField
-                    label="Trusted External Roots"
-                    schemaPath="trustedExternalRoots"
-                    htmlFor="settings-trusted-external-roots-mode"
-                    description="Outside folders this workflow's agents get: the ones agents get by default (set in Settings), your own list, or none."
+                    label="Execution Mode"
+                    schemaPath="executionMode"
+                    htmlFor="settings-execution-mode"
+                    description={EXECUTION_MODE_HELP_TEXT}
                     setAsDefaultButton={
-                      isInlineProjection ? undefined : (
-                        <SetAsDefaultButton
-                          property={PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS}
-                          show={isDifferentFromGlobal(
-                            PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS
-                          )}
-                          onSetDefault={() =>
-                            handleSetAsDefault(
-                              PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
-                              workflowProperties.trustedExternalRoots
-                            )
-                          }
-                        />
-                      )
+                      <SetAsDefaultButton
+                        property={PROMPT_PROPERTIES.EXECUTION_MODE}
+                        show={isDifferentFromGlobal(
+                          PROMPT_PROPERTIES.EXECUTION_MODE
+                        )}
+                        onSetDefault={() =>
+                          handleSetAsDefault(
+                            PROMPT_PROPERTIES.EXECUTION_MODE,
+                            workflowProperties.executionMode
+                          )
+                        }
+                      />
                     }
                   >
-                    {isInlineProjection ? (
-                      <InlineTrustedRootsReadOnly
-                        fileChild={isFileFrame}
-                        reason={
-                          isFileFrame && isRunModeFrame
-                            ? STARTED_CHILD_SETTING_LOCK_REASON
-                            : undefined
-                        }
-                        roots={
-                          isFileFrame
-                            ? workflowProperties.trustedExternalRoots ===
-                              undefined
-                              ? defaultTrustedRoots
-                              : workflowProperties.trustedExternalRoots
-                            : inheritedTrustedRoots === undefined
-                              ? defaultTrustedRoots
-                              : inheritedTrustedRoots
-                        }
-                      />
-                    ) : (
+                    <WorkflowVariableValue
+                      value={workflowProperties.executionMode}
+                      vars={workflowVars}
+                      onClear={() =>
+                        postWorkflowPropertiesUpdate({
+                          executionMode: undefined,
+                        })
+                      }
+                    >
                       <CustomSelect
-                        id="settings-trusted-external-roots-mode"
-                        schemaPath="trustedExternalRoots"
-                        triggerAriaLabel="Trusted External Roots"
-                        value={trustedRootsMode}
-                        onChange={handleTrustedRootsModeChange}
+                        id="settings-execution-mode"
+                        schemaPath="executionMode"
+                        triggerAriaLabel="Execution Mode"
+                        value={effectiveExecutionMode}
+                        onChange={handleExecutionModeChange}
                         options={toSelectOptions(
-                          TRUSTED_ROOTS_SELECTION_OPTIONS_META,
-                          "trustedExternalRoots"
-                        ).map((option) =>
-                          option.value === TRUSTED_ROOTS_MODES.INHERIT
-                            ? {
-                                ...option,
-                                label: `Inherit (${
-                                  defaultTrustedRoots.length > 0
-                                    ? pluralize(
-                                        defaultTrustedRoots.length,
-                                        "folder"
-                                      )
-                                    : "None"
-                                })`,
-                              }
-                            : option
+                          EXECUTION_MODE_OPTIONS_META,
+                          "executionMode"
                         )}
                       />
-                    )}
-                    {!isInlineProjection &&
-                      trustedRootsMode === TRUSTED_ROOTS_MODES.CUSTOM && (
-                        <TrustedRootsListEditor
-                          entries={trustedRootsInput.map((path) => ({ path }))}
-                          showDecisionStatus={false}
-                          onAdd={handleTrustedRootAdd}
-                          onBrowse={handleBrowseTrustedRoot}
-                          onRemove={handleTrustedRootRemove}
-                        />
-                      )}
+                    </WorkflowVariableValue>
                   </FormField>
-                </PropertyGroup>
+                </DrawerRow>
 
+                {/* Row 2: Agent + Skills */}
+                <DrawerRow narrow={isNarrow}>
+                  <FormField
+                    label="Agent"
+                    schemaPath="agent"
+                    htmlFor="settings-agent"
+                    description="Custom agent file (.agent.md)"
+                    setAsDefaultButton={
+                      <SetAsDefaultButton
+                        property={PROMPT_PROPERTIES.AGENT}
+                        show={isDifferentFromGlobal(PROMPT_PROPERTIES.AGENT)}
+                        onSetDefault={() =>
+                          handleSetAsDefault(
+                            PROMPT_PROPERTIES.AGENT,
+                            workflowProperties.agent
+                          )
+                        }
+                      />
+                    }
+                  >
+                    <WorkflowVariableValue
+                      value={workflowProperties.agent ?? undefined}
+                      vars={workflowVars}
+                      onClear={() =>
+                        postWorkflowPropertiesUpdate({ agent: undefined })
+                      }
+                    >
+                      <CustomSelect
+                        id="settings-agent"
+                        schemaPath="agent"
+                        triggerAriaLabel="Agent"
+                        value={effectiveAgent || ""}
+                        onChange={handleAgentChange}
+                        options={[
+                          ...toSelectOptions(
+                            WORKFLOW_AGENT_SELECTION_OPTIONS_META,
+                            "agent"
+                          ),
+                          ...availableAgents.map((agent) =>
+                            toAgentSelectOption(agent, agent.name || agent.path)
+                          ),
+                        ]}
+                        namespace={DROPDOWN_NAMESPACES.AGENT}
+                        hiddenValues={
+                          hiddenDropdownOptions[DROPDOWN_NAMESPACES.AGENT] ?? []
+                        }
+                        onHideOption={(v) =>
+                          hideDropdownOption(DROPDOWN_NAMESPACES.AGENT, v)
+                        }
+                        onUnhideOption={(v) =>
+                          unhideDropdownOption(DROPDOWN_NAMESPACES.AGENT, v)
+                        }
+                        nonHideableValues={[]}
+                        warning={agentWarn ?? undefined}
+                      />
+                    </WorkflowVariableValue>
+                  </FormField>
+
+                  <FormField
+                    label="Skills"
+                    schemaPath="skills"
+                    htmlFor="settings-skills"
+                    description="Attach skills (frontmatter only, progressive disclosure)"
+                    setAsDefaultButton={
+                      <SetAsDefaultButton
+                        property={PROMPT_PROPERTIES.SKILLS}
+                        show={isDifferentFromGlobal(PROMPT_PROPERTIES.SKILLS)}
+                        onSetDefault={() =>
+                          handleSetAsDefault(
+                            PROMPT_PROPERTIES.SKILLS,
+                            workflowProperties.skills
+                          )
+                        }
+                      />
+                    }
+                  >
+                    <MultiCheckboxDropdown
+                      id="settings-skills"
+                      triggerAriaLabel="Skills"
+                      schemaPath="skills"
+                      selectedValues={effectiveSkills}
+                      onChange={handleSkillsChange}
+                      options={availableSkills.map(toSkillSelectOption)}
+                      placeholder="No skills selected"
+                      namespace={DROPDOWN_NAMESPACES.SKILLS}
+                      hiddenValues={
+                        hiddenDropdownOptions[DROPDOWN_NAMESPACES.SKILLS] ?? []
+                      }
+                      onHideOption={(v) =>
+                        hideDropdownOption(DROPDOWN_NAMESPACES.SKILLS, v)
+                      }
+                      onUnhideOption={(v) =>
+                        unhideDropdownOption(DROPDOWN_NAMESPACES.SKILLS, v)
+                      }
+                      warning={skillsWarn ?? undefined}
+                    />
+                    {effectiveSkills.length > 0 && (
+                      <p className="text-xxs text-description-fg mt-0.5">
+                        Active: {effectiveSkills.join(", ")}
+                      </p>
+                    )}
+                  </FormField>
+                </DrawerRow>
+
+                {/* Row 3: Additional Args (full width) */}
                 <FormField
-                  label="Secrets"
-                  schemaPath="secrets"
-                  htmlFor="settings-secrets"
-                  description="Grant named credentials to this workflow. Inline !NAME references in prompt text are always granted."
+                  label="Additional Args"
+                  schemaPath="additionalArgs"
+                  description="Extra CLI flags appended to ctrlyoke's standard argument set. Only applies to CLI harnesses."
                   setAsDefaultButton={
                     <SetAsDefaultButton
-                      property={PROMPT_PROPERTIES.SECRETS}
-                      show={isDifferentFromGlobal(PROMPT_PROPERTIES.SECRETS)}
+                      property={PROMPT_PROPERTIES.ADDITIONAL_ARGS}
+                      show={isDifferentFromGlobal(
+                        PROMPT_PROPERTIES.ADDITIONAL_ARGS
+                      )}
                       onSetDefault={() =>
                         handleSetAsDefault(
-                          PROMPT_PROPERTIES.SECRETS,
-                          workflowProperties.secrets
+                          PROMPT_PROPERTIES.ADDITIONAL_ARGS,
+                          workflowProperties.additionalArgs,
+                          effectiveHarness
                         )
                       }
                     />
                   }
                 >
-                  <MultiCheckboxDropdown
-                    id="settings-secrets"
-                    selectedValues={resolvedSecretGrants}
-                    onChange={handleSecretsChange}
-                    options={secretOptions}
-                    placeholder="No secrets granted"
-                    lockedValues={inlineSecretGrantNames}
-                    nonHideableValues={secretNames}
-                    warning={
-                      unresolvedSecretNames.length > 0
-                        ? `${unresolvedSecretNames.length} unresolved secret${unresolvedSecretNames.length === 1 ? "" : "s"}`
-                        : undefined
+                  <AdditionalArgsEditor
+                    id="settings-append-args"
+                    aria-label="Additional arguments"
+                    harnessId={effectiveHarness}
+                    value={additionalArgsInput}
+                    onChange={setAdditionalArgsInput}
+                    onBlur={() =>
+                      handleAdditionalArgsChange(additionalArgsInput)
                     }
-                  />
-                  {resolvedSecretGrants.length > 0 && (
-                    <p className="mt-0.5 text-xxs text-description-fg">
-                      Active: {resolvedSecretGrants.join(", ")}
-                    </p>
-                  )}
-                  <FieldDiagnostic
-                    id="settings-secrets-diagnostic"
-                    diagnostics={unresolvedSecretDiagnostics}
+                    className="w-full text-xs bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border font-mono"
                   />
                 </FormField>
 
-                {/* Permission Mode sits in one group with the lists it governs. */}
-                <PropertyGroup className="flex-1 flex flex-col min-h-0 gap-2">
-                  <FormField
-                    label="Tool Permission Mode"
-                    schemaPath="toolPermissions.mode"
-                    htmlFor="settings-permission-mode"
-                    description="Tool permission mode for CLI harnesses"
+                {/* Session group: resume, session id and prior context */}
+                <h3 className="pt-1 text-xs font-semibold uppercase tracking-wide text-description-fg">
+                  Session
+                </h3>
+                <DrawerRow narrow={isNarrow}>
+                  <PropertyGroup>
+                    <FormField
+                      label="Resume Session"
+                      schemaPath="resumeSession"
+                      htmlFor="settings-resume-session"
+                      description="Resume Session continues existing session. Session ID below resumes a specific session or reuses another prompt's session (by number). 'Final Step Session' resumes the session established by the Final Step gate."
+                      setAsDefaultButton={
+                        <SetAsDefaultButton
+                          property={PROMPT_PROPERTIES.RESUME_SESSION}
+                          show={isDifferentFromGlobal(
+                            PROMPT_PROPERTIES.RESUME_SESSION
+                          )}
+                          onSetDefault={() =>
+                            handleSetAsDefault(
+                              PROMPT_PROPERTIES.RESUME_SESSION,
+                              workflowProperties.resumeSession
+                            )
+                          }
+                        />
+                      }
+                    >
+                      <WorkflowVariableValue
+                        value={
+                          typeof workflowProperties.resumeSession === "string"
+                            ? workflowProperties.resumeSession
+                            : undefined
+                        }
+                        vars={workflowVars}
+                        onClear={() =>
+                          postWorkflowPropertiesUpdate({
+                            resumeSession: undefined,
+                          })
+                        }
+                      >
+                        <CustomSelect
+                          id="settings-resume-session"
+                          schemaPath="resumeSession"
+                          shortcutTarget={
+                            PICKER_SHORTCUT_TARGETS.WORKFLOW_RESUME
+                          }
+                          triggerAriaLabel="Resume Session"
+                          value={
+                            workflowProperties.sessionId ===
+                              SESSION_ID_SENTINELS.FINAL_STEP &&
+                            effectiveResumeSession
+                              ? SESSION_ID_SENTINELS.FINAL_STEP
+                              : effectiveResumeSession
+                                ? RESUME_SESSION_SELECTIONS.YES
+                                : RESUME_SESSION_SELECTIONS.NO
+                          }
+                          onChange={handleResumeSessionChange}
+                          options={[...getResumeSessionOptions()]}
+                        />
+                      </WorkflowVariableValue>
+                      {/* Session ID input — always visible, grayed out when not applicable */}
+                      <div
+                        className={`mt-1 ${
+                          effectiveResumeSession &&
+                          workflowProperties.sessionId !==
+                            SESSION_ID_SENTINELS.FINAL_STEP
+                            ? ""
+                            : "opacity-50 pointer-events-none"
+                        }`}
+                        title={
+                          !effectiveResumeSession
+                            ? "Enable Resume Session to specify a Session ID"
+                            : workflowProperties.sessionId ===
+                                SESSION_ID_SENTINELS.FINAL_STEP
+                              ? "Using Final Step Session — no explicit Session ID needed"
+                              : undefined
+                        }
+                      >
+                        <input
+                          type="text"
+                          id="settings-session-id"
+                          aria-label="Session ID"
+                          value={sessionIdInput}
+                          onChange={(e) => setSessionIdInput(e.target.value)}
+                          onBlur={(e) => handleSessionIdChange(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === KEYBOARD_KEYS.ENTER)
+                              e.currentTarget.blur();
+                          }}
+                          placeholder="Session ID, prompt number, or blank for auto-resume"
+                          className="w-full px-2 text-xs bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border h-(--cy-input-height)"
+                          title="Enter session ID (UUID), prompt number (e.g., 1, 2, 3), or leave blank for auto-resume. Auto-resume continues the most recent session from an earlier prompt using the same harness."
+                        />
+                        {effectiveResumeSession &&
+                          workflowProperties.sessionId !==
+                            SESSION_ID_SENTINELS.FINAL_STEP &&
+                          !sessionIdInput && (
+                            <AutoResumeStatusRow preview={autoResumePreview} />
+                          )}
+                      </div>
+                    </FormField>
+                  </PropertyGroup>
+
+                  <PropertyGroup>
+                    <FormField
+                      label="Prior Context"
+                      schemaPath="priorContext"
+                      htmlFor="settings-prior-context"
+                      description="Send prior step outputs with the prompt"
+                      setAsDefaultButton={
+                        <SetAsDefaultButton
+                          property={PROMPT_PROPERTIES.PRIOR_CONTEXT}
+                          show={isDifferentFromGlobal(
+                            PROMPT_PROPERTIES.PRIOR_CONTEXT
+                          )}
+                          onSetDefault={() =>
+                            handleSetAsDefault(
+                              PROMPT_PROPERTIES.PRIOR_CONTEXT,
+                              workflowProperties.priorContext
+                            )
+                          }
+                        />
+                      }
+                    >
+                      <PriorContextSelect
+                        id="settings-prior-context"
+                        detailId="settings-prior-context-detail"
+                        schemaPath="priorContext"
+                        value={effectivePriorContext}
+                        onChange={handlePriorContextChange}
+                        detail={
+                          workflowProperties.priorContextDetail ??
+                          PRIOR_CONTEXT_DETAILS.FULL
+                        }
+                        onDetailChange={handlePriorContextDetailChange}
+                      />
+                    </FormField>
+                  </PropertyGroup>
+                </DrawerRow>
+
+                {/* Worktree group: the mode selector and the fields it reveals */}
+                <PropertyGroup>
+                  <WorktreeConfigEditor
+                    idPrefix="settings"
+                    label="Worktree"
+                    disabled={isRunModeFrame}
+                    value={worktreeEditorValue}
+                    presets={worktreePresetCatalog}
+                    library={worktreeLibrary}
+                    inheritLabel={worktreeInheritLabel}
+                    options={
+                      isInlineProjection
+                        ? INLINE_WORKTREE_OPTIONS
+                        : worktreeInheritLabel
+                          ? ROOT_INHERIT_DEFAULT_OPTIONS
+                          : WORKFLOW_WORKTREE_OPTIONS
+                    }
+                    seedDefaults={resolvedDefaultWorktree}
+                    onChange={handleWorktreeChange}
+                    // The containing catalog of an inline projection belongs to
+                    // its parent's view, which this panel can't reveal.
+                    onEditPreset={
+                      isInlineProjection
+                        ? undefined
+                        : (name) =>
+                            useUiStore.getState().revealWorktreePresets(name, {
+                              mobile: isMobileMode,
+                            })
+                    }
+                    narrow={isNarrow}
                     setAsDefaultButton={
                       <SetAsDefaultButton
-                        property={PROMPT_PROPERTIES.TOOL_PERMISSIONS}
+                        property={PROMPT_PROPERTIES.WORKTREE}
+                        show={
+                          isDifferentFromGlobal(PROMPT_PROPERTIES.WORKTREE) &&
+                          canSetWorktreeAsDefault
+                        }
+                        onSetDefault={() =>
+                          handleSetAsDefault(
+                            PROMPT_PROPERTIES.WORKTREE,
+                            workflowProperties.worktree
+                          )
+                        }
+                      />
+                    }
+                  />
+
+                  {isRunModeFrame && (
+                    <p className="text-xxs text-description-fg">
+                      {STARTED_CHILD_SETTING_LOCK_REASON}
+                    </p>
+                  )}
+
+                  {!isInlineProjection && (
+                    <ManagePresetsLink
+                      catalog="worktree"
+                      onClick={() =>
+                        useUiStore.getState().revealWorktreePresets(undefined, {
+                          mobile: isMobileMode,
+                        })
+                      }
+                    />
+                  )}
+
+                  {workflowProperties.worktree === undefined &&
+                    effectiveWorktreeMode !== undefined &&
+                    effectiveWorktreeMode !== WORKTREE_MODE_SELECTIONS.NONE &&
+                    effectiveWorktreeMode !==
+                      WORKTREE_MODE_SELECTIONS.INHERIT && (
+                      <p className="text-xxs text-warning-fg" role="status">
+                        This worktree default is inherited from settings.
+                        {effectiveWorktreeMode === WORKTREE_MODES.NAMED &&
+                          " It uses one workspace-wide exclusive lease, so concurrent runs of this workflow serialize on the same branch."}
+                      </p>
+                    )}
+                </PropertyGroup>
+              </>
+            )}
+
+            {activePage === DRAWER_PAGES.DEFINITIONS && (
+              <>
+                <PropertyGroup>
+                  <FormField
+                    label="Variables"
+                    schemaPath="vars"
+                    description="Workflow-level defaults for {{name}} substitution in prompt text, model, additional arguments, hook command/env, pre- and end-condition script/env and retry prompts, script-step script/env, and worktree setup commands. CLI --var values override these defaults. Unresolved placeholders remain literal text and are reported as an advisory."
+                  >
+                    <KeyValueRowsEditor
+                      label="name=value"
+                      id={WORKFLOW_VARS_EDITOR_ID}
+                      ariaLabel="Variables"
+                      value={workflowProperties.vars ?? {}}
+                      onChange={handleVarsChange}
+                      keyKind="variable"
+                      entryNoun="variable"
+                    />
+                  </FormField>
+                </PropertyGroup>
+
+                <h3 className="pt-2 text-xs font-semibold uppercase tracking-wide text-description-fg">
+                  Presets
+                </h3>
+                <PresetsSection
+                  id="settings-condition-presets"
+                  title={`Condition presets (${
+                    Object.keys(workflowProperties.conditions ?? {}).length
+                  })`}
+                  expanded={presetsExpanded}
+                  onToggle={() => setPresetsExpanded(!presetsExpanded)}
+                  unusedNames={unusedConditionNames}
+                  onRemoveUnused={(names) =>
+                    postWorkflowPropertiesUpdate({
+                      conditions: withoutPresets(
+                        workflowProperties.conditions,
+                        names
+                      ),
+                    })
+                  }
+                  libraryButton={
+                    <OpenPresetLibraryButton
+                      catalog="condition"
+                      landmark={
+                        SETTINGS_CATALOG[
+                          "landmark:definitions.conditionPresets"
+                        ]
+                      }
+                      narrow={isNarrow}
+                    />
+                  }
+                >
+                  <p className="text-xs text-description-fg">
+                    {PRESET_SECTION_INTRO} {PRESET_EDITS_NOTE}
+                  </p>
+                  <ConditionPresetsEditor
+                    key={presetRevealNonce}
+                    value={Object.fromEntries(
+                      presetRows.map((row) => [row.name, row.preset])
+                    )}
+                    onChange={(edited) =>
+                      postWorkflowPropertiesUpdate({
+                        conditions: workflowPresetsFromRows(
+                          workflowProperties.conditions,
+                          presetRows,
+                          edited
+                        ),
+                      })
+                    }
+                    useCounts={presetUseCounts}
+                    warnUnusedHidden
+                    deletableNames={workflowOnlyPresetNames(presetRows)}
+                    readOnly={presetRows
+                      .filter((row) => !row.included)
+                      .map((row) => row.name)}
+                    renderLeading={(name) => {
+                      const row = presetRows.find((r) => r.name === name);
+                      if (!row) return null;
+                      return (
+                        <PresetIncludeCheckbox
+                          row={row}
+                          uses={presetUseCounts?.[name] ?? 0}
+                          onToggleInclude={(include) =>
+                            postWorkflowPropertiesUpdate({
+                              conditions: togglePresetRow(
+                                workflowProperties.conditions,
+                                row,
+                                include
+                              ),
+                            })
+                          }
+                        />
+                      );
+                    }}
+                    renderDetails={(name) => {
+                      const row = presetRows.find((r) => r.name === name);
+                      if (!row) return null;
+                      return (
+                        <PresetRowControls
+                          row={row}
+                          unused={
+                            row.included && (presetUseCounts?.[name] ?? 0) === 0
+                          }
+                          library={{
+                            settingsPath: SETTING_PATHS.CONDITION_PRESETS,
+                            perScope: (settings) =>
+                              settings.conditionPresetsByScope,
+                            scopeAriaLabel: (presetName) =>
+                              `Library scope for ${presetName}`,
+                          }}
+                          onReset={() => {
+                            const source = row.sourcePreset;
+                            if (!source) return;
+                            postWorkflowPropertiesUpdate({
+                              conditions: {
+                                ...workflowProperties.conditions,
+                                [name]: structuredClone(source),
+                              },
+                            });
+                          }}
+                        />
+                      );
+                    }}
+                    expandedName={expandedPresetName}
+                    narrow={isNarrow}
+                  />
+                </PresetsSection>
+
+                <PresetsSection
+                  id="settings-worktree-presets"
+                  title={`Worktree presets (${
+                    Object.keys(workflowProperties.worktreePresets ?? {}).length
+                  })`}
+                  expanded={worktreePresetsExpanded}
+                  onToggle={() =>
+                    setWorktreePresetsExpanded(!worktreePresetsExpanded)
+                  }
+                  unusedNames={unusedWorktreeNames}
+                  onRemoveUnused={(names) =>
+                    postWorkflowPropertiesUpdate({
+                      worktreePresets: withoutPresets(
+                        workflowProperties.worktreePresets,
+                        names
+                      ),
+                    })
+                  }
+                  libraryButton={
+                    <OpenPresetLibraryButton
+                      catalog="worktree"
+                      landmark={
+                        SETTINGS_CATALOG["landmark:definitions.worktreePresets"]
+                      }
+                      narrow={isNarrow}
+                    />
+                  }
+                >
+                  <p className="text-xs text-description-fg">
+                    {PRESET_SECTION_INTRO} {PRESET_EDITS_NOTE}
+                  </p>
+                  <WorktreePresetsEditor
+                    key={worktreePresetRevealNonce}
+                    presets={Object.fromEntries(
+                      worktreePresetRows.map((row) => [row.name, row.preset])
+                    )}
+                    onChange={(edited) =>
+                      postWorkflowPropertiesUpdate({
+                        worktreePresets: workflowPresetsFromRows(
+                          workflowProperties.worktreePresets,
+                          worktreePresetRows,
+                          edited
+                        ),
+                      })
+                    }
+                    useCounts={worktreePresetUseCounts}
+                    warnUnusedHidden
+                    deletableNames={workflowOnlyPresetNames(worktreePresetRows)}
+                    readOnly={worktreePresetRows
+                      .filter((row) => !row.included)
+                      .map((row) => row.name)}
+                    renderLeading={(name) => {
+                      const row = worktreePresetRows.find(
+                        (r) => r.name === name
+                      );
+                      if (!row) return null;
+                      return (
+                        <PresetIncludeCheckbox
+                          row={row}
+                          uses={worktreePresetUseCounts?.[name] ?? 0}
+                          onToggleInclude={(include) =>
+                            postWorkflowPropertiesUpdate({
+                              worktreePresets: togglePresetRow(
+                                workflowProperties.worktreePresets,
+                                row,
+                                include
+                              ),
+                            })
+                          }
+                        />
+                      );
+                    }}
+                    renderDetails={(name) => {
+                      const row = worktreePresetRows.find(
+                        (r) => r.name === name
+                      );
+                      if (!row) return null;
+                      return (
+                        <PresetRowControls
+                          row={row}
+                          unused={
+                            row.included &&
+                            (worktreePresetUseCounts?.[name] ?? 0) === 0
+                          }
+                          library={{
+                            settingsPath: SETTING_PATHS.WORKTREE_PRESETS,
+                            perScope: (settings) =>
+                              settings.worktreePresetsByScope,
+                            scopeAriaLabel: (presetName) =>
+                              `Library scope for ${presetName}`,
+                          }}
+                          onReset={() => {
+                            const source = row.sourcePreset;
+                            if (!source) return;
+                            postWorkflowPropertiesUpdate({
+                              worktreePresets: {
+                                ...workflowProperties.worktreePresets,
+                                [name]: structuredClone(source),
+                              },
+                            });
+                          }}
+                        />
+                      );
+                    }}
+                    worktree={
+                      typeof effectiveWorktree === "object"
+                        ? effectiveWorktree
+                        : undefined
+                    }
+                    narrow={isNarrow}
+                    expandedName={expandedWorktreePresetName}
+                  />
+                </PresetsSection>
+
+                <PresetsSection
+                  id="settings-step-presets"
+                  title={`Step presets (${Object.keys(ownStepPresets).length})`}
+                  expanded={stepPresetsExpanded}
+                  onToggle={() => setStepPresetsExpanded(!stepPresetsExpanded)}
+                  unusedNames={unusedStepPresetNames}
+                  onRemoveUnused={
+                    isRunModeFrame
+                      ? undefined
+                      : (names) =>
+                          replaceWorkflowStepPresets(
+                            ownStepPresets,
+                            withoutPresets(ownStepPresets, names)
+                          )
+                  }
+                  libraryButton={
+                    <OpenPresetLibraryButton
+                      catalog="step"
+                      landmark={
+                        SETTINGS_CATALOG["landmark:definitions.stepPresets"]
+                      }
+                      narrow={isNarrow}
+                    />
+                  }
+                >
+                  <p className="text-xs text-description-fg">
+                    {PRESET_SECTION_INTRO} The Add step menu offers every
+                    preset, checked or not. To make your own, use Save as preset
+                    on a step.
+                  </p>
+                  {isRunModeFrame && (
+                    <p className="text-xs text-description-fg">
+                      {RUN_FRAME_STEP_PRESETS_LOCK_REASON}
+                    </p>
+                  )}
+                  <StepPresetsEditor
+                    idPrefix="workflow-step-presets"
+                    presets={Object.fromEntries(
+                      stepPresetRows.map((row) => [row.name, row.preset])
+                    )}
+                    onChange={(edited) =>
+                      replaceWorkflowStepPresets(
+                        ownStepPresets,
+                        workflowPresetsFromRows(
+                          workflowProperties.stepPresets,
+                          stepPresetRows,
+                          edited
+                        )
+                      )
+                    }
+                    references={stepPresetReferences}
+                    onRenamePreset={(from, to, preset) =>
+                      saveWorkflowStepPreset(to, preset, { renameFrom: from })
+                    }
+                    onEditStep={(name) =>
+                      openPresetInEditor(
+                        STEP_PRESET_SAVE_TARGETS.WORKFLOW,
+                        name,
+                        ownStepPresets[name]
+                      )
+                    }
+                    deletableNames={workflowOnlyPresetNames(stepPresetRows)}
+                    readOnly={
+                      isRunModeFrame
+                        ? true
+                        : stepPresetRows
+                            .filter((row) => !row.included)
+                            .map((row) => row.name)
+                    }
+                    warnUnusedHidden
+                    useCounts={stepPresetUseCounts}
+                    reservedNames={[]}
+                    canCreate={false}
+                    renderLeading={(name) => {
+                      const row = stepPresetRows.find((r) => r.name === name);
+                      if (!row || isRunModeFrame) return null;
+                      return (
+                        <PresetIncludeCheckbox
+                          row={row}
+                          uses={stepPresetUseCounts[name] ?? 0}
+                          referenceNames={stepPresetReferences[name]}
+                          onToggleInclude={(include) =>
+                            replaceWorkflowStepPresets(
+                              ownStepPresets,
+                              togglePresetRow(
+                                workflowProperties.stepPresets,
+                                row,
+                                include
+                              )
+                            )
+                          }
+                        />
+                      );
+                    }}
+                    renderDetails={(name) => {
+                      const row = stepPresetRows.find((r) => r.name === name);
+                      if (!row || isRunModeFrame) return null;
+                      return (
+                        <PresetRowControls
+                          row={row}
+                          unused={
+                            row.included &&
+                            (stepPresetUseCounts[name] ?? 0) === 0
+                          }
+                          library={{
+                            settingsPath: SETTING_PATHS.STEP_PRESETS,
+                            perScope: (settings) => settings.stepPresetsByScope,
+                            scopeAriaLabel: (presetName) =>
+                              `Library scope for ${presetName}`,
+                          }}
+                          onReset={() => {
+                            const source = row.sourcePreset;
+                            if (!source) return;
+                            replaceWorkflowStepPresets(ownStepPresets, {
+                              ...ownStepPresets,
+                              [name]: structuredClone(source),
+                            });
+                          }}
+                        />
+                      );
+                    }}
+                    narrow={isNarrow}
+                  />
+                </PresetsSection>
+              </>
+            )}
+            {activePage === DRAWER_PAGES.VALIDATION && (
+              <div className="space-y-4">
+                <PropertyGroup>
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="settings-pre-condition-mode"
+                      className="text-xs font-semibold uppercase text-description-fg"
+                    >
+                      Pre-Condition
+                    </label>
+                    {canSetConditionAsDefault(preConditionSource) && (
+                      <SetAsDefaultButton
+                        property={PROMPT_PROPERTIES.PRE_CONDITION}
                         show={isDifferentFromGlobal(
-                          PROMPT_PROPERTIES.TOOL_PERMISSIONS
+                          PROMPT_PROPERTIES.PRE_CONDITION
                         )}
                         onSetDefault={() =>
                           handleSetAsDefault(
-                            PROMPT_PROPERTIES.TOOL_PERMISSIONS,
-                            workflowProperties.toolPermissions
+                            PROMPT_PROPERTIES.PRE_CONDITION,
+                            workflowProperties.preCondition
                           )
                         }
                       />
-                    }
-                  >
-                    <CustomSelect
-                      id="settings-permission-mode"
-                      schemaPath="toolPermissions.mode"
-                      triggerAriaLabel="Tool Permission Mode"
-                      value={permMode}
-                      onChange={(mode) => {
-                        handleToolPermissionsChange({
-                          ...(workflowProperties.toolPermissions ?? {}),
-                          mode: mode as ToolPermissionMode,
-                          allowedTools: allowedToolsInput,
-                          deniedTools: deniedToolsInput,
-                        });
-                      }}
-                      options={toSelectOptions(
-                        PERMISSION_MODE_OPTIONS_META,
-                        "toolPermissions.mode"
-                      )}
-                      warning={
-                        modeDiagnostics.find(
-                          (diagnostic) =>
-                            diagnostic.severity ===
-                            COMPATIBILITY_DIAGNOSTIC_SEVERITIES.WARNING
-                        )?.message
-                      }
-                      warningId="settings-permission-mode-diagnostic"
-                    />
-                  </FormField>
-
-                  <FormField
-                    label="Headless Approval Requests"
-                    schemaPath="toolPermissions.headlessApprovals"
-                    htmlFor="settings-headless-approvals"
-                    description="Used by headless Claude Code and Qwen Code steps when a tool request needs human approval."
-                    setAsDefaultButton={
-                      <SetAsDefaultButton
-                        property={`${PROMPT_PROPERTIES.TOOL_PERMISSIONS}.headlessApprovals`}
-                        show={
-                          effectiveHeadlessApprovalPolicy !==
-                          defaultHeadlessApprovalPolicy
-                        }
-                        onSetDefault={() =>
-                          handleSetAsDefault(
-                            SETTING_PATHS.DEFAULTS_TOOL_PERMISSIONS_HEADLESS_APPROVALS,
-                            effectiveHeadlessApprovalPolicy
-                          )
-                        }
-                      />
-                    }
-                  >
-                    {/* Like the mode, the workflow shows its effective value
-                        and offers no Inherit entry; only steps do. */}
-                    <CustomSelect
-                      id="settings-headless-approvals"
-                      schemaPath="toolPermissions.headlessApprovals"
-                      triggerAriaLabel="Headless Approval Requests"
-                      value={effectiveHeadlessApprovalPolicy}
-                      onChange={(value) => {
-                        const current = workflowProperties.toolPermissions;
-                        if (current === null) return;
-                        handleToolPermissionsChange({
-                          ...(current ?? {}),
-                          mode: current?.mode ?? permMode,
-                          allowedTools:
-                            current?.allowedTools ??
-                            effectiveAllowedTools ??
-                            [],
-                          deniedTools:
-                            current?.deniedTools ?? effectiveDeniedTools ?? [],
-                          headlessApprovals: value as HeadlessApprovalPolicy,
-                        });
-                      }}
-                      options={toSelectOptions(
-                        HEADLESS_APPROVAL_POLICY_OPTIONS_META,
-                        "toolPermissions.headlessApprovals"
-                      )}
-                      disabled={permMode === PERMISSION_MODES.NONE}
-                    />
-                  </FormField>
-
-                  <FormField
-                    label="Headless Approval Timeout (seconds)"
-                    schemaPath="toolPermissions.headlessApprovalTimeoutSec"
-                    htmlFor="settings-headless-approval-timeout"
-                    description="Maximum time a connected dashboard has to answer a headless approval request."
-                    setAsDefaultButton={
-                      <SetAsDefaultButton
-                        property={`${PROMPT_PROPERTIES.TOOL_PERMISSIONS}.headlessApprovalTimeoutSec`}
-                        show={
-                          effectiveHeadlessApprovalTimeoutSec !==
-                          defaultHeadlessApprovalTimeoutSec
-                        }
-                        onSetDefault={() =>
-                          handleSetAsDefault(
-                            SETTING_PATHS.DEFAULTS_TOOL_PERMISSIONS_HEADLESS_APPROVAL_TIMEOUT_SEC,
-                            effectiveHeadlessApprovalTimeoutSec
-                          )
-                        }
-                      />
-                    }
-                  >
-                    <input
-                      id="settings-headless-approval-timeout"
-                      type="number"
-                      min={1}
-                      max={600}
-                      step={1}
-                      value={headlessApprovalTimeoutInput}
-                      disabled={permMode === PERMISSION_MODES.NONE}
-                      aria-label="Headless approval timeout in seconds"
-                      onChange={(event) =>
-                        setHeadlessApprovalTimeoutInput(event.target.value)
-                      }
-                      onBlur={() => {
-                        const parsed = Number(headlessApprovalTimeoutInput);
-                        const value = Number.isFinite(parsed)
-                          ? Math.max(1, Math.min(600, Math.round(parsed)))
-                          : effectiveHeadlessApprovalTimeoutSec;
-                        setHeadlessApprovalTimeoutInput(String(value));
-                        const current = workflowProperties.toolPermissions;
-                        if (current === null) return;
-                        handleToolPermissionsChange({
-                          ...(current ?? {}),
-                          mode: current?.mode ?? permMode,
-                          allowedTools:
-                            current?.allowedTools ??
-                            effectiveAllowedTools ??
-                            [],
-                          deniedTools:
-                            current?.deniedTools ?? effectiveDeniedTools ?? [],
-                          headlessApprovalTimeoutSec: value,
-                        });
-                      }}
-                      className="w-full max-w-32 rounded-sm border border-input-border bg-input-bg px-2 py-1 text-sm text-input-fg focus:border-focus-border focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
-                    />
-                  </FormField>
-
-                  {/* Allowed / Denied Tools textareas — always visible, disabled by mode */}
-                  <div className="flex-1 flex flex-col gap-2 min-h-0">
-                    <FormField
-                      label="Allowed Tools"
-                      schemaPath="toolPermissions.allowedTools"
-                      description="Tool patterns to allow (one per line). Currently supported by Copilot CLI, Claude CLI, Qwen Code, and OpenCode; Qwen is inline and OpenCode uses OPENCODE_CONFIG_CONTENT."
-                      className="flex-1 min-h-0"
-                      setAsDefaultButton={
-                        <SetAsDefaultButton
-                          property={`${PROMPT_PROPERTIES.TOOL_PERMISSIONS}.allowedTools`}
-                          show={
-                            JSON.stringify(effectiveAllowedTools) !==
-                            JSON.stringify(
-                              globalSettings.toolPermissions.allowedTools ?? []
-                            )
-                          }
-                          onSetDefault={() =>
-                            handleSetAsDefault(
-                              PROMPT_PROPERTIES.TOOL_PERMISSIONS,
-                              {
-                                ...(workflowProperties.toolPermissions ?? {}),
-                                allowedTools: effectiveAllowedTools,
-                                deniedTools: effectiveDeniedTools,
-                              }
-                            )
-                          }
-                        />
-                      }
-                    >
-                      <PermissionListEditor
-                        id="settings-allowed-tools"
-                        aria-label="Allowed Tools"
-                        value={allowedToolsInput}
-                        onChange={setAllowedToolsInput}
-                        onBlur={(allowedTools) =>
-                          handleToolPermissionsChange({
-                            ...(toolPerms || {}),
-                            allowedTools,
-                            deniedTools: deniedToolsInput,
-                          })
-                        }
-                        disabled={!permissionModeAllowsAllowedTools(permMode)}
-                        aria-describedby={
-                          allowedFieldDiagnostics.length > 0
-                            ? "settings-allowed-tools-diagnostic"
-                            : undefined
-                        }
-                        placeholder={"read\nglob\ngrep"}
-                        fontSize="0.75rem"
-                        className={`flex-1 min-h-[60px] w-full text-xs bg-input-bg text-input-fg border ${fieldValidationBorderClass(allowedFieldDiagnostics)} rounded-sm focus:outline-hidden focus:border-focus-border font-mono${
-                          !permissionModeAllowsAllowedTools(permMode)
-                            ? " opacity-50 cursor-not-allowed"
-                            : ""
-                        }`}
-                      />
-                      <FieldDiagnostic
-                        id="settings-allowed-tools-diagnostic"
-                        diagnostics={
-                          allowedAggregate
-                            ? [allowedAggregate]
-                            : allowedDiagnostics.map((diagnostic) =>
-                                toFieldDiagnostic(
-                                  diagnostic,
-                                  formatCompatibilitySource(
-                                    diagnostic.sourceTier
-                                  )
-                                )
-                              )
-                        }
-                      />
-                    </FormField>
-
-                    <FormField
-                      label="Denied Tools"
-                      schemaPath="toolPermissions.deniedTools"
-                      description="Tool patterns to deny (one per line, takes precedence over allow list). Codex and Antigravity do not enforce these lists."
-                      className="flex-1 min-h-0"
-                      setAsDefaultButton={
-                        <SetAsDefaultButton
-                          property={`${PROMPT_PROPERTIES.TOOL_PERMISSIONS}.deniedTools`}
-                          show={
-                            JSON.stringify(effectiveDeniedTools) !==
-                            JSON.stringify(
-                              globalSettings.toolPermissions.deniedTools ?? []
-                            )
-                          }
-                          onSetDefault={() =>
-                            handleSetAsDefault(
-                              PROMPT_PROPERTIES.TOOL_PERMISSIONS,
-                              {
-                                ...(workflowProperties.toolPermissions ?? {}),
-                                allowedTools: effectiveAllowedTools,
-                                deniedTools: effectiveDeniedTools,
-                              }
-                            )
-                          }
-                        />
-                      }
-                    >
-                      <PermissionListEditor
-                        id="settings-denied-tools"
-                        aria-label="Denied Tools"
-                        value={deniedToolsInput}
-                        onChange={setDeniedToolsInput}
-                        onBlur={(deniedTools) =>
-                          handleToolPermissionsChange({
-                            ...(toolPerms || {}),
-                            allowedTools: allowedToolsInput,
-                            deniedTools,
-                          })
-                        }
-                        disabled={
-                          permMode === PERMISSION_MODES.DANGEROUSLY_ALLOW_ALL ||
-                          permMode === PERMISSION_MODES.NONE
-                        }
-                        aria-describedby={
-                          deniedFieldDiagnostics.length > 0
-                            ? "settings-denied-tools-diagnostic"
-                            : undefined
-                        }
-                        placeholder={"shell(rm:*)\nwrite"}
-                        fontSize="0.75rem"
-                        className={`flex-1 min-h-[60px] w-full text-xs bg-input-bg text-input-fg border ${fieldValidationBorderClass(deniedFieldDiagnostics)} rounded-sm focus:outline-hidden focus:border-focus-border font-mono${
-                          permMode === PERMISSION_MODES.DANGEROUSLY_ALLOW_ALL ||
-                          permMode === PERMISSION_MODES.NONE
-                            ? " opacity-50 cursor-not-allowed"
-                            : ""
-                        }`}
-                      />
-                      <FieldDiagnostic
-                        id="settings-denied-tools-diagnostic"
-                        diagnostics={
-                          deniedAggregate
-                            ? [deniedAggregate]
-                            : deniedDiagnostics.map((diagnostic) =>
-                                toFieldDiagnostic(
-                                  diagnostic,
-                                  formatCompatibilitySource(
-                                    diagnostic.sourceTier
-                                  )
-                                )
-                              )
-                        }
-                      />
-                    </FormField>
+                    )}
                   </div>
+                  <ConditionSourceSelect
+                    id="settings-pre-condition-mode"
+                    schemaPath="preCondition"
+                    triggerAriaLabel="Pre-Condition"
+                    site={CONDITION_USE_SITES.PRE_CONDITION}
+                    conditions={workflowProperties.conditions}
+                    library={conditionLibrary}
+                    onManagePresets={manageConditionPresets}
+                    value={preConditionSource}
+                    onChange={changeConditionSource(
+                      PROMPT_PROPERTIES.PRE_CONDITION
+                    )}
+                  />
+                  <AnimatedSection
+                    visible={
+                      preConditionSource.kind === CONDITION_SOURCE_KINDS.CUSTOM
+                    }
+                  >
+                    <div className="space-y-3">
+                      <ScriptConditionEditor
+                        variant={PROMPT_PROPERTIES.PRE_CONDITION}
+                        schemaPath="preCondition"
+                        value={effectivePreCondition}
+                        onChange={(updated: ScriptConditionValue) =>
+                          updateCondition(
+                            PROMPT_PROPERTIES.PRE_CONDITION,
+                            updated as WorkflowProperties["preCondition"]
+                          )
+                        }
+                        narrow={isNarrow}
+                        idPrefix="settings-pre"
+                      />
+                    </div>
+                  </AnimatedSection>
+                  {preConditionSource.kind === CONDITION_SOURCE_KINDS.PRESET &&
+                    isConditionReference(effectivePreCondition) && (
+                      <PresetReferenceSummary
+                        reference={effectivePreCondition}
+                        conditions={workflowProperties.conditions}
+                        site={CONDITION_USE_SITES.PRE_CONDITION}
+                        onChange={(next) =>
+                          updateCondition(PROMPT_PROPERTIES.PRE_CONDITION, next)
+                        }
+                        onCustomize={(condition) =>
+                          updateCondition(
+                            PROMPT_PROPERTIES.PRE_CONDITION,
+                            condition
+                          )
+                        }
+                        idPrefix="settings-pre"
+                      />
+                    )}
+                  <ManagePresetsLink
+                    catalog="condition"
+                    onClick={() =>
+                      useUiStore.getState().revealConditionPresets(undefined, {
+                        mobile: isMobileMode,
+                      })
+                    }
+                  />
                 </PropertyGroup>
-              </div>
-            </div>
-          )}
 
-          {activePage === DRAWER_PAGES.HOOKS && (
-            <HooksEditor
-              schemaPath="hooks"
-              value={effectiveHooks}
-              onChange={handleHooksChange}
-              showDefault={false}
-              diagnostics={hookDiagnostics}
-            />
-          )}
-        </div>
+                <PropertyGroup>
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="settings-end-condition-mode"
+                      className="text-xs font-semibold uppercase text-description-fg"
+                    >
+                      End Condition
+                    </label>
+                    {canSetConditionAsDefault(endConditionSource) && (
+                      <SetAsDefaultButton
+                        property={PROMPT_PROPERTIES.END_CONDITION}
+                        show={isDifferentFromGlobal(
+                          PROMPT_PROPERTIES.END_CONDITION
+                        )}
+                        onSetDefault={() =>
+                          handleSetAsDefault(
+                            PROMPT_PROPERTIES.END_CONDITION,
+                            workflowProperties.endCondition
+                          )
+                        }
+                      />
+                    )}
+                  </div>
+                  <ConditionSourceSelect
+                    id="settings-end-condition-mode"
+                    schemaPath="endCondition"
+                    triggerAriaLabel="End Condition"
+                    site={CONDITION_USE_SITES.END_CONDITION}
+                    conditions={workflowProperties.conditions}
+                    library={conditionLibrary}
+                    onManagePresets={manageConditionPresets}
+                    value={endConditionSource}
+                    onChange={changeConditionSource(
+                      PROMPT_PROPERTIES.END_CONDITION
+                    )}
+                  />
+                  <AnimatedSection
+                    visible={
+                      endConditionSource.kind === CONDITION_SOURCE_KINDS.CUSTOM
+                    }
+                  >
+                    <div className="space-y-3">
+                      <ScriptConditionEditor
+                        variant={PROMPT_PROPERTIES.END_CONDITION}
+                        schemaPath="endCondition"
+                        value={effectiveEndCondition}
+                        onChange={(updated: ScriptConditionValue) =>
+                          updateCondition(
+                            PROMPT_PROPERTIES.END_CONDITION,
+                            updated as WorkflowProperties["endCondition"]
+                          )
+                        }
+                        narrow={isNarrow}
+                        idPrefix="settings-end"
+                      />
+                    </div>
+                  </AnimatedSection>
+                  {endConditionSource.kind === CONDITION_SOURCE_KINDS.PRESET &&
+                    isConditionReference(effectiveEndCondition) && (
+                      <PresetReferenceSummary
+                        reference={effectiveEndCondition}
+                        conditions={workflowProperties.conditions}
+                        site={CONDITION_USE_SITES.END_CONDITION}
+                        onChange={(next) =>
+                          updateCondition(PROMPT_PROPERTIES.END_CONDITION, next)
+                        }
+                        onCustomize={(condition) =>
+                          updateCondition(
+                            PROMPT_PROPERTIES.END_CONDITION,
+                            condition
+                          )
+                        }
+                        idPrefix="settings-end"
+                      />
+                    )}
+                  <ManagePresetsLink
+                    catalog="condition"
+                    onClick={() =>
+                      useUiStore.getState().revealConditionPresets(undefined, {
+                        mobile: isMobileMode,
+                      })
+                    }
+                  />
+                </PropertyGroup>
+
+                {/* Error Behavior Section */}
+                <PropertyGroup>
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="settings-error-on-error"
+                      className="text-xs font-semibold uppercase text-description-fg"
+                    >
+                      Error Behavior
+                    </label>
+                    <SetAsDefaultButton
+                      property={PROMPT_PROPERTIES.ERROR_BEHAVIOR}
+                      show={isDifferentFromGlobal(
+                        PROMPT_PROPERTIES.ERROR_BEHAVIOR
+                      )}
+                      onSetDefault={() =>
+                        handleSetAsDefault(
+                          PROMPT_PROPERTIES.ERROR_BEHAVIOR,
+                          workflowProperties.errorBehavior
+                        )
+                      }
+                    />
+                  </div>
+                  <p className="text-xs text-description-fg">
+                    What to do if a pre-condition, prompt/harness,
+                    end-condition, or script step encounters an internal error:
+                    stop, retry, or continue.
+                  </p>
+                  <ErrorBehaviorEditor
+                    schemaPath="errorBehavior"
+                    value={effectiveErrorBehavior}
+                    onChange={handleErrorBehaviorChange}
+                    idPrefix="settings-error"
+                    onClearVariable={() =>
+                      postWorkflowPropertiesUpdate({ errorBehavior: undefined })
+                    }
+                  />
+                </PropertyGroup>
+
+                {/* Quota Guard Section */}
+                <PropertyGroup>
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="settings-usage-guard-enabled"
+                      title={schemaFieldTitle("Quota Guard", "usageGuard")}
+                      className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        id="settings-usage-guard-enabled"
+                        aria-label="Enable Quota Guard"
+                        checked={effectiveUsageGuard != null}
+                        onChange={(e) =>
+                          handleUsageGuardToggle(e.target.checked)
+                        }
+                      />
+                      Quota Guard
+                    </label>
+                    <SetAsDefaultButton
+                      property={PROMPT_PROPERTIES.USAGE_GUARD}
+                      show={isDifferentFromGlobal(
+                        PROMPT_PROPERTIES.USAGE_GUARD
+                      )}
+                      onSetDefault={() =>
+                        handleSetAsDefault(
+                          PROMPT_PROPERTIES.USAGE_GUARD,
+                          workflowProperties.usageGuard ?? null
+                        )
+                      }
+                    />
+                  </div>
+                  <p className="text-xs text-description-fg">
+                    Pause between steps before a harness runs out of quota, and
+                    resume when its window resets.
+                  </p>
+                  <AnimatedSection visible={effectiveUsageGuard != null}>
+                    {effectiveUsageGuard && (
+                      <UsageGuardEditor
+                        value={effectiveUsageGuard}
+                        onChange={(usageGuard) =>
+                          postWorkflowPropertiesUpdate({ usageGuard })
+                        }
+                        schemaPath="usageGuard"
+                        idPrefix="settings-usage-guard"
+                        primaryHarness={effectiveHarness as HarnessId}
+                      />
+                    )}
+                  </AnimatedSection>
+                </PropertyGroup>
+
+                <FormField
+                  label="Max Steps"
+                  schemaPath="maxSteps"
+                  htmlFor="settings-max-steps"
+                  setAsDefaultButton={
+                    <SetAsDefaultButton
+                      property={PROMPT_PROPERTIES.MAX_STEPS}
+                      show={isDifferentFromGlobal(PROMPT_PROPERTIES.MAX_STEPS)}
+                      onSetDefault={() =>
+                        handleSetAsDefault(
+                          PROMPT_PROPERTIES.MAX_STEPS,
+                          workflowProperties.maxSteps
+                        )
+                      }
+                    />
+                  }
+                >
+                  {/* Like Model and Execution Mode, the workflow shows its
+                    effective value and offers no Inherit entry. */}
+                  <LimitSelect
+                    id="settings-max-steps"
+                    label="Max Steps"
+                    path="maxSteps"
+                    value={effectiveMaxSteps}
+                    onChange={handleMaxStepsChange}
+                    acceptsVariable
+                    customFallback={
+                      isUnlimited(globalSettings.maxSteps)
+                        ? DEFAULT_MAX_STEPS
+                        : globalSettings.maxSteps
+                    }
+                  />
+                </FormField>
+              </div>
+            )}
+
+            {activePage === DRAWER_PAGES.MCP && (
+              <div className="flex-1 flex flex-col min-h-0">
+                <McpServersEditor
+                  controlId="settings-mcp-servers"
+                  value={effectiveMcpServers as McpServersValue}
+                  onChange={handleMcpServersChange}
+                  showDefault={false}
+                  fillHeight={true}
+                  diagnostics={mcpDiagnostics}
+                  builtInFootnote={
+                    <McpPresetSummary
+                      counts={countAgentPresets({
+                        steps: workflowProperties.stepPresets,
+                        conditions: workflowProperties.conditions,
+                        worktrees: workflowProperties.worktreePresets,
+                      })}
+                      ctrlyokeAttached={includesCtrlYokeServer(
+                        effectiveMcpServers
+                      )}
+                      onOpenPresets={() =>
+                        setActivePage(DRAWER_PAGES.DEFINITIONS)
+                      }
+                    />
+                  }
+                />
+              </div>
+            )}
+
+            {activePage === DRAWER_PAGES.PERMISSIONS && (
+              <div className="flex-1 flex flex-col min-h-0">
+                <div className="flex-1 flex flex-col min-h-0 gap-2">
+                  {/* Sandbox group: Mode only means something while the sandbox is On. */}
+                  <PropertyGroup>
+                    <FormField
+                      label={SANDBOX_UI_LABELS.FIELD}
+                      schemaPath="sandbox"
+                      htmlFor="settings-sandbox"
+                    >
+                      <CustomSelect
+                        id="settings-sandbox"
+                        triggerAriaLabel={SANDBOX_UI_LABELS.FIELD}
+                        value={sandboxSelectionFromValue(
+                          workflowProperties.sandbox
+                        )}
+                        onChange={(value) => {
+                          const sandbox = sandboxValueFromSelection(value);
+                          postWorkflowPropertiesUpdate({ sandbox });
+                        }}
+                        options={sandboxSelectOptions(globalSettings.sandbox)}
+                      />
+                      {sandboxSupport && (
+                        <FieldDiagnostic
+                          id="settings-sandbox-diagnostic"
+                          diagnostics={[sandboxSupport]}
+                          className="mt-1"
+                        />
+                      )}
+                    </FormField>
+                    <AnimatedSection visible={sandboxModeVisible}>
+                      <FormField
+                        label={SANDBOX_UI_LABELS.MODE_FIELD}
+                        schemaPath="sandboxMode"
+                        htmlFor="settings-sandbox-mode"
+                      >
+                        <CustomSelect
+                          id="settings-sandbox-mode"
+                          schemaPath="sandboxMode"
+                          triggerAriaLabel={SANDBOX_UI_LABELS.MODE_FIELD}
+                          value={sandboxModeSelectionFromValue(
+                            workflowProperties.sandboxMode
+                          )}
+                          onChange={(value) => {
+                            const sandboxMode =
+                              sandboxModeValueFromSelection(value);
+                            postWorkflowPropertiesUpdate({ sandboxMode });
+                          }}
+                          options={sandboxModeSelectOptions(
+                            globalSettings.sandboxMode
+                          )}
+                        />
+                      </FormField>
+                    </AnimatedSection>
+                  </PropertyGroup>
+
+                  <PropertyGroup>
+                    <FormField
+                      label="Trusted External Roots"
+                      schemaPath="trustedExternalRoots"
+                      htmlFor="settings-trusted-external-roots-mode"
+                      description="Outside folders this workflow's agents get: the ones agents get by default (set in Settings), your own list, or none."
+                      setAsDefaultButton={
+                        isInlineProjection ? undefined : (
+                          <SetAsDefaultButton
+                            property={PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS}
+                            show={isDifferentFromGlobal(
+                              PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS
+                            )}
+                            onSetDefault={() =>
+                              handleSetAsDefault(
+                                PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
+                                workflowProperties.trustedExternalRoots
+                              )
+                            }
+                          />
+                        )
+                      }
+                    >
+                      {isInlineProjection ? (
+                        <InlineTrustedRootsReadOnly
+                          fileChild={isFileFrame}
+                          reason={
+                            isFileFrame && isRunModeFrame
+                              ? STARTED_CHILD_SETTING_LOCK_REASON
+                              : undefined
+                          }
+                          roots={
+                            isFileFrame
+                              ? workflowProperties.trustedExternalRoots ===
+                                undefined
+                                ? defaultTrustedRoots
+                                : workflowProperties.trustedExternalRoots
+                              : inheritedTrustedRoots === undefined
+                                ? defaultTrustedRoots
+                                : inheritedTrustedRoots
+                          }
+                        />
+                      ) : (
+                        <CustomSelect
+                          id="settings-trusted-external-roots-mode"
+                          schemaPath="trustedExternalRoots"
+                          triggerAriaLabel="Trusted External Roots"
+                          value={trustedRootsMode}
+                          onChange={handleTrustedRootsModeChange}
+                          options={toSelectOptions(
+                            TRUSTED_ROOTS_SELECTION_OPTIONS_META,
+                            "trustedExternalRoots"
+                          ).map((option) =>
+                            option.value === TRUSTED_ROOTS_MODES.INHERIT
+                              ? {
+                                  ...option,
+                                  label: `Inherit (${
+                                    defaultTrustedRoots.length > 0
+                                      ? pluralize(
+                                          defaultTrustedRoots.length,
+                                          "folder"
+                                        )
+                                      : "None"
+                                  })`,
+                                }
+                              : option
+                          )}
+                        />
+                      )}
+                      {!isInlineProjection &&
+                        trustedRootsMode === TRUSTED_ROOTS_MODES.CUSTOM && (
+                          <TrustedRootsListEditor
+                            entries={trustedRootsInput.map((path) => ({
+                              path,
+                            }))}
+                            showDecisionStatus={false}
+                            onAdd={handleTrustedRootAdd}
+                            onBrowse={handleBrowseTrustedRoot}
+                            onRemove={handleTrustedRootRemove}
+                          />
+                        )}
+                    </FormField>
+                  </PropertyGroup>
+
+                  <FormField
+                    label="Secrets"
+                    schemaPath="secrets"
+                    htmlFor="settings-secrets"
+                    description="Grant named credentials to this workflow. Inline !NAME references in prompt text are always granted."
+                    setAsDefaultButton={
+                      <SetAsDefaultButton
+                        property={PROMPT_PROPERTIES.SECRETS}
+                        show={isDifferentFromGlobal(PROMPT_PROPERTIES.SECRETS)}
+                        onSetDefault={() =>
+                          handleSetAsDefault(
+                            PROMPT_PROPERTIES.SECRETS,
+                            workflowProperties.secrets
+                          )
+                        }
+                      />
+                    }
+                  >
+                    <MultiCheckboxDropdown
+                      id="settings-secrets"
+                      selectedValues={resolvedSecretGrants}
+                      onChange={handleSecretsChange}
+                      options={secretOptions}
+                      placeholder="No secrets granted"
+                      lockedValues={inlineSecretGrantNames}
+                      nonHideableValues={secretNames}
+                      warning={
+                        unresolvedSecretNames.length > 0
+                          ? `${unresolvedSecretNames.length} unresolved secret${unresolvedSecretNames.length === 1 ? "" : "s"}`
+                          : undefined
+                      }
+                    />
+                    {resolvedSecretGrants.length > 0 && (
+                      <p className="mt-0.5 text-xxs text-description-fg">
+                        Active: {resolvedSecretGrants.join(", ")}
+                      </p>
+                    )}
+                    <FieldDiagnostic
+                      id="settings-secrets-diagnostic"
+                      diagnostics={unresolvedSecretDiagnostics}
+                    />
+                  </FormField>
+
+                  {/* Permission Mode sits in one group with the lists it governs. */}
+                  <PropertyGroup className="flex-1 flex flex-col min-h-0 gap-2">
+                    <FormField
+                      label="Tool Permission Mode"
+                      schemaPath="toolPermissions.mode"
+                      htmlFor="settings-permission-mode"
+                      description="Tool permission mode for CLI harnesses"
+                      setAsDefaultButton={
+                        <SetAsDefaultButton
+                          property={PROMPT_PROPERTIES.TOOL_PERMISSIONS}
+                          show={isDifferentFromGlobal(
+                            PROMPT_PROPERTIES.TOOL_PERMISSIONS
+                          )}
+                          onSetDefault={() =>
+                            handleSetAsDefault(
+                              PROMPT_PROPERTIES.TOOL_PERMISSIONS,
+                              workflowProperties.toolPermissions
+                            )
+                          }
+                        />
+                      }
+                    >
+                      <CustomSelect
+                        id="settings-permission-mode"
+                        schemaPath="toolPermissions.mode"
+                        triggerAriaLabel="Tool Permission Mode"
+                        value={permMode}
+                        onChange={(mode) => {
+                          handleToolPermissionsChange({
+                            ...(workflowProperties.toolPermissions ?? {}),
+                            mode: mode as ToolPermissionMode,
+                            allowedTools: allowedToolsInput,
+                            deniedTools: deniedToolsInput,
+                          });
+                        }}
+                        options={toSelectOptions(
+                          PERMISSION_MODE_OPTIONS_META,
+                          "toolPermissions.mode"
+                        )}
+                        warning={
+                          modeDiagnostics.find(
+                            (diagnostic) =>
+                              diagnostic.severity ===
+                              COMPATIBILITY_DIAGNOSTIC_SEVERITIES.WARNING
+                          )?.message
+                        }
+                        warningId="settings-permission-mode-diagnostic"
+                      />
+                    </FormField>
+
+                    <FormField
+                      label="Headless Approval Requests"
+                      schemaPath="toolPermissions.headlessApprovals"
+                      htmlFor="settings-headless-approvals"
+                      description="Used by headless Claude Code and Qwen Code steps when a tool request needs human approval."
+                      setAsDefaultButton={
+                        <SetAsDefaultButton
+                          property={`${PROMPT_PROPERTIES.TOOL_PERMISSIONS}.headlessApprovals`}
+                          show={
+                            effectiveHeadlessApprovalPolicy !==
+                            defaultHeadlessApprovalPolicy
+                          }
+                          onSetDefault={() =>
+                            handleSetAsDefault(
+                              SETTING_PATHS.DEFAULTS_TOOL_PERMISSIONS_HEADLESS_APPROVALS,
+                              effectiveHeadlessApprovalPolicy
+                            )
+                          }
+                        />
+                      }
+                    >
+                      {/* Like the mode, the workflow shows its effective value
+                        and offers no Inherit entry; only steps do. */}
+                      <CustomSelect
+                        id="settings-headless-approvals"
+                        schemaPath="toolPermissions.headlessApprovals"
+                        triggerAriaLabel="Headless Approval Requests"
+                        value={effectiveHeadlessApprovalPolicy}
+                        onChange={(value) => {
+                          const current = workflowProperties.toolPermissions;
+                          if (current === null) return;
+                          handleToolPermissionsChange({
+                            ...(current ?? {}),
+                            mode: current?.mode ?? permMode,
+                            allowedTools:
+                              current?.allowedTools ??
+                              effectiveAllowedTools ??
+                              [],
+                            deniedTools:
+                              current?.deniedTools ??
+                              effectiveDeniedTools ??
+                              [],
+                            headlessApprovals: value as HeadlessApprovalPolicy,
+                          });
+                        }}
+                        options={toSelectOptions(
+                          HEADLESS_APPROVAL_POLICY_OPTIONS_META,
+                          "toolPermissions.headlessApprovals"
+                        )}
+                        disabled={permMode === PERMISSION_MODES.NONE}
+                      />
+                    </FormField>
+
+                    <FormField
+                      label="Headless Approval Timeout (seconds)"
+                      schemaPath="toolPermissions.headlessApprovalTimeoutSec"
+                      htmlFor="settings-headless-approval-timeout"
+                      description="Maximum time a connected dashboard has to answer a headless approval request."
+                      setAsDefaultButton={
+                        <SetAsDefaultButton
+                          property={`${PROMPT_PROPERTIES.TOOL_PERMISSIONS}.headlessApprovalTimeoutSec`}
+                          show={
+                            effectiveHeadlessApprovalTimeoutSec !==
+                            defaultHeadlessApprovalTimeoutSec
+                          }
+                          onSetDefault={() =>
+                            handleSetAsDefault(
+                              SETTING_PATHS.DEFAULTS_TOOL_PERMISSIONS_HEADLESS_APPROVAL_TIMEOUT_SEC,
+                              effectiveHeadlessApprovalTimeoutSec
+                            )
+                          }
+                        />
+                      }
+                    >
+                      <input
+                        id="settings-headless-approval-timeout"
+                        type="number"
+                        min={1}
+                        max={600}
+                        step={1}
+                        value={headlessApprovalTimeoutInput}
+                        disabled={permMode === PERMISSION_MODES.NONE}
+                        aria-label="Headless approval timeout in seconds"
+                        onChange={(event) =>
+                          setHeadlessApprovalTimeoutInput(event.target.value)
+                        }
+                        onBlur={() => {
+                          const parsed = Number(headlessApprovalTimeoutInput);
+                          const value = Number.isFinite(parsed)
+                            ? Math.max(1, Math.min(600, Math.round(parsed)))
+                            : effectiveHeadlessApprovalTimeoutSec;
+                          setHeadlessApprovalTimeoutInput(String(value));
+                          const current = workflowProperties.toolPermissions;
+                          if (current === null) return;
+                          handleToolPermissionsChange({
+                            ...(current ?? {}),
+                            mode: current?.mode ?? permMode,
+                            allowedTools:
+                              current?.allowedTools ??
+                              effectiveAllowedTools ??
+                              [],
+                            deniedTools:
+                              current?.deniedTools ??
+                              effectiveDeniedTools ??
+                              [],
+                            headlessApprovalTimeoutSec: value,
+                          });
+                        }}
+                        className="w-full max-w-32 rounded-sm border border-input-border bg-input-bg px-2 py-1 text-sm text-input-fg focus:border-focus-border focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
+                      />
+                    </FormField>
+
+                    {/* Allowed / Denied Tools textareas — always visible, disabled by mode */}
+                    <div className="flex-1 flex flex-col gap-2 min-h-0">
+                      <FormField
+                        label="Allowed Tools"
+                        schemaPath="toolPermissions.allowedTools"
+                        description="Tool patterns to allow (one per line). Currently supported by Copilot CLI, Claude CLI, Qwen Code, and OpenCode; Qwen is inline and OpenCode uses OPENCODE_CONFIG_CONTENT."
+                        className="flex-1 min-h-0"
+                        setAsDefaultButton={
+                          <SetAsDefaultButton
+                            property={`${PROMPT_PROPERTIES.TOOL_PERMISSIONS}.allowedTools`}
+                            show={
+                              JSON.stringify(effectiveAllowedTools) !==
+                              JSON.stringify(
+                                globalSettings.toolPermissions.allowedTools ??
+                                  []
+                              )
+                            }
+                            onSetDefault={() =>
+                              handleSetAsDefault(
+                                PROMPT_PROPERTIES.TOOL_PERMISSIONS,
+                                {
+                                  ...(workflowProperties.toolPermissions ?? {}),
+                                  allowedTools: effectiveAllowedTools,
+                                  deniedTools: effectiveDeniedTools,
+                                }
+                              )
+                            }
+                          />
+                        }
+                      >
+                        <PermissionListEditor
+                          id="settings-allowed-tools"
+                          aria-label="Allowed Tools"
+                          value={allowedToolsInput}
+                          onChange={setAllowedToolsInput}
+                          onBlur={(allowedTools) =>
+                            handleToolPermissionsChange({
+                              ...(toolPerms || {}),
+                              allowedTools,
+                              deniedTools: deniedToolsInput,
+                            })
+                          }
+                          disabled={!permissionModeAllowsAllowedTools(permMode)}
+                          aria-describedby={
+                            allowedFieldDiagnostics.length > 0
+                              ? "settings-allowed-tools-diagnostic"
+                              : undefined
+                          }
+                          placeholder={"read\nglob\ngrep"}
+                          fontSize="0.75rem"
+                          className={`flex-1 min-h-[60px] w-full text-xs bg-input-bg text-input-fg border ${fieldValidationBorderClass(allowedFieldDiagnostics)} rounded-sm focus:outline-hidden focus:border-focus-border font-mono${
+                            !permissionModeAllowsAllowedTools(permMode)
+                              ? " opacity-50 cursor-not-allowed"
+                              : ""
+                          }`}
+                        />
+                        <FieldDiagnostic
+                          id="settings-allowed-tools-diagnostic"
+                          diagnostics={
+                            allowedAggregate
+                              ? [allowedAggregate]
+                              : allowedDiagnostics.map((diagnostic) =>
+                                  toFieldDiagnostic(
+                                    diagnostic,
+                                    formatCompatibilitySource(
+                                      diagnostic.sourceTier
+                                    )
+                                  )
+                                )
+                          }
+                        />
+                      </FormField>
+
+                      <FormField
+                        label="Denied Tools"
+                        schemaPath="toolPermissions.deniedTools"
+                        description="Tool patterns to deny (one per line, takes precedence over allow list). Codex and Antigravity do not enforce these lists."
+                        className="flex-1 min-h-0"
+                        setAsDefaultButton={
+                          <SetAsDefaultButton
+                            property={`${PROMPT_PROPERTIES.TOOL_PERMISSIONS}.deniedTools`}
+                            show={
+                              JSON.stringify(effectiveDeniedTools) !==
+                              JSON.stringify(
+                                globalSettings.toolPermissions.deniedTools ?? []
+                              )
+                            }
+                            onSetDefault={() =>
+                              handleSetAsDefault(
+                                PROMPT_PROPERTIES.TOOL_PERMISSIONS,
+                                {
+                                  ...(workflowProperties.toolPermissions ?? {}),
+                                  allowedTools: effectiveAllowedTools,
+                                  deniedTools: effectiveDeniedTools,
+                                }
+                              )
+                            }
+                          />
+                        }
+                      >
+                        <PermissionListEditor
+                          id="settings-denied-tools"
+                          aria-label="Denied Tools"
+                          value={deniedToolsInput}
+                          onChange={setDeniedToolsInput}
+                          onBlur={(deniedTools) =>
+                            handleToolPermissionsChange({
+                              ...(toolPerms || {}),
+                              allowedTools: allowedToolsInput,
+                              deniedTools,
+                            })
+                          }
+                          disabled={
+                            permMode ===
+                              PERMISSION_MODES.DANGEROUSLY_ALLOW_ALL ||
+                            permMode === PERMISSION_MODES.NONE
+                          }
+                          aria-describedby={
+                            deniedFieldDiagnostics.length > 0
+                              ? "settings-denied-tools-diagnostic"
+                              : undefined
+                          }
+                          placeholder={"shell(rm:*)\nwrite"}
+                          fontSize="0.75rem"
+                          className={`flex-1 min-h-[60px] w-full text-xs bg-input-bg text-input-fg border ${fieldValidationBorderClass(deniedFieldDiagnostics)} rounded-sm focus:outline-hidden focus:border-focus-border font-mono${
+                            permMode ===
+                              PERMISSION_MODES.DANGEROUSLY_ALLOW_ALL ||
+                            permMode === PERMISSION_MODES.NONE
+                              ? " opacity-50 cursor-not-allowed"
+                              : ""
+                          }`}
+                        />
+                        <FieldDiagnostic
+                          id="settings-denied-tools-diagnostic"
+                          diagnostics={
+                            deniedAggregate
+                              ? [deniedAggregate]
+                              : deniedDiagnostics.map((diagnostic) =>
+                                  toFieldDiagnostic(
+                                    diagnostic,
+                                    formatCompatibilitySource(
+                                      diagnostic.sourceTier
+                                    )
+                                  )
+                                )
+                          }
+                        />
+                      </FormField>
+                    </div>
+                  </PropertyGroup>
+                </div>
+              </div>
+            )}
+
+            {activePage === DRAWER_PAGES.HOOKS && (
+              <HooksEditor
+                schemaPath="hooks"
+                value={effectiveHooks}
+                onChange={handleHooksChange}
+                showDefault={false}
+                diagnostics={hookDiagnostics}
+              />
+            )}
+          </div>
+        </ReadOnlyFields>
       </div>
 
       {/* Tab Bar */}

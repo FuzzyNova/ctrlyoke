@@ -15,6 +15,8 @@ import {
   workspaceMoveEntry,
 } from "@utils/hostedApi";
 import { WebviewLog } from "@utils/logger";
+import { writeClipboardText } from "@utils/clipboard";
+import { toAbsoluteWorkspacePath } from "@utils/workspacePaths";
 import { workspaceEntryReference } from "@utils/workspaceEntryReference";
 import type { WorkspaceEntry } from "@root/types/HostedWorkspaceViewerTypes";
 import { MESSAGE_TYPES, PROMPT_EDITOR_INSERT_MODES } from "@/types/messages";
@@ -96,6 +98,8 @@ export function useWorkspaceExplorerContextMenu({
   const confirmDeleteOperations = useSettingsStore(
     (s) => s.globalSettings.confirmDeleteOperations
   );
+  const workspaceRoot = useSettingsStore((s) => s.globalSettings.workspaceRoot);
+  const isMultiRoot = useSettingsStore((s) => s.globalSettings.isMultiRoot);
   const vscode = useVsCodeApi();
 
   const handleAddToCtrlYoke = useCallback((entry: WorkspaceEntry) => {
@@ -239,6 +243,36 @@ export function useWorkspaceExplorerContextMenu({
     [handleAddToCtrlYoke, handleDelete, handleViewFileHistory]
   );
 
+  const getCopyPathItems = useCallback(
+    (entry: WorkspaceEntry): ContextMenuItem[] => {
+      const copyItem = (label: string, text: string): ContextMenuItem => ({
+        label,
+        icon: "codicon-copy",
+        disabled: false,
+        onClick: () => void writeClipboardText(text),
+      });
+      // Outside the workspace the entry's path is absolute already.
+      if (isExternalListing) return [copyItem("Copy Path", entry.path)];
+      // Multi-root viewer paths start with a folder name, which the client
+      // cannot resolve to a location on disk.
+      const canCopyAbsolute = !isMultiRoot && workspaceRoot.length > 0;
+      return [
+        {
+          ...copyItem(
+            "Copy Path",
+            toAbsoluteWorkspacePath(entry.path, workspaceRoot)
+          ),
+          disabled: !canCopyAbsolute,
+          disabledTitle: canCopyAbsolute
+            ? undefined
+            : "Not available in a multi-root workspace",
+        },
+        copyItem("Copy Relative Path", normalizePagedPath(entry.path)),
+      ];
+    },
+    [isExternalListing, isMultiRoot, workspaceRoot]
+  );
+
   const openContextMenu = useCallback(
     (x: number, y: number, entry: WorkspaceEntry) => {
       if (isExternalListing) {
@@ -250,7 +284,12 @@ export function useWorkspaceExplorerContextMenu({
         setContextMenu({
           x,
           y,
-          items: addToCtrlYoke ? [addToCtrlYoke] : [],
+          items: [
+            ...getCopyPathItems(entry),
+            ...(addToCtrlYoke
+              ? [{ type: "divider" as const }, addToCtrlYoke]
+              : []),
+          ],
         });
         return;
       }
@@ -301,6 +340,8 @@ export function useWorkspaceExplorerContextMenu({
             },
           },
           { type: "divider" },
+          ...getCopyPathItems(entry),
+          { type: "divider" },
           ...(actions.addToCtrlYoke ? [actions.addToCtrlYoke] : []),
           ...(actions.viewFileHistory ? [actions.viewFileHistory] : []),
           ...(entry.kind === WORKSPACE_ENTRY_KINDS.FILE
@@ -315,6 +356,7 @@ export function useWorkspaceExplorerContextMenu({
     [
       buildWorkflowFileMenuItems,
       clipboard,
+      getCopyPathItems,
       getEntryActions,
       handlePaste,
       isExternalListing,

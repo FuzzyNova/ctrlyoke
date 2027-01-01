@@ -32,6 +32,7 @@ import {
   isHarnessVersionBelowMinimum,
   type HarnessAvailabilityStatus,
 } from "@utils/harnessUsageDisplay";
+import { useFieldDisabled } from "./ReadOnlyFields";
 import { Icon } from "./Icon";
 import {
   EDIT_WORKFLOW_VALUE_TITLE,
@@ -287,12 +288,13 @@ export const HarnessDropdown: React.FC<HarnessDropdownProps> = ({
   defaultHarnessId,
   dropdownMaxHeight = "60vh",
   inline = false,
-  disabled = false,
+  disabled: disabledProp = false,
   shortcutTarget,
   onRequestClose,
   onEditInherited,
   editInheritedTitle = EDIT_WORKFLOW_VALUE_TITLE,
 }) => {
+  const disabled = useFieldDisabled(disabledProp);
   const [isOpen, setIsOpen] = useState(false);
   const reactId = useId();
   const listboxId = id

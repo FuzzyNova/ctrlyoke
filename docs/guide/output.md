@@ -265,6 +265,9 @@ Each command below is named after the step it copies from. On a script step,
 **Copy Response** reads **Copy Output**, and **Copy Step Response** reads
 **Copy Step Output**.
 
+- Drag across the output to select text, then copy it. The output scrolls when
+  you drag past its top or bottom edge, and the selection stays while you
+  scroll. It can cover up to 1,000 items; past that it is cleared.
 - **Copy response** at the end of each step copies that step's response. The
   step menu offers **Copy Response** and **Copy Transcript**.
 - Right-click the output for:

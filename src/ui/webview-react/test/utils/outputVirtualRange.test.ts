@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   getAnchoredViewportIndexes,
+  getSelectionHeldRange,
+  MAX_SELECTION_HELD_ROWS,
   mergeIndexRange,
 } from "@utils/outputVirtualRange";
 
@@ -60,5 +62,25 @@ describe("mergeIndexRange", () => {
     expect(
       mergeIndexRange([3, 4, 5, 6], { startIndex: 4, endIndex: 5 })
     ).toEqual([3, 4, 5, 6]);
+  });
+});
+
+describe("getSelectionHeldRange", () => {
+  it("covers every row between the ends, whichever way it was dragged", () => {
+    const range = { startIndex: 3, endIndex: 9 };
+    expect(getSelectionHeldRange(3, 9)).toEqual(range);
+    expect(getSelectionHeldRange(9, 3)).toEqual(range);
+  });
+
+  it("holds nothing when an end is no longer a row", () => {
+    expect(getSelectionHeldRange(undefined, 9)).toBeNull();
+    expect(getSelectionHeldRange(3, undefined)).toBeNull();
+  });
+
+  it("lets go of a span over the limit instead of holding part of it", () => {
+    expect(
+      getSelectionHeldRange(0, MAX_SELECTION_HELD_ROWS - 1)
+    ).not.toBeNull();
+    expect(getSelectionHeldRange(0, MAX_SELECTION_HELD_ROWS)).toBeNull();
   });
 });

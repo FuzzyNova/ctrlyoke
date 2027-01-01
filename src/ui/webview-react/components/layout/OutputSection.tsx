@@ -44,6 +44,7 @@ import { useOutputScrollTarget } from "@hooks/useOutputScrollTarget";
 import { useOutputAutoscrollGlide } from "@hooks/useOutputAutoscrollGlide";
 import { useOutputRowEntrance } from "@hooks/useOutputRowEntrance";
 import { useOutputUndoActions } from "@hooks/useOutputUndoActions";
+import { useOutputTextSelection } from "@hooks/useOutputTextSelection";
 import { useOutputVirtualization } from "@hooks/useOutputVirtualization";
 import { useOutputViewIdentity } from "@hooks/useOutputViewIdentity";
 import { useOutputFind } from "@hooks/useOutputFind";
@@ -737,6 +738,8 @@ const OutputSectionInner: React.FC = () => {
     virtualRowsLength: virtualRowsLengthRef.current,
   });
 
+  const selectedRows = useOutputTextSelection(outputRef);
+
   const {
     clearMeasurements,
     flushPendingScrollMeasurements,
@@ -758,6 +761,7 @@ const OutputSectionInner: React.FC = () => {
     rowVirtualizer,
     rowsRef,
     schedulePendingMeasurementFlush,
+    selectionHeldRange,
     virtualRows,
   } = useOutputVirtualization({
     applyScrollTargetRef,
@@ -777,6 +781,7 @@ const OutputSectionInner: React.FC = () => {
     scrollSeekPlaceholderActive,
     scrollSeekRestoreRequestedAtRef,
     scrollTargetRef,
+    selectedRows,
   });
   flushPendingScrollMeasurementsRef.current = flushPendingScrollMeasurements;
 
@@ -2261,6 +2266,7 @@ const OutputSectionInner: React.FC = () => {
               outputRef={mergedOutputRef}
               scrollContainerRef={outputRef}
               renderedScrollSeekIndices={renderedScrollSeekIndices}
+              selectionHeldRange={selectionHeldRange}
               rows={rows}
               bookmarksByRowKey={outputBookmarks.byRowKey}
               showVirtualizationOverlay={showVirtualizationOverlay}

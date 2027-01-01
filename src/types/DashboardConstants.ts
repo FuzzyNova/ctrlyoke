@@ -7814,6 +7814,14 @@ export type SelectAllScope =
   (typeof SELECT_ALL_SCOPES)[keyof typeof SELECT_ALL_SCOPES];
 
 // ============================================================================
+// TEXT SELECTION LOCK - Confines a text selection to the element it started in
+// ============================================================================
+/** Set on <html> while only the marked scope's text is selectable. */
+export const TEXT_SELECTION_LOCK_ATTRIBUTE = "data-text-selection-lock";
+/** Marks the element that stays selectable during the lock. */
+export const TEXT_SELECTION_SCOPE_ATTRIBUTE = "data-text-selection-scope";
+
+// ============================================================================
 // OUTPUT SCROLL TARGETS - Persisted output-pane anchor discriminants
 // ============================================================================
 export const OUTPUT_SCROLL_TARGET_KINDS = {

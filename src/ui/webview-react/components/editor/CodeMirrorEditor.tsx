@@ -132,6 +132,7 @@ import {
 } from "@hooks/useReferenceChipContextMenu";
 import type { ContextMenuEntry } from "@components/shared/ContextMenu";
 import { isTouchContextMenuEvent, useLongPress } from "@hooks/useLongPress";
+import { useFieldDisabled } from "@components/shared/ReadOnlyFields";
 import {
   buildEditorEditMenuItems,
   isTouchOnSelectionHandle,
@@ -339,7 +340,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
     onChange,
     affUri,
     dicUri,
-    readOnly = false,
+    readOnly: readOnlyProp = false,
     mode = CODE_MIRROR_EDITOR_MODES.PROMPT,
     variableField = "steps[].prompt",
     surface = "editor",
@@ -358,6 +359,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = (props) => {
     onFocusApplied,
     recentPrompts,
   } = props;
+  const readOnly = useFieldDisabled(readOnlyProp);
   const stepCountRef = useRef(props.stepCount ?? 0);
   const hasFinalStepRef = useRef(props.hasFinalStep ?? false);
   const hasPreConditionRef = useRef(props.hasPreCondition ?? false);

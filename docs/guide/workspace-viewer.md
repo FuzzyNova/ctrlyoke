@@ -71,6 +71,9 @@ scroll.
 Right-click a file or folder (long-press on a phone) for:
 
 - **Cut**, **Copy** and **Paste**, to move or copy entries between folders
+- **Copy Path**, which copies the full path on the computer running ctrlyoke
+  (not available in a multi-root workspace), and **Copy Relative Path**, which
+  copies the path within the workspace
 - **Add File to ctrlyoke** / **Add Directory to ctrlyoke**, which adds a
   reference to the prompt editor
 - **View File History**, which opens the file's commits in Source Control

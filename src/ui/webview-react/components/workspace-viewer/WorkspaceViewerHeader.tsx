@@ -147,7 +147,7 @@ export const WorkspaceViewerHeader: React.FC<WorkspaceViewerHeaderProps> = ({
       </div>
 
       {/* Title — takes remaining space, truncates before touching side elements */}
-      <div className="flex-1 min-w-0 flex flex-col items-center px-2 select-none pointer-events-none">
+      <div className="flex-1 min-w-0 flex flex-col items-center px-2 cy-selectable">
         <div className="flex items-center gap-1 text-sm font-medium text-editor-fg opacity-70 max-w-full min-w-0">
           <Icon name={titleIcon} className="codicon-sm shrink-0" />
           <span className="truncate" data-testid="workspace-name">

@@ -457,6 +457,20 @@ describe("OutputPane stub rows of a paged run view", () => {
     expect(measuredKeys(measureRowElement)).toEqual(["text", "stub"]);
   });
 
+  it("keeps the rows of a text selection rendered while seeking", () => {
+    seedBody();
+    const { rowElement } = renderPane({
+      isOutputVirtualized: true,
+      isOutputScrollSeeking: true,
+      selectionHeldRange: { startIndex: 1, endIndex: 1 },
+      virtualRows,
+      virtualizedTotalSize: 200,
+    });
+    expect(
+      rowElement("stub").querySelector("[data-placeholder-reason]")
+    ).toBeNull();
+  });
+
   it("labels a seek placeholder as rendering", () => {
     seedBody();
     const { rowElement } = renderPane({

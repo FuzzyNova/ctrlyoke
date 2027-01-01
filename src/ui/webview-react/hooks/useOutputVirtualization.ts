@@ -32,9 +32,11 @@ import { OUTPUT_USER_SCROLL_INPUT_GRACE_MS } from "@utils/outputScrollConstants"
 import { shouldSyncMeasurementCorrection } from "@utils/outputAutoscroll";
 import {
   getAnchoredViewportIndexes,
+  getSelectionHeldRange,
   mergeIndexRange,
 } from "@utils/outputVirtualRange";
 import type { OutputScrollTarget } from "@store/uiStore";
+import type { SelectedRowEnds } from "@hooks/useOutputTextSelection";
 import {
   OUTPUT_ROW_KINDS,
   OUTPUT_SCROLL_APPLY_PHASES,
@@ -132,6 +134,8 @@ interface UseOutputVirtualizationInput {
   scrollSeekPlaceholderActive: boolean;
   scrollSeekRestoreRequestedAtRef: RefObject<number | null>;
   scrollTargetRef: RefObject<OutputScrollTarget>;
+  /** Ends of the pane's text selection; the rows it spans stay mounted. */
+  selectedRows?: SelectedRowEnds | null;
 }
 
 function getZeroHeightStructuredEventReason(
@@ -238,6 +242,7 @@ export function useOutputVirtualization({
   scrollSeekPlaceholderActive,
   scrollSeekRestoreRequestedAtRef,
   scrollTargetRef,
+  selectedRows = null,
 }: UseOutputVirtualizationInput) {
   const measurementCacheRef = useRef<Map<string, number>>(new Map());
   const rowHeightBucketStatsRef = useRef<Map<string, RowHeightBucketStats>>(
@@ -273,6 +278,15 @@ export function useOutputVirtualization({
   const rowIndexByKey = useMemo(
     () => new Map(rows.map((row, index) => [row.key, index] as const)),
     [rows]
+  );
+  const selectionHeldRange = useMemo(
+    () =>
+      selectedRows &&
+      getSelectionHeldRange(
+        rowIndexByKey.get(selectedRows.anchorKey),
+        rowIndexByKey.get(selectedRows.focusKey)
+      ),
+    [rowIndexByKey, selectedRows]
   );
 
   useEffect(() => {
@@ -632,8 +646,12 @@ export function useOutputVirtualization({
     // corrected for a size change before the anchor (see
     // getAnchoredViewportIndexes). While the user is scrolling the target lags
     // the viewport, so that region is somewhere they have already left.
+    // A text selection's rows are rendered wherever the viewport is.
     rangeExtractor: (range) => {
-      const indexes = defaultRangeExtractor(range);
+      const visible = defaultRangeExtractor(range);
+      const indexes = selectionHeldRange
+        ? mergeIndexRange(visible, selectionHeldRange)
+        : visible;
       const virtualizer = rowVirtualizerRef.current;
       const scrollElement = outputRef.current;
       const target = scrollTargetRef.current;
@@ -1442,6 +1460,7 @@ export function useOutputVirtualization({
     rowVirtualizer,
     rowsRef,
     schedulePendingMeasurementFlush,
+    selectionHeldRange,
     setMeasurementVersion,
     virtualRows,
     invalidateMeasuredRow,

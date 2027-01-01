@@ -2450,6 +2450,34 @@ button .cy-lucide-icon {
     -webkit-touch-callout: default;
   }
 
+  /* Opts content (an error, a warning, a path) back in to selection inside
+     .cy-no-select chrome. */
+  .cy-selectable {
+    @apply select-text;
+    -webkit-touch-callout: default;
+  }
+
+  /* For a panel of content and controls: its text is selectable, its buttons
+     and dropdowns are not. */
+  .cy-no-select-controls :is(button, .cy-select-trigger) {
+    @apply select-none;
+    -webkit-touch-callout: none;
+  }
+
+  /* While a text selection that started in the output pane is being made, only
+     that pane's text is selectable, so a drag past its edge cannot take in the
+     panels beside it (useOutputTextSelection). */
+  html[data-text-selection-lock]
+    body
+    :not([data-text-selection-scope], [data-text-selection-scope] *) {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+  }
+  html[data-text-selection-lock] [data-text-selection-scope] {
+    user-select: text !important;
+    -webkit-user-select: text !important;
+  }
+
   /* Generic full-height segmented button group used in header actions. */
   .cy-button-group {
     /* The outer group owns the corner radius. Inner buttons stay square so

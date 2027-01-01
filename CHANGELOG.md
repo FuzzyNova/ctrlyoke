@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ctrlyoke server` can check npm for a newer version shortly after startup and about once a day, after you agree. **Check for updates** in Settings → About runs a one-time check. When there is one, the dashboard can install it and restart the server, now or once no workflow is running. Where that isn't possible, it says why and how to update by hand. See [Update ctrlyoke](https://ctrlyoke.dev/docs/cli/server#update-ctrlyoke).
 - You can drop files into the prompt editor. In the VS Code panel, hold `Shift` while dragging; in the browser dashboard, just drag. You can also drag file links from the Output pane and files or folders from the workspace viewer's explorer into an open editor. See [Dropping files](https://ctrlyoke.dev/docs/guide/prompt-editor#dropping-files).
 - You can bookmark replies, commands, tool calls, and other items in the Output pane, and get back to one by clicking its flag on the minimap, even when it is hidden or filtered out. Bookmarks can be renamed and recolored. They are saved with the run and included when you export it. To leave them out, clear **Include bookmarks** or pass `ctrlyoke export --no-bookmarks`. See [Bookmarks](https://ctrlyoke.dev/docs/guide/output#bookmarks).
+- In the workspace viewer's Explorer, the right-click menu now has **Copy Path** and **Copy Relative Path**.
 
 ### Changed
 
@@ -48,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The browser dashboard now connects over slow, high-latency networks, such as airplane Wi-Fi through a VPN. Before, it gave up on each connection attempt after 1.8 seconds and started over, so it could retry forever without connecting.
 - While the browser dashboard is still connecting, it now shows "Connecting to ctrlyoke…", and says so when the connection is slow. Before, after 45 seconds it showed an empty workflow, no saved workflows, and default settings.
 - The step color bar beside a running sub-workflow's **Live output** now runs the full height of the output. Before, it faded out near the top.
+- You can now select and copy labels, warnings, and MCP server details in Workflow Properties, including while it is read-only, as well as the file name and path in the workspace viewer's header and the errors in its Explorer and commit history.
+- Selecting text in the Output pane now works across a long response. The selection keeps going when you drag past the edge of the pane, and it stays when the rows it started in scroll out of sight. Before, it was lost once those rows scrolled away. Copied text that includes file references also keeps its line breaks.
 
 ## [0.15.1] - 2026-12-27
 

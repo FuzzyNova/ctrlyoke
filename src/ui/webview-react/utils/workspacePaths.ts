@@ -4,6 +4,30 @@ export function toForwardSlashPath(filePath: string): string {
 }
 
 /**
+ * True for a viewer path that is not workspace-relative: an absolute path, or
+ * one that climbs out with `..`. The server decides whether it can be opened.
+ * Pass a path already relativized with `toWorkspaceRelative`.
+ */
+export function isOutsideWorkspaceViewerPath(filePath: string): boolean {
+  return /^([/\\]|[A-Za-z]:|\.\.([/\\]|$))/.test(filePath);
+}
+
+/**
+ * The absolute path of a viewer path, spelled with the workspace root's own
+ * separator so it can be pasted into a shell on that computer. Not for a
+ * multi-root workspace, whose viewer paths start with a folder name.
+ */
+export function toAbsoluteWorkspacePath(
+  viewerPath: string,
+  workspaceRoot: string
+): string {
+  if (isOutsideWorkspaceViewerPath(viewerPath)) return viewerPath;
+  const separator = workspaceRoot.includes("\\") ? "\\" : "/";
+  const root = workspaceRoot.replace(/[/\\]$/, "");
+  return [root, ...viewerPath.split(/[/\\]/).filter(Boolean)].join(separator);
+}
+
+/**
  * Strip a workspace root prefix from an absolute path, returning a
  * workspace-relative path. Returns the original string unchanged when the
  * path is already relative or when workspaceRoot is not set. A path equal to
