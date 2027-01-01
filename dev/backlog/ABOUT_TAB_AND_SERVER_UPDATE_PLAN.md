@@ -1,7 +1,7 @@
 # About tab and in-app update for `ctrlyoke server`
 
 **Status:** started. Proposed 2026-12-28. Privacy Policy 1.10, which phase 2 needs, was
-adopted 2026-12-31. Phases 1 and 2 are done: see [Progress](#progress).
+adopted 2026-12-31. Phases 1 and 2 are done, and so is the host side of phase 3: see [Progress](#progress).
 
 ## Problem
 
@@ -183,10 +183,10 @@ replacements in a row kept the PID, systemd counted no restarts, the server answ
 and `systemctl stop` still worked.
 
 A second set of trials the same day covered running workflows, terminals, a missed shutdown deadline, nvm,
-and a newer version installed in between. The report is
-[SERVER_EXECVE_RESTART_TRIALS.md](../research/SERVER_EXECVE_RESTART_TRIALS.md). `execve` is safe to build on, but
-not directly after today's `runtime.dispose()`. **Not yet tried:** macOS with terminals open, real harnesses,
-and an open browser.
+and a newer version installed in between: [SERVER_EXECVE_RESTART_TRIALS.md](../research/SERVER_EXECVE_RESTART_TRIALS.md).
+A third ran the real code, under systemd and on macOS with terminals open:
+[SERVER_SELF_UPDATE_TRIALS.md](../research/SERVER_SELF_UPDATE_TRIALS.md). **Not yet tried:** real harnesses and an
+open browser.
 
 ### Cleanup before replacing
 
@@ -199,6 +199,8 @@ A real exit hides these problems, because the kernel closes everything and syste
   ([fixed bug](../bugs/implemented/pty-programs-ignoring-signals-outlive-shutdown.md)), but not when the shutdown
   deadline passes, because `dispose()` never runs then.
 - `execve` runs no `exit` handlers. `CliProcessManager` uses one to kill detached script and harness processes.
+- `withFileLock` lock files held at a missed deadline name this live PID, so the new server would wait on them.
+- On macOS, `fs.watch` keeps a descriptor per watched file, and it survives `execve`.
 
 So, before replacing the process:
 
@@ -208,12 +210,12 @@ So, before replacing the process:
 3. After it, send SIGKILL to those still alive, then wait, with a limit, until they are reaped.
 4. Wait, with a limit, for `PtyProcessManager.waitForProcessExits()`. node-pty reports an exit after it has closed the
    descriptor.
+5. Last, with nothing awaited before `execve`: delete the file locks still held, and close the files the server opened.
 
 A process that detached into its own session before the restart can survive. That is accepted.
 
 **If the shutdown deadline passes,** do the same cleanup, log that the shutdown didn't finish, and replace the
-process. Test this path first: it hasn't been tried. If it can't be made to work, exit with an error and print the
-command that starts the server.
+process. The trials confirmed that this works.
 
 **Interrupted runs' locks** still name this PID, which is alive, so they look active for 30 seconds. The old process
 passes its host instance ID to the new one in an environment variable, which the new one removes at startup before
@@ -241,12 +243,12 @@ Node added `process.execve` in 22.15.0, and it isn't available on Windows. ctrly
 2. **Confirm.** If workflows are running, say how many will stop. Unlike **Restart server**, this
    stops them. Offer **Update when idle**, which waits until `countRunningWorkflows()` is 0, shows
    that it is waiting, and can be canceled. Also mention open terminals, which close.
-3. **Install.** Run `npm install -g ctrlyoke@<exact version>` while the old server keeps serving.
-   Allow one update at a time. If it fails, show npm's output, keep the server running, and check
-   the version on disk again, since a failed install may have changed files.
-4. **Smoke test.** Run the newly installed `out/cli.js --version` with the current Node.js binary
-   and compare the output. If it fails, don't restart; show the error and the command that
-   reinstalls the old version.
+3. **Install to the side.** Run `npm install -g --prefix <staging> ctrlyoke@<exact version>` while the old server
+   keeps serving. See [Installing to the side](#installing-to-the-side). Allow one update at a time. If it fails,
+   show npm's output; the installed version hasn't changed.
+4. **Smoke test.** Run the staged `out/cli.js --version` with the current Node.js binary
+   and compare the output. If it fails, delete the staged copy and show the error. Then, once nothing can hold the
+   restart back, **swap** the staged package into place.
 5. **Announce.** Tell every browser through the existing `SERVER_RESTARTING` flow, with text saying
    the server is updating.
 6. **Shut down.** Check the Node.js binary and entry script, then run `runtime.dispose()`, which stops harness
@@ -257,9 +259,32 @@ Node added `process.execve` in 22.15.0, and it isn't available on Windows. ctrly
    from a different version reloads itself once. Check that the service worker doesn't serve the old
    bundle, and that unsent prompt text survives the reload.
 
-Steps 3 and 4 leave a short window in which the old process runs with new files on disk. Worker
-scripts, dynamic imports, and dashboard assets loaded in that window come from the new version, so
-restart immediately after the smoke test. With **Update when idle**, wait first and install second.
+After the swap, worker scripts, dynamic imports, and dashboard assets that the old process loads come from the new
+version, so the swap is the last thing before the shutdown. With **Update when idle**, wait first and install
+second. If a run starts during the install, keep the staged copy, wait again, and swap after that wait.
+
+**Restart to finish updating** has nothing to install or swap. It smoke-tests the version on disk and restarts.
+
+### Installing to the side
+
+Installing straight over the running package failed the trials: systemd signals npm together with the server, so
+`systemctl stop` or a reboot during the install could leave no usable ctrlyoke, and npm's own repair then failed with
+`ENOTEMPTY` ([bug](../bugs/backlog/server-update-install-interrupted-by-service-stop.md)). Instead:
+
+- The staging folder is `.ctrlyoke-update-<random>` inside npm's global `node_modules`. It is on the same filesystem,
+  so a rename is enough, and npm ignores names that start with a dot. npm puts ctrlyoke and its dependencies in
+  `<staging>/lib/node_modules/ctrlyoke`.
+- The swap is two synchronous renames: the installed package into the staging folder, then the staged one into its
+  place. A signal can't interrupt it. If the second rename fails, undo the first.
+- The links in npm's `bin` folder are relative and keep working. Add a link for any command that only the new version
+  has.
+- If the server is still running after the swap because the final check failed, swap back.
+- Remove leftover staging folders when a server starts after replacing itself, and before the next install. Another
+  server may be using a recent one, so leave those alone.
+- Run npm from the staging folder, not from the workspace.
+
+Tried 2026-12-31 on macOS with npm 11 in a temporary prefix: the moved package ran, node-pty opened a terminal,
+`npm ls -g` listed it, and an ordinary `npm install -g` over it worked.
 
 ### Rebuilding the command line
 
@@ -305,10 +330,15 @@ with. Windows is also excluded because a running server can lock `node-pty`'s na
 
 ### Rolling back
 
-There is no automatic rollback. A newer version may already have upgraded saved state, which an
+A version that fails its smoke test never replaces the installed one. After the restart there is no automatic
+rollback. A newer version may already have upgraded saved state, which an
 older one can only read. If the new version doesn't start, the service log has the error, and
 `npm install -g ctrlyoke@<old version>` restores the old one. Print that command to the terminal
 before replacing the process, so it is in the log.
+
+If the saved server settings can't work, such as a bind address that no longer exists, the new server doesn't start.
+**Restart server** falls back to the previous settings, but a new process doesn't know them. Any restart of the
+service has the same problem, so this is accepted.
 
 ## Tests
 
@@ -319,8 +349,8 @@ before replacing the process, so it is in the log.
 - **Visibility:** hidden in the VS Code panel and in a browser served by the extension.
 - **Preflight:** each row of the table, with injected paths and npm output.
 - **Command line:** each dropped flag, released flags, and flags that stay.
-- **Sequence:** a failed install or smoke test never disposes the server; two requests run one
-  update; **Update when idle** waits and cancels.
+- **Sequence:** a failed install or smoke test never disposes the server or changes the installed package; two
+  requests run one update; **Update when idle** waits and cancels.
 - **By hand on Linux:** a systemd service with `Restart=no`, then `Restart=on-failure`, installed
   once through nvm and once through a user-owned npm prefix. Check that the PID is unchanged, no
   harness process is left behind, and the browser reconnects on the new version.
@@ -364,14 +394,20 @@ Only the orchestrator edits this section, after reviewing each round.
   consent record, and the phone header's dot is no longer clipped. 532d782c6 repairs `check:a11y-names`, which crashed.
 - Checked in a browser with a production build: the question, the phone menu, the dialog, the wide header, and About.
 
+**Round 3** (reviewed 2026-12-31): the host side of phase 3. No browser message reaches it yet.
+
+- Preflight, install, and smoke test 9001eccd3; command line and stale-lock rule 2452ae767; shutdown, cleanup, and
+  replacement a1bf9bfe9; the service that runs the sequence 96a9cd43f.
+- Trials on Linux and macOS 6decab2f9, with four fixes: held file locks ef99f8591, a wrong message ebc576cb8, watched
+  files d91f45dcb, and a crash during shutdown 6033a59ed.
+- `npm test`: the extension and UI suites passed. Packaging failed only its repeated-string check, which the review
+  fixed in d62b5d2ac.
+
 ### Next
 
-1. **Round 3: phase 3 host side.** Preflight, finding npm, install, smoke test, rebuilding the command line, cleanup
-   and process replacement, the stale-lock rule, the service that runs the sequence, and a trial of the real code on
-   Linux and macOS, including a missed deadline. No browser message can start it yet.
-2. **Round 4: phase 3 dashboard side.** The messages, **Update and restart**, **Restart to finish updating**, **Update
-   when idle**, progress and errors, browser reload on a version change, docs, and the by-hand Linux checks.
-3. **Final pass.** The whole spec against the code.
+1. **Round 4: make it usable.** Installing to the side, browser reload on a version change, the messages, **Update and
+   restart**, **Restart to finish updating**, **Update when idle**, docs, and a trial on Linux with an open browser.
+2. **Final pass.** The whole spec against the code.
 
 ### Decisions
 
@@ -383,12 +419,18 @@ Only the orchestrator edits this section, after reviewing each round.
   wouldn't learn about it.
 - No parent process: the trials showed that `execve` works once the cleanup is in place.
 - Round 3 adds no browser message, so nobody can start an update until round 4. `main` stays releasable until then.
+- npm installs to the side, and a swap follows. The alternative, `KillMode=mixed` in the unit plus a shutdown that waits
+  for npm, needs every user to edit their unit and doesn't cover a reboot or a broken release.
+- **Update when idle** protects runs that start during the install. A plain update stops them, as the user agreed.
+- **Restart server** in Settings is refused while an update is installing, checking, or restarting, but not while it waits.
+- [Closing the server's terminal](../bugs/backlog/closing-server-terminal-leaves-terminal-programs.md) leaving programs
+  behind on macOS happens without an update, so it stays a separate bug.
 - To see the update UI while developing, run a production bundle (`node esbuild.js --production`) from an npm-style
   package (`scripts/build-npm-package.mjs`). Dev builds never ask.
 
 **Needs Nathan**
 
-- Once round 4 lands, don't release until the next Privacy Policy version is adopted. The reviewed sentence is in the
+- Once round 4 lands, don't release from `main` until the next Privacy Policy version is adopted. The reviewed sentence is in the
   business Drive, and agents don't write legal text into this repository.
 - The after-approval checklist for Privacy Policy 1.10 is also in Drive, so it isn't tracked here. Phase 2 is ready to
   release otherwise.

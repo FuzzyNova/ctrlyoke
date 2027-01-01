@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { packageRootOfEntry } from "./ServerUpdatePreflight";
 
 export interface ServerUpdateExecveDependencies {
   accessSync(path: string, mode: number): void;
@@ -13,19 +14,10 @@ export interface ServerUpdateExecveDependencies {
 export function canExecServerUpdate(
   overrides: Partial<ServerUpdateExecveDependencies> = {}
 ): boolean {
-  const currentEntry = process.argv[1] ?? "";
-  const currentPackageRoot = (() => {
-    try {
-      const resolved = (overrides.realpathSync ?? fs.realpathSync)(
-        currentEntry
-      );
-      return path.basename(path.dirname(resolved)) === "out"
-        ? path.dirname(path.dirname(resolved))
-        : path.dirname(resolved);
-    } catch {
-      return path.dirname(currentEntry);
-    }
-  })();
+  const currentPackageRoot = packageRootOfEntry(
+    process.argv[1] ?? "",
+    overrides.realpathSync
+  );
   const deps: ServerUpdateExecveDependencies = {
     accessSync: fs.accessSync,
     existsSync: fs.existsSync,

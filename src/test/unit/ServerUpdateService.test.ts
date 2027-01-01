@@ -273,9 +273,8 @@ suite("ServerUpdateService", () => {
       assert.strictEqual(state.output, output, stage);
       assert.ok(state.message, stage);
       assert.ok(
-        !harness.steps.some(
-          (step) => step === "replace" || step.startsWith("announce")
-        ),
+        !harness.steps.includes("replace") &&
+          !harness.steps.some((step) => step.startsWith("announce")),
         stage
       );
     }
