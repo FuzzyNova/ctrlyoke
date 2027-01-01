@@ -46,9 +46,14 @@ function waitForMessage(
   timeoutMs = 15_000
 ): Promise<ReceivedMessage> {
   return new Promise((resolve, reject) => {
+    const receivedTypes: unknown[] = [];
     const timeout = setTimeout(() => {
       socket.off("message", onMessage);
-      reject(new Error("Timed out waiting for the expected dashboard message"));
+      reject(
+        new Error(
+          `Timed out waiting for the expected dashboard message; received: ${receivedTypes.join(", ") || "none"}`
+        )
+      );
     }, timeoutMs);
     const onMessage = (data: RawData): void => {
       let message: ReceivedMessage;
@@ -57,6 +62,7 @@ function waitForMessage(
       } catch {
         return;
       }
+      receivedTypes.push(message.type);
       if (!predicate(message)) return;
       clearTimeout(timeout);
       socket.off("message", onMessage);
@@ -518,14 +524,48 @@ suite("Node hosted server composition", function () {
     });
     const socket = await openSocket(runtime.url, "restarting-client");
     sockets.push(socket);
+    const secondSocket = await openSocket(runtime.url, "restarting-client-two");
+    sockets.push(secondSocket);
+    const firstInitialState = waitForMessage(
+      socket,
+      (message) => message.type === MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED
+    );
+    const secondInitialState = waitForMessage(
+      secondSocket,
+      (message) => message.type === MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED
+    );
+    socket.send(JSON.stringify({ type: MESSAGE_TYPES.READY }));
+    secondSocket.send(JSON.stringify({ type: MESSAGE_TYPES.READY }));
+    assert.deepStrictEqual((await firstInitialState).state, {
+      status: SERVER_UPDATE_STATUSES.IDLE,
+    });
+    assert.deepStrictEqual((await secondInitialState).state, {
+      status: SERVER_UPDATE_STATUSES.IDLE,
+    });
     const announced = waitForMessage(
       socket,
       (message) => message.type === MESSAGE_TYPES.SERVER_RESTARTING
     );
 
+    const firstBroadcast = waitForMessage(
+      socket,
+      (message) =>
+        message.type === MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED &&
+        (message.state as { status: string }).status ===
+          SERVER_UPDATE_STATUSES.CHECKING
+    );
     const update = runtime.serverUpdate!.restartToFinishUpdate();
+    const secondBroadcast = waitForMessage(
+      secondSocket,
+      (message) =>
+        message.type === MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED &&
+        (message.state as { status: string }).status ===
+          SERVER_UPDATE_STATUSES.CHECKING
+    );
     await assert.rejects(runtime.restart(), ServerUpdateRunningError);
     finishCheck();
+    await firstBroadcast;
+    await secondBroadcast;
 
     assert.strictEqual(
       (await update).status,

@@ -142,6 +142,8 @@ export interface ServerUpdateControl {
   ): Promise<ServerUpdateState>;
   /** Cancels a wait for running workflows. False if none is being waited on. */
   cancelWaiting(): boolean;
+  /** Clears a failed operation without starting another one. */
+  dismissFailure(): boolean;
 }
 
 export interface HarnessDetailedStatus {

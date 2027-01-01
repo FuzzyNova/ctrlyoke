@@ -213,6 +213,10 @@ export class DashboardApplication
       {
         ...options.hostDependencies,
         actions: options.actions,
+        broadcastMessage: (message) => {
+          if (this.hub) this.hub.postMessage(message);
+          else postMessage(message);
+        },
         getWorkspaceRoot: options.getWorkspaceRoot,
         getNamedRoots: options.getNamedRoots,
         getTrustedRoots: options.getTrustedRoots,
@@ -380,6 +384,7 @@ export class DashboardApplication
 
   dispose(): void {
     this.disposePanelClient();
+    this.router.dispose();
     for (const disposable of this.disposables) disposable.dispose();
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.router.languageServerManager.dispose();

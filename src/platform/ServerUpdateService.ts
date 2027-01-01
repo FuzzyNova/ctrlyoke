@@ -163,6 +163,12 @@ export class ServerUpdateService implements ServerUpdateControl {
     return true;
   }
 
+  dismissFailure(): boolean {
+    if (this.state.status !== SERVER_UPDATE_STATUSES.FAILED) return false;
+    this.setState({ status: SERVER_UPDATE_STATUSES.IDLE });
+    return true;
+  }
+
   dispose(): void {
     this.disposed = true;
     this.endWait?.(false);

@@ -20,6 +20,11 @@ import type {
   ChildRunPath,
   RunAddress,
 } from "./SubWorkflowTypes";
+import type {
+  ServerUpdateOperation,
+  ServerUpdatePreflight,
+  ServerUpdateState,
+} from "./ServerUpdateTypes";
 import {
   type ResolvedWorkflowSourceState,
   ExecutionState,
@@ -686,6 +691,33 @@ export interface UpdateCheckActionFailedMessage {
   type: typeof MESSAGE_TYPES.UPDATE_CHECK_ACTION_FAILED;
   action: UpdateCheckAction;
   error: string;
+}
+
+export interface StartServerUpdateMessage {
+  type: typeof MESSAGE_TYPES.START_SERVER_UPDATE;
+  operation: ServerUpdateOperation;
+  whenIdle: boolean;
+}
+export interface CancelServerUpdateWaitMessage {
+  type: typeof MESSAGE_TYPES.CANCEL_SERVER_UPDATE_WAIT;
+}
+export interface DismissServerUpdateFailureMessage {
+  type: typeof MESSAGE_TYPES.DISMISS_SERVER_UPDATE_FAILURE;
+}
+export interface RequestServerUpdateDetailsMessage {
+  type: typeof MESSAGE_TYPES.REQUEST_SERVER_UPDATE_DETAILS;
+  requestId: string;
+}
+export interface ServerUpdateStateUpdatedMessage {
+  type: typeof MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED;
+  state: ServerUpdateState;
+}
+export interface ServerUpdateDetailsMessage {
+  type: typeof MESSAGE_TYPES.SERVER_UPDATE_DETAILS;
+  requestId: string;
+  preflight: ServerUpdatePreflight;
+  runningWorkflows: number;
+  openTerminals: number;
 }
 
 /** Webview → Extension: request the stored license's machine count and cap. */

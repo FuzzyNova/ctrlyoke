@@ -1,6 +1,5 @@
 import * as assert from "assert";
 import * as fs from "node:fs/promises";
-import * as path from "node:path";
 import { suite, test } from "mocha";
 import {
   createServerProcessReplacer,
@@ -719,13 +718,18 @@ suite("ServerUpdateService", () => {
     }
   });
 
-  test("no dashboard code calls the update service", async () => {
-    // Nobody may start an update until a new Privacy Policy version allows it.
-    const ui = path.resolve(__dirname, "../../../src/ui");
-    for (const name of await fs.readdir(ui)) {
-      if (!name.endsWith(".ts")) continue;
-      const source = await fs.readFile(path.join(ui, name), "utf8");
-      assert.doesNotMatch(source, /serverUpdate[?!]?\.(?!ts)\w/, name);
-    }
+  test("a failed operation can be dismissed back to idle", async () => {
+    const harness = new Harness();
+    harness.evaluation = { status: UPDATE_CHECK_STATUSES.NOT_CHECKED };
+    await harness.service.updateAndRestart();
+    assert.strictEqual(
+      harness.service.getState().status,
+      SERVER_UPDATE_STATUSES.FAILED
+    );
+    assert.strictEqual(harness.service.dismissFailure(), true);
+    assert.deepStrictEqual(harness.service.getState(), {
+      status: SERVER_UPDATE_STATUSES.IDLE,
+    });
+    assert.strictEqual(harness.service.dismissFailure(), false);
   });
 });

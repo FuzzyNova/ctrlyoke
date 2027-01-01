@@ -6,12 +6,26 @@ import {
   type UpdateCheckAction,
 } from "@root/types/UpdateCheckTypes";
 import type { UpdateCheckStatusMessage } from "@root/types/WebviewMessageTypes";
+import type {
+  ServerUpdateOperation,
+  ServerUpdatePreflight,
+  ServerUpdateState,
+} from "@root/types/ServerUpdateTypes";
 import { sendMessage } from "@messaging/sendMessage";
 
 /** What `ctrlyoke server` pushes about updates. */
 export type UpdateCheckHostStatus = Omit<UpdateCheckStatusMessage, "type">;
 
 interface UpdateCheckState {
+  serverUpdateState: ServerUpdateState | null;
+  serverUpdateDetails:
+    | (ServerUpdatePreflight & {
+        runningWorkflows: number;
+        openTerminals: number;
+      })
+    | null;
+  serverUpdateDetailsPending: boolean;
+  serverUpdateRequestId: string | null;
   /**
    * `null` until the host sends one. Only `ctrlyoke server` does, so show no
    * update UI without it.
@@ -26,6 +40,22 @@ interface UpdateCheckState {
   /** Why this browser's last answer couldn't be saved. */
   answerError: string | null;
   setStatus: (status: UpdateCheckHostStatus) => void;
+  setServerUpdateState: (state: ServerUpdateState) => void;
+  setServerUpdateDetails: (
+    requestId: string,
+    details: ServerUpdatePreflight & {
+      runningWorkflows: number;
+      openTerminals: number;
+    }
+  ) => void;
+  clearServerUpdateRequest: () => void;
+  requestServerUpdateDetails: () => void;
+  startServerUpdate: (
+    operation: ServerUpdateOperation,
+    whenIdle: boolean
+  ) => void;
+  cancelServerUpdateWait: () => void;
+  dismissServerUpdateFailure: () => void;
   actionFailed: (action: UpdateCheckAction, error: string) => void;
   checkNow: () => void;
   requestQuestion: () => void;
@@ -35,6 +65,10 @@ interface UpdateCheckState {
 }
 
 export const useUpdateCheckStore = create<UpdateCheckState>((set) => ({
+  serverUpdateState: null,
+  serverUpdateDetails: null,
+  serverUpdateDetailsPending: false,
+  serverUpdateRequestId: null,
   status: null,
   questionDismissed: false,
   questionRequested: false,
@@ -56,6 +90,34 @@ export const useUpdateCheckStore = create<UpdateCheckState>((set) => ({
           : {}),
       };
     }),
+  setServerUpdateState: (serverUpdateState) => set({ serverUpdateState }),
+  setServerUpdateDetails: (requestId, details) =>
+    set((state) =>
+      state.serverUpdateRequestId === requestId
+        ? {
+            serverUpdateDetails: details,
+            serverUpdateDetailsPending: false,
+            serverUpdateRequestId: null,
+          }
+        : {}
+    ),
+  clearServerUpdateRequest: () =>
+    set({ serverUpdateDetailsPending: false, serverUpdateRequestId: null }),
+  requestServerUpdateDetails: () => {
+    const requestId = globalThis.crypto.randomUUID();
+    set({
+      serverUpdateDetails: null,
+      serverUpdateDetailsPending: true,
+      serverUpdateRequestId: requestId,
+    });
+    sendMessage(MESSAGE_TYPES.REQUEST_SERVER_UPDATE_DETAILS, { requestId });
+  },
+  startServerUpdate: (operation, whenIdle) =>
+    sendMessage(MESSAGE_TYPES.START_SERVER_UPDATE, { operation, whenIdle }),
+  cancelServerUpdateWait: () =>
+    sendMessage(MESSAGE_TYPES.CANCEL_SERVER_UPDATE_WAIT),
+  dismissServerUpdateFailure: () =>
+    sendMessage(MESSAGE_TYPES.DISMISS_SERVER_UPDATE_FAILURE),
   actionFailed: (action, error) =>
     set(
       action === UPDATE_CHECK_ACTIONS.CHECK

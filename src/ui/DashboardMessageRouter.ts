@@ -76,6 +76,12 @@ import {
 import { HarnessCapabilityRegistry } from "../core/HarnessCapabilityRegistry";
 import { getCliDistribution } from "../utils/CliAboutInfo";
 import {
+  SERVER_UPDATE_OPERATIONS,
+  SERVER_UPDATE_PREFLIGHT_REASONS,
+} from "../types/ServerUpdateTypes";
+import type { ServerUpdatePreflight } from "../types/ServerUpdateTypes";
+import { getPtyProcessManager } from "../core/harness/PtyProcessManager";
+import {
   isInlineCopyProvenance,
   parseInlineCopyProvenanceChange,
   parseInlineWrapperTarget,
@@ -478,6 +484,7 @@ function describeWorktreeActionSuccess(
  * Each handler function is registered in the dispatch table at construction time.
  */
 export class DashboardMessageRouter {
+  private readonly unsubscribeServerUpdate?: () => void;
   private routeQueue: Promise<void> = Promise.resolve();
   // Run-start messages waiting in `routeQueue`, counted per run key (see
   // `getRunStartKey`). A STOP_RUN skips the queue only while its run has none.
@@ -622,6 +629,17 @@ export class DashboardMessageRouter {
     );
     this.licenseHandlers = new LicenseSettingsHandlers(licenseService);
     this.handlers = this.buildDispatchTable();
+    this.unsubscribeServerUpdate =
+      this.hostDependencies.serverUpdate?.subscribe((state) =>
+        (this.hostDependencies.broadcastMessage ?? this.defaultPostMessage)({
+          type: MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED,
+          state,
+        })
+      );
+  }
+
+  dispose(): void {
+    this.unsubscribeServerUpdate?.();
   }
 
   /** Validate prompt references for a host with no webview client (VS Code diagnostics). */
@@ -1136,6 +1154,66 @@ export class DashboardMessageRouter {
           this.reportUpdateCheckFailure(ctx, UPDATE_CHECK_ACTIONS.CHECK, error)
         );
     });
+    table.set(MESSAGE_TYPES.START_SERVER_UPDATE, (message) => {
+      const serverUpdate = this.hostDependencies.serverUpdate;
+      if (
+        !serverUpdate ||
+        Object.keys(message).some(
+          (key) => !["type", "operation", "whenIdle"].includes(key)
+        ) ||
+        !Object.values(SERVER_UPDATE_OPERATIONS).includes(message.operation) ||
+        typeof message.whenIdle !== "boolean"
+      )
+        return;
+      const operation = message.operation;
+      // Starting an install/restart must not hold the shared route queue. State
+      // changes are broadcast independently as the service advances.
+      void (operation === SERVER_UPDATE_OPERATIONS.UPDATE
+        ? serverUpdate.updateAndRestart({ whenIdle: message.whenIdle })
+        : serverUpdate.restartToFinishUpdate({ whenIdle: message.whenIdle }));
+    });
+    table.set(MESSAGE_TYPES.CANCEL_SERVER_UPDATE_WAIT, () => {
+      this.hostDependencies.serverUpdate?.cancelWaiting();
+    });
+    table.set(MESSAGE_TYPES.DISMISS_SERVER_UPDATE_FAILURE, () => {
+      this.hostDependencies.serverUpdate?.dismissFailure();
+    });
+    table.set(MESSAGE_TYPES.REQUEST_SERVER_UPDATE_DETAILS, (message, ctx) => {
+      const serverUpdate = this.hostDependencies.serverUpdate;
+      if (
+        !serverUpdate ||
+        typeof message.requestId !== "string" ||
+        !message.requestId
+      )
+        return;
+      const requestId = message.requestId;
+      void serverUpdate.preflight().then(
+        (preflight) => {
+          ctx.postMessage({
+            type: MESSAGE_TYPES.SERVER_UPDATE_DETAILS,
+            requestId,
+            preflight,
+            runningWorkflows:
+              this.getOrchestrator()?.countRunningWorkflows() ?? 0,
+            openTerminals: getPtyProcessManager()?.getAllTabs().length ?? 0,
+          });
+        },
+        () => {
+          const preflight: ServerUpdatePreflight = {
+            possible: false,
+            reason: SERVER_UPDATE_PREFLIGHT_REASONS.CHECK_FAILED,
+          };
+          ctx.postMessage({
+            type: MESSAGE_TYPES.SERVER_UPDATE_DETAILS,
+            requestId,
+            preflight,
+            runningWorkflows:
+              this.getOrchestrator()?.countRunningWorkflows() ?? 0,
+            openTerminals: getPtyProcessManager()?.getAllTabs().length ?? 0,
+          });
+        }
+      );
+    });
     table.set(
       MESSAGE_TYPES.ANSWER_UPDATE_CHECK_CONSENT,
       async (message, ctx) => {
@@ -1257,6 +1335,13 @@ export class DashboardMessageRouter {
       if (updateCheck) {
         ctx.postMessage(updateCheck.getStatusMessage());
         void updateCheck.refresh();
+      }
+      const serverUpdate = this.hostDependencies.serverUpdate;
+      if (serverUpdate) {
+        ctx.postMessage({
+          type: MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED,
+          state: serverUpdate.getState(),
+        });
       }
       const orchestrator = this.getOrchestrator();
 
@@ -5087,8 +5172,10 @@ export interface WebviewRouterHostDependencies {
   readonly getExtensionPath?: () => string;
   readonly serverControl?: import("../core/HostPorts").HostedServerControl;
   readonly updateCheck?: import("../core/HostPorts").UpdateCheckControl;
-  /** No message reaches this yet, so no client can start an update. */
+  /** Present only on `ctrlyoke server`; controls the host's update lifecycle. */
   readonly serverUpdate?: import("../core/HostPorts").ServerUpdateControl;
+  /** Broadcast host-owned state to every connected dashboard client. */
+  readonly broadcastMessage?: PostMessageFn;
   readonly fileWatcherFactory?: import("../core/HostPorts").FileWatcherFactory;
   readonly completionCore?: import("../completions/CompletionCore").CompletionCore;
 }

@@ -714,6 +714,18 @@ export function createMessageHandlers(
     useUpdateCheckStore.getState().setStatus(status as UpdateCheckHostStatus);
   };
 
+  handlers[MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED] = (message) => {
+    useUpdateCheckStore.getState().setServerUpdateState(message.state);
+  };
+
+  handlers[MESSAGE_TYPES.SERVER_UPDATE_DETAILS] = (message) => {
+    useUpdateCheckStore.getState().setServerUpdateDetails(message.requestId, {
+      ...message.preflight,
+      runningWorkflows: message.runningWorkflows,
+      openTerminals: message.openTerminals,
+    });
+  };
+
   handlers[MESSAGE_TYPES.UPDATE_CHECK_ACTION_FAILED] = (message) => {
     useUpdateCheckStore.getState().actionFailed(message.action, message.error);
     // The question closes on answer, so a failed save needs its own notice.
@@ -910,6 +922,7 @@ export function createMessageHandlers(
     // Extension host restarted but VS Code retained the old webview context.
     // Reset startup state and re-send READY so the new host can initialize.
     useTerminalStore.getState().clearHeadlessControlTargets();
+    useUpdateCheckStore.getState().clearServerUpdateRequest();
     useWorkflowStore.getState().clearHeadlessApprovals();
     useUiStore.setState({
       devRestarting: false,
