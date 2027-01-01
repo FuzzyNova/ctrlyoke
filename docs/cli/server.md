@@ -86,17 +86,94 @@ and says so in the terminal and the dashboard.
 
 ## Update ctrlyoke
 
-When an update is available, the header shows a button such as **Update
-available: 1.2.3**. Open it to see the **Update ctrlyoke** dialog, with the
-current and new versions and a command to copy:
+When an update is available, the dashboard header shows **Update available:
+1.2.3**. Open it to see the **Update ctrlyoke** dialog. On a supported
+installation, choose **Update and restart** to install the version and restart
+the server, or choose **Update when idle** to wait until no workflow is
+running. You can cancel while it waits. The update dialog can be closed while
+the server continues working.
+
+**Update and restart** stops any running workflows and closes open terminals.
+The server keeps the same address, access token, and process ID. Open dashboard
+pages reload when the new version starts. To protect workflows, **Update when
+idle** waits until they finish before installing and restarting.
+
+If the new version is already installed but the server is still running the
+old one, the dialog says **Restart to finish updating**. Choose **Restart now**
+or, while workflows are running, **Restart when idle**. **Restart server** in
+Settings still applies settings inside the current process; it does not load a
+newly installed version.
+
+If an update fails, the dialog names the failed step, shows whether the server
+is still running, and displays available command output. If it provides a
+repair command, run that in a terminal and then restart the server. When
+installation or its version check fails, the installed version stays in
+place. If the server stopped during restart, start it again after addressing
+the reported problem.
+
+One-click update is unavailable on Windows, with Node.js older than 22.15, or
+when ctrlyoke cannot safely write to the npm installation. It is also
+unavailable for development builds, `npx` runs, project installs, and installs
+through package managers other than npm. The dialog explains the reason and
+shows the command to install by hand. For a global npm install, use:
 
 ```sh
 npm install -g ctrlyoke@<version>
 ```
 
-After installing, stop `ctrlyoke server` and start it again, or restart its
-service, to run the new version. **Restart server** in Settings applies server
-settings inside the current process; it does not load an installed version.
+If the global npm install belongs to root because it was installed with
+`sudo`, install it with the same elevated permissions:
+
+```sh
+sudo npm install -g ctrlyoke@<version>
+```
+
+For an nvm install, run the command in a shell where the same Node.js version
+is active. After installing, open the dashboard's update dialog and choose
+**Restart now** or **Restart when idle**; if the dashboard is unavailable,
+restart `ctrlyoke server` or its service yourself. To go back to an older
+version, run the same install command with `ctrlyoke@<older-version>` and
+restart the server.
+
+The CLI bundled with the VS Code extension is a separate copy, and this dialog
+cannot update it. Update the extension through VS Code. If you also use the
+standalone CLI, install the extension's exact version with the command shown
+in the extension's install command so both copies use the same version.
+
+### Run the server as a systemd service
+
+For a global npm install owned by your regular user, create
+`~/.config/systemd/user/ctrlyoke.service` with your actual paths:
+
+```ini
+[Unit]
+Description=ctrlyoke server
+
+[Service]
+WorkingDirectory=%h/projects/my-project
+Environment=PATH=%h/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/node %h/.npm-global/lib/node_modules/ctrlyoke/out/cli.js server
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+`Restart=on-failure` lets systemd recover if the process exits unexpectedly,
+including if it cannot replace itself during an update. Find the Node.js path
+with `which node` and the CLI package path with `npm root -g`; append
+`/ctrlyoke/out/cli.js` to the latter. With nvm, run both commands in a shell
+where the service's Node.js version is active, and put that version's `bin`
+directory in `PATH` so systemd can find the matching `npm` and `node`.
+
+Enable and start the user service:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now ctrlyoke.service
+```
+
+Run the service as the user who owns the npm install, not as root.
 
 ## Work from a phone and laptop
 

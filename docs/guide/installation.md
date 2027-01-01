@@ -208,10 +208,8 @@ npm install -g ctrlyoke@<extension version>
 When you run `ctrlyoke server`, you can agree to check the npm registry for
 updates shortly after startup and about once a day. The **Check for updates
 automatically** setting is in Settings → About; **Check for updates** there
-runs a one-time check. When the dashboard reports an update, install the
-version it shows with `npm install -g ctrlyoke@<version>`, then stop and start
-the server again, or restart its service, to run it. **Restart server** in
-Settings only restarts the current version.
+runs a one-time check. For dashboard updates, manual installation, and
+restarting the server, see [Update ctrlyoke](/cli/server#update-ctrlyoke).
 
 **ctrlyoke: Install CLI for Use Outside VS Code** opens a terminal with that command typed in for
 you to review and run. For a one-off run, `npx ctrlyoke@<version> …` works without installing.
