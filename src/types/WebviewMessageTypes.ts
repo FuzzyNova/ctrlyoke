@@ -707,6 +707,8 @@ export interface DismissServerUpdateFailureMessage {
 export interface RequestServerUpdateDetailsMessage {
   type: typeof MESSAGE_TYPES.REQUEST_SERVER_UPDATE_DETAILS;
   requestId: string;
+  /** Only the counts are wanted anew; the host may reuse its last preflight. */
+  reusePreflight?: boolean;
 }
 export interface ServerUpdateStateUpdatedMessage {
   type: typeof MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED;
@@ -716,6 +718,7 @@ export interface ServerUpdateDetailsMessage {
   type: typeof MESSAGE_TYPES.SERVER_UPDATE_DETAILS;
   requestId: string;
   preflight: ServerUpdatePreflight;
+  canRestart: boolean;
   runningWorkflows: number;
   openTerminals: number;
 }

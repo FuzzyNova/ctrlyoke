@@ -36,6 +36,7 @@ describe("update check and server update store", () => {
     useUpdateCheckStore.getState().setServerUpdateDetails("other-request", {
       possible: false,
       reason: SERVER_UPDATE_PREFLIGHT_REASONS.NOT_WRITABLE,
+      canRestart: true,
       runningWorkflows: 3,
       openTerminals: 2,
     });
@@ -47,6 +48,7 @@ describe("update check and server update store", () => {
       .setServerUpdateDetails("00000000-0000-4000-8000-000000000001", {
         possible: false,
         reason: SERVER_UPDATE_PREFLIGHT_REASONS.NOT_WRITABLE,
+        canRestart: true,
         runningWorkflows: 3,
         openTerminals: 2,
       });
@@ -87,6 +89,27 @@ describe("update check and server update store", () => {
     expect(sendMessage).toHaveBeenNthCalledWith(
       3,
       MESSAGE_TYPES.DISMISS_SERVER_UPDATE_FAILURE
+    );
+  });
+
+  it("starts once until the host says something", () => {
+    const { startServerUpdate } = useUpdateCheckStore.getState();
+    startServerUpdate(SERVER_UPDATE_OPERATIONS.UPDATE, false);
+    startServerUpdate(SERVER_UPDATE_OPERATIONS.UPDATE, true);
+    expect(sendMessage).toHaveBeenCalledOnce();
+    useUpdateCheckStore.getState().setServerUpdateState({ status: "idle" });
+    startServerUpdate(SERVER_UPDATE_OPERATIONS.UPDATE, true);
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("refreshes the counts one request at a time", () => {
+    const { refreshServerUpdateDetails } = useUpdateCheckStore.getState();
+    refreshServerUpdateDetails();
+    refreshServerUpdateDetails();
+    expect(sendMessage).toHaveBeenCalledOnce();
+    expect(sendMessage).toHaveBeenCalledWith(
+      MESSAGE_TYPES.REQUEST_SERVER_UPDATE_DETAILS,
+      expect.objectContaining({ reusePreflight: true })
     );
   });
 });

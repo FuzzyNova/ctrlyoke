@@ -128,6 +128,11 @@ export interface ServerUpdateControl {
   getState(): ServerUpdateState;
   /** Calls `listener` after every change of state. */
   subscribe(listener: (state: ServerUpdateState) => void): () => void;
+  /**
+   * Whether this host can replace its own process. Needs no npm, so a restart
+   * can be possible when the preflight isn't.
+   */
+  canRestart(): boolean;
   /** Whether one-click update is possible, and if not, why. */
   preflight(): Promise<ServerUpdatePreflight>;
   /**

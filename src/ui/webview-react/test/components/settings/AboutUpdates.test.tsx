@@ -7,6 +7,12 @@ import { useInboundMessageRouter } from "@messaging/inboundMessageRouter";
 import { useAboutStore } from "@store/aboutStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
+import { useUpdateCheckStore } from "@store/updateCheckStore";
+import {
+  SERVER_UPDATE_OPERATIONS,
+  SERVER_UPDATE_STAGES,
+  SERVER_UPDATE_STATUSES,
+} from "@root/types/ServerUpdateTypes";
 import { MESSAGE_TYPES } from "@root/types/DashboardConstants";
 import {
   UPDATE_AUTOMATIC_SETTINGS,
@@ -125,6 +131,73 @@ describe("About tab updates", () => {
     receiveStatus({ ...off, evaluation });
 
     expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it("shows the server's progress and opens the dialog", () => {
+    mount();
+    receiveStatus({
+      ...off,
+      evaluation: {
+        status: UPDATE_CHECK_STATUSES.UPDATE_AVAILABLE,
+        latestVersion: "1.1.0",
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "View update" }));
+    expect(useUpdateCheckStore.getState().dialogOpen).toBe(true);
+
+    receive({
+      type: MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED,
+      state: {
+        status: SERVER_UPDATE_STATUSES.INSTALLING,
+        operation: SERVER_UPDATE_OPERATIONS.UPDATE,
+        version: "1.1.0",
+      },
+    });
+    expect(
+      screen.getByText("Installing version 1.1.0. The server is still running.")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View details" })).toBeVisible();
+
+    receive({
+      type: MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED,
+      state: {
+        status: SERVER_UPDATE_STATUSES.FAILED,
+        operation: SERVER_UPDATE_OPERATIONS.UPDATE,
+        stage: SERVER_UPDATE_STAGES.CHECK,
+        message: "no",
+      },
+    });
+    expect(
+      screen.getByText("The update failed while checking the new version.")
+    ).toBeInTheDocument();
+  });
+
+  it("leaves the restart steps to the dialog on a host with the service", () => {
+    mount();
+    receiveStatus({
+      ...off,
+      evaluation: {
+        status: UPDATE_CHECK_STATUSES.INSTALLED_NOT_RUNNING,
+        installedVersion: "1.1.0",
+        runningVersion: "1.0.0",
+      },
+    });
+    receive({
+      type: MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED,
+      state: { status: SERVER_UPDATE_STATUSES.IDLE },
+    });
+    expect(
+      screen.getByText(
+        "Version 1.1.0 is installed, but 1.0.0 is still running."
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View update" })).toBeVisible();
+  });
+
+  it("has no button to the dialog when there is nothing to show", () => {
+    mount();
+    receiveStatus(off);
+    expect(screen.queryByRole("button", { name: /View / })).toBeNull();
   });
 
   it("shows when the last check ran", () => {

@@ -391,6 +391,7 @@ suite("ServerUpdateService", () => {
 
       assert.ok(state.status === SERVER_UPDATE_STATUSES.FAILED);
       assert.strictEqual(state.versionOnDisk, "1.1.0");
+      assert.strictEqual(state.serverStopped, true);
       assert.strictEqual(harness.steps.at(-1), "replace", status);
     }
 
@@ -601,6 +602,13 @@ suite("ServerUpdateService", () => {
       SERVER_UPDATE_MESSAGES.RESTART_UNSUPPORTED
     );
     assert.deepStrictEqual(unsupported.steps, []);
+  });
+
+  test("can restart whenever the process can be replaced, npm or not", () => {
+    const harness = new Harness({ isDevBuild: true });
+    assert.strictEqual(harness.service.canRestart(), true);
+    harness.supported = false;
+    assert.strictEqual(harness.service.canRestart(), false);
   });
 
   test("a development build can't update in one click", async () => {

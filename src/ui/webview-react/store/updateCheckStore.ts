@@ -16,16 +16,23 @@ import { sendMessage } from "@messaging/sendMessage";
 /** What `ctrlyoke server` pushes about updates. */
 export type UpdateCheckHostStatus = Omit<UpdateCheckStatusMessage, "type">;
 
+/** What the host answers when the update dialog asks. */
+export type ServerUpdateDetails = ServerUpdatePreflight & {
+  canRestart: boolean;
+  runningWorkflows: number;
+  openTerminals: number;
+};
+
 interface UpdateCheckState {
   serverUpdateState: ServerUpdateState | null;
-  serverUpdateDetails:
-    | (ServerUpdatePreflight & {
-        runningWorkflows: number;
-        openTerminals: number;
-      })
-    | null;
+  serverUpdateDetails: ServerUpdateDetails | null;
   serverUpdateDetailsPending: boolean;
   serverUpdateRequestId: string | null;
+  /** This browser asked to start, and the host hasn't said anything yet. */
+  serverUpdateStarting: ServerUpdateOperation | null;
+  dialogOpen: boolean;
+  openDialog: () => void;
+  closeDialog: () => void;
   /**
    * `null` until the host sends one. Only `ctrlyoke server` does, so show no
    * update UI without it.
@@ -43,13 +50,12 @@ interface UpdateCheckState {
   setServerUpdateState: (state: ServerUpdateState) => void;
   setServerUpdateDetails: (
     requestId: string,
-    details: ServerUpdatePreflight & {
-      runningWorkflows: number;
-      openTerminals: number;
-    }
+    details: ServerUpdateDetails
   ) => void;
   clearServerUpdateRequest: () => void;
   requestServerUpdateDetails: () => void;
+  /** Asks for the counts again, keeping what is shown meanwhile. */
+  refreshServerUpdateDetails: () => void;
   startServerUpdate: (
     operation: ServerUpdateOperation,
     whenIdle: boolean
@@ -64,11 +70,15 @@ interface UpdateCheckState {
   answer: (enabled: boolean) => void;
 }
 
-export const useUpdateCheckStore = create<UpdateCheckState>((set) => ({
+export const useUpdateCheckStore = create<UpdateCheckState>((set, get) => ({
   serverUpdateState: null,
   serverUpdateDetails: null,
   serverUpdateDetailsPending: false,
   serverUpdateRequestId: null,
+  serverUpdateStarting: null,
+  dialogOpen: false,
+  openDialog: () => set({ dialogOpen: true }),
+  closeDialog: () => set({ dialogOpen: false }),
   status: null,
   questionDismissed: false,
   questionRequested: false,
@@ -90,7 +100,8 @@ export const useUpdateCheckStore = create<UpdateCheckState>((set) => ({
           : {}),
       };
     }),
-  setServerUpdateState: (serverUpdateState) => set({ serverUpdateState }),
+  setServerUpdateState: (serverUpdateState) =>
+    set({ serverUpdateState, serverUpdateStarting: null }),
   setServerUpdateDetails: (requestId, details) =>
     set((state) =>
       state.serverUpdateRequestId === requestId
@@ -102,7 +113,11 @@ export const useUpdateCheckStore = create<UpdateCheckState>((set) => ({
         : {}
     ),
   clearServerUpdateRequest: () =>
-    set({ serverUpdateDetailsPending: false, serverUpdateRequestId: null }),
+    set({
+      serverUpdateDetailsPending: false,
+      serverUpdateRequestId: null,
+      serverUpdateStarting: null,
+    }),
   requestServerUpdateDetails: () => {
     const requestId = globalThis.crypto.randomUUID();
     set({
@@ -112,8 +127,24 @@ export const useUpdateCheckStore = create<UpdateCheckState>((set) => ({
     });
     sendMessage(MESSAGE_TYPES.REQUEST_SERVER_UPDATE_DETAILS, { requestId });
   },
-  startServerUpdate: (operation, whenIdle) =>
-    sendMessage(MESSAGE_TYPES.START_SERVER_UPDATE, { operation, whenIdle }),
+  refreshServerUpdateDetails: () => {
+    if (get().serverUpdateDetailsPending) return;
+    const requestId = globalThis.crypto.randomUUID();
+    set({
+      serverUpdateDetailsPending: true,
+      serverUpdateRequestId: requestId,
+    });
+    sendMessage(MESSAGE_TYPES.REQUEST_SERVER_UPDATE_DETAILS, {
+      requestId,
+      reusePreflight: true,
+    });
+  },
+  startServerUpdate: (operation, whenIdle) => {
+    // A second click before the host answers starts nothing.
+    if (get().serverUpdateStarting) return;
+    set({ serverUpdateStarting: operation });
+    sendMessage(MESSAGE_TYPES.START_SERVER_UPDATE, { operation, whenIdle });
+  },
   cancelServerUpdateWait: () =>
     sendMessage(MESSAGE_TYPES.CANCEL_SERVER_UPDATE_WAIT),
   dismissServerUpdateFailure: () =>

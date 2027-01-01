@@ -20,6 +20,7 @@ import {
 import { DropdownPortal } from "../shared/DropdownPortal";
 import { NavHistoryControls } from "../shared/NavHistoryControls";
 import { Icon } from "../shared/Icon";
+import type { UpdateIndicator } from "@utils/updateDialogText";
 
 type HeaderButtonSizes =
   (typeof HEADER_BUTTON_SIZES)[keyof typeof HEADER_BUTTON_SIZES];
@@ -31,8 +32,7 @@ interface HeaderOverflowMenuProps {
    */
   actionControls: React.ReactNode;
   btnSize: HeaderButtonSizes;
-  updateAvailable: boolean;
-  updateLabel: string;
+  update: UpdateIndicator | null;
   onOpenUpdate: () => void;
 }
 
@@ -48,6 +48,7 @@ const CLIP_HIDDEN = `inset(0 -${SHADOW_BLEED_PX}px 100% -${SHADOW_BLEED_PX}px)`;
 
 interface MenuRowProps {
   icon: string;
+  iconClassName?: string;
   label: string;
   title?: string;
   active?: boolean;
@@ -61,6 +62,7 @@ interface MenuRowProps {
  */
 const MenuRow: React.FC<MenuRowProps> = ({
   icon,
+  iconClassName = "",
   label,
   title,
   active = false,
@@ -77,7 +79,7 @@ const MenuRow: React.FC<MenuRowProps> = ({
     title={title}
     aria-pressed={active}
   >
-    <Icon name={icon} className="codicon-sm shrink-0" />
+    <Icon name={icon} className={`codicon-sm shrink-0 ${iconClassName}`} />
     <span className="min-w-0 flex-1 truncate">{label}</span>
   </button>
 );
@@ -97,8 +99,7 @@ const MenuRow: React.FC<MenuRowProps> = ({
 export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
   actionControls,
   btnSize,
-  updateAvailable,
-  updateLabel,
+  update,
   onOpenUpdate,
 }) => {
   // `isOpen` is the logical state (trigger, Escape, outside click). The popup
@@ -215,6 +216,13 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
     };
   }, [isOpen, positionPopup]);
 
+  // An update that is only available "is waiting" for the user.
+  const moreLabel = !update
+    ? "More actions"
+    : update.busy || update.failed
+      ? `More actions. ${update.label}.`
+      : `More actions. ${update.label} is waiting.`;
+
   const runAndClose = (action: () => void) => () => {
     setIsOpen(false);
     action();
@@ -232,26 +240,26 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
               : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
           }`}
           onClick={() => setIsOpen((open) => !open)}
-          title={
-            updateAvailable
-              ? `More actions. ${updateLabel} is waiting.`
-              : "More actions"
-          }
-          aria-label={
-            updateAvailable
-              ? `More actions. ${updateLabel} is waiting.`
-              : "More actions"
-          }
+          title={moreLabel}
+          aria-label={moreLabel}
           aria-haspopup="dialog"
           aria-expanded={isOpen}
           aria-controls={isOpen ? popupId : undefined}
         >
           <Icon name="ellipsis" className={btnSize.icon} />
-          {updateAvailable && (
-            <span
-              aria-hidden="true"
-              className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-indicator-success"
+          {update?.failed ? (
+            // A different shape, so a failure doesn't rest on color alone.
+            <Icon
+              name="error"
+              className="codicon-xs absolute top-0.5 right-0.5 text-error-fg"
             />
+          ) : (
+            update && (
+              <span
+                aria-hidden="true"
+                className={`absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-indicator-success ${update.busy ? "animate-pulse" : ""}`}
+              />
+            )
           )}
         </button>
       </div>
@@ -275,12 +283,23 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
           <NavHistoryControls />
         </div>
         <div role="separator" className="mx-1 my-0.5 h-px bg-panel-border" />
-        {updateAvailable && (
+        {update && (
           <MenuRow
-            icon="cloud-download"
-            label={updateLabel}
-            title={updateLabel}
-            onClick={runAndClose(onOpenUpdate)}
+            icon={update.icon}
+            iconClassName={
+              update.failed
+                ? "text-error-fg"
+                : update.spin
+                  ? "animate-spin"
+                  : ""
+            }
+            label={update.label}
+            title={update.label}
+            onClick={runAndClose(() => {
+              // This row goes away; the dialog returns focus to the trigger.
+              triggerRef.current?.focus({ preventScroll: true });
+              onOpenUpdate();
+            })}
           />
         )}
         <MenuRow

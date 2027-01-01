@@ -24,6 +24,9 @@ class FakeServerUpdate implements ServerUpdateControl {
       this.listener = undefined;
     };
   }
+  canRestart() {
+    return true;
+  }
   async preflight() {
     this.calls.push("preflight");
     return {
@@ -108,10 +111,35 @@ suite("Server update dashboard routing", () => {
           possible: false,
           reason: SERVER_UPDATE_PREFLIGHT_REASONS.NOT_WRITABLE,
         },
+        canRestart: true,
         runningWorkflows: 0,
         openTerminals: 0,
       },
     ]);
+    router.dispose();
+  });
+
+  test("reuses the preflight when only the counts are asked again", async () => {
+    const service = new FakeServerUpdate();
+    const router = makeRouter(service);
+    const replies: unknown[] = [];
+    const ctx = { postMessage: (message: unknown) => replies.push(message) };
+    const ask = (requestId: string, reusePreflight?: boolean) =>
+      router.route(
+        {
+          type: MESSAGE_TYPES.REQUEST_SERVER_UPDATE_DETAILS,
+          requestId,
+          reusePreflight,
+        },
+        ctx
+      );
+    // Nothing to reuse yet, so the first one runs it.
+    await ask("first", true);
+    await ask("again", true);
+    await ask("full");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepStrictEqual(service.calls, ["preflight", "preflight"]);
+    assert.strictEqual(replies.length, 3);
     router.dispose();
   });
 

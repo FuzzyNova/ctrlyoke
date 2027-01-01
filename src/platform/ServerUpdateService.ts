@@ -90,7 +90,7 @@ export interface ServerUpdateServiceOptions {
 
 type FailureDetails = Pick<
   ServerUpdateFailure,
-  "version" | "output" | "repairCommand"
+  "version" | "output" | "repairCommand" | "serverStopped"
 >;
 
 /** Ends an operation in the failed state. */
@@ -131,6 +131,10 @@ export class ServerUpdateService implements ServerUpdateControl {
       this.state.status === SERVER_UPDATE_STATUSES.CHECKING ||
       this.state.status === SERVER_UPDATE_STATUSES.RESTARTING
     );
+  }
+
+  canRestart(): boolean {
+    return this.options.replacer.isSupported();
   }
 
   async preflight(): Promise<ServerUpdatePreflight> {
@@ -425,13 +429,13 @@ export class ServerUpdateService implements ServerUpdateControl {
         throw new StageFailure(
           SERVER_UPDATE_STAGES.RESTART,
           SERVER_UPDATE_MESSAGES.STOPPED,
-          { version }
+          { version, serverStopped: true }
         );
       case PROCESS_REPLACEMENT_STATUSES.SHUTTING_DOWN:
         throw new StageFailure(
           SERVER_UPDATE_STAGES.RESTART,
           SERVER_UPDATE_MESSAGES.NOT_REPLACED,
-          { version }
+          { version, serverStopped: true }
         );
     }
   }

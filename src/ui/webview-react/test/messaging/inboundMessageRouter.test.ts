@@ -1,3 +1,8 @@
+import {
+  SERVER_UPDATE_OPERATIONS,
+  SERVER_UPDATE_STAGES,
+  SERVER_UPDATE_STATUSES,
+} from "@root/types/ServerUpdateTypes";
 import { getStepOutputText } from "../../../../utils/StepOutputText";
 import { StepOutputTextMode } from "../../../../types/DashboardConstants";
 /**
@@ -6816,6 +6821,29 @@ describe("SERVER_RESTARTING in the browser dashboard", () => {
       port: currentPort() + 1,
     });
     expect(expectRestart).toHaveBeenCalledWith(24 * 60 * 60 * 1000);
+  });
+
+  it.each([
+    ["refused, so it clears the notice", undefined, true],
+    ["that stopped the server keeps the notice", true, false],
+  ])("a restart %s", (_name, serverStopped, cleared) => {
+    const handlers = createMessageHandlers(true);
+    handlers[MESSAGE_TYPES.SERVER_RESTARTING]({
+      ...restart,
+      port: currentPort(),
+      updatingToVersion: "2.0.0",
+    });
+    handlers[MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED]({
+      type: MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED,
+      state: {
+        status: SERVER_UPDATE_STATUSES.FAILED,
+        operation: SERVER_UPDATE_OPERATIONS.UPDATE,
+        stage: SERVER_UPDATE_STAGES.RESTART,
+        message: "no",
+        serverStopped,
+      },
+    });
+    expect(useSettingsStore.getState().serverRestart === null).toBe(cleared);
   });
 
   it("leaves the VS Code panel's connection alone", () => {

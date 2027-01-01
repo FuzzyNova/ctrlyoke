@@ -3,7 +3,8 @@ import { UPDATE_AUTOMATIC_SETTINGS } from "@root/types/UpdateCheckTypes";
 import { useSettingsStore } from "@store/settingsStore";
 import { useUpdateCheckStore } from "@store/updateCheckStore";
 import { formatTimestamp } from "@utils/time";
-import { describeUpdateEvaluation } from "@utils/updateCheckText";
+import { describeUpdateStatus } from "@utils/updateCheckText";
+import { getUpdateIndicator } from "@utils/updateDialogText";
 import { Button } from "../shared/Button";
 import { COLUMN_HEADING_CLASS } from "../shared/headingStyles";
 import { SettingToggleRow } from "../shared/SettingToggleRow";
@@ -17,9 +18,13 @@ export function AboutUpdates() {
   const checkNow = useUpdateCheckStore((state) => state.checkNow);
   const requestQuestion = useUpdateCheckStore((state) => state.requestQuestion);
   const answer = useUpdateCheckStore((state) => state.answer);
+  const serverState = useUpdateCheckStore((state) => state.serverUpdateState);
+  const starting = useUpdateCheckStore((state) => state.serverUpdateStarting);
+  const openDialog = useUpdateCheckStore((state) => state.openDialog);
   const readOnly = useSettingsStore((state) => state.globalSettingsReadOnly);
 
   if (!status) return null;
+  const update = getUpdateIndicator(status.evaluation, serverState, starting);
 
   return (
     <section
@@ -32,22 +37,29 @@ export function AboutUpdates() {
         className="wrap-break-word text-foreground"
         data-settings-search-ignore
       >
-        {describeUpdateEvaluation(status.evaluation)}
+        {describeUpdateStatus(status.evaluation, serverState, starting)}
       </p>
       {status.lastCheckedAt !== undefined && (
         <p className="text-xs text-description-fg" data-settings-search-ignore>
           Last checked: {formatTimestamp(status.lastCheckedAt)}
         </p>
       )}
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        disabled={status.checking}
-        onClick={checkNow}
-      >
-        {status.checking ? "Checking…" : "Check for updates"}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        {update && (
+          <Button type="button" size="sm" onClick={openDialog}>
+            {update.busy || update.failed ? "View details" : "View update"}
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={status.checking}
+          onClick={checkNow}
+        >
+          {status.checking ? "Checking…" : "Check for updates"}
+        </Button>
+      </div>
       {checkError && (
         <p
           role="alert"

@@ -18,10 +18,17 @@ import { usePauseRequestStore } from "@store/pauseRequestStore";
 import { useTerminalStore } from "@store/terminalStore";
 import { useUpdateCheckStore } from "@store/updateCheckStore";
 import {
+  availableStatus,
   updateStatus,
   resetUpdateCheckStore,
 } from "../../fixtures/updateCheck";
 import { UPDATE_CHECK_STATUSES } from "@root/types/UpdateCheckTypes";
+import {
+  SERVER_UPDATE_OPERATIONS,
+  SERVER_UPDATE_STAGES,
+  SERVER_UPDATE_STATUSES,
+  type ServerUpdateState,
+} from "@root/types/ServerUpdateTypes";
 import { PAUSE_REQUEST_FEEDBACK_TIMEOUT_MS } from "@/constants";
 import {
   EXECUTION_STATES,
@@ -1820,6 +1827,7 @@ describe("Header inside an inline workflow", () => {
 
 describe("Header narrow layout", () => {
   beforeEach(() => {
+    resetUpdateCheckStore();
     useWorkflowStore.getState().resetWorkflow();
     useUiStore.getState().resetUi();
     useExecutionPreviewStore.getState().reset();
@@ -1981,6 +1989,102 @@ describe("Header narrow layout", () => {
     expect(
       screen.queryByRole("dialog", { name: "Update ctrlyoke" })
     ).not.toBeInTheDocument();
+  });
+
+  const serverStates: [string, ServerUpdateState, RegExp][] = [
+    [
+      "waiting",
+      {
+        status: SERVER_UPDATE_STATUSES.WAITING,
+        operation: SERVER_UPDATE_OPERATIONS.UPDATE,
+        version: "2.0.0",
+        installed: false,
+        runningWorkflows: 2,
+      },
+      /^Update waiting for 2 workflows$/,
+    ],
+    [
+      "installing",
+      {
+        status: SERVER_UPDATE_STATUSES.INSTALLING,
+        operation: SERVER_UPDATE_OPERATIONS.UPDATE,
+      },
+      /^Installing update$/,
+    ],
+    [
+      "checking",
+      {
+        status: SERVER_UPDATE_STATUSES.CHECKING,
+        operation: SERVER_UPDATE_OPERATIONS.UPDATE,
+      },
+      /^Checking update$/,
+    ],
+    [
+      "restarting",
+      {
+        status: SERVER_UPDATE_STATUSES.RESTARTING,
+        operation: SERVER_UPDATE_OPERATIONS.RESTART,
+        version: "2.0.0",
+      },
+      /^Restarting server$/,
+    ],
+    [
+      "failed",
+      {
+        status: SERVER_UPDATE_STATUSES.FAILED,
+        operation: SERVER_UPDATE_OPERATIONS.UPDATE,
+        stage: SERVER_UPDATE_STAGES.INSTALL,
+        message: "no",
+      },
+      /^Update failed$/,
+    ],
+  ];
+
+  it.each(serverStates)(
+    "shows %s in the wide header, announces it, and opens the dialog",
+    (_name, state, label) => {
+      setViewportWidth(1200);
+      // The check offers nothing; the operation alone keeps the button.
+      useUpdateCheckStore.getState().setStatus(updateStatus());
+      useUpdateCheckStore.getState().setServerUpdateState(state);
+      render(<Header />);
+      expect(
+        screen.getAllByRole("status").map((node) => node.textContent)
+      ).toContainEqual(expect.stringMatching(label));
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      expect(screen.getByRole("dialog")).toBeVisible();
+    }
+  );
+
+  it.each(serverStates)(
+    "shows %s in the phone menu and opens the dialog from there",
+    (_name, state, label) => {
+      useUpdateCheckStore.getState().setStatus(updateStatus());
+      useUpdateCheckStore.getState().setServerUpdateState(state);
+      render(<Header />);
+      const trigger = screen.getByRole("button", { name: /More actions\. / });
+      fireEvent.click(trigger);
+      const menu = screen.getByRole("dialog", { name: "More actions" });
+      const row = within(menu)
+        .getAllByRole("button")
+        .find((button) => label.test(button.textContent ?? ""));
+      fireEvent.click(row!);
+      expect(
+        screen.getByRole("dialog", { name: /ctrlyoke|failed|Restart/i })
+      ).toBeVisible();
+    }
+  );
+
+  it("shows that a start was asked for before the host answers", () => {
+    setViewportWidth(1200);
+    useUpdateCheckStore.getState().setStatus(availableStatus());
+    useUpdateCheckStore
+      .getState()
+      .startServerUpdate(SERVER_UPDATE_OPERATIONS.UPDATE, false);
+    render(<Header />);
+    expect(
+      screen.getByRole("button", { name: "Starting update" })
+    ).toBeVisible();
   });
 
   it("holds Save, Undo/Redo and Back/Forward in the wide header's order, then the app views", () => {

@@ -114,6 +114,7 @@ import {
   useUpdateCheckStore,
   type UpdateCheckHostStatus,
 } from "@store/updateCheckStore";
+import { SERVER_UPDATE_STATUSES } from "@root/types/ServerUpdateTypes";
 import { UPDATE_CHECK_ACTIONS } from "@root/types/UpdateCheckTypes";
 import type { DashboardAboutInfo } from "@root/utils/CliAboutInfo";
 import { resendPendingSnapshotContentRequests } from "@hooks/useWorkspaceSnapshotContent";
@@ -715,12 +716,23 @@ export function createMessageHandlers(
   };
 
   handlers[MESSAGE_TYPES.SERVER_UPDATE_STATE_UPDATED] = (message) => {
-    useUpdateCheckStore.getState().setServerUpdateState(message.state);
+    const state = message.state;
+    useUpdateCheckStore.getState().setServerUpdateState(state);
+    // A restart refused after it was announced leaves the server running, so
+    // no reconnect comes to clear the restart notice.
+    if (
+      state.status === SERVER_UPDATE_STATUSES.FAILED &&
+      !state.serverStopped &&
+      useSettingsStore.getState().serverRestart?.updatingToVersion
+    ) {
+      useSettingsStore.getState().setServerRestart(null);
+    }
   };
 
   handlers[MESSAGE_TYPES.SERVER_UPDATE_DETAILS] = (message) => {
     useUpdateCheckStore.getState().setServerUpdateDetails(message.requestId, {
       ...message.preflight,
+      canRestart: message.canRestart,
       runningWorkflows: message.runningWorkflows,
       openTerminals: message.openTerminals,
     });

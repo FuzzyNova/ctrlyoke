@@ -83,6 +83,8 @@ export interface ServerUpdateFailure {
   output?: string;
   /** A terminal command that completes or repairs the update. */
   repairCommand?: string;
+  /** The failure left the server shutting down, so nothing is serving. */
+  serverStopped?: boolean;
 }
 
 export type ServerUpdateState =

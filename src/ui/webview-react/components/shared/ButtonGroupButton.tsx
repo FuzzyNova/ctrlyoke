@@ -17,6 +17,8 @@ interface ButtonGroupButtonProps {
   /** Sets `aria-pressed`, for a toggle. */
   pressed?: boolean;
   spin?: boolean;
+  /** Extra classes for the icon, such as a status color. */
+  iconClassName?: string;
   btnSize: ButtonSizes;
 }
 
@@ -33,6 +35,7 @@ export const ButtonGroupButton: React.FC<ButtonGroupButtonProps> = ({
   active = false,
   pressed,
   spin = false,
+  iconClassName,
   btnSize,
 }) => (
   <button
@@ -52,7 +55,7 @@ export const ButtonGroupButton: React.FC<ButtonGroupButtonProps> = ({
   >
     <Icon
       name={icon}
-      className={`${btnSize.icon} ${spin ? "animate-spin" : ""}`}
+      className={`${btnSize.icon} ${spin ? "animate-spin" : ""} ${iconClassName ?? ""}`}
     />
   </button>
 );

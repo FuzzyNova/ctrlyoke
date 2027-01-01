@@ -485,6 +485,7 @@ function describeWorktreeActionSuccess(
  */
 export class DashboardMessageRouter {
   private readonly unsubscribeServerUpdate?: () => void;
+  private serverUpdatePreflight?: Promise<ServerUpdatePreflight>;
   private routeQueue: Promise<void> = Promise.resolve();
   // Run-start messages waiting in `routeQueue`, counted per run key (see
   // `getRunStartKey`). A STOP_RUN skips the queue only while its run has none.
@@ -1187,31 +1188,24 @@ export class DashboardMessageRouter {
       )
         return;
       const requestId = message.requestId;
-      void serverUpdate.preflight().then(
-        (preflight) => {
-          ctx.postMessage({
-            type: MESSAGE_TYPES.SERVER_UPDATE_DETAILS,
-            requestId,
-            preflight,
-            runningWorkflows:
-              this.getOrchestrator()?.countRunningWorkflows() ?? 0,
-            openTerminals: getPtyProcessManager()?.getAllTabs().length ?? 0,
-          });
-        },
-        () => {
-          const preflight: ServerUpdatePreflight = {
-            possible: false,
-            reason: SERVER_UPDATE_PREFLIGHT_REASONS.CHECK_FAILED,
-          };
-          ctx.postMessage({
-            type: MESSAGE_TYPES.SERVER_UPDATE_DETAILS,
-            requestId,
-            preflight,
-            runningWorkflows:
-              this.getOrchestrator()?.countRunningWorkflows() ?? 0,
-            openTerminals: getPtyProcessManager()?.getAllTabs().length ?? 0,
-          });
-        }
+      // The preflight runs npm, so refreshing the counts reuses the last one.
+      const preflight =
+        (message.reusePreflight === true && this.serverUpdatePreflight) ||
+        serverUpdate.preflight().catch((): ServerUpdatePreflight => ({
+          possible: false,
+          reason: SERVER_UPDATE_PREFLIGHT_REASONS.CHECK_FAILED,
+        }));
+      this.serverUpdatePreflight = preflight;
+      void preflight.then((result) =>
+        ctx.postMessage({
+          type: MESSAGE_TYPES.SERVER_UPDATE_DETAILS,
+          requestId,
+          preflight: result,
+          canRestart: serverUpdate.canRestart(),
+          runningWorkflows:
+            this.getOrchestrator()?.countRunningWorkflows() ?? 0,
+          openTerminals: getPtyProcessManager()?.getAllTabs().length ?? 0,
+        })
       );
     });
     table.set(
