@@ -166,7 +166,11 @@ export function installTwoStageShutdown(
     armListeners();
     deadlineTimer = options.timers.setTimeout(() => {
       if (!exitRequested) {
-        options.onMessage(handoff?.timeoutMessage ?? options.timeoutMessage());
+        options.onMessage(
+          handoff && !calledOff
+            ? handoff.timeoutMessage
+            : options.timeoutMessage()
+        );
         finish(options.timeoutExitCode);
       }
     }, options.deadlineMs);

@@ -275,6 +275,20 @@ suite("Server process replacement", () => {
     }
   });
 
+  test("does not announce a restart when a called-off shutdown misses its deadline", async () => {
+    harness.dispose = () => new Promise<never>(() => {});
+    const result = harness.replace();
+    await flush();
+
+    harness.signals.emit(PROCESS_SIGNALS.TERMINATE);
+    harness.deadline?.();
+    await result;
+
+    assert.match(harness.messages.join("\n"), /Shutdown timed out/);
+    assert.doesNotMatch(harness.messages.join("\n"), /Restarting anyway/);
+    assert.strictEqual(harness.execves.length, 0);
+  });
+
   test("stops nothing when execve is missing", async () => {
     const result = await harness.replace({ findExecve: () => undefined });
 
