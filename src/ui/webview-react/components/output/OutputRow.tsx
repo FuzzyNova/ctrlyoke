@@ -1884,7 +1884,7 @@ const PromptReferenceText: React.FC<{
  * as their own rows, inside a box of fixed height that shows their bottom and
  * clips their top, with no scrollbar. Inert: it is a glimpse, and the child's
  * own view is where to read or act on its output. The top fades only when
- * something is clipped there.
+ * something is clipped there; the parent step's identity bar never does.
  */
 const ChildLiveWindow: React.FC<{
   row: SubWorkflowLiveWindowRow;
@@ -1893,6 +1893,13 @@ const ChildLiveWindow: React.FC<{
   const frameRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [clipped, setClipped] = useState(false);
+  // The rows' opaque background covers the identity bar this window's own row
+  // paints, so they paint the parent step's bar too. Where the mask fades
+  // them, the bar behind shows through in the same color.
+  const rows = useMemo(
+    () => row.rows.map((inner) => ({ ...inner, stepColor: row.stepColor })),
+    [row.rows, row.stepColor]
+  );
   useLayoutEffect(() => {
     const frame = frameRef.current;
     const content = contentRef.current;
@@ -1924,7 +1931,7 @@ const ChildLiveWindow: React.FC<{
       {/* Fills the frame when shorter, so the rows sit at its top; taller, it
           overflows the top, where justify-end pushes it. */}
       <div ref={contentRef} className="min-h-full shrink-0">
-        {row.rows.map((inner) => (
+        {rows.map((inner) => (
           <OutputRow
             key={inner.key}
             row={inner}

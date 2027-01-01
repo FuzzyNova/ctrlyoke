@@ -395,6 +395,42 @@ describe("OutputRow snapshot diffs", () => {
     expect(frame).toHaveTextContent("compiling");
   });
 
+  it("continues the parent step's color bar over a running child's rows", () => {
+    const stepColor = "#123456";
+    render(
+      <OutputRow
+        row={{
+          key: "child-live",
+          target: TARGET,
+          estimateSize: 0,
+          stepColor,
+          rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW,
+          heightPx: 168,
+          rows: [
+            {
+              key: "child-live:script",
+              target: TARGET,
+              estimateSize: 40,
+              rowKind: OUTPUT_ROW_KINDS.SCRIPT_OUTPUT,
+              text: "compiling",
+              isFirstSegment: true,
+              isLastSegment: true,
+              isChildLatestEvent: true,
+            },
+          ],
+        }}
+        isExecutionActive
+      />
+    );
+
+    const frame = screen.getByTestId("child-live-window");
+    const inner = frame.querySelector("[data-step-color-bar]");
+    expect(inner).toHaveStyle(getStepIdentityBarStyle(stepColor));
+    expect(frame.closest("[data-step-color-bar]")).toHaveStyle(
+      getStepIdentityBarStyle(stepColor)
+    );
+  });
+
   it("says above a child's script output that the host cut it", () => {
     render(
       <OutputRow
