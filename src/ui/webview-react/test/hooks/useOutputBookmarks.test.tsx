@@ -1,10 +1,17 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useOutputBookmarkActions, useResolvedOutputBookmarks } from "@hooks/useOutputBookmarks";
+import {
+  useOutputBookmarkActions,
+  useResolvedOutputBookmarks,
+} from "@hooks/useOutputBookmarks";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
-import { CLI_EVENT_TYPES, MESSAGE_TYPES, OUTPUT_ROW_KINDS } from "@root/types/DashboardConstants";
+import {
+  CLI_EVENT_TYPES,
+  MESSAGE_TYPES,
+  OUTPUT_ROW_KINDS,
+} from "@root/types/DashboardConstants";
 import { runViewAddress } from "../fixtures/viewAddresses";
 import type { OutputRenderRow } from "@utils/outputRows";
 import type { OutputBookmark } from "@root/types/OutputBookmarkTypes";
@@ -12,7 +19,12 @@ import type { OutputBookmark } from "@root/types/OutputBookmarkTypes";
 const run = runViewAddress("bookmarks", "run-1");
 const bookmark: OutputBookmark = {
   id: "bookmark-1",
-  anchor: { sequence: 7, eventIndex: 0, eventType: CLI_EVENT_TYPES.TEXT, snippet: "hello" },
+  anchor: {
+    sequence: 7,
+    eventIndex: 0,
+    eventType: CLI_EVENT_TYPES.TEXT,
+    snippet: "hello",
+  },
   color: "orange",
   createdAt: 1,
 };
@@ -35,8 +47,12 @@ describe("output bookmarks hooks", () => {
   });
 
   it("sends add, rename, recolor, and remove to the shown root run", () => {
-    useUiStore.setState({ displayedViewAddress: run });
-    useWorkflowStore.getState().setOutputBookmarks(run, []);
+    useWorkflowStore
+      .getState()
+      .setOutputBookmarks(
+        { workflowKey: run.workflowKey, runRef: run.runRef },
+        []
+      );
     const { result } = renderHook(() => useOutputBookmarkActions());
     expect(result.current.canBookmark).toBe(true);
     act(() => {
@@ -70,7 +86,11 @@ describe("output bookmarks hooks", () => {
   });
 
   it("uses the child address in a run-mode frame and disables read-only lists", () => {
-    const child = { workflowKey: run.workflowKey, runRef: run.runRef, child: [{ segment: "step-1", attempt: 1 }] } as never;
+    const child = {
+      workflowKey: run.workflowKey,
+      runRef: run.runRef,
+      child: [{ segment: "step-1", attempt: 1 }],
+    } as never;
     useUiStore.setState({
       displayedViewAddress: {
         kind: "inline",
@@ -79,7 +99,19 @@ describe("output bookmarks hooks", () => {
         inlinePath: ["step-1"],
         levels: [{ stepId: "step-1", attempt: 0 }],
       } as never,
-      inlineFrames: [{ mode: "run", address: { kind: "inline", workflowKey: run.workflowKey, base: run, inlinePath: ["step-1"] }, depth: 1, selection: { attempt: 1 } } as never],
+      inlineFrames: [
+        {
+          mode: "run",
+          address: {
+            kind: "inline",
+            workflowKey: run.workflowKey,
+            base: run,
+            inlinePath: ["step-1"],
+          },
+          depth: 1,
+          selection: { attempt: 1 },
+        } as never,
+      ],
     });
     useWorkflowStore.getState().setOutputBookmarks(child, [], false);
     const { result } = renderHook(() => useOutputBookmarkActions());
@@ -96,12 +128,30 @@ describe("output bookmarks hooks", () => {
     expect(getVsCodeApi().postMessage).toHaveBeenCalledTimes(1);
   });
 
+  it("names the loaded run while another run is being opened", () => {
+    const loaded = { workflowKey: run.workflowKey, runRef: run.runRef };
+    useWorkflowStore.getState().setOutputBookmarks(loaded, []);
+    useUiStore.setState({
+      displayedViewAddress: runViewAddress("bookmarks", "run-2"),
+    });
+    const { result } = renderHook(() => useOutputBookmarkActions());
+    act(() => result.current.addBookmark({ anchor: bookmark.anchor }));
+    expect(getVsCodeApi().postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK,
+      run: loaded,
+      anchor: bookmark.anchor,
+    });
+  });
+
   it("memoizes resolved bookmarks and follows the row when its key changes", () => {
     useWorkflowStore.getState().setOutputBookmarks(run, [bookmark]);
     const rows = [textRow("queue:0:text:old")];
-    const { result, rerender } = renderHook(({ currentRows }) => useResolvedOutputBookmarks(currentRows), {
-      initialProps: { currentRows: rows },
-    });
+    const { result, rerender } = renderHook(
+      ({ currentRows }) => useResolvedOutputBookmarks(currentRows),
+      {
+        initialProps: { currentRows: rows },
+      }
+    );
     const first = result.current;
     rerender({ currentRows: rows });
     expect(result.current).toBe(first);
@@ -113,9 +163,12 @@ describe("output bookmarks hooks", () => {
 
   it("returns the same empty result without resolving rows when no bookmarks exist", () => {
     useWorkflowStore.getState().clearOutputBookmarks();
-    const { result, rerender } = renderHook(({ rows }) => useResolvedOutputBookmarks(rows), {
-      initialProps: { rows: [] as OutputRenderRow[] },
-    });
+    const { result, rerender } = renderHook(
+      ({ rows }) => useResolvedOutputBookmarks(rows),
+      {
+        initialProps: { rows: [] as OutputRenderRow[] },
+      }
+    );
     const first = result.current;
     rerender({ rows: [textRow("row")] });
     expect(result.current).toBe(first);

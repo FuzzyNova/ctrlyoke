@@ -398,7 +398,10 @@ export function bookmarksPath(
   workflowKey: WorkflowKey,
   runRef: RunRef
 ): string {
-  return path.join(runDir(workspaceRoot, workflowKey, runRef), TIMELINE_STORAGE_FILES.BOOKMARKS);
+  return path.join(
+    runDir(workspaceRoot, workflowKey, runRef),
+    TIMELINE_STORAGE_FILES.BOOKMARKS
+  );
 }
 
 /** Hidden staging directory for a run being created, promoted via atomic rename. */
@@ -752,7 +755,10 @@ export function childBookmarksPath(
   ref: RunRef,
   childPath: ChildRunPath
 ): string {
-  return path.join(childRunDir(root, key, ref, childPath), TIMELINE_STORAGE_FILES.BOOKMARKS);
+  return path.join(
+    childRunDir(root, key, ref, childPath),
+    TIMELINE_STORAGE_FILES.BOOKMARKS
+  );
 }
 
 function parseChildParts(parts: string[]): ChildRunPath | undefined {
@@ -1008,7 +1014,10 @@ export function runAddressBookmarksPath(
   root: string,
   address: RunAddress
 ): string {
-  return path.join(runAddressDir(root, address), TIMELINE_STORAGE_FILES.BOOKMARKS);
+  return path.join(
+    runAddressDir(root, address),
+    TIMELINE_STORAGE_FILES.BOOKMARKS
+  );
 }
 export function parseRunAddressFromWorkingFile(
   root: string,

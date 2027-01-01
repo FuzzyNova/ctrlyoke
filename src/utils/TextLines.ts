@@ -1,4 +1,7 @@
 import * as fs from "fs";
+import { LINE_BREAK_PATTERN, splitLines } from "./LineBreaks";
+
+export { splitLines };
 
 /**
  * The single definition of where a line ends, for every consumer that reads a
@@ -18,7 +21,7 @@ import * as fs from "fs";
  *   split on newline, so a server-side line number computed that way does not
  *   address the line the client renders.
  *
- * `LINE_BREAK_PATTERN` is therefore exactly CodeMirror's own `DefaultSplit`,
+ * `LINE_BREAK_PATTERN` (`LineBreaks.ts`) is therefore exactly CodeMirror's own `DefaultSplit`,
  * which is what decides the line numbers the dashboard displays and navigates
  * to. Matching it is the point: a line number produced here addresses the same
  * line in the editor.
@@ -29,12 +32,6 @@ import * as fs from "fs";
  * record, `CliParseUtils.parseJsonLines` skips and logs any bad line -- but
  * where a line *ends* is decided only here.
  */
-
-/**
- * Matches a line break and nothing else: CRLF, a lone CR, or a lone LF. Never
- * U+2028/U+2029. Identical to `DefaultSplit` in `@codemirror/state`.
- */
-const LINE_BREAK_PATTERN = /\r\n?|\n/;
 
 const CARRIAGE_RETURN = "\r";
 
@@ -49,16 +46,6 @@ export class LineTooLongError extends Error {
     );
     this.name = "LineTooLongError";
   }
-}
-
-/**
- * Splits already-loaded content into lines. Content ending in a line break
- * yields a final empty line, exactly as `String.prototype.split` does;
- * `streamFileLines` drops that one instead, since a file's trailing newline is
- * a terminator rather than an empty last record.
- */
-export function splitLines(content: string): string[] {
-  return content.split(LINE_BREAK_PATTERN);
 }
 
 /**

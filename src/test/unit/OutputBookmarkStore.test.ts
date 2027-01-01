@@ -6,9 +6,11 @@ import { suite, test, setup, teardown } from "mocha";
 import {
   OutputBookmarkStore,
   MalformedOutputBookmarksFileError,
+  OutputBookmarkLimitError,
 } from "../../core/orchestration/OutputBookmarkStore";
 import type { OutputBookmarkAnchor } from "../../types/OutputBookmarkTypes";
 import {
+  OUTPUT_BOOKMARKS_MAX_ENTRIES,
   OUTPUT_BOOKMARKS_READ_STATUS,
   readOutputBookmarksFile,
 } from "../../utils/OutputBookmarksFile";
@@ -39,6 +41,28 @@ suite("OutputBookmarkStore", () => {
     unregister?.();
     unregister = undefined;
     await removeTempDir(dir);
+  });
+
+  test("refuses a bookmark past the limit and keeps the file as it was", async () => {
+    const full = {
+      schemaVersion: 1,
+      bookmarks: Array.from(
+        { length: OUTPUT_BOOKMARKS_MAX_ENTRIES },
+        (_, i) => ({
+          id: `b${i}`,
+          anchor: anchor(i),
+          color: "orange",
+          createdAt: 1,
+        })
+      ),
+    };
+    await fs.writeFile(file, JSON.stringify(full));
+    const store = new OutputBookmarkStore(file);
+    await assert.rejects(
+      store.add({ anchor: anchor(OUTPUT_BOOKMARKS_MAX_ENTRIES) }),
+      OutputBookmarkLimitError
+    );
+    assert.deepStrictEqual(JSON.parse(await fs.readFile(file, "utf8")), full);
   });
 
   test("adds, updates, and removes bookmarks through a round trip", async () => {

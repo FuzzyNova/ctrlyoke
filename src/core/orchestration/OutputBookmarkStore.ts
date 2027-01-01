@@ -35,6 +35,15 @@ export class MalformedOutputBookmarksFileError extends Error {
   }
 }
 
+export class OutputBookmarkLimitError extends Error {
+  constructor() {
+    super(
+      `A run can have at most ${OUTPUT_BOOKMARKS_MAX_ENTRIES} bookmarks. Remove one to add another.`
+    );
+    this.name = "OutputBookmarkLimitError";
+  }
+}
+
 /** Serialized, atomic mutations of one run's output bookmarks. */
 export class OutputBookmarkStore {
   constructor(private readonly filePath: string) {}
@@ -45,7 +54,8 @@ export class OutputBookmarkStore {
         sameEvent(bookmark.anchor, input.anchor)
       );
       if (existing) return bookmarks;
-      if (bookmarks.length >= OUTPUT_BOOKMARKS_MAX_ENTRIES) return bookmarks;
+      if (bookmarks.length >= OUTPUT_BOOKMARKS_MAX_ENTRIES)
+        throw new OutputBookmarkLimitError();
       const anchor = redactAnchor(input.anchor);
       const name =
         input.name === undefined

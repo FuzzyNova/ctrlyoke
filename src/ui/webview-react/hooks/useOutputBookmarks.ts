@@ -6,9 +6,7 @@ import type {
   UpdateOutputBookmark,
 } from "@root/types/OutputBookmarkTypes";
 import type { OutputRenderRow } from "@utils/outputRows";
-import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
-import { shownRunAddressOfView } from "@utils/inlineAddressNavigation";
 import { sendMessage } from "@messaging/sendMessage";
 import { resolveRowBookmarks } from "@utils/outputBookmarkRows";
 
@@ -44,15 +42,14 @@ export function useResolvedOutputBookmarks(
   }, [bookmarks, rows]);
 }
 
-/** Host-mediated mutations for the run currently shown by the dashboard. */
+/**
+ * Host-mediated mutations of the loaded run's bookmarks. They name the run the
+ * list belongs to, not the displayed address: that one moves as soon as another
+ * run is requested, while the rows on screen are still this run's.
+ */
 export function useOutputBookmarkActions() {
-  const displayedViewAddress = useUiStore(
-    (state) => state.displayedViewAddress
-  );
-  const inlineFrames = useUiStore((state) => state.inlineFrames);
-  const runAddress = useMemo(
-    () => shownRunAddressOfView(displayedViewAddress, inlineFrames) ?? null,
-    [displayedViewAddress, inlineFrames]
+  const runAddress = useWorkflowStore(
+    (state) => state.outputBookmarksRunAddress
   );
   const bookmarksReadOnly = useWorkflowStore(
     (state) => state.outputBookmarksReadOnly

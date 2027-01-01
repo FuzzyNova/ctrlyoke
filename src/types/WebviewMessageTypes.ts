@@ -2695,7 +2695,6 @@ export interface ShownRunSummaryUpdatedMessage {
   runWarnings?: import("./CtrlYokeTypes").RunWarning[];
 }
 
-/** One coherent, client-local view of either a lineage draft or a promoted run. */
 /** Client to host: bookmark one output event of `run`. */
 export interface AddOutputBookmarkMessage extends AddOutputBookmark {
   type: typeof MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK;
@@ -2727,6 +2726,7 @@ export interface OutputBookmarksUpdatedMessage extends OutputBookmarkList {
   run: RunAddress;
 }
 
+/** One coherent, client-local view of either a lineage draft or a promoted run. */
 export interface RunViewLoadedMessage {
   type: typeof MESSAGE_TYPES.RUN_VIEW_LOADED;
   requestId?: string;

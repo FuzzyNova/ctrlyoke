@@ -389,12 +389,13 @@ function applyWorkflowChange(options?: {
    */
   skipHistoryOutputsClear?: boolean;
 }): void {
-  useWorkflowStore.getState().clearOutputBookmarks();
   if (!options?.skipHistoryOutputsClear) {
     useWorkflowStore.getState().clearHistoryOutputs();
   }
   useUiStore.getState().clearHistoryView();
   if (!options?.preserveViewAddress) {
+    // A replay of the shown run keeps its bookmarks: no list follows it.
+    useWorkflowStore.getState().clearOutputBookmarks();
     // The previous workflow's address and revisions cannot address the new one.
     // Holding them would aim the next mutation at the workflow the user just left.
     // Every path that lands on an addressable workflow republishes them — the
@@ -1386,7 +1387,6 @@ export function createMessageHandlers(
         `[EXECUTION_STARTED] Fresh start — clearing all runtime state`
       );
       workflowStore.clearHistoryOutputs();
-      workflowStore.clearOutputBookmarks();
       uiStore.clearHistoryView();
 
       workflowStore.setFileName(message.fileName);
@@ -3337,7 +3337,7 @@ export function createMessageHandlers(
   };
 
   // --------------------------------------------------------------------------
-  // RUN_VIEW_PAGES_LOADED - bodies for a paged run view (one store update)
+  // OUTPUT_BOOKMARKS_UPDATED - the shown run's full bookmark list
   // --------------------------------------------------------------------------
   handlers[MESSAGE_TYPES.OUTPUT_BOOKMARKS_UPDATED] = (message) => {
     const current = useWorkflowStore.getState().outputBookmarksRunAddress;
@@ -3351,6 +3351,9 @@ export function createMessageHandlers(
     );
   };
 
+  // --------------------------------------------------------------------------
+  // RUN_VIEW_PAGES_LOADED - bodies for a paged run view (one store update)
+  // --------------------------------------------------------------------------
   handlers[MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED] = (message) => {
     const { requestId, address, nextSequence, pages } =
       message as RunViewPagesLoadedMessage;

@@ -2697,6 +2697,42 @@ describe("output bookmark dashboard state", () => {
     expect(useWorkflowStore.getState().outputBookmarks).toEqual([secondBookmark]);
   });
 
+  it("keeps the shown run's bookmarks through a replay and a restart in place", () => {
+    renderHook(() => useInboundMessageRouter());
+    act(() => apply(MESSAGE_TYPES.RUN_VIEW_LOADED, snapshot(address, [firstBookmark])));
+
+    // Sent right after the run view, for the same run, with no list of its own.
+    act(() => apply(MESSAGE_TYPES.SESSION_RESTORED, {
+      fileName: "bookmarks.json",
+      steps: [],
+      definitionRevision: 1,
+    }));
+    expect(useWorkflowStore.getState().outputBookmarks).toEqual([firstBookmark]);
+
+    // No run view follows when the run is already the one on screen.
+    act(() => apply(MESSAGE_TYPES.EXECUTION_STARTED, {
+      fileName: "bookmarks.json",
+      totalSteps: 0,
+      isContinuation: true,
+      preserveStepCount: 0,
+    }));
+    expect(useWorkflowStore.getState().outputBookmarks).toEqual([firstBookmark]);
+
+    act(() => apply(MESSAGE_TYPES.OUTPUT_BOOKMARKS_UPDATED, {
+      run: { workflowKey: address.workflowKey, runRef: address.runRef },
+      bookmarks: [secondBookmark],
+    }));
+    expect(useWorkflowStore.getState().outputBookmarks).toEqual([secondBookmark]);
+  });
+
+  it("clears bookmarks when another workflow replaces the view", () => {
+    renderHook(() => useInboundMessageRouter());
+    act(() => apply(MESSAGE_TYPES.RUN_VIEW_LOADED, snapshot(address, [firstBookmark])));
+    act(() => apply(MESSAGE_TYPES.FILE_SELECTED, { fileName: "other.json", steps: [] }));
+    expect(useWorkflowStore.getState().outputBookmarks).toEqual([]);
+    expect(useWorkflowStore.getState().outputBookmarksRunAddress).toBeNull();
+  });
+
   it("clears bookmarks when switching to another run or a draft", () => {
     renderHook(() => useInboundMessageRouter());
     act(() => apply(MESSAGE_TYPES.RUN_VIEW_LOADED, snapshot(address, [firstBookmark])));

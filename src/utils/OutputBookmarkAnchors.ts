@@ -19,7 +19,7 @@ import {
   OUTPUT_BOOKMARK_LIMITS,
 } from "../types/DashboardConstants";
 import type { OutputBookmarkAnchor } from "../types/OutputBookmarkTypes";
-import { splitLines } from "./TextLines";
+import { splitLines } from "./LineBreaks";
 import { capAtCharBoundary } from "./TextUtils";
 
 /** An event with a durable identity, as one output row shows it. */
