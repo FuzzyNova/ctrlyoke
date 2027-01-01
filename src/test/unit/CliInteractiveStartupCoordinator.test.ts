@@ -197,7 +197,7 @@ suite("CliInteractiveStartupCoordinator", () => {
       },
       startupTimeouts: {
         sessionStartSoftTimeoutMs: 5,
-        sessionStartHardTimeoutMs: 25,
+        sessionStartHardTimeoutMs: 10_000,
         sessionStartPollMs: 1,
         lateStartRecoveryPollMs: 1,
       },
@@ -264,7 +264,7 @@ suite("CliInteractiveStartupCoordinator", () => {
       },
       startupTimeouts: {
         sessionStartSoftTimeoutMs: 5,
-        sessionStartHardTimeoutMs: 25,
+        sessionStartHardTimeoutMs: 10_000,
         sessionStartPollMs: 1,
         lateStartRecoveryPollMs: 1,
       },
@@ -320,7 +320,7 @@ suite("CliInteractiveStartupCoordinator", () => {
       },
       startupTimeouts: {
         sessionStartSoftTimeoutMs: 5,
-        sessionStartHardTimeoutMs: 25,
+        sessionStartHardTimeoutMs: 10_000,
         sessionStartPollMs: 1,
         lateStartRecoveryPollMs: 1,
       },

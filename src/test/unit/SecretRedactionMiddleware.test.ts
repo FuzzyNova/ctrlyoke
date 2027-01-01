@@ -1,9 +1,10 @@
 import * as assert from "node:assert";
 import * as http from "node:http";
 import express from "express";
-import { suite, test } from "mocha";
+import { setup, suite, teardown, test } from "mocha";
 import { installSecretRedactionMiddleware } from "../../server/SecretRedactionMiddleware";
 import { buildHostedStandaloneShimScript } from "../../server/HostedStandaloneShimScript";
+import { configService } from "../../config/CtrlYokeConfigService";
 import {
   RunSecretRedactor,
   secretRedactionService,
@@ -29,6 +30,17 @@ async function startTestServer(
 }
 
 suite("installSecretRedactionMiddleware", () => {
+  // An earlier file in the shard may have loaded the developer's own settings,
+  // which can turn the heuristic rule off.
+  setup(() => {
+    configService.setCliOverlay({
+      permissions: { heuristicSecretRedactionEnabled: true },
+    });
+  });
+  teardown(() => {
+    configService.setCliOverlay({});
+  });
+
   test("redacts a plain response body matching the credential-assignment heuristic", async () => {
     const app = express();
     installSecretRedactionMiddleware(app);

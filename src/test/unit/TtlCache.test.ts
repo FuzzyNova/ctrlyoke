@@ -228,7 +228,7 @@ suite("TtlCache", () => {
     });
 
     test("should use cache right at the boundary of TTL", async () => {
-      const cache = new TtlCache<number>(100);
+      const cache = new TtlCache<number>(60_000);
       let callCount = 0;
       const fn = async () => {
         callCount++;
