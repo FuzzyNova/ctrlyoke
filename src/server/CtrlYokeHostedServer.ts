@@ -156,7 +156,7 @@ import {
   type HostedLicenseGateService,
 } from "./HostedLicenseGateEndpoint";
 import type { HostedThemeDefaults } from "./HostedThemeDefaults";
-import { IS_DEV_MODE } from "../utils/BuildConfig";
+import { CTRLYOKE_VERSION, IS_DEV_MODE } from "../utils/BuildConfig";
 import {
   bytesToMb,
   noteMemoryActivity,
@@ -2741,9 +2741,10 @@ export class CtrlYokeHostedServer
         `${themeBlock}${hostedIconLinks}<script>window.__ctrlyokeStandalone=true;window.${HOSTED_LICENSE_GATE.BOOTSTRAP_GLOBAL}=${bootstrap};</script></head>`
       );
     }
+    const serverVersionScript = `<script>window.__ctrlyokeServerVersion=${JSON.stringify(CTRLYOKE_VERSION)};</script>`;
     return html.replace(
       "</head>",
-      `${themeBlock}${hostedIconLinks}<link rel="manifest" href="/manifest.webmanifest?token=${encodeURIComponent(this.token)}" /><script src="/standalone-shim.js"></script></head>`
+      `${themeBlock}${hostedIconLinks}${serverVersionScript}<link rel="manifest" href="/manifest.webmanifest?token=${encodeURIComponent(this.token)}" /><script src="/standalone-shim.js"></script></head>`
     );
   }
 
@@ -3101,6 +3102,7 @@ export class CtrlYokeHostedServer
             const clientInfo: HostedClientInfoMessage = {
               type: MESSAGE_TYPES.HOSTED_CLIENT_INFO,
               clientIsLocal: isLoopbackClientAddress(req.socket.remoteAddress),
+              serverVersion: CTRLYOKE_VERSION,
             };
             send(clientInfo);
             Log.debug(

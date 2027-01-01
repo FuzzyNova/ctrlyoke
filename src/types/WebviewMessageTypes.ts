@@ -486,6 +486,8 @@ export interface HostedServerRunningInfo {
 export interface HostedClientInfoMessage {
   type: typeof MESSAGE_TYPES.HOSTED_CLIENT_INFO;
   clientIsLocal: boolean;
+  /** Version of the server currently serving the hosted page. */
+  serverVersion?: string;
 }
 
 /**

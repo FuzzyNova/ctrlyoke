@@ -77,6 +77,7 @@ import { useMcpManagerStore } from "@store/mcpManagerStore";
 import { useSkillsRegistryStore } from "@store/skillsRegistryStore";
 import { useCommunityTemplatesStore } from "@store/communityTemplatesStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
+import { hasPendingAttachmentPlaceholders } from "@utils/pendingAttachments";
 import { useHarnessCapabilityStore } from "@store/harnessCapabilityStore";
 import { useHistoryTrashStore } from "@store/historyTrashStore";
 import { useExecutionPreviewStore } from "@store/executionPreviewStore";
@@ -3916,6 +3917,68 @@ export function createMessageHandlers(
 
   handlers[MESSAGE_TYPES.HOSTED_CLIENT_INFO] = (message) => {
     useSettingsStore.getState().setClientIsLocal(message.clientIsLocal);
+    if (!standalone || !message.serverVersion) return;
+
+    const pageVersion = (
+      window as Window & { __ctrlyokeServerVersion?: string }
+    ).__ctrlyokeServerVersion;
+    if (!pageVersion || pageVersion === message.serverVersion) return;
+
+    const reloadKey = "ctrlyoke-reloaded-server-version";
+    let storage: Storage;
+    try {
+      storage = window.sessionStorage;
+      if (storage.getItem(reloadKey) === message.serverVersion) {
+        useSettingsStore
+          .getState()
+          .setServerUpdateVersion(message.serverVersion);
+        return;
+      }
+    } catch {
+      useSettingsStore.getState().setServerUpdateVersion(message.serverVersion);
+      return;
+    }
+
+    const editor = useEditorStore.getState();
+    const workspaceViewer = useWorkspaceViewerStore.getState();
+    const newStepDraft =
+      editor.selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT;
+    const activeElement = document.activeElement;
+    const focusedInput =
+      activeElement instanceof HTMLElement &&
+      activeElement.matches('input, textarea, [contenteditable="true"]');
+    const hasUnsavedEdits =
+      (!newStepDraft && editor.isDirty) ||
+      workspaceViewer.fileDirty ||
+      workspaceViewer.fileSaving ||
+      hasPendingAttachmentPlaceholders(editor.promptText) ||
+      hasPendingAttachmentPlaceholders(
+        editor.savedNewPromptState?.promptText ?? ""
+      ) ||
+      focusedInput;
+
+    if (hasUnsavedEdits) {
+      useSettingsStore.getState().setServerUpdateVersion(message.serverVersion);
+      return;
+    }
+
+    // The editor normally debounces this write by 500 ms. The browser shim's
+    // setState writes synchronously to localStorage, so flush it before reload.
+    try {
+      editor.saveCurrentNewStepDraftToVsCodeState(getVsCodeApi());
+    } catch {
+      useSettingsStore.getState().setServerUpdateVersion(message.serverVersion);
+      return;
+    }
+
+    try {
+      storage.setItem(reloadKey, message.serverVersion);
+    } catch {
+      return;
+    }
+    const reload = (window as Window & { __cyReload?: () => void }).__cyReload;
+    if (reload) reload();
+    else window.location.reload();
   };
 
   handlers[MESSAGE_TYPES.SERVER_RESTARTING] = (message) => {
@@ -3924,6 +3987,7 @@ export function createMessageHandlers(
       https: message.https,
       loopbackOnly: message.loopbackOnly,
       tokenChanged: message.tokenChanged,
+      updatingToVersion: message.updatingToVersion,
     };
     const settingsState = useSettingsStore.getState();
     settingsState.setServerRestart(restart);

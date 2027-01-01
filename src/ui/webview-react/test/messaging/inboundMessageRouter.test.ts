@@ -64,7 +64,7 @@ import {
 import { useWorkflowStore } from "@store/workflowStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { getOutputFilterEntry, useUiStore } from "@store/uiStore";
-import { useEditorStore } from "@store/editorStore";
+import { captureCurrentNewStepDraft, useEditorStore } from "@store/editorStore";
 import { useTerminalStore } from "@store/terminalStore";
 import { useWorkspaceStatsStore } from "@store/workspaceStatsStore";
 import { useHarnessCapabilityStore } from "@store/harnessCapabilityStore";
@@ -73,6 +73,7 @@ import { useMcpManagerStore } from "@store/mcpManagerStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { useWorkspaceSnapshotContent } from "@hooks/useWorkspaceSnapshotContent";
+import { PASTING_IMAGE_PLACEHOLDER } from "@root/types/DashboardConstants";
 import type { RunRef, WorkflowKey } from "@root/types/CtrlYokeTypes";
 import { getWorkflowDefinitionMutation } from "@utils/workflowMutation";
 import {
@@ -160,6 +161,8 @@ beforeEach(() => {
   handleCompletionNotificationEventMock.mockReset();
   webviewWarnMock.mockReset();
   sessionStorage.clear();
+  window.__ctrlyokeServerVersion = "1.0.0";
+  window.__cyReload = undefined;
   vi.useRealTimers();
   // Reset reconnect watchdog per-page-load flag so tests are independent.
   reconnectWatchdog.clearFreshPageReadySent();
@@ -6821,5 +6824,150 @@ describe("SERVER_RESTARTING in the browser dashboard", () => {
       port: currentPort() + 1,
     });
     expect(expectRestart).not.toHaveBeenCalled();
+  });
+});
+
+describe("HOSTED_CLIENT_INFO version reload", () => {
+  const hostedInfo = (serverVersion?: string) => ({
+    type: MESSAGE_TYPES.HOSTED_CLIENT_INFO,
+    clientIsLocal: true,
+    serverVersion,
+  });
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    useSettingsStore.setState({ serverUpdateVersion: null });
+    window.__ctrlyokeServerVersion = "1.0.0";
+    window.__cyReload = vi.fn();
+  });
+
+  afterEach(() => {
+    window.__cyReload = undefined;
+  });
+
+  it("does nothing for the same or unknown server version", () => {
+    const handler =
+      createMessageHandlers(true)[MESSAGE_TYPES.HOSTED_CLIENT_INFO];
+    handler(hostedInfo("1.0.0"));
+    handler(hostedInfo(undefined));
+    expect(window.__cyReload).not.toHaveBeenCalled();
+  });
+
+  it("does not reload when the page version is unknown", () => {
+    window.__ctrlyokeServerVersion = undefined;
+    createMessageHandlers(true)[MESSAGE_TYPES.HOSTED_CLIENT_INFO](
+      hostedInfo("2.0.0")
+    );
+    expect(window.__cyReload).not.toHaveBeenCalled();
+  });
+
+  it("reloads once when the server version differs", () => {
+    const handler =
+      createMessageHandlers(true)[MESSAGE_TYPES.HOSTED_CLIENT_INFO];
+    handler(hostedInfo("2.0.0"));
+    handler(hostedInfo("2.0.0"));
+    expect(window.__cyReload).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem("ctrlyoke-reloaded-server-version")).toBe(
+      "2.0.0"
+    );
+  });
+
+  it("does not reload in the VS Code panel", () => {
+    createMessageHandlers(false)[MESSAGE_TYPES.HOSTED_CLIENT_INFO](
+      hostedInfo("2.0.0")
+    );
+    expect(window.__cyReload).not.toHaveBeenCalled();
+  });
+
+  it("does not reload when sessionStorage is unavailable", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      window,
+      "sessionStorage"
+    );
+    Object.defineProperty(window, "sessionStorage", {
+      configurable: true,
+      get: () => {
+        throw new Error("storage blocked");
+      },
+    });
+    try {
+      createMessageHandlers(true)[MESSAGE_TYPES.HOSTED_CLIENT_INFO](
+        hostedInfo("2.0.0")
+      );
+      expect(window.__cyReload).not.toHaveBeenCalled();
+    } finally {
+      if (descriptor)
+        Object.defineProperty(window, "sessionStorage", descriptor);
+    }
+  });
+
+  it("flushes a pending new-step draft before reloading", () => {
+    const writes: unknown[] = [];
+    window.vscodeApi = {
+      postMessage: vi.fn(),
+      getState: () => ({}),
+      setState: (state) => writes.push(state),
+    };
+    useEditorStore.getState().setPromptText("unsent draft");
+    createMessageHandlers(true)[MESSAGE_TYPES.HOSTED_CLIENT_INFO](
+      hostedInfo("2.0.0")
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      editorState: { promptText: "unsent draft" },
+    });
+    expect(window.__cyReload).toHaveBeenCalledOnce();
+    delete window.vscodeApi;
+  });
+
+  it("flushes a new-step draft set aside while editing", () => {
+    const writes: unknown[] = [];
+    window.vscodeApi = {
+      postMessage: vi.fn(),
+      getState: () => ({}),
+      setState: (state) => writes.push(state),
+    };
+    useEditorStore.getState().setPromptText("saved aside");
+    const savedNewPromptState = captureCurrentNewStepDraft();
+    useEditorStore.setState({
+      selectionTarget: { kind: FINAL_STEP_PHASES.QUEUE, index: 0 },
+      savedNewPromptState,
+      isDirty: false,
+    });
+
+    createMessageHandlers(true)[MESSAGE_TYPES.HOSTED_CLIENT_INFO](
+      hostedInfo("2.0.0")
+    );
+
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      editorState: { promptText: "saved aside" },
+    });
+    expect(window.__cyReload).toHaveBeenCalledOnce();
+    delete window.vscodeApi;
+  });
+
+  it("shows the update notice when an existing step has unsaved edits", () => {
+    useEditorStore.setState({
+      selectionTarget: { kind: FINAL_STEP_PHASES.QUEUE, index: 0 },
+      isDirty: true,
+    });
+    createMessageHandlers(true)[MESSAGE_TYPES.HOSTED_CLIENT_INFO](
+      hostedInfo("2.0.0")
+    );
+    expect(window.__cyReload).not.toHaveBeenCalled();
+    expect(useSettingsStore.getState().serverUpdateVersion).toBe("2.0.0");
+  });
+
+  it("shows the update notice while an attachment is still pending", () => {
+    useEditorStore.setState({
+      promptText: `${PASTING_IMAGE_PLACEHOLDER.slice(0, -1)} 1234567890]`,
+      isDirty: true,
+    });
+    createMessageHandlers(true)[MESSAGE_TYPES.HOSTED_CLIENT_INFO](
+      hostedInfo("2.0.0")
+    );
+    expect(window.__cyReload).not.toHaveBeenCalled();
+    expect(useSettingsStore.getState().serverUpdateVersion).toBe("2.0.0");
   });
 });

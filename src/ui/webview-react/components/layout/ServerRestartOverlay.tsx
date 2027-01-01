@@ -38,7 +38,9 @@ export const ServerRestartOverlay: React.FC = () => {
           <>
             <div className="w-6 h-6 border-2 border-description-fg border-t-transparent rounded-full animate-spin" />
             <span>
-              Restarting the server. This page reconnects when it&apos;s back.
+              {restart.updatingToVersion
+                ? `Updating ctrlyoke to ${restart.updatingToVersion}. This page reloads when it’s back.`
+                : "Restarting the server. This page reconnects when it’s back."}
             </span>
           </>
         )}
