@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRef } from "react";
+import { useResolvedOutputBookmarks } from "@hooks/useOutputBookmarks";
 import { useOutputContextMenu } from "@hooks/useOutputContextMenu";
 import type { OutputMessage } from "@utils/outputProjection";
 import { FINAL_STEP_PHASES } from "@/types/messages";
@@ -35,6 +36,13 @@ import { extractPagedEventBody, stubPagedEvent } from "@root/utils/RunViewStub";
 import { useRunViewPagesStore } from "@store/runViewPagesStore";
 import { RUN_VIEW_PAGE_KINDS } from "@root/utils/RunViewPagedHistory";
 import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+
+import { useWorkflowStore } from "@store/workflowStore";
+import { useOutputBookmarkRenameStore } from "@store/outputBookmarkRenameStore";
+import { getVsCodeApi } from "@hooks/useVsCodeApi";
+import { MESSAGE_TYPES } from "@root/types/DashboardConstants";
+import type { OutputBookmark } from "@root/types/OutputBookmarkTypes";
+import type { RunAddress } from "@root/types/SubWorkflowTypes";
 
 function makeCliMessage(
   index: number,
@@ -119,6 +127,7 @@ function TestHarness({
     ),
     lastCliIndexPerStep,
     rows,
+    bookmarks: useResolvedOutputBookmarks(rows),
     steps,
     finalStep: null,
     filters,
@@ -650,5 +659,179 @@ describe("useOutputContextMenu", () => {
       );
       expect(writeText).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("useOutputContextMenu Bookmark entry", () => {
+  const run = { workflowKey: "bookmarks", runRef: "run-1" } as RunAddress;
+  const textRow: StructuredEventRow = {
+    ...timedRow,
+    key: "text-row",
+    sequence: 7,
+    eventIndex: 0,
+    event: {
+      type: CLI_EVENT_TYPES.TEXT,
+      data: { text: "Run these as sudo\nthen restart" },
+    } as CliEvent,
+  };
+  const anchor = {
+    sequence: 7,
+    eventIndex: 0,
+    eventType: CLI_EVENT_TYPES.TEXT,
+    snippet: "Run these as sudo then restart",
+  };
+  const bookmark: OutputBookmark = {
+    id: "bookmark-1",
+    anchor,
+    name: "Sudo list",
+    color: "purple",
+    createdAt: 1,
+  };
+  const post = () => vi.mocked(getVsCodeApi().postMessage);
+
+  const openMenu = (row: OutputRenderRow = textRow) => {
+    render(<TestHarness rows={[row]} />);
+    // The harness's row element carries `timedRow`'s key.
+    fireEvent.click(screen.getByRole("button", { name: "Open menu on row" }));
+  };
+  const onRow = (row: Partial<OutputRenderRow>) =>
+    ({ ...textRow, ...row, key: timedRow.key }) as OutputRenderRow;
+  const item = (name: string) => screen.getByRole("menuitem", { name });
+
+  beforeEach(() => {
+    useWorkflowStore.getState().resetWorkflow();
+    useOutputBookmarkRenameStore.getState().close();
+    useWorkflowStore.getState().setOutputBookmarks(run, []);
+    post().mockClear();
+  });
+
+  afterEach(() => cleanup());
+
+  it("adds a bookmark at once with the row's anchor and default name", () => {
+    openMenu(onRow({}));
+    fireEvent.click(item("Bookmark"));
+    expect(post()).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.ADD_OUTPUT_BOOKMARK,
+      run,
+      anchor,
+      name: "Run these as sudo",
+    });
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  describe("on a bookmarked row", () => {
+    const openBookmark = () => {
+      useWorkflowStore.getState().setOutputBookmarks(run, [bookmark]);
+      openMenu(onRow({}));
+      fireEvent.click(item("Bookmark"));
+    };
+
+    it("shows Rename, Color, and Remove", () => {
+      openBookmark();
+      for (const name of ["Rename", "Color", "Remove"]) {
+        expect(item(name)).toBeEnabled();
+      }
+    });
+
+    it("asks for the rename dialog", () => {
+      openBookmark();
+      fireEvent.click(item("Rename"));
+      expect(useOutputBookmarkRenameStore.getState().bookmarkId).toBe(
+        bookmark.id
+      );
+      expect(post()).not.toHaveBeenCalled();
+    });
+
+    it("lists the five colors with the current one checked, and recolors", () => {
+      openBookmark();
+      fireEvent.click(item("Color"));
+      const colors = screen.getAllByRole("menuitemradio");
+      expect(colors.map((color) => color.textContent)).toEqual([
+        "Orange",
+        "Purple",
+        "Red",
+        "Cyan",
+        "Magenta",
+      ]);
+      expect(
+        colors.filter((color) => color.getAttribute("aria-checked") === "true")
+      ).toEqual([colors[1]]);
+      expect(colors[3].querySelector("i")?.getAttribute("style")).toContain(
+        "--vscode-terminal-ansiCyan"
+      );
+      fireEvent.click(colors[3]);
+      expect(post()).toHaveBeenCalledWith({
+        type: MESSAGE_TYPES.UPDATE_OUTPUT_BOOKMARK,
+        run,
+        id: bookmark.id,
+        color: "cyan",
+      });
+    });
+
+    it("removes it", () => {
+      openBookmark();
+      fireEvent.click(item("Remove"));
+      expect(post()).toHaveBeenCalledWith({
+        type: MESSAGE_TYPES.REMOVE_OUTPUT_BOOKMARK,
+        run,
+        id: bookmark.id,
+      });
+    });
+  });
+
+  const expectDisabled = (title: string) => {
+    expect(item("Bookmark")).toBeDisabled();
+    expect(item("Bookmark").getAttribute("title")).toBe(title);
+  };
+
+  it.each([
+    [
+      "a live status message",
+      { rowKind: OUTPUT_ROW_KINDS.STATUS, localSequence: true },
+      "Live status messages can't be bookmarked",
+    ],
+    [
+      "text not yet in the history",
+      { sequence: undefined },
+      "Not in the run's history yet. Try again later, or open the run again.",
+    ],
+    [
+      "a child run's row",
+      { isChildLatestEvent: true },
+      "Open the child run to bookmark this",
+    ],
+    [
+      "a running child's window",
+      { rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW },
+      "Open the child run to bookmark this",
+    ],
+    [
+      "any other row",
+      { rowKind: OUTPUT_ROW_KINDS.STEP_ANCHOR },
+      "This kind of line can't be bookmarked",
+    ],
+  ])("says why %s cannot be bookmarked", (_name, row, title) => {
+    openMenu(onRow(row as Partial<OutputRenderRow>));
+    expectDisabled(title);
+  });
+
+  it("is disabled with no row under the pointer", () => {
+    render(<TestHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    expectDisabled("No event under the pointer");
+  });
+
+  it("is disabled with no run on screen", () => {
+    useWorkflowStore.getState().clearOutputBookmarks();
+    openMenu(onRow({}));
+    expectDisabled("There is no run on screen");
+  });
+
+  it("is disabled for a list a newer ctrlyoke wrote", () => {
+    useWorkflowStore.getState().setOutputBookmarks(run, [], true);
+    openMenu(onRow({}));
+    expectDisabled(
+      "A newer ctrlyoke saved these bookmarks. Update ctrlyoke to change them."
+    );
   });
 });

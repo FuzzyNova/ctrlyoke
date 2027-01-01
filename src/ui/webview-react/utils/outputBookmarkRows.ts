@@ -24,6 +24,9 @@ function identifyRow(row: OutputRenderRow): RowIdentity {
     return { refusal: OUTPUT_BOOKMARK_REFUSALS.CHILD_RUN };
   }
   switch (row.rowKind) {
+    // A running child's rows are drawn inside this one row.
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW:
+      return { refusal: OUTPUT_BOOKMARK_REFUSALS.CHILD_RUN };
     case OUTPUT_ROW_KINDS.STATUS:
       return {
         refusal: row.localSequence
@@ -60,7 +63,11 @@ function identifyRow(row: OutputRenderRow): RowIdentity {
 
 export type RowBookmarkAnchorResult =
   | { anchor: OutputBookmarkAnchor; defaultName: string; refusal?: undefined }
-  | { anchor?: undefined; refusal: OutputBookmarkRefusal };
+  | {
+      anchor?: undefined;
+      defaultName?: undefined;
+      refusal: OutputBookmarkRefusal;
+    };
 
 /** The anchor and default name for `row`, or why it cannot be bookmarked. */
 export function getRowBookmarkAnchor(

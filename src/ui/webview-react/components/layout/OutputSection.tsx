@@ -100,6 +100,8 @@ import { ChildRunChangesDialog } from "@components/output/ChildRunChangesDialog"
 import { triggerPanelAnimation } from "@utils/panelAnimation";
 import { withPanelShortcutHint } from "@utils/platform";
 import { useOutputContextMenu } from "@hooks/useOutputContextMenu";
+import { useResolvedOutputBookmarks } from "@hooks/useOutputBookmarks";
+import { RenameOutputBookmarkDialog } from "@components/output/RenameOutputBookmarkDialog";
 import { useLongPress } from "@hooks/useLongPress";
 import { useDelayedFlag } from "@hooks/useDelayedFlag";
 import { getTargetKey, toOutputMessageTarget } from "@utils/outputProjection";
@@ -1835,7 +1837,11 @@ const OutputSectionInner: React.FC = () => {
     handleScrollToSubagent(pending.groupKey);
   }, [rows, handleScrollToSubagent]);
 
+  // Resolved once for everything in the pane that shows bookmarks.
+  const outputBookmarks = useResolvedOutputBookmarks(rows);
+
   const { openContextMenu, outputContextMenuPortal } = useOutputContextMenu({
+    bookmarks: outputBookmarks,
     filters: outputContentFilters,
     hiddenAttemptKeys:
       hiddenOutputEntry?.hiddenAttemptKeys ?? EMPTY_HIDDEN_ATTEMPT_KEYS,
@@ -2238,6 +2244,7 @@ const OutputSectionInner: React.FC = () => {
 
       {/* Output tab right-click context menu */}
       {outputContextMenuPortal}
+      <RenameOutputBookmarkDialog />
 
       {/* Export options modal — used by both VS Code and hosted web server */}
       {outputExport.modalOpen && (

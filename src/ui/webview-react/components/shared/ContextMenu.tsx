@@ -15,6 +15,8 @@ import { visibleViewportBounds } from "@utils/visibleViewport";
 export type ContextMenuItem = {
   label: string;
   icon: string;
+  /** A CSS color for the icon, such as a color choice's swatch. */
+  iconColor?: string;
   disabled: boolean;
   title?: string;
   description?: string;
@@ -393,7 +395,10 @@ export function ContextMenu({
               item.onClick();
             }}
           >
-            <Icon name={item.icon} />
+            <Icon
+              name={item.icon}
+              style={item.iconColor ? { color: item.iconColor } : undefined}
+            />
             {item.description ? (
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{item.label}</span>

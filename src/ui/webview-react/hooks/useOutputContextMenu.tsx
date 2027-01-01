@@ -32,7 +32,12 @@ import {
 } from "@utils/outputMessageFilter";
 import { HISTORY_EVENT_KINDS } from "@root/types/DashboardConstants";
 import { SCRIPT_EVENT_KIND_BY_SOURCE } from "@root/utils/HistoryEventKinds";
-import type { WorkflowStep } from "@store/workflowStore";
+import { useWorkflowStore, type WorkflowStep } from "@store/workflowStore";
+import {
+  useOutputBookmarkActions,
+  type ResolvedOutputBookmarks,
+} from "./useOutputBookmarks";
+import { buildOutputBookmarkEntry } from "@utils/outputBookmarkMenu";
 import {
   KEEP_OUTPUT,
   copyBuiltFromOutputs,
@@ -233,6 +238,8 @@ interface UseOutputContextMenuOptions {
   lastCliIndexPerStep: Map<string, number>;
   /** The rendered output rows, for the Details of the row under the pointer. */
   rows: readonly OutputRenderRow[];
+  /** The run's bookmarks, resolved against `rows`. */
+  bookmarks: ResolvedOutputBookmarks;
   /** Workflow steps, used to name each section of Copy All Responses. */
   steps: readonly WorkflowStep[];
   finalStep: WorkflowStep | null;
@@ -250,12 +257,21 @@ export function useOutputContextMenu({
   stepScrollFractions,
   lastCliIndexPerStep,
   rows,
+  bookmarks,
   steps,
   finalStep,
   filters,
   onOpenFind,
 }: UseOutputContextMenuOptions) {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const { addBookmark, recolorBookmark, removeBookmark } =
+    useOutputBookmarkActions();
+  const hasBookmarkRun = useWorkflowStore(
+    (state) => state.outputBookmarksRunAddress !== null
+  );
+  const bookmarksReadOnly = useWorkflowStore(
+    (state) => state.outputBookmarksReadOnly
+  );
 
   const openContextMenu = useCallback(
     (
@@ -417,6 +433,13 @@ export function useOutputContextMenu({
             },
           },
           { type: "divider" },
+          buildOutputBookmarkEntry({
+            row: hoveredRow,
+            bookmark: hoveredRow && bookmarks.byRowKey.get(hoveredRow.key),
+            hasRun: hasBookmarkRun,
+            readOnly: bookmarksReadOnly,
+            actions: { addBookmark, recolorBookmark, removeBookmark },
+          }),
           {
             label: "Find in Output",
             icon: "codicon-search",
@@ -443,6 +466,12 @@ export function useOutputContextMenu({
       finalStep,
       filters,
       onOpenFind,
+      bookmarks,
+      hasBookmarkRun,
+      bookmarksReadOnly,
+      addBookmark,
+      recolorBookmark,
+      removeBookmark,
     ]
   );
 
