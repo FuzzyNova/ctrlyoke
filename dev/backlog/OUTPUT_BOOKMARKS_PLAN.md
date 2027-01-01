@@ -29,11 +29,13 @@ Nothing answers "where was that list?".
 ## Using it
 
 - **Create:** right-click an event, then **Bookmark**. It saves at once, with no
-  dialog, in the default color and named from the event's first line of text.
+  dialog, in the default color and named from the event's first line of text,
+  without Markdown marks.
 - **Edit:** on a bookmarked event the menu item becomes a **Bookmark** submenu
   with **Rename**, **Color**, and **Remove**. The minimap flag's popup offers
-  the same actions.
-- **Return:** click the flag in the minimap. Hovering it shows the name.
+  the same actions behind a **…** button.
+- **Return:** click the flag in the minimap. Hovering it shows the name. A flag
+  standing for several bookmarks opens a list instead, with a go-to button each.
 
 Only events with a durable identity can be bookmarked: responses, thinking,
 tool calls, and commands that came from a recorded timeline event. On any other
@@ -53,11 +55,13 @@ row the item is disabled and its tooltip says why. That covers:
 ## Outline in the pane
 
 - A 2px outline in the bookmark color on all four sides, with a small bookmark
-  codicon in the top right corner. On a response taller than the pane, the two
+  codicon (10px, so it clears a button in the row's corner) in the top right
+  corner. On a response taller than the pane, the two
   sides stay visible while the top and bottom are off screen.
 - Draw it as an absolutely positioned, `pointer-events-none` overlay inside the
   row. It must not change the row's box: row heights are estimated before they
   are measured, and a real border would make every estimate wrong.
+- The overlay has no z-index: the pinned step header must stay on top of it.
 - Use a border on the overlay, not an inset `box-shadow`, which bleeds hairlines
   on fractional pixels (see `outputRowEstimates` in
   `webview-react.instructions.md`).
@@ -78,8 +82,9 @@ row the item is disabled and its tooltip says why. That covers:
 - **A separate layer from step pills.** `groupOutputMinimapMarkers` merges
   anything within 6px, so a bookmark passed through it with the steps would
   vanish into them on a 100-step run.
-- About 8px tall, extending 6–8px left of the rail, drawn above the pills and
-  the viewport thumb. Check that it does not cover text at narrow pane widths.
+- About 8px tall, extending 6px left of the rail (inside the rows' right
+  padding, so it never covers text), drawn above the pills and the viewport
+  thumb.
 - Flags too close to tell apart merge into one with a list popup. Reuse the
   grouping function with its sizes passed in, and extract the popup shell from
   `OutputMinimapMarker` instead of copying it.
@@ -94,8 +99,9 @@ row the item is disabled and its tooltip says why. That covers:
   neither is unresolved and gets no flag.
 - Clicking reveals the event first if it is hidden (`findOutputReveal`, and the
   stub expansion that history search uses in `OutputSection`), then scrolls with
-  `scrollToRowIndex`.
-- Flags are focusable buttons labeled `Go to bookmark: <name>`.
+  `scrollToRowIndex`. The event lands below a pinned run banner and step header.
+- Flags are focusable buttons labeled `Go to bookmark: <name>`, or
+  `N bookmarks: <names>` for a group.
 - The popup's actions open the same menu entries as the pane's **Bookmark**
   submenu, built by one shared function.
 
@@ -291,15 +297,26 @@ Copying the file unchanged would leave bookmarks on the wrong events.
   its bookmarks; an add during a run switch could name the wrong run; the
   500-bookmark limit failed silently.
 
+**Round 2: pane, minimap, and run bundles.**
+
+- **Bookmark** menu, rename dialog, colors (705baf337).
+- Outline on rows and placeholders (178c26f52).
+- Minimap flags, popup, and going to hidden events (817a1354a).
+- `bookmarks.json` in run bundles, for a run and its child runs, with
+  `includeBookmarks` on the exporter (48620cbe6).
+- Review fixes (0d2f90797): the outline painted over the pinned step header, its
+  icon covered **Show full command**, and default names showed Markdown marks.
+- Checked in a browser on a real run: create, recolor, rename, find, a phone-width
+  pane, and going to a visible event, one in a filtered group, and one in a hidden
+  step. A CLI export and import put every bookmark back on its event.
+
 ### Next
 
-1. **Pane UI and minimap (queued), with the bundle core beside it.** Context menu,
-   rename, colors; the outline, including find, placeholders, and the sticky
-   header; then, in parallel lanes, the minimap flags, and the run bundle's export
-   and import of `bookmarks.json`.
-2. **Export options, docs, and final check.** The **Include bookmarks** toggle and
-   `--no-bookmarks`; Output pane, run export, and CLI pages; the changelog entry; a
-   browser check of the pane and minimap; the requirement-by-requirement review.
+1. **Export options and docs (queued).** The **Include bookmarks** toggle and
+   `--no-bookmarks`; then the Output pane, run export, and CLI pages and the
+   changelog entry.
+2. **Final check.** The requirement-by-requirement review, and a browser check of
+   the export dialog.
 
 ### Decisions
 
@@ -317,4 +334,9 @@ Copying the file unchanged would leave bookmarks on the wrong events.
 - Known gap, left alone: a live entry with a local number can merge with a later
   recorded batch of the same attempt that has the same number, and then counts as
   recorded. A bookmark on it would normally just not resolve after a reload.
+- A hidden step has no rows to check a snippet against, so its flag goes by the
+  sequence alone. A stale bookmark there can get a dimmed flag whose click shows
+  the step and stops.
+- Clicking a lone flag goes to the event and keeps its popup open, so touch users
+  can reach the actions.
 - No open questions for Nathan.
