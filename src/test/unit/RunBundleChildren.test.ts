@@ -209,9 +209,10 @@ suite("run bundles with child runs", () => {
       getRunBundleExportPreview(source, source, workflowKey, runRef);
     assert.strictEqual((await preview()).hasBookmarks, false);
 
-    await writeBookmarks(WorkflowPaths.bookmarksPath(source, workflowKey, runRef), [
-      bookmarkAt("root", 1, "root bookmark"),
-    ]);
+    await writeBookmarks(
+      WorkflowPaths.bookmarksPath(source, workflowKey, runRef),
+      [bookmarkAt("root", 1, "root bookmark")]
+    );
     assert.strictEqual((await preview()).hasBookmarks, true);
 
     await fs.rm(WorkflowPaths.bookmarksPath(source, workflowKey, runRef));

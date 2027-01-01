@@ -760,7 +760,10 @@ suite("DashboardMessageRouter — run export", () => {
       assert.strictEqual(emitted[0].continuable, false);
       assert.strictEqual(emitted[0].hasBookmarks, false);
 
-      const bundleDir = path.join(workspaceRoot, "without-bookmarks.ctrlyokerun");
+      const bundleDir = path.join(
+        workspaceRoot,
+        "without-bookmarks.ctrlyokerun"
+      );
       await router.route(
         {
           type: MESSAGE_TYPES.EXPORT_RUN,

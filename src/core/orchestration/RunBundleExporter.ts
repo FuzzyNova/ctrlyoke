@@ -75,11 +75,7 @@ import { settleInterruptedRun } from "../../utils/InterruptedRunSettlement";
 import { assertRunHasWorkToContinue } from "./RunContinuationService";
 import { getCliEntryKey } from "./OutputHistoryTimelineAdapter";
 import { childRunRelativeDir } from "../../utils/ChildRunAddress";
-import {
-  formatChildRunSelector,
-  parseChildRunSegment,
-  positiveInteger,
-} from "../../utils/ChildRunSelector";
+import { formatChildRunSelector } from "../../utils/ChildRunSelector";
 import { isRecord } from "../../utils/JsonTypeGuards";
 import {
   mapOutputBookmarkText,
@@ -301,7 +297,11 @@ export async function getRunBundleExportPreview(
     workflowKey,
     runRef
   );
-  const hasBookmarks = await runTreeHasBookmarks(stateRoot, workflowKey, runRef);
+  const hasBookmarks = await runTreeHasBookmarks(
+    stateRoot,
+    workflowKey,
+    runRef
+  );
   const continuation = await getContinuationInfo(workingFile, workspaceRoot);
   if (!continuation)
     return { continuable: false, changedFiles: [], hasBookmarks };
@@ -315,6 +315,7 @@ export async function getRunBundleExportPreview(
   };
 }
 
+/** Never throws: a folder that cannot be read counts as having no bookmarks. */
 async function runTreeHasBookmarks(
   stateRoot: string,
   workflowKey: WorkflowKey,
@@ -331,44 +332,14 @@ async function runTreeHasBookmarks(
     );
   };
   if (await hasBookmarks(rootDir)) return true;
-
-  const walk = async (parentDir: string): Promise<boolean> => {
-    let segments: fs.Dirent[];
-    try {
-      segments = await fs.promises.readdir(
-        WorkflowPaths.childRunsDir(parentDir),
-        { withFileTypes: true }
-      );
-    } catch {
-      return false;
+  try {
+    for await (const child of WorkflowPaths.listChildRunDirs(rootDir)) {
+      if (await hasBookmarks(child.dir)) return true;
     }
-    for (const segment of segments) {
-      if (!segment.isDirectory() || !parseChildRunSegment(segment.name))
-        continue;
-      const segmentDir = path.join(
-        WorkflowPaths.childRunsDir(parentDir),
-        segment.name
-      );
-      let attempts: fs.Dirent[];
-      try {
-        attempts = await fs.promises.readdir(segmentDir, { withFileTypes: true });
-      } catch {
-        continue;
-      }
-      for (const attempt of attempts) {
-        if (
-          !attempt.isDirectory() ||
-          !/^[1-9]\d*$/.test(attempt.name) ||
-          !positiveInteger(Number(attempt.name))
-        )
-          continue;
-        const childDir = path.join(segmentDir, attempt.name);
-        if ((await hasBookmarks(childDir)) || (await walk(childDir))) return true;
-      }
-    }
-    return false;
-  };
-  return walk(rootDir);
+  } catch {
+    // The export walks the same folders and reports what it could not read.
+  }
+  return false;
 }
 
 async function collectWorkspaceChanges(

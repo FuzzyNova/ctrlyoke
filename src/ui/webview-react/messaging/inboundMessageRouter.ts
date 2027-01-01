@@ -3249,11 +3249,13 @@ export function createMessageHandlers(
     ui.markViewAddressApplied(address, baseDefinitionRevision);
     const shownRun = shownRunAddressOfView(address, uiStore.inlineFrames);
     if (shownRun) {
-      useWorkflowStore.getState().setOutputBookmarks(
-        shownRun,
-        message.bookmarks ?? [],
-        message.bookmarksReadOnly ?? false
-      );
+      useWorkflowStore
+        .getState()
+        .setOutputBookmarks(
+          shownRun,
+          message.bookmarks ?? [],
+          message.bookmarksReadOnly ?? false
+        );
     } else {
       useWorkflowStore.getState().clearOutputBookmarks();
     }
@@ -3344,11 +3346,13 @@ export function createMessageHandlers(
     if (!current || !isSameRunAddress(current, message.run)) {
       return;
     }
-    useWorkflowStore.getState().setOutputBookmarks(
-      message.run,
-      message.bookmarks,
-      message.bookmarksReadOnly ?? false
-    );
+    useWorkflowStore
+      .getState()
+      .setOutputBookmarks(
+        message.run,
+        message.bookmarks,
+        message.bookmarksReadOnly ?? false
+      );
   };
 
   // --------------------------------------------------------------------------
