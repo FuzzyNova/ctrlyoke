@@ -4,7 +4,11 @@ import { OUTPUT_BOOKMARK_COLOR_STYLES } from "@utils/outputBookmarkColors";
 import { getOutputBookmarkName } from "@utils/outputBookmarkMenu";
 import { Icon } from "../shared/Icon";
 
-/** Decorative bookmark frame. It is positioned inside its row and has no hit area. */
+/**
+ * Decorative bookmark frame. It is positioned inside its row and has no hit
+ * area. It has no z-index: being the row's last child already puts it over the
+ * content, and the pinned step header must stay on top of it.
+ */
 export const OutputBookmarkOutline: React.FC<{
   bookmark: OutputBookmark;
 }> = ({ bookmark }) => {
@@ -16,7 +20,7 @@ export const OutputBookmarkOutline: React.FC<{
       </span>
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute z-raised"
+        className="pointer-events-none absolute"
         data-output-bookmark-outline="true"
         style={{
           top: 4,
@@ -29,7 +33,9 @@ export const OutputBookmarkOutline: React.FC<{
         <Icon
           name="bookmark"
           className="absolute right-0 top-0"
-          style={{ color }}
+          // Small enough to clear the text of a button in the row's corner,
+          // such as Show full command.
+          style={{ color, fontSize: 10 }}
         />
       </div>
     </>

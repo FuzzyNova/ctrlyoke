@@ -1127,12 +1127,16 @@ describe("OutputRow bookmark outline", () => {
         "[data-output-bookmark-outline]"
       );
       expect(outline).not.toBeNull();
-      expect(outline?.style.border).toBe("2px solid var(--vscode-charts-purple)");
+      expect(outline?.style.border).toBe(
+        "2px solid var(--vscode-charts-purple)"
+      );
       expect(outline?.style.top).toBe("4px");
       expect(outline?.style.right).toBe("4px");
       expect(outline?.style.bottom).toBe("4px");
       expect(outline?.style.left).toBe("5px");
       expect(outline).toHaveClass("pointer-events-none");
+      // A z-index would lift it over the pinned step header.
+      expect(outline?.className).not.toMatch(/\bz-/);
       expect(outline).toHaveAttribute("aria-hidden", "true");
       expect(container.querySelector(".codicon-bookmark")).not.toBeNull();
       expect(container).toHaveTextContent("Bookmarked: Useful commands");
@@ -1165,7 +1169,12 @@ describe("OutputRow bookmark outline", () => {
       "[data-output-bookmark-outline]"
     )!;
     expect(outline.parentElement).toHaveClass("ring-1", "ring-focus-border");
-    expect([outline.style.top, outline.style.right, outline.style.bottom, outline.style.left]).toEqual(inset);
+    expect([
+      outline.style.top,
+      outline.style.right,
+      outline.style.bottom,
+      outline.style.left,
+    ]).toEqual(inset);
   });
 
   it("does not change row classes or estimated height, and omits the overlay when unbookmarked", () => {
@@ -1178,7 +1187,9 @@ describe("OutputRow bookmark outline", () => {
     const bookmarkedRoot = bookmarked.container.querySelector(
       "[data-output-bookmark-outline]"
     )?.parentElement;
-    expect(plain.container.querySelector("[data-output-bookmark-outline]")).toBeNull();
+    expect(
+      plain.container.querySelector("[data-output-bookmark-outline]")
+    ).toBeNull();
     expect(bookmarkedRoot?.getAttribute("class")).toBe(plainClasses);
     expect(estimateOutputRowHeight(row, 13)).toBe(
       estimateOutputRowHeight({ ...row }, 13)
@@ -1206,7 +1217,9 @@ describe("OutputRow bookmark outline", () => {
         isExecutionActive={false}
       />
     );
-    expect(container.querySelector("[data-output-bookmark-outline]")).toBeNull();
+    expect(
+      container.querySelector("[data-output-bookmark-outline]")
+    ).toBeNull();
   });
 });
 

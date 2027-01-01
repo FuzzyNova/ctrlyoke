@@ -13,12 +13,12 @@ import type { CliEvent } from "../types/CliOutputTypes";
 import { CLI_EVENT_TYPES } from "../types/DashboardConstants";
 import { normalizeCliEvents } from "./CliEventNormalizer";
 import { normalizeCliFilePathKey } from "./CliEventVisibility";
+import {
+  MARKDOWN_FENCE_OPEN,
+  MARKDOWN_HORIZONTAL_RULE,
+  stripMarkdownLine,
+} from "./MarkdownText";
 
-const FENCE_OPEN = /^\s{0,3}(`{3,}|~{3,})/;
-const HEADING_MARKER = /^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/;
-const BLOCKQUOTE_MARKER = /^\s*(?:>\s?)+/;
-const LIST_MARKER = /^\s*[-*+]\s+(?:\[[ xX]\]\s+)?/;
-const HORIZONTAL_RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
 
 function plural(count: number, singular: string, pluralForm: string): string {
@@ -42,21 +42,11 @@ function urlHost(url: string): string {
   return url.replace(/^https?:\/\//i, "").split(/[/?#]/)[0] || "link";
 }
 
-/** Strip inline markdown and shorten what is tiresome to hear. */
-function cleanInline(text: string): string {
+/** Strip a line's markdown and shorten what is tiresome to hear. */
+function cleanLine(line: string): string {
   return (
-    text
-      .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_m, alt: string) => alt || "image")
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-      .replace(/<(https?:\/\/[^>]+)>/gi, (_m, url: string) => urlHost(url))
+    stripMarkdownLine(line)
       .replace(/https?:\/\/[^\s)>\]]+/gi, (url) => urlHost(url))
-      .replace(/<\/?[A-Za-z][^>]*>/g, "")
-      .replace(/`+([^`]+?)`+/g, "$1")
-      .replace(/\*\*([^*\n]+)\*\*/g, "$1")
-      .replace(/__([^_\n]+)__/g, "$1")
-      .replace(/~~([^~\n]+)~~/g, "$1")
-      .replace(/(^|[^\w*])\*([^*\s][^*\n]*?)\*(?!\w)/g, "$1$2")
-      .replace(/(^|[^\w])_([^_\s][^_\n]*?)_(?!\w)/g, "$1$2")
       // Absolute paths read as their file name: "C:\dev\repo\src\a.ts" and
       // "/home/me/repo/src/a.ts" both become "a.ts". Relative paths stay.
       .replace(
@@ -78,7 +68,7 @@ export function toSpeechText(markdown: string): string {
   let index = 0;
   while (index < lines.length) {
     const line = lines[index];
-    const fence = FENCE_OPEN.exec(line);
+    const fence = MARKDOWN_FENCE_OPEN.exec(line);
     if (fence) {
       let end = index + 1;
       while (end < lines.length && !isFenceClose(lines[end], fence[1])) {
@@ -100,17 +90,13 @@ export function toSpeechText(markdown: string): string {
       index = end;
       continue;
     }
-    if (HORIZONTAL_RULE.test(line)) {
+    if (MARKDOWN_HORIZONTAL_RULE.test(line)) {
       out.push("");
       index++;
       continue;
     }
-    const heading = HEADING_MARKER.exec(line);
-    const body = heading
-      ? heading[1]
-      : line.replace(BLOCKQUOTE_MARKER, "").replace(LIST_MARKER, "");
     out.push(
-      cleanInline(body)
+      cleanLine(line)
         .replace(/[ \t]+/g, " ")
         .trim()
     );
@@ -141,7 +127,7 @@ export function findSettledSpeechBoundary(markdown: string): number {
       if (isFenceClose(line, fence)) fence = null;
       continue;
     }
-    const open = FENCE_OPEN.exec(line);
+    const open = MARKDOWN_FENCE_OPEN.exec(line);
     if (open) {
       fence = open[1];
     } else if (line.trim() === "") {

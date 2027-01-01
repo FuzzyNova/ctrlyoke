@@ -20,6 +20,11 @@ import {
 } from "../types/DashboardConstants";
 import type { OutputBookmarkAnchor } from "../types/OutputBookmarkTypes";
 import { splitLines } from "./LineBreaks";
+import {
+  MARKDOWN_FENCE_OPEN,
+  MARKDOWN_HORIZONTAL_RULE,
+  stripMarkdownLine,
+} from "./MarkdownText";
 import { capAtCharBoundary } from "./TextUtils";
 
 /** An event with a durable identity, as one output row shows it. */
@@ -43,6 +48,13 @@ interface BookmarkableKind {
 const messageText = (data: CliEvent["data"]) =>
   (data as TextData | ThinkingBlock).text;
 const filePath = (data: CliEvent["data"]) => (data as FileReadData).path;
+
+/** Kinds whose text is markdown; a command or path must be named as it is. */
+const MARKDOWN_KINDS: ReadonlySet<CliEventType> = new Set([
+  CLI_EVENT_TYPES.TEXT,
+  CLI_EVENT_TYPES.THINKING,
+  CLI_EVENT_TYPES.ASK_USER_QUESTION,
+]);
 
 /** Responses, thinking, tool calls, and commands. */
 const BOOKMARKABLE_KINDS: Partial<Record<CliEventType, BookmarkableKind>> = {
@@ -111,12 +123,20 @@ export function getBookmarkSnippet(
 
 /**
  * The first non-empty line of the event's text (a tool call's command, path, or
- * tool name), or a label for its type.
+ * tool name) without markdown's marks, or a label for its type.
  */
 export function getDefaultBookmarkName(
   event: OutputBookmarkCandidate["event"]
 ): string {
-  const line = splitLines(eventText(event) ?? "").find((part) => part.trim());
+  const isMarkdown = MARKDOWN_KINDS.has(event.type);
+  const line = splitLines(eventText(event) ?? "")
+    .filter(
+      (part) =>
+        !isMarkdown ||
+        !(MARKDOWN_FENCE_OPEN.test(part) || MARKDOWN_HORIZONTAL_RULE.test(part))
+    )
+    .map((part) => (isMarkdown ? stripMarkdownLine(part) : part))
+    .find((part) => part.trim());
   return line
     ? capAtCharBoundary(
         collapseWhitespace(line),

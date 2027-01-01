@@ -52,6 +52,24 @@ describe("bookmark snippets and names", () => {
     ).toBe("Thinking");
   });
 
+  it("leaves markdown's marks out of a response's name, but not a command's", () => {
+    expect(
+      getDefaultBookmarkName(
+        text("---\n## Run **these** `now` for [snake_case](https://a.b)")
+      )
+    ).toBe("Run these now for snake_case");
+    expect(getDefaultBookmarkName(text("```bash\nsudo ls\n```"))).toBe(
+      "sudo ls"
+    );
+    const command = "echo **bold** > `pwd`/*.txt";
+    expect(
+      getDefaultBookmarkName({
+        type: CLI_EVENT_TYPES.BASH_COMMAND,
+        data: { command },
+      })
+    ).toBe(command);
+  });
+
   it("omits the snippet of an event with no text", () => {
     expect(createBookmarkAnchor(candidate(0, "  \n "))).not.toHaveProperty(
       "snippet"
